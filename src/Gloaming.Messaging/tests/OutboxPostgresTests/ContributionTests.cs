@@ -27,6 +27,54 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static readonly Guid TimeoutId = Guid.Parse("00000000-0000-0000-0000-000000000075");
     private static readonly string[] AllExpected = ["a", "b"];
 
+    [Fact]
+    public async Task MaximumPayloadDepthSurvivesRetainedDefinitionAndCompletion()
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using (var database = Open(connection))
+            await database.Database.EnsureCreatedAsync(Token);
+
+        string json = new string('[', 64) + "1" + new string(']', 64);
+        using var document = JsonDocument.Parse(json);
+        var completion = new OutgoingMessage(
+            CompleteId,
+            "selected-route",
+            "consumer.completed",
+            1,
+            document.RootElement
+        );
+        var definition = new ContributionSetDefinition(["a"], 1, completion, null);
+        await WriteAsync(
+            connection,
+            database =>
+            {
+                new PostgresContributionSets<ContributionDatabase>(database).Register(
+                    Key,
+                    definition
+                );
+                return Task.FromResult(true);
+            }
+        );
+        var value = new ContributionValue("deep", 1, document.RootElement);
+        Assert.Equal(ContributionResult.Completed, await AddAsync(connection, "a", value));
+        Assert.Equal(ContributionResult.Duplicate, await AddAsync(connection, "a", value));
+        await using var read = Open(connection);
+        Assert.True(
+            JsonElement.DeepEquals(
+                document.RootElement,
+                (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).Payload
+            )
+        );
+
+        using var tooDeep = JsonDocument.Parse(
+            "[" + json + "]",
+            new JsonDocumentOptions { MaxDepth = 65 }
+        );
+        Assert.ThrowsAny<JsonException>(() =>
+            new ContributionValue("deep", 1, tooDeep.RootElement)
+        );
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

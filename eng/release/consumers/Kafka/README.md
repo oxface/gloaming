@@ -1,7 +1,7 @@
 # Native Kafka package consumer
 
 This independently compiled consumer adopts the existing PostgreSQL inbox/outbox interfaces
-with native Confluent.Kafka. It is test-owned application guidance, not Umbrine implementation
+with native Confluent.Kafka. It is test-owned application guidance, independent of production implementation
 or a new library package. The [public recipe](../../../../modular-monolith-patterns/kafka.md)
 describes the composition, policies and supported limits.
 
@@ -9,11 +9,11 @@ Run from the repository root:
 
 ```sh
 npm ci --prefix eng/release --ignore-scripts
-npm --prefix eng/release run verify:kafka
+npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0
 ```
 
 The TypeScript [runner](../../verify-kafka.ts) requires the pinned SDK, Node and a
-Docker-compatible socket. It packs current libraries, copies this consumer outside the
+Docker-compatible socket and the [native-packed candidates](../../README.md#prepare-package-candidates). It copies this consumer outside the
 checkout, generates exact PackageReferences and source mapping, restores a fresh cache
 and builds with recommended analyzers and warnings as errors. It selects Messaging, its
 EF/PostgreSQL layers and Gloaming.EntityFrameworkCore. Both providers are required.
@@ -24,7 +24,7 @@ Disable the resource reaper when required by the rootless engine.
 ```sh
 systemctl --user start podman.socket
 DOCKER_HOST="unix://${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock" \
-  TESTCONTAINERS_RYUK_DISABLED=true npm --prefix eng/release run verify:kafka
+  TESTCONTAINERS_RYUK_DISABLED=true npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0
 ```
 
 The fixture separates the [native adapter](KafkaAdapter.cs), [consumer mappings](Database.cs),
@@ -42,13 +42,12 @@ broker and waits again. The proxy uses the broker's current mapped port while it
 endpoint stays bound. Ordinary success or failure removes the owned containers and anonymous
 volumes and preserves temporary evidence.
 
-The printed temporary directory contains archives, generated consumer/cache, execution.log,
-results.json, manifest.json and cleanup.json. Native outcomes, source/archive hashes and package
+The printed proof directory contains the generated consumer/cache, execution.log,
+results.json, summary.json and cleanup.json. Native outcomes and package
 closure are separate from resource cleanup status; command success requires both. The initial
 test schema is generated for a new isolated database, not a production migration/rollout proof.
 Broker positions and quarantine rows are independent from business-effect and delivery identity.
-Source hashes describe the copied files used to build the consumer. The
-[native loopback suite](../../tests/KafkaProxy.Tests.csproj) covers the frame proxy's socket
+The [native loopback suite](../../tests/KafkaProxy.Tests.csproj) covers the frame proxy's socket
 faults independently of Kafka and PostgreSQL.
 
 The proof uses one broker, one partition per topic, classic Range group assignment, local
@@ -56,3 +55,7 @@ plaintext and sequential explicit commits. It establishes no reusable mechanism,
 authorization, HA, parallel/batch intake, replay UX or throughput guarantee. The database fault
 is a post-commit observation failure; the Kafka acknowledgement fault drops actual native
 Produce response frames. See the public recipe for the complete evidence boundary.
+
+The publication-crash journey includes a 64-level payload plus its wire envelope, proving
+that the selected codec preserves core admission through broker bytes and native restoration.
+The wire codec permits 65 levels including its wrapper; byte quotas remain consumer-owned.

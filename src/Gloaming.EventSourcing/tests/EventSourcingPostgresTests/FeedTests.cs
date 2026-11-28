@@ -12,6 +12,49 @@ public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
 
+    [Theory]
+    [InlineData(63, true)]
+    [InlineData(64, true)]
+    [InlineData(65, false)]
+    [InlineData(128, false)]
+    public async Task PayloadDepthAgreesWithBoundedWholeRowCapture(int depth, bool accepted)
+    {
+        string connection = await SetupAsync();
+        string payload = new string('[', depth) + "1" + new string(']', depth);
+        await using var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        await using (
+            var insert = new NpgsqlCommand(
+                "INSERT INTO app.reviews VALUES ('tenant', '00000000-0000-0000-0000-000000000091', 'deep', 1, 'review.contributed', 1, @payload::jsonb)",
+                session
+            )
+        )
+        {
+            insert.Parameters.AddWithValue("payload", payload);
+            await insert.ExecuteNonQueryAsync(Token);
+        }
+
+        await using var services = Services(connection);
+        var feed = Feed(services);
+        if (!accepted)
+        {
+            await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() =>
+                feed.ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token)
+            );
+            return;
+        }
+
+        var page = await feed.ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
+        var item = Assert.Single(page.Events);
+        var retained = item.Envelope.GetProperty("payload");
+        for (int index = 0; index < depth; index++)
+            retained = Assert.Single(retained.EnumerateArray());
+
+        Assert.Equal(1, retained.GetInt32());
+        Assert.False(page.HasMore);
+        Assert.Empty((await feed.ReadAsync(page.Next, Limits, Token)).Events);
+    }
+
     [Fact]
     public async Task PopulatedBaselineAndMultiSourceTransactionsUseCompleteKeysAndStreamOrder()
     {

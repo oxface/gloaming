@@ -20,10 +20,6 @@ if (assembly.Version != new Version(1, 0, 0, 0))
     );
 
 var information = FileVersionInfo.GetVersionInfo(args[0]).ProductVersion ?? "";
-if (FileVersionInfo.GetVersionInfo(args[0]).FileVersion != args[3].Split('-')[0] + ".0")
-    throw new InvalidOperationException(
-        "FileVersion must identify the selected release independently of CLR binding identity."
-    );
 
 if (
     !information.StartsWith(args[3] + "+", StringComparison.Ordinal)

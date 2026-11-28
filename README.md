@@ -27,17 +27,16 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 
 ## Use Gloaming
 
-For rapid changes across repositories, pack unique local NuGet versions:
+Select the independently needed packages from NuGet.org and pin the version used by the
+application. The first public version is planned as 0.1.0:
 
-```bash
-npm --prefix eng/release run pack
+```sh
+dotnet add package Gloaming.ActorIdentity --version 0.1.0
 ```
 
-The command reports the completed version and folder feed. Follow the
-[consumer source-mapping setup](eng/release/README.md#consume-from-another-repository) and
-[development guide](docs/development.md); no remote package service is required.
-The heavier release verifier checks all archives and isolated package-only consumers, including
-native agent reconstruction and independent selection of each agent/conversation package.
+The [development guide](docs/development.md) covers native builds and tests. The
+[package proofs](eng/release/README.md) exercise unpublished SDK-packed candidates through
+external consumers before release; [release operations](docs/releases.md) covers publication.
 
 [Modular monolith patterns](modular-monolith-patterns/README.md) describe how to initialize
 or adapt an application and add named modules, state-stored or event-sourced aggregates,

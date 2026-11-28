@@ -10,77 +10,74 @@ import picomatch from "picomatch";
 const root = resolve(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
-test("release publication consumes verified artifacts without rebuilding or automatic triggers", () => {
-  const release = load(read(".github/workflows/release.yml")) as {
-    on: Record<string, unknown>;
-    jobs: Record<
-      string,
-      {
-        needs?: string;
-        if?: string;
-        environment?: string;
-        permissions: Record<string, string>;
-        steps: {
-          name?: string;
-          run?: string;
-          uses?: string;
-          with?: Record<string, unknown>;
-        }[];
-      }
-    >;
+test("release consumers and native publishers use separate jobs and the same-run artifact", () => {
+  type Job = {
+    needs?: string | string[];
+    environment?: string;
+    permissions: Record<string, string>;
+    outputs?: Record<string, string>;
+    steps: { run?: string; uses?: string; with?: Record<string, unknown> }[];
   };
-  assert.deepEqual(Object.keys(release.on), ["workflow_dispatch"]);
-  const prepare = release.jobs.prepare!;
-  const publish = release.jobs.publish!;
-  assert.equal(publish.needs, "prepare");
-  assert(prepare.if?.includes("inputs.prepared-run-id == ''"));
-  assert(publish.if?.includes("needs.prepare.result == 'skipped'"));
-  assert.equal(publish.environment, "nuget");
-  assert.equal(publish.permissions["id-token"], "write");
-  assert.equal(prepare.permissions["id-token"], undefined);
-  assert.equal(
-    prepare.steps.filter((step) => step.run?.includes("run pack --")).length,
-    1,
-  );
-  assert(
-    prepare.steps.some((step) =>
-      step.run?.includes("run verify -- --manifest"),
-    ),
-  );
-  assert(
-    publish.steps.some((step) =>
-      step.uses?.startsWith("actions/download-artifact@"),
-    ),
-  );
-  const download = publish.steps.find((step) =>
-    step.uses?.startsWith("actions/download-artifact@"),
-  )!;
-  assert.equal(
-    download.with?.["run-id"],
-    "${{ inputs.prepared-run-id || github.run_id }}",
-  );
-  assert(publish.steps.some((step) => step.run?.includes("--validate")));
-  assert(
-    publish.steps.some((step) =>
-      step.run?.includes(
-        "--verification .artifacts/release/proof/manifest.json",
+  for (const [file, environment] of [
+    ["release.yml", "nuget"],
+    ["release-skills.yml", "npm"],
+  ]) {
+    const workflow = load(read(`.github/workflows/${file}`)) as {
+      on: Record<string, { inputs: Record<string, unknown> }>;
+      jobs: Record<string, Job>;
+    };
+    assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+    assert.deepEqual(Object.keys(workflow.on.workflow_dispatch!.inputs), [
+      "publish",
+    ]);
+    const { prepare, publish, hosted } = workflow.jobs;
+    assert(prepare && publish && hosted);
+    assert.equal(prepare.permissions.contents, "read");
+    assert.equal(prepare.permissions["id-token"], undefined);
+    assert.equal(prepare.environment, undefined);
+    assert.equal(publish.needs, "prepare");
+    assert.equal(publish.environment, environment);
+    assert.equal(publish.permissions.contents, "read");
+    assert.equal(publish.permissions["id-token"], "write");
+    assert(
+      !publish.steps.some((step) =>
+        /npm (?:ci|install)|dotnet (?:run|build|pack)|run check/.test(
+          step.run ?? "",
+        ),
       ),
-    ),
-  );
-  assert(publish.steps.some((step) => step.run?.includes("run verify:hosted")));
+    );
+    const download = publish.steps.find((step) =>
+      step.uses?.startsWith("actions/download-artifact@"),
+    );
+    assert.equal(
+      download?.with?.["artifact-ids"],
+      "${{ needs.prepare.outputs.artifact-id }}",
+    );
+    assert.equal(download?.with?.["run-id"], undefined);
+    assert.deepEqual(hosted.needs, ["prepare", "publish"]);
+    assert.equal(hosted.permissions["id-token"], undefined);
+    assert.equal(hosted.environment, undefined);
+    for (const job of Object.values(workflow.jobs))
+      for (const step of job.steps)
+        if (step.uses) assert.match(step.uses, /@[0-9a-f]{40}$/);
+  }
+  const nuget = load(read(".github/workflows/release.yml")) as {
+    jobs: Record<string, Job>;
+  };
+  const commands = nuget.jobs
+    .prepare!.steps.map((step) => step.run ?? "")
+    .join("\n");
+  assert(commands.includes("dotnet pack Gloaming.slnx"));
   assert(
-    !publish.steps.some((step) =>
-      /(?:dotnet (?:build|pack)|run pack)/.test(step.run ?? ""),
+    commands.includes(
+      'run verify -- --feed "$RUNNER_TEMP/packages" --version "$VERSION"',
     ),
   );
-  for (const job of Object.values(release.jobs))
-    for (const step of job.steps)
-      if (step.uses)
-        assert.match(
-          step.uses,
-          /@[0-9a-f]{40}$/,
-          "Pin release actions to reviewed commits.",
-        );
+  assert(
+    commands.includes(
+      'run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$VERSION"',
+    ),
+  );
 });
 const filters = load(read(".github/ci-paths.yml")) as Record<string, string[]>;
 const { jobs } = load(read(".github/workflows/ci.yml")) as {
@@ -127,6 +124,29 @@ test("only environment-specific scopes remain and uncertain inputs retain full c
     assert(matches("shared", path) || matches("unmapped", path), path);
   assert(!matches("shared", "README.md"));
   assert(!matches("unmapped", "README.md"));
+});
+
+test("skill source has its packed consumer proof without forcing unrelated native suites", () => {
+  for (const path of [
+    "modular-monolith-patterns/src/cli.ts",
+    "modular-monolith-patterns/eng/release.ts",
+    "modular-monolith-patterns/package-lock.json",
+  ]) {
+    assert(!matches("unmapped", path));
+    assert(!matches("shared", path));
+    assert(!matches("repository_dotnet", path));
+  }
+  const proof = jobs.repository!.steps.find((step) =>
+    step.run?.includes("npm --prefix modular-monolith-patterns run check"),
+  );
+  assert(
+    proof,
+    "Repository integrity must include the packed skill consumer proof.",
+  );
+  assert(
+    !Object.hasOwn(proof, "if"),
+    "The required repository check must exercise every skill change.",
+  );
 });
 
 test("package artifacts and native Kafka inputs keep their separate proofs", () => {
@@ -344,12 +364,16 @@ test("the four CI checks share scope and Repository integrity depends on every p
   assert.deepEqual(Object.keys(jobs).sort(), [
     "changes",
     "kafka",
+    "pack",
     "packages",
     "repository",
     "runtime",
   ]);
   for (const name of ["kafka", "packages", "runtime"]) {
-    assert.equal(jobs[name]?.needs, "changes");
+    assert.deepEqual(
+      jobs[name]?.needs,
+      name === "runtime" ? "changes" : ["changes", "pack"],
+    );
     assert.equal(jobs[name]?.if, `needs.changes.outputs.${name} == 'true'`);
     assert.equal(
       jobs.changes?.outputs?.[name],

@@ -143,10 +143,8 @@ and the [environment scope map](../../.github/ci-paths.yml) for Repository integ
 steps, package adoption, and Kafka adoption. Package and Kafka proof scripts own the inputs
 for consumers they generate outside the checkout.
 
-The Kafka path filter and full-run fallbacks control the Kafka job. The scope summary
-includes the [Kafka Nx target](../release/project.json) as an advisory comparison.
-That target models the PostgreSQL messaging project, its transitive references and the
-Kafka guide.
+The Kafka path filter and full-run fallbacks control the Kafka job. CI packs one native
+candidate artifact for the selected package/Kafka jobs; both test that directory and version.
 
 Wholesale runtime remains eligible on PRs and manual dispatch. Scoped PRs use Nx to detect
 changes that affect `RuntimeComposition.Tests`, including its AppHost and API references.
@@ -158,7 +156,7 @@ owns the restore, browser installation, certificate trust, and Aspire test execu
 and Markdown reports, bounded AppHost resource diagnostics and Playwright traces when
 available. Repository integrity publishes its native xUnit reports and verifies release
 tooling once whenever either package proof is selected. The two package jobs retain their
-logs and available manifests, with per-case results and cleanup evidence for Kafka. These
+logs and diagnostic summaries, with per-case results and cleanup evidence for Kafka. These
 artifacts are retained for seven days.
 
 `Directory.Packages.props` is a shared input and selects full coverage. Packaged README

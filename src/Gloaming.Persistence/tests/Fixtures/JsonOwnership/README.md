@@ -10,8 +10,9 @@ Both native saves invoke `ValidateTenantChanges`. The
 [provider tests](../../PersistenceTests/JsonOwnershipTests.cs) exercise replacement and in-place
 JSON-only edits after reload, owner/key mutations, foreign tracked writes, forged detached IDs,
 filter composition, deletes and rollback. The [model tests](../../EntityFrameworkCoreTests/UnsupportedMappingTests.cs)
-retain inheritance/split/owned rejection, allow inline values beside JSON, and prove native constructor and
-read-only-collection limitations. The [RLS tests](../../PostgresTests/JsonRowSecurityTests.cs)
+retain inheritance/split/owned rejection and allow inline values beside JSON. The
+[ownership contract](../../../Gloaming.Persistence.EntityFrameworkCore/README.md#native-json-value-setup-and-compatibility)
+describes native constructor and read-only-collection limitations. The [RLS tests](../../PostgresTests/JsonRowSecurityTests.cs)
 exercise nested JSON edits with restricted credentials, deployed policies and both native save paths.
 
 ```sh
@@ -26,4 +27,4 @@ values, root collections, tenant isolation/concurrency and rollback without a te
 The [local package proof](../../../../../eng/release/README.md#native-json-ownership) copies
 that consumer outside the repository and compiles/runs it against exact archives, including a
 second empty-cache locked restore. `EnsureCreated` is explicit disposable proof setup; applications
-own production migrations and preservation of existing data. No Umbrine DTOs or schemas are imported.
+own production migrations and preservation of existing data. No production DTOs or schemas are imported.

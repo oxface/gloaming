@@ -30,7 +30,11 @@ public static class WorkflowModelBuilderExtensions
         row.Property(value => value.ContinuationName).HasMaxLength(256);
         row.Property(value => value.InitialInput).HasColumnType(jsonColumnType);
         row.Property(value => value.State).HasColumnType(jsonColumnType);
-        row.Property(value => value.Operations).HasColumnType(jsonColumnType);
+        // Keep the same native JSON column/representation while bypassing a provider's
+        // default 64-level JsonElement codec for the technical ledger's wrappers.
+        row.Property(value => value.Operations)
+            .HasColumnType(jsonColumnType)
+            .HasConversion(value => value.GetRawText(), text => WorkflowLedger.Read(text));
         return model;
     }
 }

@@ -190,8 +190,9 @@ internal sealed class ContributionScope
 
     private static bool JsonTextEquals(string left, string right)
     {
-        using var actual = JsonDocument.Parse(left);
-        using var expected = JsonDocument.Parse(right);
+        var options = new JsonDocumentOptions { MaxDepth = ContributionEnvelope.Json.MaxDepth };
+        using var actual = JsonDocument.Parse(left, options);
+        using var expected = JsonDocument.Parse(right, options);
         return JsonElement.DeepEquals(actual.RootElement, expected.RootElement);
     }
 

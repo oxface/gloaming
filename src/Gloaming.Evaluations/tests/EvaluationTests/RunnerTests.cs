@@ -220,6 +220,37 @@ public sealed partial class RunnerTests
         Assert.False(report.Passed);
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", true)]
+    [InlineData("accepted", true)]
+    public async Task RequiredStringMetric_NeedsAValueAndPassingInterpretation(
+        string? value,
+        bool passed
+    )
+    {
+        var metric = new StringMetric("Label", value)
+        {
+            Interpretation = new(EvaluationRating.Good, false),
+        };
+        var suite = Suite() with
+        {
+            Checks = [new("label", "v1", ["Label"], (_, _, _) => Metrics(metric))],
+        };
+        var report = await EvaluationRunner.RunAsync(
+            suite,
+            [Target("target")],
+            cancellationToken: Token
+        );
+
+        Assert.Equal(passed, EvaluationGate.Passed(new EvaluationResult(metric), ["Label"]));
+        Assert.Equal(
+            passed ? EvaluationStatus.Passed : EvaluationStatus.Failed,
+            Assert.Single(report.Attempts).Status
+        );
+        Assert.Equal(passed, report.Passed);
+    }
+
     [Fact]
     public async Task Preflight_InvalidSelectionAndOversizedMatrix_ExecuteNoCallbacks()
     {

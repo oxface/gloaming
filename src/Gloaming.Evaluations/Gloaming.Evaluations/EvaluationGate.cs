@@ -24,6 +24,7 @@ public static class EvaluationGate
                 && metric.Diagnostics?.All(x => x.Severity != EvaluationDiagnosticSeverity.Error)
                     != false
                 && metric is not BooleanMetric { Value: not true }
+                && metric is not StringMetric { Value: null }
                 && (
                     metric is not NumericMetric numeric
                     || numeric.Value is { } value && double.IsFinite(value)

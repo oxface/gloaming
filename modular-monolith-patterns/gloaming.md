@@ -6,43 +6,30 @@ The package README is authoritative for the version in use.
 
 ## Package integration
 
-For local library development, pack a unique Gloaming snapshot and consume its completed folder
-feed through NuGet source mapping and exact PackageReferences. The
-[local-package guide](https://github.com/oxface/gloaming/blob/main/eng/release/README.md)
-covers source mapping, cache behavior and the package-only verifier.
+Select published Gloaming packages from NuGet.org and pin the roots the application needs.
+Keep dependency locks and check the selected package's target framework, native dependencies
+and public contract. Keep application project references inside the application; consume
+technical libraries as packages.
 
-If this folder is copied without the library checkout, use the published contract/source links
-below. When the matching source is available locally, inspect it and its executable examples.
-Check the chosen package version's API, target framework and native provider dependencies.
-Keep application project references inside the application; consume technical libraries as packages.
+For changes to Gloaming itself, use native SDK candidate packing and the
+[package-only proofs](https://github.com/oxface/gloaming/blob/main/eng/release/README.md).
+The first public release starts at 0.1.0; use an actually published version in an application.
 
 ### Distribution boundary
 
-Hosted distribution remains deferred while the early package graph evolves. The
-[local-package distribution contract](https://github.com/oxface/gloaming/blob/main/eng/release/README.md#distribution-boundary)
-explains exact archive retention, changing package sets and the absence of a source-rebuild
-byte-reproducibility guarantee. Pin package versions and source revision together, and prove
-locked restore from an initially empty package cache using the chosen archive source.
-
-If a consumer temporarily rebuilds pinned source, document its source/version/toolchain,
-credentials and removal condition, and prove independent clean builds against the committed
-lock hashes. This bridge is consumer-owned and does not establish upstream reproducible-build
-support. Never normalize signed or already published packages. Local snapshots remain usable
-for early adoption; disclose the remaining clean-CI distribution obligation.
+[Release operations](https://github.com/oxface/gloaming/blob/main/docs/releases.md) describes
+hosted NuGet/npm delivery. Applications own their package pins, locks, migrations and upgrade
+acceptance. A temporary candidate folder is useful for testing unpublished changes; it is not
+required application infrastructure. Rebuilding source need not reproduce an existing archive's
+bytes. Never replace an already published version with changed source.
 
 ### Read contracts for the adopted version
 
-Record the exact Gloaming package version and source revision in the application's setup
-documentation. Start with the README included in that package. Read the `repository` element's
-`commit` attribute in the `.nuspec` inside the `.nupkg` archive to identify its source revision;
-packages from one local snapshot should agree. The local version's random suffix is not a Git
-revision.
-
-The published source links in these patterns point to `main` for navigation. For the adopted
-snapshot, replace `/blob/main/` with `/blob/<recorded-commit>/`, or inspect that revision in a
-separate local checkout. Use the matching contracts and examples when implementing API calls,
-model configuration and save guards. Later changes on `main` do not change an already packed
-snapshot.
+Start with the README included in the chosen package. Its nuspec repository commit identifies
+the corresponding source revision. The source links in these patterns point to main for
+navigation; inspect the selected revision when applying an older package's contract. A built
+skill pins those links to its own source revision. Later changes on main do not change the
+package or the consuming application's selected version.
 
 For one protected EF/PostgreSQL operation, the [first-module walkthrough](first-module.md)
 identifies the selected packages and executable examples.

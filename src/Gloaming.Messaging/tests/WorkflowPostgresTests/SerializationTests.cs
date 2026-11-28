@@ -12,6 +12,74 @@ namespace Gloaming.Messaging.WorkflowPostgresTests;
 public sealed class SerializationTests(PostgreSqlFixture fixture)
 {
     [Fact]
+    public async Task MaximumReplyPayloadDepthSurvivesRetainedLedgerAndDuplicateRecovery()
+    {
+        var connection = await Database(fixture);
+        var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
+            "deep-reply",
+            1,
+            new(JsonSerializerDefaults.Web)
+        )
+            .StartWith(
+                (context, input) =>
+                    WorkflowTurn<WorkspaceState>.Request(
+                        new(Guid.NewGuid(), true, "pending"),
+                        Command(context, input),
+                        "deep"
+                    )
+            )
+            .OnReply<DeepReply>(
+                "deep",
+                "deep",
+                1,
+                (_, state, _) =>
+                    WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "done" })
+            )
+            .Build();
+        var key = new WorkflowKey(Guid.NewGuid());
+        WorkflowSnapshot<WorkspaceState> first;
+        await using (var database = Context(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            first = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+                database,
+                new EfOutbox<WorkflowDatabase>(database),
+                definition
+            ).StartAsync(key, new("workspace"), Token);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        using var document = JsonDocument.Parse(
+            "{\"data\":" + new string('[', 63) + "1" + new string(']', 63) + "}"
+        );
+        var reply = new IncomingMessage(
+            Guid.NewGuid(),
+            "resources",
+            "deep",
+            1,
+            document.RootElement,
+            correlationId: key.Id.ToString("D"),
+            causationId: first.PendingCommandId!.Value.ToString("D")
+        );
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            await using var database = Context(connection);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var result = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+                database,
+                new EfOutbox<WorkflowDatabase>(database),
+                definition
+            ).HandleReplyAsync(key, reply, Token);
+
+            Assert.Equal("done", result.State.Phase);
+            Assert.Equal(2, result.Version);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+    }
+
+    [Fact]
     public async Task DefinitionFreezesBindingsAndCopiesConsumerJsonOptions()
     {
         var connection = await Database(fixture);
@@ -145,6 +213,8 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             WorkspaceMethods.Json,
             correlationId: context.Key.Id.ToString("D")
         );
+
+    private sealed record DeepReply(JsonElement Data);
 
     private sealed class RejectChangedState : JsonConverter<WorkspaceState>
     {

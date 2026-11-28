@@ -35,5 +35,10 @@ interfaces, setup and supported limits.
 | [0031 Native agent persistence](0031-native-agent-persistence.md) | Native MAF checkpoints and history, optional visible transcripts and caller-owned transactions. |
 | [0032 Typed evaluations](0032-typed-evaluation-execution.md) | Independent execution targets, native metrics and bounded attempt execution. |
 | [0033 Compatible library assembly identities](0033-compatible-library-assembly-identities.md) | Stable CLR binding identity, independent package versions and retained-reader obligations. |
+| [0034 Durable JSON depth](0034-durable-json-depth.md) | Admission and technical wrappers agree with retained readers; native feeds enforce independent byte and depth budgets. |
+| [0035 Native package delivery](0035-native-package-delivery.md) | Native pack/publish tools, Release Please lifecycle and same-run CI artifacts. |
+
+| [0036 Isolated release authority](0036-isolated-release-authority.md) | Separate runners keep consumer execution away from publishing identity. |
+| [0037 Pre-1.0 distribution](0037-pre-1.0-distribution.md) | Independent NuGet and npm release components start at 0.1.0; skills are optional application guidance. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.

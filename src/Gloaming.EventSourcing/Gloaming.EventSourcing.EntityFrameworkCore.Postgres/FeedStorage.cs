@@ -8,6 +8,9 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 
 internal static class FeedStorage
 {
+    // One captured source-row object around the ordinary 64-level JSON payload.
+    internal const int MaximumJsonDepth = 65;
+
     internal static NpgsqlConnection Connection(DbContext database)
     {
         if (
@@ -143,7 +146,12 @@ internal static class FeedStorage
 
     private static JsonElement Json(string value)
     {
-        using var parsed = JsonDocument.Parse(value);
+        // Whole-row capture adds one container to a supported source payload.
+        // Keep nesting bounded independently of the SQL page byte budget.
+        using var parsed = JsonDocument.Parse(
+            value,
+            new JsonDocumentOptions { MaxDepth = MaximumJsonDepth }
+        );
         return parsed.RootElement.Clone();
     }
 }

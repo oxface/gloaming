@@ -15,10 +15,10 @@ Hooks check reviewed staged content without formatting or re-staging the index. 
 [browser stack profile](dotnet-react-vite.md) supplies the selected frontend/tooling defaults.
 
 Consume selected Gloaming packages through ordinary PackageReferences.
-[Library integration](gloaming.md) describes the local-feed workflow and capability selection.
+[Library integration](gloaming.md) describes hosted package selection and capability integration.
 Inspect package framework/API compatibility before copying a snippet from another version.
-Account for the [distribution boundary](gloaming.md#distribution-boundary): a local snapshot
-must remain available to a clean consumer, and rebuilding its source need not reproduce its bytes.
+Account for the [distribution boundary](gloaming.md#distribution-boundary): pin published
+versions, retain locks and verify clean consumer restore and application acceptance.
 
 Done: restore/build uses the intended SDK and selected package versions, without source
 ProjectReferences back into the Gloaming checkout.

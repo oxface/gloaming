@@ -39,7 +39,7 @@ public sealed class ContributionValue
     /// <summary>Owned opaque non-null JSON. Business meaning remains with its reader.</summary>
     public JsonElement Payload { get; }
 
-    /// <summary>Clones a complete non-null contribution independently of the source document lifetime.</summary>
+    /// <summary>Clones a complete non-null contribution with at most 64 nested containers independently of the source document lifetime.</summary>
     public ContributionValue(string name, int schemaVersion, JsonElement payload)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -47,11 +47,13 @@ public sealed class ContributionValue
         if (payload.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             throw new ArgumentException("A contribution requires non-null JSON.", nameof(payload));
 
-        PostgresJsonValues.RequireUniqueProperties(payload);
+        // Match native JSON materialization rather than admitting an unreadable retained row.
+        using var document = JsonDocument.Parse(payload.GetRawText());
+        PostgresJsonValues.RequireUniqueProperties(document.RootElement);
 
         Name = name;
         SchemaVersion = schemaVersion;
-        Payload = payload.Clone();
+        Payload = document.RootElement.Clone();
     }
 
     internal bool Same(ContributionValue other) =>

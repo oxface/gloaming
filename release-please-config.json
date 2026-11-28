@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "separate-pull-requests": true,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": false,
+  "packages": {
+    ".": {
+      "release-type": "go",
+      "component": "gloaming",
+      "initial-version": "0.1.0",
+      "include-component-in-tag": true,
+      "include-v-in-tag": true,
+      "tag-separator": "-",
+      "changelog-path": "CHANGELOG.md",
+      "exclude-paths": ["modular-monolith-patterns"],
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/Directory.Build.props"
+        }
+      ]
+    },
+    "modular-monolith-patterns": {
+      "release-type": "node",
+      "component": "modular-monolith-patterns",
+      "initial-version": "0.1.0",
+      "include-component-in-tag": true,
+      "include-v-in-tag": true,
+      "tag-separator": "-"
+    }
+  }
+}

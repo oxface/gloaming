@@ -5,7 +5,7 @@ schemas. Importing selects all three chunk results and computes its own final ro
 selects two responses from three vendors, then independently applies its own budget rule; technical
 completion can become business rejection. Completion/timeout notices do not themselves update
 business state. Current-generation checks, source-row locks, readers and duplicate outcome handling
-belong to these consumers. No Umbrine application or human workflow model is implemented.
+belong to these consumers. Production application adoption and human workflow policy remain consumer-owned.
 
 The executable host lets the provider suite kill only its own process after staging, SQL save or
 commit. Fresh retries recover retained contribution/notice identity and terminal state. Native

@@ -3,14 +3,12 @@ import {
   cpSync,
   existsSync,
   readFileSync,
-  readdirSync,
   mkdirSync,
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { libraryPackages } from "./packages.ts";
-import { readPackageSet } from "./release-set.ts";
 
 type Run = (
   command: string,
@@ -90,45 +88,19 @@ export function preparePackageProof(
   root: string,
   scratch: string,
   run: Run,
-  existingManifest?: string,
+  directory: string,
+  version: string,
 ) {
-  const feed = join(scratch, "feed");
+  assert.match(
+    version,
+    /^\d+\.\d+\.\d+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?$/,
+    "Select a package version.",
+  );
+  const feed = resolve(directory);
+  assert(existsSync(feed), "Provide a directory of SDK-packed packages.");
   const cache = join(scratch, "packages");
-  assert(!existsSync(feed), "Package proof requires a fresh feed.");
   assert(!existsSync(cache), "Package proof requires a fresh isolated cache.");
   const packages = libraryPackages(root);
-  if (existingManifest) {
-    const selected = readPackageSet(
-      existingManifest,
-      packages.map((item) => item.id),
-    );
-    mkdirSync(feed);
-    for (const entry of [...selected.archives, ...selected.symbols])
-      cpSync(join(selected.feed, entry.file), join(feed, entry.file), {
-        errorOnExist: true,
-        force: false,
-      });
-    writeFileSync(
-      join(feed, `gloaming.${selected.version}.json`),
-      JSON.stringify({ ...selected, feed }, null, 2) + "\n",
-    );
-  } else {
-    run(
-      process.execPath,
-      [join(root, "eng", "release", "pack.ts"), "--output", feed],
-      root,
-      process.env,
-    );
-  }
-  const snapshots = readdirSync(feed).filter((file) =>
-    /^gloaming\..+\.json$/.test(file),
-  );
-  assert.equal(snapshots.length, 1, "Expected one completed package set.");
-  const snapshot = readPackageSet(
-    join(feed, snapshots[0]!),
-    packages.map((item) => item.id),
-  );
-  const version = snapshot.version;
 
   isolateConsumerBuild(scratch);
   cpSync(join(root, "global.json"), join(scratch, "global.json"));
@@ -144,7 +116,6 @@ export function preparePackageProof(
     feed,
     cache,
     packages,
-    snapshot,
     env,
     restore(
       directory: string,
@@ -199,7 +170,7 @@ export function preparePackageProof(
         assert.equal(
           name.split("/")[1],
           version,
-          `Wrong snapshot version: ${name}`,
+          `Wrong package version: ${name}`,
         );
         const packagePath = resolve(
           selectedCache,

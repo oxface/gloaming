@@ -6,11 +6,7 @@
     "node": ">=24.21.0 <25"
   },
   "scripts": {
-    "pack": "node pack.ts",
     "verify": "node verify.ts",
-    "verify:hosted": "node verify-hosted.ts",
-    "publish:check": "node publish.ts --check",
-    "publish:packages": "node publish.ts",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write '*.ts' '*.json' '*.md' && dotnet csharpier format . --include-generated",
     "format:check": "prettier --check '*.ts' '*.json' '*.md' && dotnet csharpier check . --include-generated",

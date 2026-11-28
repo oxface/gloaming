@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -28,7 +26,6 @@ import {
   nativePackage,
   preparePackageProof,
 } from "./package-proof.ts";
-import { archiveHash, repositoryUrl, sourceIdentity } from "./release-set.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const dotnet = process.env.DOTNET_HOST_PATH ?? "dotnet";
@@ -38,12 +35,18 @@ assert(
   "Set GLOAMING_PACKAGE_TEST_CONNECTION_STRING to a PostgreSQL connection with CREATEDB and CREATEROLE permissions; full verification never skips PostgreSQL.",
 );
 const { values } = parseArgs({
-  options: { manifest: { type: "string" }, output: { type: "string" } },
+  options: {
+    feed: { type: "string" },
+    version: { type: "string" },
+    output: { type: "string" },
+  },
   allowPositionals: false,
 });
-const existingManifest = values.manifest
-  ? resolve(root, values.manifest)
-  : undefined;
+assert(
+  values.feed && values.version,
+  "Usage: verify.ts --feed DIRECTORY --version VERSION [--output DIRECTORY]",
+);
+const repositoryUrl = "https://github.com/oxface/gloaming";
 const scratch = values.output
   ? resolve(root, values.output)
   : mkdtempSync(join(tmpdir(), "gloaming-package-proof-"));
@@ -192,8 +195,7 @@ function renderReadme(file: string): string {
   );
 }
 
-const indexBefore = run("git", ["diff", "--cached", "--binary"]);
-console.log(`Local package proof; artifacts and logs: ${scratch}`);
+console.log(`Package adoption proof; artifacts and logs: ${scratch}`);
 
 try {
   // Exercise the native SDK task against independent literal expectations, including
@@ -243,33 +245,14 @@ try {
     const rendered = join(scratch, `${item.id}.README.md`);
     writeFileSync(rendered, renderReadme(readmeFor(item.project)));
   }
-  const proof = preparePackageProof(root, scratch, run, existingManifest);
-  const revision = run("git", ["rev-parse", "HEAD"]).trim();
-  const inputs = run("git", [
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ])
-    .split("\0")
-    .filter(Boolean);
-  assert.equal(
-    proof.snapshot.source.revision,
-    revision,
-    "Verify using the package set's source revision.",
+  const proof = preparePackageProof(
+    root,
+    scratch,
+    run,
+    resolve(root, values.feed),
+    values.version,
   );
-  assert.equal(
-    proof.snapshot.source.sha256,
-    sourceIdentity(root, inputs).sha256,
-    "Source inputs changed since packing; do not certify different sources.",
-  );
-  if (proof.snapshot.kind === "release")
-    assert.equal(
-      run("git", ["status", "--porcelain=v1", "--untracked-files=normal"]),
-      "",
-      "Release verification needs clean committed inputs.",
-    );
+  const revision = readmeRef;
   const { version, feed, env: consumerEnv } = proof;
   const unzip = join(scratch, "unzip.proj");
   writeFileSync(
@@ -291,7 +274,6 @@ try {
     ["build", "--configuration", "Release", "--nologo"],
     metadataConsumer,
   );
-  const manifest: object[] = [];
   for (const item of packages) {
     const archive = join(feed, `${item.id}.${version}.nupkg`);
     assert(existsSync(archive), `Missing package: ${archive}`);
@@ -323,7 +305,7 @@ try {
       join(metadataConsumer, "bin/Release/net10.0/Metadata.dll"),
       join(extracted, "lib/net10.0", `${item.id}.dll`),
       join(symbolDirectory, "lib/net10.0", `${item.id}.pdb`),
-      proof.snapshot.source.revision,
+      revision,
       version,
     ]);
     const metadata = (readXml(join(extracted, `${item.id}.nuspec`)) as Nuspec)
@@ -335,10 +317,7 @@ try {
     assert.equal(metadata.license["#text"], "Apache-2.0");
     assert.equal(metadata.repository.type, "git");
     assert.equal(metadata.repository.url, repositoryUrl);
-    assert.equal(
-      (metadata.repository as { commit?: string }).commit,
-      proof.snapshot.source.revision,
-    );
+    assert.equal((metadata.repository as { commit?: string }).commit, revision);
     assert.equal(metadata.readme, "README.md");
     assert.equal(
       readFileSync(join(extracted, "README.md"), "utf8"),
@@ -374,12 +353,6 @@ try {
         [version, `[${version}]`].includes(dependency.version),
         `Wrong internal dependency version: ${item.id} -> ${dependency.id} ${dependency.version}`,
       );
-    manifest.push({
-      id: item.id,
-      version,
-      sha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
-      dependencies,
-    });
   }
 
   const dependencyInjection = nativePackage(
@@ -756,156 +729,21 @@ try {
     );
   }
   writeFileSync(
-    join(scratch, "manifest.json"),
+    join(scratch, "summary.json"),
     JSON.stringify(
       {
-        status: "passed",
         version,
-        packageSetSha256: archiveHash(
-          existingManifest ?? join(feed, `gloaming.${version}.json`),
-        ),
-        source: proof.snapshot.source,
-        kind: proof.snapshot.kind,
-        inputManifest:
-          existingManifest ?? join(feed, `gloaming.${version}.json`),
-        packages: manifest,
+        revision,
         profiles: profiles.map((profile) => profile.name),
-        verifiedAt: new Date().toISOString(),
       },
       null,
       2,
     ) + "\n",
   );
   console.log(
-    `PASS release package/adoption proof. Evidence: ${join(scratch, "manifest.json")}`,
-  );
-  const retained = join(
-    root,
-    ".artifacts",
-    "package-adoption",
-    version,
-    ...(existingManifest ? [basename(scratch)] : []),
-  );
-  assert(
-    !existsSync(retained),
-    "Do not overwrite an existing retained package snapshot.",
-  );
-  const retainedFeed = join(retained, "feed");
-  cpSync(feed, retainedFeed, {
-    recursive: true,
-    errorOnExist: true,
-    force: false,
-  });
-  isolateConsumerBuild(retained);
-  cpSync(join(root, "global.json"), join(retained, "global.json"));
-  const retainedConsumer = join(retained, "agent-consumer");
-  mkdirSync(retainedConsumer, { recursive: true });
-  for (const file of [
-    "Program.cs",
-    "DemoContext.cs",
-    "DemoWorkflow.cs",
-    "AdoptionJourney.cs",
-    "RetainedHistoryJourney.cs",
-    "RetainedNativeHistory.json",
-    "Consumer.csproj",
-    "packages.lock.json",
-  ]) {
-    writeFileSync(
-      join(retainedConsumer, file),
-      readFileSync(join(scratch, "consumers", "agent-persistence", file)),
-    );
-  }
-  writeFileSync(
-    join(retainedConsumer, "NuGet.Config"),
-    `<configuration><packageSources><clear/><add key="gloaming" value="${xml(retainedFeed)}"/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources><packageSourceMapping><clear/><packageSource key="gloaming"><package pattern="Gloaming.*"/></packageSource><packageSource key="nuget.org"><package pattern="*"/></packageSource></packageSourceMapping></configuration>`,
-  );
-  const evaluationConsumer = join(retained, "evaluation-consumer");
-  mkdirSync(evaluationConsumer, { recursive: true });
-  for (const file of [
-    "Program.cs",
-    "DocumentEvaluations.cs",
-    "Consumer.csproj",
-    "packages.lock.json",
-  ]) {
-    writeFileSync(
-      join(evaluationConsumer, file),
-      readFileSync(join(scratch, "consumers", "workflow-evaluations", file)),
-    );
-  }
-  writeFileSync(
-    join(evaluationConsumer, "NuGet.Config"),
-    readFileSync(join(retainedConsumer, "NuGet.Config")),
-  );
-  const jsonConsumer = join(retained, "json-ownership-consumer");
-  mkdirSync(jsonConsumer, { recursive: true });
-  for (const file of [
-    "Program.cs",
-    "JsonDocumentsContext.cs",
-    "JsonOwnershipJourney.cs",
-    "Consumer.csproj",
-    "packages.lock.json",
-  ]) {
-    writeFileSync(
-      join(jsonConsumer, file),
-      readFileSync(join(scratch, "consumers", "json-ownership", file)),
-    );
-  }
-  writeFileSync(
-    join(jsonConsumer, "NuGet.Config"),
-    readFileSync(join(retainedConsumer, "NuGet.Config")),
-  );
-  const relationalConsumer = join(retained, "relational-ownership-consumer");
-  mkdirSync(relationalConsumer, { recursive: true });
-  for (const file of [
-    "Program.cs",
-    "RelationalDocumentsContext.cs",
-    "RelationalOwnershipJourney.cs",
-    "ValueShapeJourney.cs",
-    "Consumer.csproj",
-    "packages.lock.json",
-  ]) {
-    writeFileSync(
-      join(relationalConsumer, file),
-      readFileSync(join(scratch, "consumers", "relational-ownership", file)),
-    );
-  }
-  writeFileSync(
-    join(relationalConsumer, "NuGet.Config"),
-    readFileSync(join(retainedConsumer, "NuGet.Config")),
-  );
-  writeFileSync(
-    join(retained, "manifest.json"),
-    JSON.stringify(
-      {
-        version,
-        feed: retainedFeed,
-        evidence: join(scratch, "manifest.json"),
-        consumers: {
-          agents: retainedConsumer,
-          evaluations: evaluationConsumer,
-          jsonOwnership: jsonConsumer,
-          relationalOwnership: relationalConsumer,
-        },
-        source: (
-          JSON.parse(
-            readFileSync(join(feed, `gloaming.${version}.json`), "utf8"),
-          ) as { source: unknown }
-        ).source,
-        packages: manifest,
-      },
-      null,
-      2,
-    ) + "\n",
-  );
-  console.log(
-    `Retained exact local packages: ${retainedFeed}\nPackage-only agent consumer: ${retainedConsumer}\nPackage-only evaluation consumer: ${evaluationConsumer}\nDelivery manifest: ${join(retained, "manifest.json")}`,
+    `PASS ${profiles.length} package consumer profiles. Evidence: ${scratch}`,
   );
 } finally {
-  assert.equal(
-    run("git", ["diff", "--cached", "--binary"]),
-    indexBefore,
-    "The staged review snapshot changed during verification.",
-  );
-  // Keep packages, consumers and logs for owner inspection; never retain credentials in files.
+  // Keep generated consumers and logs for diagnostics; credentials stay in the environment.
   rmSync(join(scratch, "NuGet.Config"), { force: true });
 }

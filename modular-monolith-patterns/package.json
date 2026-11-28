@@ -1,0 +1,41 @@
+{
+  "name": "@oxface/modular-monolith-patterns",
+  "version": "0.1.0",
+  "description": "Installable agent guidance for consumer-owned .NET modular monoliths.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "oxface",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oxface/gloaming.git",
+    "directory": "modular-monolith-patterns"
+  },
+  "engines": {
+    "node": ">=24.21.0 <25"
+  },
+  "bin": {
+    "modular-monolith-patterns": "dist/cli.js"
+  },
+  "files": [
+    "dist/",
+    "*.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "node eng/bundle.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.check.json",
+    "format:check": "prettier --check 'src/*.ts' 'eng/*.ts' 'tests/*.ts' '*.json' 'SKILL.md'",
+    "test": "npm run build && node --test tests/*.test.ts",
+    "check": "npm run typecheck && npm run format:check && npm test",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "prettier": "3.10.1",
+    "typescript": "7.0.2"
+  }
+}
