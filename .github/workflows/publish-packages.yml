@@ -1,0 +1,68 @@
+name: Publish packages
+run-name: Publish ${{ inputs.component }} packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Packages to publish
+        type: choice
+        options: [both, nuget, npm]
+        default: both
+        required: true
+      nuget_version:
+        description: "NuGet version; blank uses its latest stable GitHub release"
+        type: string
+        required: false
+      npm_version:
+        description: "npm version; blank uses its latest stable GitHub release"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.repository == 'oxface/gloaming' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start NuGet publishing run
+        id: nuget
+        if: ${{ !cancelled() && (inputs.component == 'both' || inputs.component == 'nuget') }}
+        env:
+          VERSION: ${{ inputs.nuget_version }}
+        run: |
+          tag="gloaming-v$VERSION"
+          if [ -z "$VERSION" ]; then
+            tag=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | \
+              jq -r '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | startswith("gloaming-v")))] | max_by(.published_at) | .tag_name // empty')
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::No stable NuGet GitHub release exists; select an explicit version or create a release first."
+            exit 1
+          fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f publish=true
+          printf 'Requested NuGet publication from `%s`. Follow [NuGet publishing runs](https://github.com/%s/actions/workflows/release.yml) for delivery status.\n' "$tag" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+      - name: Start npm publishing run
+        id: npm
+        if: ${{ !cancelled() && (inputs.component == 'both' || inputs.component == 'npm') }}
+        env:
+          VERSION: ${{ inputs.npm_version }}
+        run: |
+          tag="modular-monolith-patterns-v$VERSION"
+          if [ -z "$VERSION" ]; then
+            tag=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | \
+              jq -r '[.[][] | select(.draft == false and .prerelease == false and (.tag_name | startswith("modular-monolith-patterns-v")))] | max_by(.published_at) | .tag_name // empty')
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::No stable npm GitHub release exists; select an explicit version or create a release first."
+            exit 1
+          fi
+          gh workflow run release-skills.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f publish=true
+          printf 'Requested npm publication from `%s`. Follow [npm publishing runs](https://github.com/%s/actions/workflows/release-skills.yml) for delivery status.\n' "$tag" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"

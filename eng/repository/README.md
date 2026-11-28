@@ -11,6 +11,9 @@ npm --prefix eng/repository run check
 `check` verifies TypeScript types, tooling formatting, reference/CI-selection regression cases and
 local references. Repository integrity includes it in repository validation, including for
 documentation-only PRs. The pre-commit hook selects it for documentation, project and tooling inputs.
+Release dispatch regression cases also require Bash and jq, both provided by CI's Ubuntu
+runners. They execute the actual workflow shell and release filters with recorded GitHub
+responses and dispatches; they do not publish packages or execute GitHub's expression engine.
 
 ## Local commit checks
 
