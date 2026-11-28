@@ -1,9 +1,18 @@
-name: Release pull requests
+name: Release and publish
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      nuget_version:
+        description: "Publish existing NuGet version (e.g. 0.1.0); leave blank for normal releases"
+        type: string
+        required: false
+      npm_version:
+        description: "Publish existing npm version (e.g. 0.1.0); leave blank for normal releases"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -14,16 +23,45 @@ concurrency:
 
 jobs:
   propose:
-    if: github.repository == 'oxface/gloaming'
+    if: github.repository == 'oxface/gloaming' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       issues: write
       pull-requests: write
+      actions: write
     steps:
       - name: Create reviewed package releases
+        id: release
+        if: inputs.nuget_version == '' && inputs.npm_version == ''
         uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      - name: Publish NuGet release
+        id: nuget
+        if: ${{ !cancelled() && (steps.release.outputs.release_created == 'true' || inputs.nuget_version != '') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+          VERSION: ${{ inputs.nuget_version }}
+        run: |
+          tag="$RELEASE_TAG"
+          if [ -n "$VERSION" ]; then
+            tag="gloaming-v$VERSION"
+          fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f publish=true
+      - name: Publish npm release
+        id: npm
+        if: ${{ !cancelled() && (steps.release.outputs['modular-monolith-patterns--release_created'] == 'true' || inputs.npm_version != '') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs['modular-monolith-patterns--tag_name'] }}
+          VERSION: ${{ inputs.npm_version }}
+        run: |
+          tag="$RELEASE_TAG"
+          if [ -n "$VERSION" ]; then
+            tag="modular-monolith-patterns-v$VERSION"
+          fi
+          gh workflow run release-skills.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f publish=true
