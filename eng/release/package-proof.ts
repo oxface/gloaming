@@ -4,11 +4,13 @@ import {
   existsSync,
   readFileSync,
   readdirSync,
+  mkdirSync,
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { libraryPackages } from "./packages.ts";
+import { readPackageSet } from "./release-set.ts";
 
 type Run = (
   command: string,
@@ -66,42 +68,69 @@ export function nativePackage(root: string, id: string) {
   return { id, version };
 }
 
+export function isolateConsumerBuild(directory: string): void {
+  // Explicit local files terminate MSBuild's ancestor search, including when
+  // retained evidence is under this repository's .artifacts directory.
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "Directory.Build.props"), "<Project/>\n", {
+    flag: "wx",
+  });
+  writeFileSync(join(directory, "Directory.Build.targets"), "<Project/>\n", {
+    flag: "wx",
+  });
+  writeFileSync(
+    join(directory, "Directory.Packages.props"),
+    "<Project><PropertyGroup><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup></Project>\n",
+    { flag: "wx" },
+  );
+}
+
 // Shared only by the package proofs. Native profile assertions and cleanup stay with callers.
-export function preparePackageProof(root: string, scratch: string, run: Run) {
+export function preparePackageProof(
+  root: string,
+  scratch: string,
+  run: Run,
+  existingManifest?: string,
+) {
   const feed = join(scratch, "feed");
   const cache = join(scratch, "packages");
   assert(!existsSync(feed), "Package proof requires a fresh feed.");
   assert(!existsSync(cache), "Package proof requires a fresh isolated cache.");
   const packages = libraryPackages(root);
-  run(
-    process.execPath,
-    [join(root, "eng", "release", "pack.ts"), "--output", feed],
-    root,
-    process.env,
-  );
+  if (existingManifest) {
+    const selected = readPackageSet(
+      existingManifest,
+      packages.map((item) => item.id),
+    );
+    mkdirSync(feed);
+    for (const entry of [...selected.archives, ...selected.symbols])
+      cpSync(join(selected.feed, entry.file), join(feed, entry.file), {
+        errorOnExist: true,
+        force: false,
+      });
+    writeFileSync(
+      join(feed, `gloaming.${selected.version}.json`),
+      JSON.stringify({ ...selected, feed }, null, 2) + "\n",
+    );
+  } else {
+    run(
+      process.execPath,
+      [join(root, "eng", "release", "pack.ts"), "--output", feed],
+      root,
+      process.env,
+    );
+  }
   const snapshots = readdirSync(feed).filter((file) =>
     /^gloaming\..+\.json$/.test(file),
   );
-  assert.equal(snapshots.length, 1, "Expected one completed local snapshot.");
-  const snapshot = JSON.parse(
-    readFileSync(join(feed, snapshots[0]!), "utf8"),
-  ) as { version: string; feed: string; packages: string[] };
-  const version = snapshot.version;
-  assert.match(version, /^\d+\.\d+\.\d+-local\.\d+\.g[0-9a-f]{8}$/);
-  assert.equal(snapshots[0], `gloaming.${version}.json`);
-  assert.equal(snapshot.feed, feed);
-  assert.deepEqual(
-    snapshot.packages,
+  assert.equal(snapshots.length, 1, "Expected one completed package set.");
+  const snapshot = readPackageSet(
+    join(feed, snapshots[0]!),
     packages.map((item) => item.id),
   );
-  assert.deepEqual(
-    readdirSync(feed)
-      .filter((file) => file.endsWith(".nupkg"))
-      .sort(),
-    packages.map((item) => `${item.id}.${version}.nupkg`).sort(),
-    "Archives must match the completed snapshot.",
-  );
+  const version = snapshot.version;
 
+  isolateConsumerBuild(scratch);
   cpSync(join(root, "global.json"), join(scratch, "global.json"));
   const config = join(scratch, "NuGet.Config");
   writeFileSync(
@@ -115,6 +144,7 @@ export function preparePackageProof(root: string, scratch: string, run: Run) {
     feed,
     cache,
     packages,
+    snapshot,
     env,
     restore(
       directory: string,

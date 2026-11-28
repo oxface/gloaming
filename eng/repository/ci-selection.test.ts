@@ -9,6 +9,79 @@ import picomatch from "picomatch";
 
 const root = resolve(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+
+test("release publication consumes verified artifacts without rebuilding or automatic triggers", () => {
+  const release = load(read(".github/workflows/release.yml")) as {
+    on: Record<string, unknown>;
+    jobs: Record<
+      string,
+      {
+        needs?: string;
+        if?: string;
+        environment?: string;
+        permissions: Record<string, string>;
+        steps: {
+          name?: string;
+          run?: string;
+          uses?: string;
+          with?: Record<string, unknown>;
+        }[];
+      }
+    >;
+  };
+  assert.deepEqual(Object.keys(release.on), ["workflow_dispatch"]);
+  const prepare = release.jobs.prepare!;
+  const publish = release.jobs.publish!;
+  assert.equal(publish.needs, "prepare");
+  assert(prepare.if?.includes("inputs.prepared-run-id == ''"));
+  assert(publish.if?.includes("needs.prepare.result == 'skipped'"));
+  assert.equal(publish.environment, "nuget");
+  assert.equal(publish.permissions["id-token"], "write");
+  assert.equal(prepare.permissions["id-token"], undefined);
+  assert.equal(
+    prepare.steps.filter((step) => step.run?.includes("run pack --")).length,
+    1,
+  );
+  assert(
+    prepare.steps.some((step) =>
+      step.run?.includes("run verify -- --manifest"),
+    ),
+  );
+  assert(
+    publish.steps.some((step) =>
+      step.uses?.startsWith("actions/download-artifact@"),
+    ),
+  );
+  const download = publish.steps.find((step) =>
+    step.uses?.startsWith("actions/download-artifact@"),
+  )!;
+  assert.equal(
+    download.with?.["run-id"],
+    "${{ inputs.prepared-run-id || github.run_id }}",
+  );
+  assert(publish.steps.some((step) => step.run?.includes("--validate")));
+  assert(
+    publish.steps.some((step) =>
+      step.run?.includes(
+        "--verification .artifacts/release/proof/manifest.json",
+      ),
+    ),
+  );
+  assert(publish.steps.some((step) => step.run?.includes("run verify:hosted")));
+  assert(
+    !publish.steps.some((step) =>
+      /(?:dotnet (?:build|pack)|run pack)/.test(step.run ?? ""),
+    ),
+  );
+  for (const job of Object.values(release.jobs))
+    for (const step of job.steps)
+      if (step.uses)
+        assert.match(
+          step.uses,
+          /@[0-9a-f]{40}$/,
+          "Pin release actions to reviewed commits.",
+        );
+});
 const filters = load(read(".github/ci-paths.yml")) as Record<string, string[]>;
 const { jobs } = load(read(".github/workflows/ci.yml")) as {
   jobs: Record<
@@ -61,6 +134,8 @@ test("package artifacts and native Kafka inputs keep their separate proofs", () 
     "src/Gloaming.Messaging/README.md",
     "src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/previous.json",
     "src/Gloaming.Persistence/tests/Fixtures/RelationalOwnership/RelationalOwnershipJourney.cs",
+    "src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/ReviewedAgentJourney.cs",
+    "src/Gloaming.Agents/tests/Fixtures/RetainedHistory/RetainedNativeHistory.json",
     "eng/release/verify.ts",
   ])
     assert(matches("packages", path), path);

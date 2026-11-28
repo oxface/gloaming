@@ -1,6 +1,6 @@
 # Native agent persistence
 
-Optional .NET 10 integrations with Microsoft Agent Framework (MAF) 1.27.0. Existing Gloaming
+Optional .NET 10 integrations with Microsoft Agent Framework (MAF) 1.28.0. Existing Gloaming
 cores gain no AI dependencies. MAF owns agents, graph execution, native messages, sessions,
 checkpoint serialization and external-request correlation. These packages add native EF
 persistence and bounded in-process lifecycle helpers; they select no model vendor.
@@ -27,8 +27,11 @@ definitions/versions, selected heads, model configuration, quotas, schema/migrat
 An AI agent is a native execution component; it is not Gloaming's actor attribution or an
 authorization rule. Private model context is not automatically visible history or business audit.
 
-EF mappings avoid provider-specific SQL. PostgreSQL 18.6 with EF 10.0.13 is the verified provider;
+EF mappings avoid provider-specific SQL. PostgreSQL 18.6 with EF 10.0.15 is the verified provider;
 other providers need their own proofs. Persist native payloads as text without JSON reordering.
 Full snapshots trade storage for exact historical restoration. Retention/pruning, incremental
 history, background scheduling, durable hosting, automatic retries and exactly-once external
 effects are outside this contract. Pre-v1 data conversion/backfills are not supplied.
+
+See the [compatibility contract](../../docs/compatibility.md) for supported dependency pins,
+assembly identities and separate native-checkpoint, payload and mapping obligations.

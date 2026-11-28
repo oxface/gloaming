@@ -1,7 +1,7 @@
 # Native EF checkpoints
 
-`EfCheckpointStore<TContext>` implements MAF 1.27.0 `ICheckpointStore<JsonElement>`. It depends
-on MAF Workflows and EF Relational 10.0.13, with no vendor or Npgsql integration. MAF owns
+`EfCheckpointStore<TContext>` implements MAF 1.28.0 `ICheckpointStore<JsonElement>`. It depends
+on MAF Workflows and EF Relational 10.0.15, with no vendor or Npgsql integration. MAF owns
 checkpoint serialization/restoration; this store retains its opaque JSON without rewriting it.
 
 ## Explicit module composition

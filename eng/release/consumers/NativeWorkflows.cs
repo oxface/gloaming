@@ -1,4 +1,5 @@
 using Gloaming.Agents.Workflows;
+using ReviewedAgentConsumer;
 
 if (
     typeof(NativeWorkflowExecution)
@@ -7,4 +8,8 @@ if (
 )
     throw new InvalidOperationException("Native lifecycle helpers must remain EF-free.");
 
-Console.WriteLine("PASS independently packaged native workflow helpers");
+using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+await ReviewedAgentJourney.ReviewAsync(timeout.Token);
+await ReviewedAgentJourney.FailureAsync(timeout.Token);
+await ReviewedAgentJourney.CancellationAsync(timeout.Token);
+Console.WriteLine("PASS independently packaged native workflow reconstruction and execution");

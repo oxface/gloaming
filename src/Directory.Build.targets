@@ -1,4 +1,20 @@
 <Project>
+  <Target
+    Name="CanonicalGloamingSourceRepository"
+    AfterTargets="InitializeSourceControlInformationFromSourceControlManager"
+    Condition="'$(IsGloamingPackage)' == 'true'"
+  >
+    <PropertyGroup>
+      <ScmRepositoryUrl>$(RepositoryUrl)</ScmRepositoryUrl>
+    </PropertyGroup>
+    <ItemGroup>
+      <SourceRoot
+        Update="@(SourceRoot)"
+        Condition="'%(SourceRoot.SourceControl)' == 'git' and '%(SourceRoot.NestedRoot)' == ''"
+        RepositoryUrl="$(RepositoryUrl)"
+      />
+    </ItemGroup>
+  </Target>
   <!-- Repository-only pack preparation; this task is not included in consumer packages. -->
   <UsingTask
     TaskName="RenderGloamingPackageReadme"
@@ -11,6 +27,7 @@
       <RepositoryRoot ParameterType="System.String" Required="true" />
       <RepositoryUrl ParameterType="System.String" Required="true" />
       <DestinationFile ParameterType="System.String" Required="true" />
+      <RepositoryRef ParameterType="System.String" Required="false" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -53,7 +70,7 @@
 
                     string relative = string.Equals(destination, root, comparison) ? "" : destination.Substring(rootPrefix.Length);
                     string encoded = string.Join("/", relative.Split(Path.DirectorySeparatorChar).Select(segment => Uri.EscapeDataString(segment)));
-                    return "](" + RepositoryUrl.TrimEnd('/') + "/blob/main/" + encoded + fragment + ")";
+                    return "](" + RepositoryUrl.TrimEnd('/') + "/blob/" + (string.IsNullOrWhiteSpace(RepositoryRef) ? "main" : Uri.EscapeDataString(RepositoryRef)) + "/" + encoded + fragment + ")";
                 });
             Directory.CreateDirectory(Path.GetDirectoryName(DestinationFile));
             if (!File.Exists(DestinationFile) || File.ReadAllText(DestinationFile) != rendered)
@@ -81,6 +98,7 @@
       SourceFile="$(PackageReadmeSource)"
       RepositoryRoot="$(MSBuildThisFileDirectory).."
       RepositoryUrl="$(RepositoryUrl)"
+      RepositoryRef="$(GloamingReadmeRef)"
       DestinationFile="$(_GloamingPackageReadme)"
     />
     <ItemGroup>

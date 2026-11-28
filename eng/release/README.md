@@ -1,6 +1,6 @@
-# Local packages and adoption verification
+# Packages and adoption verification
 
-`eng/release/` owns the local NuGet snapshot and package-adoption commands.
+`eng/release/` owns NuGet snapshot/release preparation, package-adoption proofs and hosted verification.
 The retained C# consumers run against the packed libraries. The
 [test map](../../tests/README.md) covers the separate .NET suites.
 
@@ -20,15 +20,15 @@ The default feed is `.artifacts/local-feed` in this checkout. Relative `--output
 paths resolve from the repository root, including when npm runs in `eng/release`.
 `--help` shows usage. `DOTNET_HOST_PATH` can select the `dotnet` executable.
 
-Each invocation packs all Gloaming library projects in Release at one new version
+By default each invocation packs all Gloaming library projects and matching portable symbol archives in Release at one new version
 such as `1.0.0-local.1792700000000.g0123abcd`. Both the package version and internal
-Gloaming dependency versions use that snapshot. No sample/template projects are
+Gloaming dependency minima use that snapshot; exact consumer pins and locks select one reviewed train. No sample/template projects are
 packed. All packages build in temporary output before being copied to the feed;
 a build failure leaves existing feed snapshots unchanged. Existing archives are
 never overwritten. Ordinary copy failures remove files copied by that attempt;
 an interrupted copy can leave an incomplete version, so consume only a snapshot
 whose completion was reported. Successful output includes the feed, version and
-`gloaming.<version>.json` listing the packages.
+`gloaming.<version>.json` listing the packages, symbol archives, hashes, full source revision, source-input hash and clean/dirty status.
 
 The command does not run tests, start services, publish remotely, modify NuGet
 configuration or change the Git index. It uses normal SDK restore/build output
@@ -38,8 +38,8 @@ not make a clean restore fully offline.
 
 ### Distribution boundary
 
-This command supplies local development snapshots. Hosted publication is a separate release operation. Preserve the exact
-archives and reported snapshot for a consumer's pinned version; rerunning the command creates
+Default packing supplies local development snapshots. The explicit release path below requires clean committed inputs. Preserve the exact
+archives and reported snapshot for a consumer's pinned version; rerunning default packing creates
 a different version. Repacking a fixed source/version is not a supported byte-reproducibility
 guarantee: archive metadata can change locked-restore hashes despite equal entry contents.
 
@@ -144,6 +144,12 @@ It reconstructs native graph/agent/context/store across start, refine and accept
 PostgreSQL; acceptance makes no model call. Additional profiles restore/compile each package
 independently, checking that transcript storage remains MAF-free, history remains workflow-free,
 and native lifecycle helpers remain EF-free. The package cache starts empty.
+The native workflow profile also reconstructs a consumer-owned review graph directly with MAF,
+including branch selection, accept/discard without provider calls, failure and cancellation.
+It adds no public graph builder or decision abstraction. The agent profile also reads a
+[retained MAF 1.26 history fixture](../../src/Gloaming.Agents/tests/Fixtures/RetainedHistory/README.md)
+written with the consumed old archives, selecting its original head rather than an abandoned
+later row and rejecting a foreign-partition reference before inference.
 
 Run the full command below with `GLOAMING_PACKAGE_TEST_CONNECTION_STRING` pointing at a
 disposable provisioning server. The native consumer creates/drops its own random database.
@@ -167,7 +173,7 @@ npm run verify:packages
 ```
 
 `check` runs TypeScript, Prettier, CSharpier and the tooling tests. Repository
-integrity runs it when either package proof is selected. `verify` packs a new
+integrity runs it when either package proof is selected. `verify` defaults to packing a new
 snapshot and validates package metadata, assemblies, XML documentation, README
 bytes and internal dependencies. The native
 [MSBuild targets](../../src/Directory.Build.targets) render README links during
@@ -241,3 +247,97 @@ Source hashes describe the copied inputs used for compilation; a successful mani
 only after native outcomes, cleanup and index preservation pass.
 The command does not publish remotely, stage files or modify a consuming application.
 PostgreSQL is the external service required by the ordinary `verify` command.
+
+## Explicit immutable releases
+
+The [compatibility contract](../../docs/compatibility.md) and [change notes](changes.md)
+state supported dependencies and consumer migration obligations. Confirm NuGet ownership and
+version availability before selecting a release version. Set `GLOAMING_RELEASE_VERSION` to
+that approved SemVer, without build metadata; no particular rc/stable number is reserved by
+this guide. The repository release inventory is all 29 libraries; Umbrine's selected 13 roots
+resolve to only 16 of them and do not select the other optional families.
+
+```sh
+npm --prefix eng/release run publish:check -- --version "$GLOAMING_RELEASE_VERSION"
+npm --prefix eng/release run pack -- --version "$GLOAMING_RELEASE_VERSION" --output .artifacts/release/feed
+npm --prefix eng/release run verify -- --manifest ".artifacts/release/feed/gloaming.$GLOAMING_RELEASE_VERSION.json" --output .artifacts/release/proof
+```
+
+Explicit packing rejects staged, unstaged and untracked source changes. Source revision and
+input bytes must remain unchanged throughout packing. The version's archives and manifest
+are never overwritten. Both `.nupkg` and `.snupkg` archives are hashed. Package metadata and
+README links use the canonical repository and exact revision; the verifier reads actual CLR
+binding/informational identities, canonical Source Link and matching portable PDBs. Local
+snapshots may include dirty inputs and remain development evidence.
+
+`verify --manifest` copies and verifies the exact selected archives; it never calls pack.
+Use the source checkout recorded by the manifest, with identical source inputs. Verification
+requires the PostgreSQL connection described above and runs the full consumer profiles.
+Use a new `--output` directory for each proof; repeated proofs do not replace earlier receipts.
+The receipt binds the exact input manifest hash, package hashes, source identity and executed
+profiles. Archive paths resolve relative to the manifest, so a retained set can move between
+jobs or hosts. Persistent feeds may also contain other versions.
+
+This versioned manifest includes symbols. Older development feeds remain ordinary NuGet
+feeds, but cannot be certified by fabricating a new manifest or repacking an old version.
+Keep their original evidence and use the recorded source/tooling when examining them.
+
+### Hosted release workflow
+
+Run [Release packages](../../.github/workflows/release.yml) manually from the owner-approved
+`gloaming-vVERSION` source tag, selecting that exact version. Committing, tagging and pushing
+still require the repository owner's normal review. Preparation checks public version
+availability and prior retained artifacts, packs once, verifies those archives, and attaches
+an immutable package set and proof receipt to a draft GitHub release. A later preparation run
+or retry cannot silently repack that version. Build failures require inspection; keep any
+already produced archives and choose a fresh version when source changes are necessary.
+
+To publish a successful preparation later, dispatch the same source tag/version with
+`prepared-run-id` set to that successful workflow run ID and `publish` enabled. Preparation
+is skipped: the job downloads that run's exact artifact and validates the manifest/proof
+and source identity before requesting credentials. Leaving the run ID empty can prepare
+and publish in one dispatch. A preparation retry never silently creates replacement bytes.
+
+With `publish` enabled, the `nuget` environment job downloads the prepared artifact, obtains
+a short-lived publishing key, validates the manifest/proof binding and uploads those archives
+without a build. Configure repository/environment variable `NUGET_USER`, the package-owning
+account or organization, and its NuGet Trusted Publishing policy for `oxface/gloaming`,
+workflow `release.yml`, environment `nuget`. Ownership and policy setup are account operations;
+a public version-availability check cannot establish them. See
+[NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing).
+
+The publishing command refuses hosted version collisions and does not use `--skip-duplicate`.
+NuGet publication is not an atomic multi-package transaction. On failure, a partial-upload
+receipt identifies completed pushes; preserve the archives and inspect actual hosted state.
+Do not repack or overwrite completed versions, and do not interpret a partial train as a
+successful delivery. Repair infrastructure and verify existing hosted content before an
+explicit recovery decision. The workflow does not automatically recover partial publication.
+
+### Hosted acceptance and retained evidence
+
+```sh
+npm --prefix eng/release run verify:hosted -- --manifest ".artifacts/release/feed/gloaming.$GLOAMING_RELEASE_VERSION.json" --output .artifacts/release/hosted
+```
+
+Hosted verification waits up to ten minutes for indexing (`--wait-seconds` accepts 0..1800).
+It creates an external consumer selecting the reviewed Umbrine roots, restores the exact
+16-package closure from nuget.org into an empty package cache, generates its locks, repeats
+locked restore into another empty cache, and executes its native workflow fixture. It
+requires no database, model account, source ProjectReferences, sibling checkout, local feed
+fallback or Gloaming repository credentials. Generated and retained consumers include local MSBuild import guards so repository central
+packages/build settings cannot leak into their compilation. Retained sources/configuration/locks
+can be run independently; the application still owns its separate acceptance suites.
+
+For each selected Gloaming package, native `dotnet nuget verify --all` verifies signatures.
+Extracted package contents must match the retained upload archive, excluding only
+`.signature.p7s`; hosted and upload ZIP hashes are recorded separately because repository
+signing can change bytes. The hosted receipt records source revision, both restores, archive
+hashes and signature/content results. See
+[NuGet signature verification](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-verify).
+
+Only after hosted acceptance does the workflow publish the draft GitHub release, retaining
+upload archives, symbols, manifests, change notes, hosted receipt and runnable consumer files
+as immutable release assets. Short-lived Actions artifacts additionally retain diagnostic
+logs for 90 days. Preserve the release assets for consumer lifetime; the tooling refuses
+replacement assets with different hashes. Local snapshot or package-proof success alone
+never certifies a hosted release or application adoption.

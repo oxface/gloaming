@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { parseArgs } from "node:util";
 import {
   basename,
   dirname,
@@ -22,7 +23,12 @@ import {
 } from "node:path";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { libraryPackages } from "./packages.ts";
-import { nativePackage, preparePackageProof } from "./package-proof.ts";
+import {
+  isolateConsumerBuild,
+  nativePackage,
+  preparePackageProof,
+} from "./package-proof.ts";
+import { archiveHash, repositoryUrl, sourceIdentity } from "./release-set.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const dotnet = process.env.DOTNET_HOST_PATH ?? "dotnet";
@@ -31,12 +37,20 @@ assert(
   connection,
   "Set GLOAMING_PACKAGE_TEST_CONNECTION_STRING to a PostgreSQL connection with CREATEDB and CREATEROLE permissions; full verification never skips PostgreSQL.",
 );
-assert.equal(
-  process.argv.length,
-  2,
-  "Usage: node eng/release/verify.ts (no arguments)",
-);
-const scratch = mkdtempSync(join(tmpdir(), "gloaming-package-proof-"));
+const { values } = parseArgs({
+  options: { manifest: { type: "string" }, output: { type: "string" } },
+  allowPositionals: false,
+});
+const existingManifest = values.manifest
+  ? resolve(root, values.manifest)
+  : undefined;
+const scratch = values.output
+  ? resolve(root, values.output)
+  : mkdtempSync(join(tmpdir(), "gloaming-package-proof-"));
+if (values.output) {
+  assert(!existsSync(scratch), "Verification output must be a new directory.");
+  mkdirSync(scratch, { recursive: true });
+}
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: "",
@@ -139,6 +153,8 @@ function readmeFor(project: string): string {
   return existsSync(local) ? local : join(dirname(project), "../README.md");
 }
 
+const readmeRef = run("git", ["rev-parse", "HEAD"]).trim();
+
 function renderReadme(file: string): string {
   return readFileSync(file, "utf8").replace(
     /\]\(([^\s)]+)\)/g,
@@ -171,7 +187,7 @@ function renderReadme(file: string): string {
         !repoPath.startsWith("../"),
         `README link escapes repository: ${target}`,
       );
-      return `](https://github.com/oxface/gloaming/blob/main/${repoPath}${fragment ? `#${fragment}` : ""})`;
+      return `](${repositoryUrl}/blob/${readmeRef}/${repoPath}${fragment ? `#${fragment}` : ""})`;
     },
   );
 }
@@ -227,12 +243,53 @@ try {
     const rendered = join(scratch, `${item.id}.README.md`);
     writeFileSync(rendered, renderReadme(readmeFor(item.project)));
   }
-  const proof = preparePackageProof(root, scratch, run);
+  const proof = preparePackageProof(root, scratch, run, existingManifest);
+  const revision = run("git", ["rev-parse", "HEAD"]).trim();
+  const inputs = run("git", [
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ])
+    .split("\0")
+    .filter(Boolean);
+  assert.equal(
+    proof.snapshot.source.revision,
+    revision,
+    "Verify using the package set's source revision.",
+  );
+  assert.equal(
+    proof.snapshot.source.sha256,
+    sourceIdentity(root, inputs).sha256,
+    "Source inputs changed since packing; do not certify different sources.",
+  );
+  if (proof.snapshot.kind === "release")
+    assert.equal(
+      run("git", ["status", "--porcelain=v1", "--untracked-files=normal"]),
+      "",
+      "Release verification needs clean committed inputs.",
+    );
   const { version, feed, env: consumerEnv } = proof;
   const unzip = join(scratch, "unzip.proj");
   writeFileSync(
     unzip,
     `<Project><Target Name="Extract"><Unzip SourceFiles="$(Archive)" DestinationFolder="$(Destination)" /></Target></Project>`,
+  );
+  const metadataConsumer = join(scratch, "package-metadata");
+  mkdirSync(metadataConsumer);
+  writeFileSync(
+    join(metadataConsumer, "Program.cs"),
+    readFileSync(join(import.meta.dirname, "consumers/PackageMetadata.cs")),
+  );
+  writeFileSync(
+    join(metadataConsumer, "Metadata.csproj"),
+    '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup></Project>',
+  );
+  run(
+    dotnet,
+    ["build", "--configuration", "Release", "--nologo"],
+    metadataConsumer,
   );
   const manifest: object[] = [];
   for (const item of packages) {
@@ -252,6 +309,23 @@ try {
         !existsSync(join(extracted, directory)),
         `Repository pack preparation leaked into ${item.id}: ${directory}`,
       );
+    const symbols = join(feed, `${item.id}.${version}.snupkg`);
+    const symbolDirectory = join(scratch, "symbols", item.id);
+    run(dotnet, [
+      "msbuild",
+      unzip,
+      "-t:Extract",
+      `-p:Archive=${symbols}`,
+      `-p:Destination=${symbolDirectory}`,
+      "-nologo",
+    ]);
+    run(dotnet, [
+      join(metadataConsumer, "bin/Release/net10.0/Metadata.dll"),
+      join(extracted, "lib/net10.0", `${item.id}.dll`),
+      join(symbolDirectory, "lib/net10.0", `${item.id}.pdb`),
+      proof.snapshot.source.revision,
+      version,
+    ]);
     const metadata = (readXml(join(extracted, `${item.id}.nuspec`)) as Nuspec)
       .package.metadata;
     assert.equal(metadata.id, item.id);
@@ -260,7 +334,11 @@ try {
     assert.equal(metadata.license.type, "expression");
     assert.equal(metadata.license["#text"], "Apache-2.0");
     assert.equal(metadata.repository.type, "git");
-    assert.equal(metadata.repository.url, "https://github.com/oxface/gloaming");
+    assert.equal(metadata.repository.url, repositoryUrl);
+    assert.equal(
+      (metadata.repository as { commit?: string }).commit,
+      proof.snapshot.source.revision,
+    );
     assert.equal(metadata.readme, "README.md");
     assert.equal(
       readFileSync(join(extracted, "README.md"), "utf8"),
@@ -380,12 +458,12 @@ try {
       ],
       external: [postgresProvider, nativePackage(root, "Microsoft.Agents.AI")],
       additionalSources: [
-        "DemoContext.cs",
-        "DemoWorkflow.cs",
-        "AdoptionJourney.cs",
-      ].map(
-        (name) => `src/Gloaming.Agents/samples/AgentPersistenceDemo/${name}`,
-      ),
+        ...["DemoContext.cs", "DemoWorkflow.cs", "AdoptionJourney.cs"].map(
+          (name) => `src/Gloaming.Agents/samples/AgentPersistenceDemo/${name}`,
+        ),
+        "src/Gloaming.Agents/tests/Fixtures/RetainedHistory/RetainedHistoryJourney.cs",
+        "src/Gloaming.Agents/tests/Fixtures/RetainedHistory/RetainedNativeHistory.json",
+      ],
     },
     {
       name: "agent-history",
@@ -398,6 +476,10 @@ try {
       source: "NativeWorkflows.cs",
       ids: ["Gloaming.Agents.Workflows"],
       external: [],
+      additionalSources: [
+        "src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/ReviewedAgentJourney.cs",
+      ],
+      gloamingClosure: ["Gloaming.Agents.Workflows"],
     },
     {
       name: "agent-checkpoints",
@@ -601,7 +683,7 @@ try {
     );
     writeFileSync(
       join(directory, "Consumer.csproj"),
-      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile></PropertyGroup><ItemGroup>${profile.ids.map((id) => `<PackageReference Include="${id}" Version="[${version}]"/>`).join("")}${profile.external.map(({ id, version }) => `<PackageReference Include="${id}" Version="${version}"/>`).join("")}</ItemGroup></Project>`,
+      `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile></PropertyGroup><ItemGroup><None Update="RetainedNativeHistory.json" CopyToOutputDirectory="PreserveNewest"/>${profile.ids.map((id) => `<PackageReference Include="${id}" Version="[${version}]"/>`).join("")}${profile.external.map(({ id, version }) => `<PackageReference Include="${id}" Version="${version}"/>`).join("")}</ItemGroup></Project>`,
     );
     const expected = new Set(profile.ids);
     // Expand the reviewed project graph only for the selected roots.
@@ -677,7 +759,15 @@ try {
     join(scratch, "manifest.json"),
     JSON.stringify(
       {
+        status: "passed",
         version,
+        packageSetSha256: archiveHash(
+          existingManifest ?? join(feed, `gloaming.${version}.json`),
+        ),
+        source: proof.snapshot.source,
+        kind: proof.snapshot.kind,
+        inputManifest:
+          existingManifest ?? join(feed, `gloaming.${version}.json`),
         packages: manifest,
         profiles: profiles.map((profile) => profile.name),
         verifiedAt: new Date().toISOString(),
@@ -689,7 +779,13 @@ try {
   console.log(
     `PASS release package/adoption proof. Evidence: ${join(scratch, "manifest.json")}`,
   );
-  const retained = join(root, ".artifacts", "package-adoption", version);
+  const retained = join(
+    root,
+    ".artifacts",
+    "package-adoption",
+    version,
+    ...(existingManifest ? [basename(scratch)] : []),
+  );
   assert(
     !existsSync(retained),
     "Do not overwrite an existing retained package snapshot.",
@@ -700,6 +796,8 @@ try {
     errorOnExist: true,
     force: false,
   });
+  isolateConsumerBuild(retained);
+  cpSync(join(root, "global.json"), join(retained, "global.json"));
   const retainedConsumer = join(retained, "agent-consumer");
   mkdirSync(retainedConsumer, { recursive: true });
   for (const file of [
@@ -707,6 +805,8 @@ try {
     "DemoContext.cs",
     "DemoWorkflow.cs",
     "AdoptionJourney.cs",
+    "RetainedHistoryJourney.cs",
+    "RetainedNativeHistory.json",
     "Consumer.csproj",
     "packages.lock.json",
   ]) {

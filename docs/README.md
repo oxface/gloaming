@@ -7,6 +7,7 @@ composition and infrastructure configuration.
 | --- | --- |
 | [Design](design.md) | Library boundaries, native infrastructure ownership and supported composition. |
 | [Development](development.md) | Build, local packages, provider tests and repository checks. |
+| [Package compatibility](compatibility.md) | Dependency baseline, CLR identities, native checkpoints, payloads and EF mapping obligations. |
 | [Architecture decisions](adr/README.md) | Accepted choices and their consequences. |
 | [Repository conventions](conventions/repository.md) | Review, validation and documentation expectations. |
 | [.NET conventions](conventions/dotnet.md) | Source conventions used in this repository. |
