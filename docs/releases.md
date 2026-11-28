@@ -16,6 +16,10 @@ Owner review and merge of a release PR authorizes its tagged source releases and
 publication. **Release and publish** creates the tags/releases, then automatically starts
 the relevant publishing workflows at those exact tags. Only newly released components are
 published; ordinary pushes do not publish packages. Existing environment rules still apply.
+Opening or updating a release PR runs CI; publication follows its merge into `main`.
+Release Please owns version updates and tags. Use its native `Release-As` override when
+choosing a specific next version. Release branches are reserved for maintaining an older
+supported version line alongside development on `main`.
 
 The NuGet version lives in `VersionPrefix` in
 [src/Directory.Build.props](../src/Directory.Build.props). Release Please's changelog-only
@@ -30,14 +34,27 @@ Configure `RELEASE_PLEASE_TOKEN` with a suitable repository token or GitHub App 
 should start without manual approval. See [GitHub's token event rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs).
 This optional token is separate from registry identity.
 
-## Publish an existing version
+## Publish packages manually
 
 For initial delivery of an already tagged version or to retry a dispatch, open
-**Actions → Release and publish → Run workflow**, keep the branch at **main**, and enter
-the version in `nuget_version`, `npm_version`, or both. For the first delivery, enter `0.1.0`
-in both fields. This starts publication from `gloaming-v0.1.0` and
-`modular-monolith-patterns-v0.1.0`; it does not recreate tags or change versions.
-Leave both fields blank to run normal Release Please processing instead.
+**Actions → Publish packages → Run workflow**, keep the branch at **main**, and select
+`both`, `nuget`, or `npm`. Leave version fields blank to publish the latest stable GitHub
+release for each selected component. With the existing first releases, **both → Run**
+starts publication from `gloaming-v0.1.0` and `modular-monolith-patterns-v0.1.0`.
+No version entry is required. This workflow does not create tags or change versions.
+
+Latest means the most recently published non-draft, non-prerelease GitHub release matching
+that component's tag prefix. It is resolved independently for NuGet and npm across all
+release pages, rather than using the repository-wide latest release or version files on
+`main`. The selected tag supplies the source used to prepare packages. A missing matching
+release or failed lookup fails that component's dispatch instead of falling back to `main`.
+The dispatcher summary reports selected tags and links to the publishing workflows.
+
+An explicit `nuget_version` or `npm_version` selects that component's exact version tag,
+including an older or prerelease version. Fields for unselected components are ignored.
+For example, select `nuget` and enter `0.1.0` to request only `gloaming-v0.1.0`.
+The automatic **Release and publish** workflow runs on pushes to `main` and only dispatches
+newly created component releases; the manual workflow never runs Release Please.
 
 The dispatcher uses native `gh workflow run --ref TAG` with the built-in GitHub token.
 Explicit workflow dispatches start runs even when the tag was created with that token;
@@ -53,7 +70,7 @@ gh workflow run release-skills.yml --repo oxface/gloaming --ref modular-monolith
 ```
 
 Use `publish=true` in those commands for direct publication. Starting either receiver at
-`main` fails its tag/version check; use the version fields above for browser-based publication.
+`main` fails its tag/version check; use **Publish packages** for browser-based publication.
 
 ## NuGet
 
@@ -101,7 +118,7 @@ or symlinked content causes refusal. Review the dry run. See [the guidance packa
 
 ## Failures and retries
 
-If a tag/release exists but dispatch failed, use **Publish an existing version** above.
+If a tag/release exists but dispatch failed, use **Publish packages** above.
 Rerunning Release Please alone does not redispatch a release it already created.
 
 Use GitHub's **rerun failed jobs** to reuse a successful preparation's artifact. Native artifact
@@ -122,6 +139,8 @@ atomic delivery or custom hosted-content reconciliation.
 References: [Release Please](https://github.com/googleapis/release-please-action),
 [GitHub token event rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs),
 [native workflow dispatch](https://cli.github.com/manual/gh_workflow_run),
+[native release lookup](https://cli.github.com/manual/gh_api),
+[Release Please version overrides](https://github.com/googleapis/release-please#how-do-i-change-the-version-number),
 [NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing),
 [NuGet push](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-push),
 [npm trusted publishers](https://docs.npmjs.com/trusted-publishers/).
