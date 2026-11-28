@@ -24,7 +24,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.version.outputs.version }}
       artifact-id: ${{ steps.packages.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,25 +78,3 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
         run: npm publish "$RUNNER_TEMP"/packages/*.tgz --access public --provenance --ignore-scripts --registry https://registry.npmjs.org
-
-  hosted:
-    name: Smoke-test public npm delivery
-    needs: [prepare, publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-    steps:
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-      - name: Install and exercise the published skill
-        run: |
-          npm install --prefix "$RUNNER_TEMP/consumer" "@oxface/modular-monolith-patterns@$VERSION" --save-exact --ignore-scripts --registry https://registry.npmjs.org --cache "$RUNNER_TEMP/npm-cache" --no-audit --no-fund
-          npm audit signatures --prefix "$RUNNER_TEMP/consumer" --registry https://registry.npmjs.org
-          cli="$RUNNER_TEMP/consumer/node_modules/@oxface/modular-monolith-patterns/dist/cli.js"
-          test "$(node "$cli" --version)" = "@oxface/modular-monolith-patterns@$VERSION"
-          node "$cli" install --dry-run --target "$RUNNER_TEMP/skill"

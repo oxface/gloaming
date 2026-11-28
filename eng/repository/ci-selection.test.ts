@@ -30,8 +30,9 @@ test("release consumers and native publishers use separate jobs and the same-run
     assert.deepEqual(Object.keys(workflow.on.workflow_dispatch!.inputs), [
       "publish",
     ]);
-    const { prepare, publish, hosted } = workflow.jobs;
-    assert(prepare && publish && hosted);
+    assert.deepEqual(Object.keys(workflow.jobs), ["prepare", "publish"]);
+    const { prepare, publish } = workflow.jobs;
+    assert(prepare && publish);
     assert.equal(prepare.permissions.contents, "read");
     assert.equal(prepare.permissions["id-token"], undefined);
     assert.equal(prepare.environment, undefined);
@@ -54,9 +55,6 @@ test("release consumers and native publishers use separate jobs and the same-run
       "${{ needs.prepare.outputs.artifact-id }}",
     );
     assert.equal(download?.with?.["run-id"], undefined);
-    assert.deepEqual(hosted.needs, ["prepare", "publish"]);
-    assert.equal(hosted.permissions["id-token"], undefined);
-    assert.equal(hosted.environment, undefined);
     for (const job of Object.values(workflow.jobs))
       for (const step of job.steps)
         if (step.uses) assert.match(step.uses, /@[0-9a-f]{40}$/);

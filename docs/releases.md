@@ -83,7 +83,6 @@ against the same archives. It uploads an ordinary Actions artifact. A fresh `nug
 job downloads that artifact by ID, exchanges its publishing identity through `NuGet/login`,
 and runs `dotnet nuget push --skip-duplicate`. Matching symbol archives are adjacent to their
 packages for native symbol publication. The publisher does not run product consumers or builds.
-A separate read-only job restores and runs a basic public core consumer after publication.
 
 Configure the `nuget` environment with the intended reviewers/tag rules, variable `NUGET_USER`,
 and a NuGet Trusted Publishing policy for `oxface/gloaming`, workflow `release.yml`, environment
@@ -96,8 +95,6 @@ configure approval rules. The [package guide](../eng/release/README.md) covers l
 `modular-monolith-patterns-vVERSION`. A read-only job builds and tests the actual packed
 installation, then creates the distribution through native `npm pack`. A fresh protected
 `npm` environment job publishes that tarball with provenance and lifecycle scripts disabled.
-Another read-only job installs the public package, runs `npm audit signatures`, checks the
-CLI version and exercises installation dry run.
 
 Configure the npm trusted publisher for repository `oxface/gloaming`, workflow
 `release-skills.yml`, environment `npm`. For initial package creation, use an environment
@@ -118,6 +115,15 @@ or symlinked content causes refusal. Review the dry run. See [the guidance packa
 
 ## Failures and retries
 
+Publishing workflows finish after the native registry upload commands. Package tests run
+against the candidates before publication. Registry validation and propagation continue
+asynchronously, so an immediate public restore/install can return not found after a successful
+upload. Public smoke checks are not part of the release gate. A successful publish job records
+registry acceptance, not immediate public availability.
+
+GitHub loads each publishing workflow from its selected tag. Workflow changes therefore apply
+to new tags; rerunning an older release uses the workflow recorded at that tag.
+
 If a tag/release exists but dispatch failed, use **Publish packages** above.
 Rerunning Release Please alone does not redispatch a release it already created.
 
@@ -127,13 +133,13 @@ resume protocol. Artifacts expire after 30 days in release workflows; diagnostic
 
 NuGet publication is not an atomic multi-package transaction. `--skip-duplicate` permits normal
 retry after partial publication; it does not prove identical hosted content. If symbol upload
-failed, use native explicit `.snupkg` push with the retained archives. Indexing is asynchronous;
-a hosted smoke failure can be retried after indexing. Changed source requires a new version.
+failed, use native explicit `.snupkg` push with the retained archives. Allow registry validation
+and indexing to complete before checking public consumption. Changed source requires a new version.
 
 npm versions cannot be published twice. After an uncertain upload, inspect the exact version
-with `npm view`, then rerun the hosted smoke if it already exists. Inspect unexpected registry
-state rather than suppress errors. GitHub releases identify tagged source versions; publishing
-jobs establish registry delivery. This workflow does not promise indefinite artifact retention,
+with `npm view`; do not publish again if that version already exists. GitHub releases identify
+tagged source versions; publishing jobs record registry upload results. These workflows do not
+promise immediate public availability, indefinite artifact retention,
 atomic delivery or custom hosted-content reconciliation.
 
 References: [Release Please](https://github.com/googleapis/release-please-action),

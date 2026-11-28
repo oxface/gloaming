@@ -24,7 +24,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.version.outputs.version }}
       artifact-id: ${{ steps.packages.outputs.artifact-id }}
     env:
       GLOAMING_PACKAGE_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres;Pooling=false
@@ -116,29 +115,3 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
-
-  hosted:
-    name: Smoke-test public NuGet delivery
-    needs: [prepare, publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          global-json-file: global.json
-      - name: Restore and execute a public consumer
-        run: |
-          dotnet new console --framework net10.0 --output "$RUNNER_TEMP/consumer" --no-restore
-          cp global.json "$RUNNER_TEMP/consumer/global.json"
-          cp eng/release/consumers/Core.cs "$RUNNER_TEMP/consumer/Program.cs"
-          dotnet add "$RUNNER_TEMP/consumer" package Gloaming.ActorIdentity --version "[$VERSION]" --no-restore
-          dotnet add "$RUNNER_TEMP/consumer" package Gloaming.Tenancy --version "[$VERSION]" --no-restore
-          dotnet restore "$RUNNER_TEMP/consumer" --source https://api.nuget.org/v3/index.json --packages "$RUNNER_TEMP/hosted-cache"
-          dotnet run --project "$RUNNER_TEMP/consumer" --configuration Release --no-restore
