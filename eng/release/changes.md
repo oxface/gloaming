@@ -1,9 +1,10 @@
 # Package delivery changes
 
-The selected package-set manifest supplies the release version, full source revision and
-archive inventory; the corresponding verification receipt records executed proofs. Together
-with these change notes and the [compatibility contract](../../docs/compatibility.md), they
-form the release handoff. Publication and hosted verification have their own receipts.
+Reviewed versions, changelogs and tagged source identify each release. Package-adoption logs
+record executed proofs; Actions passes tested artifacts to isolated native publishers.
+These change notes and the [compatibility contract](../../docs/compatibility.md) describe
+upgrade obligations. Release workflows finish after registry upload; public availability
+follows registry validation and propagation.
 
 Release Please owns reviewed versions, changelogs and GitHub tags/releases. Native dotnet/npm
 commands create and publish archives; Actions passes tested candidates to isolated publishers.
@@ -47,4 +48,4 @@ Consumers must update exact package versions, feed configuration, locks, adoptio
 and documentation together. Retain migrations and original payload/checkpoint fixtures;
 compare native models and execute application acceptance against the final hosted version.
 The [test map](../../tests/README.md) identifies provider and process proof owners. A passing
-package receipt records its actual scope; it does not replace application acceptance.
+package adoption proof establishes its tested scope; it does not replace application acceptance.
