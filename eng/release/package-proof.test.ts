@@ -11,6 +11,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { XMLParser } from "fast-xml-parser";
 import { nativePackage, preparePackageProof } from "./package-proof.ts";
+import { repositoryUrl } from "./release-set.ts";
+import { createHash } from "node:crypto";
 
 const version = "1.0.0-local.1793000000000.g0123abcd";
 const id = "Gloaming.Example";
@@ -37,7 +39,23 @@ function fixture() {
     join(root, "Directory.Packages.props"),
     '<Project><ItemGroup><PackageVersion Include="Native.Dependency" Version="10.0.13"/></ItemGroup></Project>',
   );
-  const snapshot = { version, feed, packages: [id] };
+  const hash = createHash("sha256").update("fixture archive").digest("hex");
+  const snapshot = {
+    schemaVersion: 1,
+    kind: "local",
+    version,
+    feed,
+    repository: repositoryUrl,
+    source: {
+      revision: "a".repeat(40),
+      sha256: "b".repeat(64),
+      files: 1,
+      clean: false,
+    },
+    packages: [id],
+    archives: [{ file: `${id}.${version}.nupkg`, sha256: hash }],
+    symbols: [{ file: `${id}.${version}.snupkg`, sha256: hash }],
+  };
   const assets = {
     libraries: {
       [`${id}/${version}`]: {
@@ -72,7 +90,7 @@ function fixture() {
           join(feed, `gloaming.${version}.json`),
           JSON.stringify(snapshot),
         );
-        for (const archive of archives)
+        for (const archive of [...archives, `${id}.${version}.snupkg`])
           writeFileSync(join(feed, archive), "fixture archive");
       } else {
         restores.push({ args, cwd, env });
@@ -245,11 +263,17 @@ test("package provenance requires retained cache metadata", () => {
   }
 });
 
-for (const mismatch of ["feed", "inventory", "version", "archives"] as const) {
+for (const mismatch of [
+  "repository",
+  "inventory",
+  "version",
+  "archives",
+] as const) {
   test(`package proof rejects a mismatched snapshot ${mismatch}`, () => {
     const f = fixture();
     try {
-      if (mismatch === "feed") f.snapshot.feed = join(f.directory, "old-feed");
+      if (mismatch === "repository")
+        f.snapshot.repository = "https://example.test/wrong";
       if (mismatch === "inventory")
         f.snapshot.packages = ["Gloaming.Unrelated"];
       if (mismatch === "version") f.snapshot.version = "1.0.0-preview.1";

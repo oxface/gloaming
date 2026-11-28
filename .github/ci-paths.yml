@@ -35,6 +35,8 @@ repository_dotnet:
 packages:
   - 'src/Gloaming.Persistence/tests/Fixtures/{JsonOwnership,RelationalOwnership}/**'
   - 'src/Gloaming.Agents/samples/AgentPersistenceDemo/**'
+  - 'src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/**'
+  - 'src/Gloaming.Agents/tests/Fixtures/RetainedHistory/**'
   - 'src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/**'
   - 'src/Gloaming.*/Gloaming.*/**'
   - 'src/Gloaming.*/README.md'

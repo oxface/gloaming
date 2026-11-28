@@ -1,5 +1,6 @@
 using AgentPersistenceDemo;
 using Npgsql;
+using RetainedHistoryConsumer;
 
 var connection =
     Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
@@ -18,6 +19,7 @@ try
         Pooling = false,
     };
     await AdoptionJourney.RunJourneyAsync(isolated.ConnectionString);
+    await RetainedHistoryJourney.RunAsync(isolated.ConnectionString);
     Console.WriteLine(
         "PASS native MAF package-only reconstruction/refine/accept; zero calls on acceptance"
     );

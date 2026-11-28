@@ -34,5 +34,6 @@ interfaces, setup and supported limits.
 | [0030 Native Kafka recipe](0030-native-kafka-delivery-recipe.md) | Existing inbox/outbox interfaces, native clients and sequential commit-before-offset intake; consumer policy and no new library mechanism. |
 | [0031 Native agent persistence](0031-native-agent-persistence.md) | Native MAF checkpoints and history, optional visible transcripts and caller-owned transactions. |
 | [0032 Typed evaluations](0032-typed-evaluation-execution.md) | Independent execution targets, native metrics and bounded attempt execution. |
+| [0033 Compatible library assembly identities](0033-compatible-library-assembly-identities.md) | Stable CLR binding identity, independent package versions and retained-reader obligations. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.

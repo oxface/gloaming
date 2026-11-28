@@ -161,6 +161,11 @@ test("a leaf implementation selects its consumer without unrelated tests", () =>
 });
 
 test("linked C# inputs reach their native test consumers", () => {
+  assert(
+    affected(
+      "src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/ReviewedAgentJourney.cs",
+    ).includes("AgentPersistenceTests"),
+  );
   const selected = affected("tests/Support/PostgreSqlFixture.cs");
   for (const name of [
     "AuditPostgresTests",
