@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   appendFileSync,
   cpSync,
@@ -8,19 +8,26 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   writeFileSync,
 } from "node:fs";
+import { parseArgs } from "node:util";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { nativePackage, preparePackageProof } from "./package-proof.ts";
 
 // A separate native transport profile: ordinary verify remains PostgreSQL-only.
 const root = resolve(import.meta.dirname, "../..");
-assert.equal(
-  process.argv.length,
-  2,
-  "Usage: npm --prefix eng/release run verify:kafka",
+const { values } = parseArgs({
+  options: {
+    feed: { type: "string" },
+    version: { type: "string" },
+    output: { type: "string" },
+  },
+  allowPositionals: false,
+});
+assert(
+  values.feed && values.version,
+  "Usage: verify-kafka.ts --feed DIRECTORY --version VERSION [--output DIRECTORY]",
 );
 const requestedRuntime = process.env.GLOAMING_CONTAINER_RUNTIME;
 assert(
@@ -38,7 +45,13 @@ if (requestedRuntime === "podman" && !process.env.DOCKER_HOST) {
   process.env.DOCKER_HOST = `unix://${socket}`;
 }
 const dotnet = process.env.DOTNET_HOST_PATH ?? "dotnet";
-const scratch = mkdtempSync(join(tmpdir(), "gloaming-kafka-package-proof-"));
+const scratch = values.output
+  ? resolve(root, values.output)
+  : mkdtempSync(join(tmpdir(), "gloaming-kafka-package-proof-"));
+if (values.output) {
+  assert(!existsSync(scratch), "Use a new Kafka proof output directory.");
+  mkdirSync(scratch, { recursive: true });
+}
 const directory = join(scratch, "consumer");
 const source = join(import.meta.dirname, "consumers", "Kafka");
 const id = randomBytes(6).toString("hex");
@@ -51,8 +64,6 @@ const images = {
 };
 const log = join(scratch, "execution.log");
 const safe = (text: string): string => text.replaceAll(password, "[redacted]");
-const hash = (file: string): string =>
-  createHash("sha256").update(readFileSync(file)).digest("hex");
 const xml = (text: string): string =>
   text
     .replaceAll("&", "&amp;")
@@ -82,43 +93,24 @@ function run(
   );
   return result.stdout;
 }
-const readIndex = () =>
-  execFileSync("git", ["ls-files", "--stage", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-const readStaged = () =>
-  execFileSync("git", ["diff", "--cached", "--binary"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-const indexBefore = readIndex();
-const stagedBefore = readStaged();
-// Do not put index bytes in the execution log.
+// Container credentials are redacted from the execution log.
 writeFileSync(log, "Kafka package-only native proof\n");
-const revision = run("git", ["rev-parse", "HEAD"]).trim();
+const revision =
+  process.env.GITHUB_SHA ?? run("git", ["rev-parse", "HEAD"]).trim();
 console.log(`Native Kafka package proof; evidence: ${scratch}`);
 
-let manifest: Record<string, unknown>;
-try {
-  console.log("Packing current Gloaming libraries.");
-  const proof = preparePackageProof(root, scratch, run);
+let summary: Record<string, unknown>;
+{
+  const proof = preparePackageProof(
+    root,
+    scratch,
+    run,
+    resolve(root, values.feed),
+    values.version,
+  );
   const { version, feed, cache, env: packageEnv } = proof;
-  const archives = proof.packages.map(({ id }) => ({
-    id,
-    sha256: hash(join(feed, `${id}.${version}.nupkg`)),
-  }));
   mkdirSync(directory);
   cpSync(source, directory, { recursive: true });
-  const consumerSources = readdirSync(directory, { recursive: true })
-    .filter(
-      (path): path is string =>
-        typeof path === "string" && /\.(cs|json)$/.test(path),
-    )
-    .map((path) => ({
-      path: relative(root, join(source, path)),
-      sha256: hash(join(directory, path)),
-    }));
   const { version: dependencyInjection } = nativePackage(
     root,
     "Microsoft.Extensions.DependencyInjection",
@@ -217,35 +209,23 @@ try {
   );
   assert.equal(new Set(result.cases.map((item) => item.name)).size, 13);
   assert(result.cases.every((item) => item.result === "pass"));
-  manifest = {
+  summary = {
     version,
     revision,
     images,
-    packages: archives,
     gloamingPackages: selected,
     projectReferences: 0,
     packageCache: cache,
     brokerRestarted: true,
-    consumerSources,
     cases: result.cases,
     verifiedAt: new Date().toISOString(),
   };
-} finally {
-  assert.equal(
-    readIndex(),
-    indexBefore,
-    "The review index changed during verification.",
-  );
-  assert.equal(
-    readStaged(),
-    stagedBefore,
-    "The staged review snapshot changed.",
-  );
 }
+
 writeFileSync(
-  join(scratch, "manifest.json"),
-  JSON.stringify(manifest, null, 2) + "\n",
+  join(scratch, "summary.json"),
+  JSON.stringify(summary, null, 2) + "\n",
 );
 console.log(
-  `PASS Kafka package adoption; manifest: ${join(scratch, "manifest.json")}`,
+  `PASS Kafka package adoption; summary: ${join(scratch, "summary.json")}`,
 );

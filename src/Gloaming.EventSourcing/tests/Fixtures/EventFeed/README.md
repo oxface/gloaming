@@ -3,7 +3,7 @@
 `FeedConsumer` owns ordinary ledger and tenant-qualified review journals plus generation-qualified
 output tables. Its ledger reducer sums signed amounts; its review reducer counts named facts with
 complete case-sensitive ownership keys. Both call only the public feed module. Migrations and
-business readers remain consumer-owned. This is disposable library proof, not an Umbrine app.
+business readers remain consumer-owned. This is a disposable library proof.
 
 `EventFeed.Earlier` is separately compiled with Npgsql only: its unchanged INSERT statements run
 before and after feed installation. The native migration waits for its in-flight transaction;

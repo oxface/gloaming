@@ -193,6 +193,11 @@ explicit JSON column type; this does not establish SQL Server/SQLite support. Co
 own the provided table. Existing deployments of the discarded uncommitted experiment would need
 an explicit forward migration; the replacement does not reset a database.
 
+The technical JSON operation ledger accommodates the envelope's full 64-level payload depth
+plus its own wrappers. Its native column representation is unchanged; the mapping uses JSON
+text conversion to avoid a provider's lower default `JsonElement` codec depth. Consumer input
+and state still use their selected serializer options and native provider limits.
+
 The JSON operation ledger grows with accepted requests and retains outcomes indefinitely. No
 throughput, bounded-history or pruning claim is made. One registered definition version is used
 per binding. Parallel requests/joins, deadlines, cancellation, scheduled signals, durable operator

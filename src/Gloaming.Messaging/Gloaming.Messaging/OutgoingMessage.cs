@@ -10,7 +10,7 @@ public sealed class OutgoingMessage
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
     /// <param name="messageName">Stable wire-contract alias, independent of CLR type names and routing.</param>
     /// <param name="schemaVersion">Positive version of the named wire contract.</param>
-    /// <param name="payload">Already serialized, non-null JSON; serialization policy belongs to the consumer.</param>
+    /// <param name="payload">Already serialized, non-null JSON with at most 64 nested containers; serialization policy belongs to the consumer.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata. This neither admits a tenant nor grants authority.</param>
     /// <param name="correlationId">Optional conversation identity; does not deduplicate delivery.</param>
     /// <param name="causationId">Optional identity of the immediate cause of this message.</param>
@@ -50,7 +50,7 @@ public sealed class OutgoingMessage
         MessageName = messageName;
         SchemaVersion = schemaVersion;
         // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = payload.Clone();
+        Payload = MessagePayload.Clone(payload);
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;

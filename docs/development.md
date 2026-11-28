@@ -31,7 +31,7 @@ Run the day-to-day commands from the repository root.
 | Run all regular .NET tests, including architecture and Wholesale runtime | `npm test` |
 | Run selected .NET test projects | `npm test -- -p InboxPostgresTests,OutboxPostgresTests` |
 | Run ordinary .NET tests without architecture and Wholesale runtime | `npm run test:ordinary` |
-| Run all correctness suites and package adoption proofs | `npm run verify` |
+| Run native suites and tooling checks | `npm run verify` |
 | Run the opt-in performance suites | `npm run perf` |
 | Start Wholesale with the configured AppHost | `aspire start` |
 
@@ -51,7 +51,8 @@ commands, execution order and report locations.
 
 Full correctness needs a container engine, the Wholesale browser prerequisites
 below, and the [package proof's PostgreSQL connection](../eng/release/README.md#full-package-adoption-proof).
-Run `npm run verify:packages` or `npm run verify:kafka` to select either proof.
+The [package guide](../eng/release/README.md) shows how to pack candidates and pass their
+folder/version explicitly to either proof.
 
 When the pinned SDK is unavailable from your OS package feed, Microsoft's
 [SDK installer](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script)
@@ -86,11 +87,12 @@ tests with --no-build. MSBuild arguments are not test-runner arguments.
 ## Native Kafka package proof
 
 The separate [Kafka recipe](../modular-monolith-patterns/kafka.md) uses the pinned SDK and
-Node with Testcontainers. It packs current libraries and builds an external consumer with
-a fresh package cache before running it against disposable Kafka and PostgreSQL.
+Node with Testcontainers. First pack candidates using the native SDK as described in the
+[package guide](../eng/release/README.md#prepare-package-candidates). The proof builds an
+external consumer from that folder with a fresh cache, then runs disposable Kafka/PostgreSQL.
 
 ~~~bash
-npm run verify:kafka
+npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0
 ~~~
 
 Use the Docker-compatible socket for your engine. The [Kafka consumer guide](../eng/release/consumers/Kafka/README.md)
@@ -126,16 +128,15 @@ path, and append `--results-directory="$WHOLESALE_RUNTIME_RESULTS" --report-xuni
 --report-xunit-markdown` after `--` on either suite command. This retains AppHost state and
 recent logs alongside the Playwright traces and native test reports.
 
-## Use packages from another repository
+## Prepare package candidates
 
 ~~~bash
-npm --prefix eng/release run pack
+dotnet pack Gloaming.slnx --configuration Release --output .artifacts/packages --include-symbols -p:SymbolPackageFormat=snupkg -p:ContinuousIntegrationBuild=true
 ~~~
 
-The command prints a unique prerelease version and a completed local folder feed.
-The [package guide](../eng/release/README.md) covers source mapping, exact versions and the
-heavier archive/adoption verifier. Take a new snapshot after library changes so consumers
-restore new bytes through ordinary NuGet tooling.
+The native SDK selects library projects through IsPackable. Use the candidate folder and
+committed version with the [package proofs](../eng/release/README.md#full-package-adoption-proof).
+Applications consume published packages from NuGet.org; no custom local-feed service is needed.
 
 For a new consuming application, start with
 [modular monolith patterns](../modular-monolith-patterns/README.md).

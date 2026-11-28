@@ -23,6 +23,9 @@ lifetime. Keep credentials/TLS, native timeouts and disposal in host composition
 `PublishAsync` validates the selected route, serializes the retained envelope and awaits
 `ProduceAsync`. It returns normally only when the report says `PersistenceStatus.Persisted`.
 Failed or unconfirmed acceptance throws. Cancellation does not prove broker rejection.
+The example's wire codec allows one wrapper around the core's 64-level JSON payload (65 total).
+Keep application payload admission and transport byte/depth budgets consistent before durable
+staging; another transport contract may impose stricter consumer-owned limits.
 
 Keep MessageId unchanged across dispatch attempts. A producer session's idempotence does not
 deduplicate a fresh producer after process loss. Broker acceptance can precede recorded outbox
@@ -110,13 +113,14 @@ From the Gloaming repository root, with the pinned SDK, Node and a Docker-compat
 
 ```sh
 npm ci --prefix eng/release --ignore-scripts
-npm --prefix eng/release run verify:kafka
+npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0
 ```
 
-The [runner](https://github.com/oxface/gloaming/blob/main/eng/release/verify-kafka.ts) packs current libraries, restores an external
+Pack candidates with the native SDK as described in the [package guide](https://github.com/oxface/gloaming/blob/main/eng/release/README.md).
+The [runner](https://github.com/oxface/gloaming/blob/main/eng/release/verify-kafka.ts) consumes the selected package folder/version and restores an external
 consumer through source mapping into a fresh cache, verifies its exact four-package Gloaming
 closure and zero ProjectReferences, then uses Testcontainers to provision an isolated broker and
-PostgreSQL. It retains source/archive hashes, redacted logs, per-scenario outcomes and cleanup
+PostgreSQL. It retains redacted logs, selected package identities, per-scenario outcomes and cleanup
 evidence. See the [consumer guide](https://github.com/oxface/gloaming/blob/main/eng/release/consumers/Kafka/README.md)
 for rootless Podman setup.
 The [Native Kafka package adoption check](https://github.com/oxface/gloaming/blob/main/.github/workflows/ci.yml)

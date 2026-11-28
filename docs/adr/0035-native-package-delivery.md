@@ -1,0 +1,21 @@
+# 0035: Native package delivery
+
+Date: 2026-11-28. Status: implemented for owner review.
+
+Use native .NET/npm packaging and registry commands, Release Please's release lifecycle,
+and GitHub Actions job dependencies/artifacts. The native project/package metadata owns
+versions and package selection. A read-only preparation job packs once and executes relevant
+consumers against those archives; an isolated protected publisher consumes the resulting
+same-run artifact. Release Please owns GitHub tags, releases and label transitions.
+
+Consumer proofs take a package directory and version. A temporary package folder supports
+prepublication testing; it is not a persistent local distribution service. Keep actual
+package dependency/CLR identity/compatibility assertions and owned fixtures. Do not require
+custom source-set hashes, package-set receipts, remote-state reconciliation or accepted-evidence
+bundles to publish the first version.
+
+Use native duplicate handling and ordinary failed-job retries. NuGet duplicates do not prove
+content equivalence, publication is not atomic, and symbol/registry indexing may lag. npm
+publication is immutable by name/version. Inspect actual failures and add handling when needed.
+These are repository delivery choices, not a new Gloaming runtime or consumer business policy.
+See [release operations](../releases.md) and [authority isolation](0036-isolated-release-authority.md).

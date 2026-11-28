@@ -10,6 +10,8 @@ shared:
   - 'package.json'
   - 'package-lock.json'
   - 'nx.json'
+  - 'release-please-config.json'
+  - '.release-please-manifest.json'
   - '!**/*.md'
 
 # Inputs outside the existing source/tool roots conservatively request full proofs.
@@ -22,6 +24,7 @@ unmapped:
   - '!tests/ContextCompositionTests/**'
   - '!tests/Support/{PostgreSqlFixture,RabbitMqFixture,ChildHost}.cs'
   - '!eng/release/**'
+  - '!modular-monolith-patterns/**'
 
 repository_dotnet:
   - 'eng/release/consumers/Kafka/BrokerProxy.cs'

@@ -21,9 +21,9 @@
     "perf:events": "npm run perf -- -p EventCodec.Benchmarks",
     "perf:messaging": "npm run perf -- -p Messaging.Postgres.Benchmarks",
     "perf:wholesale": "npm run perf -- -p RuntimeComposition.Tests",
-    "verify": "npm test && npm run check:nx && npm --prefix eng/repository test && npm --prefix eng/release test && npm run verify:packages && npm run verify:kafka",
-    "verify:packages": "npm --prefix eng/release run verify",
-    "verify:kafka": "npm --prefix eng/release run verify:kafka",
+    "verify": "npm test && npm run check:nx && npm --prefix eng/repository run check && npm --prefix eng/release run check && npm --prefix modular-monolith-patterns run check",
+    "verify:packages": "node eng/release/verify.ts",
+    "verify:kafka": "node eng/release/verify-kafka.ts",
     "check:nx": "node --test eng/repository/nx-selection.proof.ts"
   },
   "devDependencies": {

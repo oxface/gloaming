@@ -35,9 +35,9 @@ detection disabled through both save paths and both registration orders.
 accepts separate-table owned references/collections and TPH/TPT/TPC, while ownership rejects
 them before or after registration, including child-only/derived-only changes. The
 [independent RLS boundary tests](../../PostgresTests/MappingBoundaryTests.cs) deliberately
-omit the base guard and require rejection before connection or tenant resolution. The
-[native-limit controls](../../EntityFrameworkCoreTests/NativeComplexLimitTests.cs) distinguish
-EF's inline-collection/nested-JSON limitations from library restrictions.
+omit the base guard and require rejection before connection or tenant resolution. Native
+inline-collection and nested-JSON restrictions remain EF constraints, described in the
+[ownership contract](../../../Gloaming.Persistence.EntityFrameworkCore/README.md#supported-configuration-and-limits).
 
 ```sh
 dotnet test --project src/Gloaming.Persistence/tests/EntityFrameworkCoreTests/EntityFrameworkCoreTests.csproj

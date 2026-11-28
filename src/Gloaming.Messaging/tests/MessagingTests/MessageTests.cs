@@ -4,6 +4,57 @@ namespace Gloaming.Messaging.Tests;
 
 public sealed class MessageTests
 {
+    [Theory]
+    [InlineData(64)]
+    [InlineData(65)]
+    public void PayloadDepthMatchesDurableReadersEvenWithLargerProducerLimits(int depth)
+    {
+        string json = new string('[', depth) + "1" + new string(']', depth);
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
+        var options = new JsonSerializerOptions { MaxDepth = 128 };
+
+        if (depth > 64)
+        {
+            Assert.ThrowsAny<JsonException>(() =>
+                new IncomingMessage(Guid.NewGuid(), "producer", "deep", 1, document.RootElement)
+            );
+            Assert.ThrowsAny<JsonException>(() =>
+                new OutgoingMessage(Guid.NewGuid(), "route", "deep", 1, document.RootElement)
+            );
+            Assert.ThrowsAny<JsonException>(() =>
+                OutgoingMessage.FromPayload(
+                    Guid.NewGuid(),
+                    "route",
+                    "deep",
+                    1,
+                    document.RootElement,
+                    options
+                )
+            );
+            return;
+        }
+
+        var incoming = new IncomingMessage(
+            Guid.NewGuid(),
+            "producer",
+            "deep",
+            1,
+            document.RootElement
+        );
+        var outgoing = OutgoingMessage.FromPayload(
+            Guid.NewGuid(),
+            "route",
+            "deep",
+            1,
+            document.RootElement,
+            options
+        );
+        document.Dispose();
+
+        Assert.Equal(json, incoming.Payload.GetRawText());
+        Assert.Equal(json, outgoing.Payload.GetRawText());
+    }
+
     [Fact]
     public void IncomingPayloadOutlivesTransportDocumentAndRetainsIndependentIdentityMetadata()
     {

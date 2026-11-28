@@ -2,7 +2,7 @@
 
 An independent deterministic consumer of the four selected agent/conversation packages.
 It uses a document-editor graph with native MAF agent binding and review request/response ports;
-it imports no Umbrine DTOs, authorization or module policy and makes no paid inference calls.
+it imports no consuming application DTOs, authorization or module policy and makes no paid inference calls.
 
 The sample's [context](DemoContext.cs) maps the three capabilities and its own selected document
 head into schema `documents`. Both native save paths invoke the selected guards. The

@@ -12,7 +12,10 @@ var message = OutgoingMessage.FromPayload(
 
 Consumers choose stable delivery IDs, logical RouteKey values, exact durable names/schema
 versions, explicit JSON policy and optional opaque TenantKey/CorrelationId/CausationId. IDs must be nonempty, names/routes
-nonblank, schema positive and payload defined/non-null. Optional metadata must be nonblank when supplied.
+nonblank, schema positive and payload defined/non-null. Payloads support at most 64 nested JSON
+containers; constructors reject deeper values with `JsonException` before durable intake, even
+when producer serializer/parser options allow more. Consumers still impose transport byte and
+collection-size limits. Optional metadata must be nonblank when supplied.
 Accepted strings are preserved. The constructor clones JSON; the source JsonDocument may
 then be disposed. Get-only properties prevent mutation through record `with` syntax.
 

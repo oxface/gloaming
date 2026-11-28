@@ -5,6 +5,29 @@ structure and implementation process, not a generated template or required Gloam
 The documents can be read in place or copied as one folder; implementation instructions
 use sibling documents and public library contracts.
 
+## Install the skill
+
+The npm distribution is `@oxface/modular-monolith-patterns`; its first planned public version
+is 0.1.0. Select an actually published version, then run from the consuming repository:
+
+```sh
+npx --yes @oxface/modular-monolith-patterns@VERSION install --dry-run
+npx --yes @oxface/modular-monolith-patterns@VERSION install
+```
+
+Installation creates `.agents/skills/modular-monolith-patterns/` with `SKILL.md` and all
+supporting documents. `--target PATH` selects another explicit skill directory. `--update`
+replaces an unchanged managed installation after review; edited, unmanaged or additional files
+are preserved through a conflict. Symlink destinations/ancestors are rejected. Dry runs create
+no destination folders. The installer changes no project manifests, agent instructions or
+Git index. Reload the consuming agent's skill discovery when needed.
+
+The bundle is built from these source documents, with repository links pinned to its source
+revision. Installation performs no network fetch; npm obtains the package first. Node24 is
+the supported runtime, and the packed-package installation proofs currently run on Linux.
+See [release delivery](https://github.com/oxface/gloaming/blob/main/docs/releases.md) for
+publication and [local checks](#develop-the-distribution) before a public version exists.
+
 A request can be as small as:
 
 > Explore the documentation in /modular-monolith-patterns and apply it to this repository.
@@ -41,10 +64,10 @@ independent setup while those answers are pending. State ordinary technical assu
 
 The example selects two modules, not three projects for three aggregates:
 
-| Module | Aggregate roots | Persistence |
-| --- | --- | --- |
-| X | AggregateA, AggregateB | Native state-stored EF by default |
-| Y | AggregateE | Event-sourced aggregate with required inline state |
+| Module | Aggregate roots        | Persistence                                        |
+| ------ | ---------------------- | -------------------------------------------------- |
+| X      | AggregateA, AggregateB | Native state-stored EF by default                  |
+| Y      | AggregateE             | Event-sourced aggregate with required inline state |
 
 Each module owns a context, schema, migrations and named connection. Aggregate boundaries stay
 inside their module; another module calls its Contracts. A module can mix persistence styles
@@ -63,3 +86,15 @@ prove accepted/rejected work, isolation and rollback. The report names commands 
 remaining configuration and unsupported behavior. An empty project graph alone is not completion.
 The browser stack profile adds tooling, generated-client and isolated browser acceptance checks;
 these documents remain implementation guidance, not an installable template.
+
+## Develop the distribution
+
+```sh
+npm ci --prefix modular-monolith-patterns --ignore-scripts
+npm --prefix modular-monolith-patterns run check
+```
+
+Run from the Gloaming checkout. The checks compile the installer, build the reference bundle,
+pack an actual tarball, and install/test that tarball in separate temporary consumer repositories.
+The package contains no runtime npm dependencies or install lifecycle hooks. Local bundles
+record dirty-source status; hosted release preparation requires clean committed tag inputs.

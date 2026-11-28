@@ -13,7 +13,7 @@ anchors and schedule relevance are consumer choices. Native concurrency, cancell
 savepoint, omitted-participant, lost-acknowledgement and bounded stop tests use the public module.
 
 This is an initial provided protocol proof, not a claim of two released recurrence library versions
-or an Umbrine application. The independent package adopter owns versioned migrations and restricted
+or a production application. The independent package adopter owns versioned migrations and restricted
 runtime grants. Run:
 
 ```bash

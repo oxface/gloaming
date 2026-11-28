@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -13,6 +14,19 @@ internal sealed record ReservationState(
     string? CompensationRefusal = null
 )
 {
+    private StockReservationOrderStatus _status = RequireStatus(Status);
+
+    public StockReservationOrderStatus Status
+    {
+        get => _status;
+        init => _status = RequireStatus(value);
+    }
+
+    private static StockReservationOrderStatus RequireStatus(StockReservationOrderStatus status) =>
+        Enum.IsDefined(status)
+            ? status
+            : throw new JsonException("The retained reservation status is not supported.");
+
     internal static ReservationState Create(StartStockReservationOrder input) =>
         new(
             new(

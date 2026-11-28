@@ -4,7 +4,7 @@
 `1.0.0-local.1793799717115.g3b793e78` archives and MAF 1.26.0 / EF 10.0.13. It contains
 an original serialized native agent session and two actual immutable EF history rows:
 the referenced original head and a later abandoned branch. It is a new library-owned
-historical-writer fixture; it does not replace any Umbrine checkpoint fixture.
+historical-writer fixture; consuming applications retain their own checkpoint fixtures.
 Its captured SHA-256 is `758d35076e443fe6646a7a1b300bd523d1e3b1ebf07b2dbfd5e25ca44fec814a`.
 
 The reader inserts those retained rows, restores the old native session with the selected

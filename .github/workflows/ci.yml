@@ -73,7 +73,7 @@ jobs:
           base: ${{ steps.range.outputs.base }}
           ref: ${{ github.event_name == 'push' && github.sha || '' }}
       - name: Set up .NET for Nx selection
-        if: github.event_name == 'pull_request' && steps.filter.outcome == 'success'
+        if: github.event_name == 'pull_request' && steps.filter.outputs.repository_dotnet == 'true' && steps.filter.outputs.shared != 'true' && steps.filter.outputs.unmapped != 'true'
         id: scope_sdk
         continue-on-error: true
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
@@ -151,38 +151,6 @@ jobs:
             printf '| Wholesale runtime | %s |\n' "$CI_RUNTIME"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Compare Kafka selection with Nx
-        if: github.event_name == 'pull_request' && steps.filter.outcome == 'success'
-        continue-on-error: true
-        env:
-          KAFKA_FILTER: ${{ steps.filter.outputs.kafka }}
-          KAFKA_SELECTED: ${{ steps.plan.outputs.kafka }}
-          NX_SETUP_RESULT: ${{ steps.scope_nx.outcome }}
-          NX_DAEMON: 'false'
-          NX_BASE: ${{ steps.range.outputs.base }}
-          NX_HEAD: ${{ github.sha }}
-        run: |
-          nx_selection=unavailable
-          query_time='unavailable'
-          if [[ "$NX_SETUP_RESULT" == success ]]; then
-            started=$(date +%s%3N)
-            if affected=$(timeout 30s npm run --silent nx -- show projects --affected -t verify:kafka --json) &&
-              selected=$(jq -c 'if type == "array" then index("release-proofs") != null else error("Expected an affected project array") end' <<< "$affected"); then
-              nx_selection=$selected
-            fi
-            query_time="$(( $(date +%s%3N) - started )) ms"
-          fi
-          if [[ "$nx_selection" == unavailable ]]; then
-            echo '::warning::The advisory Nx Kafka comparison is unavailable.'
-          elif [[ "$nx_selection" != "$KAFKA_FILTER" ]]; then
-            echo '::notice::Nx and the Kafka path filter selected different coverage.'
-          fi
-          {
-            printf '\n### Kafka scope comparison\n\n'
-            printf '| Path filter | Nx affected | Kafka job selected | Nx query time |\n'
-            printf '| --- | --- | --- | --- |\n'
-            printf '| %s | %s | %s | %s |\n' "$KAFKA_FILTER" "$nx_selection" "$KAFKA_SELECTED" "$query_time"
-          } >> "$GITHUB_STEP_SUMMARY"
 
   repository:
     needs: [changes, packages, kafka, runtime]
@@ -282,6 +250,11 @@ jobs:
       - name: Verify repository tooling and local references
         run: npm --prefix eng/repository run check
 
+      - name: Verify the packaged modular monolith skill and installer
+        run: |
+          npm ci --prefix modular-monolith-patterns --ignore-scripts
+          npm --prefix modular-monolith-patterns run check
+
       - name: Restore active formatter
         if: needs.changes.outputs.repository_dotnet == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.kafka == 'true'
         run: dotnet tool restore
@@ -336,12 +309,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  packages:
+  pack:
     needs: changes
+    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.kafka == 'true'
+    name: Pack package candidates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact-id: ${{ steps.packages.outputs.artifact-id }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Read the native package version
+        id: version
+        run: |
+          version=$(dotnet msbuild src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj -getProperty:Version -nologo)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Pack with the .NET SDK
+        run: dotnet pack Gloaming.slnx --configuration Release --output "$RUNNER_TEMP/packages" --include-symbols -p:SymbolPackageFormat=snupkg -p:ContinuousIntegrationBuild=true -p:GloamingReadmeRef="$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: packages
+        with:
+          name: package-candidates-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          retention-days: 7
+
+  packages:
+    needs: [changes, pack]
     if: needs.changes.outputs.packages == 'true'
     name: Package integrity and adoption
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18.6
@@ -349,13 +355,10 @@ jobs:
           POSTGRES_PASSWORD: package-local-only
         ports:
           - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       GLOAMING_PACKAGE_TEST_CONNECTION_STRING: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=package-local-only;Pooling=false
+      PACKAGE_VERSION: ${{ needs.pack.outputs.version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -370,29 +373,33 @@ jobs:
         with:
           node-version: 24.21.0
           package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
+          path: ${{ runner.temp }}/packages
       - name: Install package verification tooling
         run: npm ci --prefix eng/release --ignore-scripts
-      - name: Prove local package artifacts and external consumers
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: npm run verify:packages
+      - name: Prove the candidate packages and external consumers
+        run: npm run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$PACKAGE_VERSION" --output "$RUNNER_TEMP/package-proof"
       - name: Retain package adoption evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-adoption-evidence-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/gloaming-package-proof-*/*.log
-            ${{ runner.temp }}/gloaming-package-proof-*/manifest.json
+            ${{ runner.temp }}/package-proof/*.log
+            ${{ runner.temp }}/package-proof/summary.json
           if-no-files-found: ignore
           retention-days: 7
 
   kafka:
-    needs: changes
+    needs: [changes, pack]
     if: needs.changes.outputs.kafka == 'true'
     name: Native Kafka package adoption
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      PACKAGE_VERSION: ${{ needs.pack.outputs.version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -407,22 +414,22 @@ jobs:
         with:
           node-version: 24.21.0
           package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
+          path: ${{ runner.temp }}/packages
       - name: Install package verification tooling
         run: npm ci --prefix eng/release --ignore-scripts
-      - name: Prove native Kafka delivery from packed libraries
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: npm run verify:kafka
+      - name: Prove Kafka delivery from the same candidate packages
+        run: npm run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$PACKAGE_VERSION" --output "$RUNNER_TEMP/kafka-proof"
       - name: Retain Kafka adoption evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kafka-adoption-evidence-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/gloaming-kafka-package-proof-*/execution.log
-            ${{ runner.temp }}/gloaming-kafka-package-proof-*/manifest.json
-            ${{ runner.temp }}/gloaming-kafka-package-proof-*/results.json
-            ${{ runner.temp }}/gloaming-kafka-package-proof-*/cleanup.json
+            ${{ runner.temp }}/kafka-proof/*.log
+            ${{ runner.temp }}/kafka-proof/*.json
           if-no-files-found: ignore
           retention-days: 7
 

@@ -17,7 +17,6 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     private readonly TDbContext database;
     private readonly IOutbox<TDbContext> outbox;
     private readonly WorkflowDefinition<TStart, TState> definition;
-    private static readonly JsonSerializerOptions LedgerJson = new(JsonSerializerDefaults.Web);
 
     /// <summary>Bind the owning context, its typed outbox and immutable definition. No database I/O occurs here.</summary>
     public EfWorkflow(
@@ -218,7 +217,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         // Serialize and restore before touching tracked state. Bad serializers/required fields leave no proposal.
         var state = JsonSerializer.SerializeToElement(turn.State, definition.Json);
         var detachedState = Restore(state);
-        var ledger = JsonSerializer.SerializeToElement(operations, LedgerJson);
+        var ledger = JsonSerializer.SerializeToElement(operations, WorkflowLedger.Json);
         if (row.Version == long.MaxValue)
             throw new InvalidDataException("Workflow version is exhausted.");
 
@@ -336,7 +335,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     }
 
     private static List<WorkflowOperation> ReadOperations(WorkflowInstanceRecord row) =>
-        row.Operations.Deserialize<List<WorkflowOperation>>(LedgerJson)
+        row.Operations.Deserialize<List<WorkflowOperation>>(WorkflowLedger.Json)
         ?? throw new InvalidDataException("Workflow operation ledger must not be null.");
 
     private TState Restore(JsonElement state) =>

@@ -689,13 +689,31 @@ static partial class KafkaJourney
             topic,
             "example.changed",
             1,
-            JsonSerializer.SerializeToElement(new { item = Guid.NewGuid(), amount }),
+            Payload(amount),
             "fixture-tenant",
             "probe-conversation",
             "probe-cause",
             TraceParent,
             TraceState
         );
+
+    private static JsonElement Payload(int amount)
+    {
+        // Exercise the deepest supported payload through real publication, process death,
+        // redelivery and native inbox restoration, including the extra wire-object wrapper.
+        if (amount != 7)
+            return JsonSerializer.SerializeToElement(new { item = Guid.NewGuid(), amount });
+
+        using var extension = JsonDocument.Parse(new string('[', 63) + "0" + new string(']', 63));
+        return JsonSerializer.SerializeToElement(
+            new
+            {
+                item = Guid.NewGuid(),
+                amount,
+                extension = extension.RootElement,
+            }
+        );
+    }
 
     private static Headers ExampleHeaders() =>
         new()

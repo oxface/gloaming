@@ -4,6 +4,16 @@ Gloaming packages target .NET 10. Package selection, application composition and
 ownership remain with the consumer. Native MAF owns workflow scheduling, request correlation
 and checkpoint serialization; consumers compose their own native graphs.
 
+## Pre-1.0 versions
+
+The first public release is 0.1.0. The 0.x line is under active development: minor releases
+may change public interfaces or supported native dependencies. Patch releases are intended
+for compatible repairs. Review the component changelog and migration notes for every upgrade;
+pin exact package versions and retain dependency locks. Version 0.1.0 starts a public baseline;
+it does not claim compatibility with unpublished 1.0.0 development snapshots. Consumers of
+those snapshots must explicitly select the new package train. CLR AssemblyVersion remains
+1.0.0.0 for the reasons below; it does not promise product maturity.
+
 ## Dependency baseline
 
 | Dependency | Repository pin and package-proof baseline |
@@ -19,7 +29,7 @@ The [central pins](../Directory.Packages.props) and [SDK selection](../global.js
 the exact inputs. Support for other dependency/provider combinations requires their own
 proofs. A source pin or successful build alone does not certify native persisted data.
 The [package verifier](../eng/release/README.md) records the selected version, source revision,
-archive hashes and executed consumer profiles. Hosted acceptance is a separate verification.
+executed consumer profiles. Hosted acceptance is a separate verification.
 
 Sibling dependencies use the SDK's ordinary minimum-version metadata, without an artificial
 exact train or upper bound. Consumers pin selected roots and retain locks. The release proofs

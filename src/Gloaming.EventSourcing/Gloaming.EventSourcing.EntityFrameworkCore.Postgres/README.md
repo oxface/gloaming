@@ -89,7 +89,11 @@ bound the returned count and native UTF-8 JSON envelope bytes through limits of 
 1..16 MiB respectively, with one metadata lookahead.
 An oversized first event throws `FeedEventTooLargeException` with its retained identity/required
 size and no progress. Key/protocol metadata, database CPU/memory and callback duration are separate
-from that output bound. Native JSON parsing supports the default System.Text.Json depth 64.
+from that output bound. Captured envelopes and JSON-text output comparison support at most
+65 nested containers: a 64-level payload plus its whole-row wrapper. Deeper retained values
+fail with `JsonException`; the caller must select compatible source/output payloads. Consumer
+payload readers and projection serializers retain their own limits. The page byte budget is
+independent of this nesting bound.
 A page can split one original source transaction; projection atomicity belongs to the selected page.
 
 Every projection turn owns a fresh scope/context and native ReadCommitted transaction. Ambient

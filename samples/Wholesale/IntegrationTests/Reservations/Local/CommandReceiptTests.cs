@@ -18,6 +18,28 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("999")]
+    public async Task InvalidWorkflowStatusCannotBeReadOrAdvanceCompensation(string status)
+    {
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
+        var order = await PauseAsync(proof);
+        await LocalWorkflowProof.SqlAsync(
+            proof.Sales,
+            "UPDATE sales.workflow_instances SET \"State\" = jsonb_set(\"State\", '{status}', '"
+                + status
+                + "'::jsonb)",
+            Token
+        );
+
+        await Assert.ThrowsAsync<JsonException>(() => proof.ReadAsync(order.OrderId, Token));
+        await Assert.ThrowsAsync<JsonException>(() =>
+            RetryAsync(proof, order.OrderId, Guid.NewGuid())
+        );
+        await AssertCountsAsync(proof, receipts: 0, requests: 3);
+    }
+
     [Fact]
     public async Task EqualConcurrentRetriesAndAnOldRetryAfterAnotherPauseReturnTheOriginalResult()
     {

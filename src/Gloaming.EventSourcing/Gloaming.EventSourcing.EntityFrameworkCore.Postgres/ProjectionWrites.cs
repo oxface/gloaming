@@ -86,8 +86,15 @@ internal sealed class ProjectionWrites
 
         if (property.GetColumnType() == "jsonb" && expected is string a && actual is string b)
         {
-            using var first = JsonDocument.Parse(a);
-            using var second = JsonDocument.Parse(b);
+            // Native JSON text may carry a captured row beyond the default parser depth.
+            using var first = JsonDocument.Parse(
+                a,
+                new JsonDocumentOptions { MaxDepth = FeedStorage.MaximumJsonDepth }
+            );
+            using var second = JsonDocument.Parse(
+                b,
+                new JsonDocumentOptions { MaxDepth = FeedStorage.MaximumJsonDepth }
+            );
             return JsonElement.DeepEquals(first.RootElement, second.RootElement);
         }
 

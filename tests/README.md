@@ -80,11 +80,11 @@ Test the configured Gloaming or application behavior when it depends on a framew
 Architecture checks enforce the module and package dependency boundaries. Use executable
 adoption tests to verify a fixture's behavior.
 
-Run `npm run verify:packages` to pack a snapshot, validate its contents and restore
-and run external consumers against it. Run `npm run verify:kafka` with a
-Docker-compatible socket to pack the Kafka consumer's exact package closure and
-run it against disposable Kafka and PostgreSQL. Both commands invoke the
-[release tooling](../eng/release/README.md) directly.
+Pack candidates with the native SDK, then run `npm run verify:packages -- --feed DIRECTORY
+--version VERSION` and `npm run verify:kafka -- --feed DIRECTORY --version VERSION` against
+that same folder. The first needs a disposable provisioning PostgreSQL connection; Kafka
+needs a Docker-compatible engine. The [package proof guide](../eng/release/README.md) gives
+complete commands and supported limits.
 The [native proxy tests](../eng/release/tests/KafkaProxy.Tests.csproj)
 exercise the same proxy source over loopback sockets in the ordinary suite. The [recipe](../modular-monolith-patterns/kafka.md) documents
 the transport behavior and limits.
@@ -125,9 +125,8 @@ k6 HTML, HTTP metrics JSON, and xUnit TRX. After verification,
 `manifest.json` records the run ID, checkout revision, and verified report paths.
 Available diagnostics are uploaded even when execution or verification fails.
 
-Package verifiers print their scratch evidence paths. A successful package
-adoption run also retains the feed, selected consumers and manifest under
-`.artifacts/package-adoption/<version>/`.
+Package verifiers print their scratch evidence paths. Generated consumers, logs and diagnostic
+summary.json stay there; candidate archives remain in the explicitly selected folder.
 
 In [CI](../.github/workflows/ci.yml), each job writes its own results on the
 runner. `actions/upload-artifact` archives those files for download from the
@@ -137,7 +136,7 @@ workflow run's **Artifacts** section for seven days.
 | --- | --- | --- |
 | Repository integrity | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
 | Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, AppHost diagnostics and Playwright traces. |
-| Package integrity and adoption | `package-adoption-evidence-<attempt>` | Verification logs and package provenance manifest. |
+| Package integrity and adoption | `package-adoption-evidence-<attempt>` | Consumer verification logs and diagnostic summary. |
 | Native Kafka package adoption | `kafka-adoption-evidence-<attempt>` | Execution log, manifest, results and container cleanup evidence. |
 | Manual CI with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
 

@@ -147,12 +147,15 @@ public sealed class ContributionRecord
 
 internal sealed record ContributionEnvelope(int Protocol, OutgoingMessage Message)
 {
+    // Two retained wrapper objects surround the independently bounded 64-level payload.
+    internal static readonly JsonSerializerOptions Json = new() { MaxDepth = 66 };
+
     internal static string Write(OutgoingMessage message) =>
-        JsonSerializer.Serialize(new ContributionEnvelope(1, message));
+        JsonSerializer.Serialize(new ContributionEnvelope(1, message), Json);
 
     internal static OutgoingMessage Read(string text)
     {
-        var envelope = JsonSerializer.Deserialize<ContributionEnvelope>(text);
+        var envelope = JsonSerializer.Deserialize<ContributionEnvelope>(text, Json);
         if (envelope?.Protocol != 1 || envelope.Message is null)
             throw new InvalidDataException("Unsupported retained contribution outcome envelope.");
 

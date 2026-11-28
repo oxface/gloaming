@@ -9,7 +9,11 @@ using Microsoft.Extensions.DependencyInjection;
 // Consumer-owned transport composition. No Gloaming Kafka runtime or wire standard is introduced.
 static class KafkaAdapter
 {
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // One wire object around the core envelope's supported 64-level payload.
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        MaxDepth = 65,
+    };
     internal const string Subscription = "kafka-example.effects.v1";
     internal const string Producer = "example-exporter-v1";
 

@@ -73,7 +73,9 @@ uncertain registration must recover its original key/result.
 A later fresh transaction calls `AddAsync(key, contributorId, new ContributionValue(name,
 schemaVersion, payload), token)`, then saves/commits. The operation locks the generation until
 commit, reads at most101 retained contributions, and admits only an explicit expected identity.
-The contribution clones its non-null JSON; source document disposal cannot change it. Equal
+The contribution clones its non-null JSON with at most 64 nested containers; deeper values fail
+with `JsonException` before staging. Retained terminal-envelope wrappers accommodate that same
+payload depth. Source document disposal cannot change it. Equal
 identity/name/schema/JSON-value repeat returns Duplicate without another notice. Different complete
 content throws `ContributionConflictException`, including after terminal closure. Original wire
 content remains the comparison basis; business upcasting/normalization is a consumer decision.

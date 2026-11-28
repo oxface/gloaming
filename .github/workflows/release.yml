@@ -1,18 +1,10 @@
-name: Release packages
+name: Release NuGet packages
 
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Exact SemVer matching the selected gloaming-vVERSION tag
-        required: true
-        type: string
-      prepared-run-id:
-        description: Existing successful preparation run ID to reuse without packing
-        type: string
-        default: ""
       publish:
-        description: Publish verified archives using the nuget environment
+        description: Publish the tested package artifacts from the selected release tag
         type: boolean
         default: false
 
@@ -20,20 +12,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.version }}
+  group: nuget-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   prepare:
-    if: inputs.prepared-run-id == ''
-    name: Pack once and verify
+    name: Pack and test NuGet candidates
+    if: github.repository == 'oxface/gloaming'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
-      contents: write
-      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      artifact-id: ${{ steps.packages.outputs.artifact-id }}
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
       GLOAMING_PACKAGE_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres;Pooling=false
     services:
       postgres:
@@ -46,10 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Require the selected immutable source tag
-        run: test "$GITHUB_REF" = "refs/tags/gloaming-v$RELEASE_VERSION"
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
@@ -57,46 +47,85 @@ jobs:
         with:
           node-version: 24.21.0
           package-manager-cache: false
+      - name: Select the committed release version
+        id: version
+        run: |
+          version=$(dotnet msbuild src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj -getProperty:Version -nologo)
+          test "$GITHUB_REF" = "refs/tags/gloaming-v$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - run: npm ci --prefix eng/release --ignore-scripts
       - run: dotnet tool restore
       - run: npm --prefix eng/release run check
-      - name: Check version availability and retained artifacts
+      - name: Pack with the .NET SDK
+        run: dotnet pack Gloaming.slnx --configuration Release --output "$RUNNER_TEMP/packages" --include-symbols -p:SymbolPackageFormat=snupkg -p:ContinuousIntegrationBuild=true -p:GloamingReadmeRef="$GITHUB_SHA"
+      - name: Exercise package-only consumers
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: npm --prefix eng/release run publish:check -- --version "$RELEASE_VERSION"
-      - name: Pack the committed source once
-        run: npm --prefix eng/release run pack -- --version "$RELEASE_VERSION" --output .artifacts/release/feed
-      - name: Verify the selected archives without repacking
-        run: npm --prefix eng/release run verify -- --manifest ".artifacts/release/feed/gloaming.$RELEASE_VERSION.json" --output .artifacts/release/proof
-      - name: Retain verified archives in an immutable draft release
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npm --prefix eng/release run verify -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/package-proof"
+      - name: Exercise native Kafka recovery with the same packages
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node eng/release/retain-release.ts --manifest ".artifacts/release/feed/gloaming.$RELEASE_VERSION.json" --verification .artifacts/release/proof/manifest.json
-      - name: Retain upload archives and package verification
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npm --prefix eng/release run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/kafka-proof"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: packages
         with:
-          name: release-${{ inputs.version }}
-          path: |
-            .artifacts/release/feed
-            .artifacts/release/proof/manifest.json
-            .artifacts/release/proof/*.log
+          name: nuget-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packages
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: nuget-proof-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/package-proof/*.log
+            ${{ runner.temp }}/package-proof/summary.json
+            ${{ runner.temp }}/kafka-proof/*.log
+            ${{ runner.temp }}/kafka-proof/*.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   publish:
-    name: Publish retained archives and verify nuget.org
+    name: Publish to NuGet
     needs: prepare
-    if: ${{ always() && inputs.publish && github.repository == 'oxface/gloaming' && (needs.prepare.result == 'success' || (needs.prepare.result == 'skipped' && inputs.prepared-run-id != '')) }}
+    if: inputs.publish
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     environment: nuget
     permissions:
-      contents: write
-      actions: read
+      contents: read
       id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact-id }}
+          path: ${{ runner.temp }}/packages
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push the tested packages and adjacent symbols
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+
+  hosted:
+    name: Smoke-test public NuGet delivery
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     env:
-      RELEASE_VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,50 +133,12 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-      - run: npm ci --prefix eng/release --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-${{ inputs.version }}
-          path: .artifacts/release
-          run-id: ${{ inputs.prepared-run-id || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Validate the retained set before requesting NuGet credentials
+      - name: Restore and execute a public consumer
         run: |
-          test "$GITHUB_REF" = "refs/tags/gloaming-v$RELEASE_VERSION"
-          node eng/release/publish.ts --manifest ".artifacts/release/feed/gloaming.$RELEASE_VERSION.json" --verification .artifacts/release/proof/manifest.json --validate
-      - name: Exchange the configured publishing identity for a short-lived key
-        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
-        id: login
-        with:
-          user: ${{ vars.NUGET_USER }}
-      - name: Upload only the verified archives
-        env:
-          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: npm --prefix eng/release run publish:packages -- --manifest ".artifacts/release/feed/gloaming.$RELEASE_VERSION.json" --verification .artifacts/release/proof/manifest.json
-      - name: Independently verify hosted delivery
-        run: npm --prefix eng/release run verify:hosted -- --manifest ".artifacts/release/feed/gloaming.$RELEASE_VERSION.json" --output .artifacts/release/hosted
-      - name: Attach hosted evidence and complete the release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node eng/release/retain-release.ts --manifest ".artifacts/release/feed/gloaming.$RELEASE_VERSION.json" --verification .artifacts/release/proof/manifest.json --hosted .artifacts/release/hosted/hosted-verification.json
-      - name: Retain upload identity and hosted provenance
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hosted-${{ inputs.version }}
-          path: |
-            .artifacts/release/feed/published.*.json
-            .artifacts/release/feed/partial-upload.*.json
-            .artifacts/release/hosted/hosted-verification.json
-            .artifacts/release/hosted/*.log
-            .artifacts/release/hosted/Consumer.csproj
-            .artifacts/release/hosted/Program.cs
-            .artifacts/release/hosted/ReviewedAgentJourney.cs
-            .artifacts/release/hosted/NuGet.Config
-            .artifacts/release/hosted/packages.lock.json
-          if-no-files-found: error
-          retention-days: 90
+          dotnet new console --framework net10.0 --output "$RUNNER_TEMP/consumer" --no-restore
+          cp global.json "$RUNNER_TEMP/consumer/global.json"
+          cp eng/release/consumers/Core.cs "$RUNNER_TEMP/consumer/Program.cs"
+          dotnet add "$RUNNER_TEMP/consumer" package Gloaming.ActorIdentity --version "[$VERSION]" --no-restore
+          dotnet add "$RUNNER_TEMP/consumer" package Gloaming.Tenancy --version "[$VERSION]" --no-restore
+          dotnet restore "$RUNNER_TEMP/consumer" --source https://api.nuget.org/v3/index.json --packages "$RUNNER_TEMP/hosted-cache"
+          dotnet run --project "$RUNNER_TEMP/consumer" --configuration Release --no-restore

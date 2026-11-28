@@ -8,7 +8,7 @@ identity mapping, admission and permissions.
 ## 1. Select packages and matching examples
 
 Use the [package and version instructions](gloaming.md#package-integration) to configure the
-local feed and pin the selected roots to one snapshot. Current packages target .NET 10.
+NuGet source and pin the selected roots to one published version. Current packages target .NET 10.
 Select a compatible native PostgreSQL EF provider and pin its version in the application.
 
 | Application responsibility | Selected packages |
@@ -21,7 +21,7 @@ Select a compatible native PostgreSQL EF provider and pin its version in the app
 
 Reference packages from the projects that use their APIs. The host selects the HTTP adapters;
 the module owns its persistence and audit wiring. Follow transitive Gloaming dependencies from
-the selected snapshot. Add RLS, command receipts or durable messaging when the requested
+the selected package version. Add RLS, command receipts or durable messaging when the requested
 behavior requires their separate guarantees.
 
 Use these executable examples at the adopted source revision:

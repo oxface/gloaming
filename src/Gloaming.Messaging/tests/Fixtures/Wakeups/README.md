@@ -17,4 +17,4 @@ The [public native recipe](../../../../../modular-monolith-patterns/postgres-wak
 limits. The [package-only adopter](../../../../../eng/release/consumers/Wakeups.cs) owns a different
 bounded notification/polling composition with restricted credentials and its own initial schema.
 That initial fixture layout is not a populated migration certificate; compiled rollout is proved
-by the separate native host/tests. No real Umbrine application or transport matrix is implemented.
+by the separate native host/tests. Production application adoption and additional transports require separate proofs.
