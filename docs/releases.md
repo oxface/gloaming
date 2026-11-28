@@ -7,10 +7,12 @@ and migration notes before upgrading. Consumers retain exact selected versions a
 
 ## Versions and release PRs
 
-[Release Please](../.github/workflows/release-please.yml) owns component version PRs,
-changelogs, GitHub tags/releases and its PR labels. Both components start at 0.1.0.
+[Release Please](../.github/workflows/release-please.yml) prepares one reviewed release PR
+for the components with releasable changes. Each component keeps its own version, changelog
+and GitHub tag/release; an unchanged component is not released. One PR updates the shared
+release manifest. Both components start at 0.1.0.
 Before 1.0, features advance the minor version and compatible fixes advance the patch.
-Owner review and merge of a release PR authorizes its tagged source release; registry
+Owner review and merge of a release PR authorizes its tagged source releases; registry
 publication is a separate manual workflow.
 
 The NuGet version lives in `VersionPrefix` in
@@ -20,9 +22,11 @@ no Go tools or parallel version file are needed. CLR AssemblyVersion remains 1.0
 The native `node` strategy updates the patterns [package.json](../modular-monolith-patterns/package.json)
 and lockfile. The initially empty [manifest](../.release-please-manifest.json) is release bookkeeping.
 
-Configure `RELEASE_PLEASE_TOKEN` with a suitable repository token or GitHub App if generated
-PRs must trigger normal CI. The default GitHub token can open PRs when settings permit, but
-its events do not trigger other ordinary workflows. This token is separate from registry identity.
+The default GitHub token can open release PRs when repository settings permit. GitHub holds
+their CI runs for approval: select **Approve workflows to run** in each release PR's merge box.
+Configure `RELEASE_PLEASE_TOKEN` with a suitable repository token or GitHub App if those runs
+should start without manual approval. See [GitHub's token event rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs).
+This optional token is separate from registry identity.
 
 ## NuGet
 
