@@ -9,7 +9,7 @@
   <PropertyGroup Condition="'$(IsGloamingPackage)' == 'true'">
     <IsPackable>true</IsPackable>
     <!-- x-release-please-start-version -->
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionPrefix>0.1.1</VersionPrefix>
     <!-- x-release-please-end -->
     <!-- Retained native payloads can reference Gloaming CLR types. Review explicitly
          before changing this identity; package and informational versions remain independent. -->
