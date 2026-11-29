@@ -7,8 +7,8 @@ use sibling documents and public library contracts.
 
 ## Install the skill
 
-The npm distribution is `@oxface/modular-monolith-patterns`; its first planned public version
-is 0.1.0. Select an actually published version, then run from the consuming repository:
+The npm distribution is `@oxface/modular-monolith-patterns`; its first public version is
+0.1.0. Select a published version, then run from the consuming repository:
 
 ```sh
 npx --yes @oxface/modular-monolith-patterns@VERSION install --dry-run
@@ -26,7 +26,7 @@ The bundle is built from these source documents, with repository links pinned to
 revision. Installation performs no network fetch; npm obtains the package first. Node24 is
 the supported runtime, and the packed-package installation proofs currently run on Linux.
 See [release delivery](https://github.com/oxface/gloaming/blob/main/docs/releases.md) for
-publication and [local checks](#develop-the-distribution) before a public version exists.
+publication and [local checks](#develop-the-distribution) for validating package candidates.
 
 A request can be as small as:
 

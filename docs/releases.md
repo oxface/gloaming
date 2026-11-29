@@ -99,8 +99,11 @@ installation, then creates the distribution through native `npm pack`. A fresh p
 Configure the npm trusted publisher for repository `oxface/gloaming`, workflow
 `release-skills.yml`, environment `npm`. For initial package creation, use an environment
 secret `NPM_BOOTSTRAP_TOKEN` with narrowly scoped publication authority if required. npm attempts
-OIDC first and can fall back to that token; configure the package publisher and revoke/remove
-the bootstrap token after first publication. Confirm authority over the `@oxface` scope.
+OIDC first and can fall back to that token. After configuring the package publisher, remove
+the GitHub bootstrap secret before a validation release so a successful upload verifies OIDC;
+then revoke the original npm token. A new trusted-publisher configuration must successfully
+publish within two days or it expires, so configure it close to the intended release.
+Confirm authority over the `@oxface` scope.
 
 Consumers install the optional project skill from a selected published version:
 
