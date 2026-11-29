@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/oxface/gloaming/compare/gloaming-v0.1.0...gloaming-v0.1.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **release:** clarify published skill setup and trusted publishing ([7d9914b](https://github.com/oxface/gloaming/commit/7d9914b7c1bc783f9265168a9c2a4b2cb5d1f57c))
+
 ## 0.1.0 (2026-11-28)
 
 
