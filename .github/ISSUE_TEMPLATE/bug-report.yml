@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a problem with a Gloaming package or the modular monolith patterns.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Remove credentials, private data, and sensitive security details.
+  - type: input
+    id: version
+    attributes:
+      label: Affected package or pattern and version
+      description: Include the Gloaming package version or the documentation revision you used.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal example and relevant environment details, such as .NET and provider versions.
+    validations:
+      required: true

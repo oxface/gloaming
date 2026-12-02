@@ -21,6 +21,13 @@ make implementation edits in the working tree.
   [modular monolith patterns](modular-monolith-patterns/README.md). These are application
   guidance, not a required Gloaming runtime.
 
+## Agent skills
+
+- For issues, specs, and tickets, read [Issue tracker](docs/agents/issue-tracker.md).
+- For issue triage, read [Triage labels](docs/agents/triage-labels.md).
+- For domain modeling or architecture decisions, read [Domain docs](docs/agents/domain.md).
+  When a skill says `GLOSSARY.md`, use root `CONTEXT.md` for both reads and writes.
+
 ## Documentation and handoff
 
 Public documentation describes current setup, architecture, decisions, guarantees and limits.
