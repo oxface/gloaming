@@ -4,12 +4,12 @@
 
 Deliver one coherent outcome with implementation, consumer usage, relevant tests and
 documentation. Keep the repository valid and the change understandable in one review.
-Public library interfaces and implementations receive owner review line by line.
+Public library interfaces and implementations receive line-by-line maintainer review in the PR.
 Use [library design conventions](library-design.md) when changing a capability boundary.
 
-Preserve a user's staged review snapshot. Agent edits stay in the working tree until staging
-is explicitly authorized. Work on topic branches and integrate through pull requests;
-publish a topic branch to its own remote branch.
+Work on topic branches and integrate through pull requests. Preserve a user's staged review
+snapshot; for authorized PR delivery, stage only task-owned changes in the task's isolated
+worktree and publish the topic branch to its own remote branch.
 
 ## Validation and compatibility
 
@@ -40,12 +40,16 @@ docs/internal/. Public guides and package READMEs must work in a clean checkout 
 directory. Keep essential supported limitations in the public contract even when their
 discussion is internal.
 
-## Handoff and commits
+## Pull request handoff
 
 Report the outcome, relevant verification, review-worthy files, limitations and remaining gaps.
 Distinguish reusable mechanisms from consumer policy, and fresh results from historical evidence.
 
-The repository owner must explicitly approve the exact complete change set before every
-commit. Task authorization, successful checks, silence and earlier commit approval do not
-authorize a later commit. If the proposed files change after approval, obtain approval for
-the updated set. Include staged and unstaged work in the handoff.
+Authorization to deliver a task as a pull request includes committing the task's changes,
+pushing its topic branch, and opening or updating a draft PR. No separate maintainer
+approval of the diff is required before commit or push. For explicitly local-only work,
+leave the tested diff uncommitted and include the staged and unstaged state in the handoff.
+
+Use the PR to hand off the change, review findings, and CI evidence. Report checks that did
+not run or did not pass. The maintainer decides whether to approve and performs the merge;
+agents must not merge or enable auto-merge.
