@@ -74,8 +74,18 @@ For an agent implementation, identify the approved brief and confirm the ticket
 is open, is not a parent spec, and has no open blockers. A `ready-for-agent` label
 marks readiness, not an order to start. Use `/implement` when the maintainer asks
 to start; use a single Hermes Kanban card instead when they explicitly ask for
-background execution. Both use the GitHub brief as the reference. Return the
-tested, uncommitted diff for owner approval under the
+background execution. Both use the GitHub brief as the reference.
+
+For Kanban PR delivery, use the native review lane. Review the diff against the issue and
+repository standards using the `code-review` skill; record the verdict and checks in the
+card's run history. For security-sensitive changes, explicitly run
+`hermes-security:security-diff-review` against the exact diff. Include the report or state
+why the scan did not run. Route fixes back to the implementer rather than editing in review.
+
+Hand off a reviewed draft PR linked to the issue. Use the `oxface/gloaming` completion
+contract to verify the required `Repository integrity` check on the PR's current head.
+For a `local-only` request, hand off the tested, uncommitted diff instead. The maintainer
+approves and performs merges under the
 [repository workflow](../conventions/repository.md).
 
 ## Pull requests as a triage surface
