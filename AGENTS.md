@@ -21,12 +21,11 @@ stage only task-owned changes when delivering an authorized pull request.
   [modular monolith patterns](modular-monolith-patterns/README.md). These are application
   guidance, not a required Gloaming runtime.
 
-## Agent skills
+## Work intake and review
 
-- For issues, specs, and tickets, read [Issue tracker](docs/agents/issue-tracker.md).
-- For issue triage, read [Triage labels](docs/agents/triage-labels.md).
+- Before assessing a report or finding, creating a work card, or starting work, read
+  [Work intake and delivery](docs/agents/issue-tracker.md).
 - For domain modeling or architecture decisions, read [Domain docs](docs/agents/domain.md).
-  When a skill says `GLOSSARY.md`, use root `CONTEXT.md` for both reads and writes.
 
 ## Documentation and handoff
 
