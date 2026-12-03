@@ -130,8 +130,9 @@ Available diagnostics are uploaded even when execution or verification fails.
 Package verifiers print their scratch evidence paths. Generated consumers, logs and diagnostic
 summary.json stay there; candidate archives remain in the explicitly selected folder.
 
-In [CI](../.github/workflows/ci.yml), [extended validation](../.github/workflows/extended-validation.yml),
-and the [NuGet release workflow](../.github/workflows/release.yml),
+In [Validate pull requests and main](../.github/workflows/ci.yml),
+[Full validation (nightly and manual)](../.github/workflows/extended-validation.yml), and
+[Qualify and publish releases](../.github/workflows/qualify-release.yml),
 proof jobs write their results on the runner. `actions/upload-artifact` archives those files for download from the
 workflow run's **Artifacts** section for seven days.
 

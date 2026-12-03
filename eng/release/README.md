@@ -83,6 +83,7 @@ npm --prefix eng/release run check
 
 This checks types, formatting and the package-isolation helper regressions. The main CI
 workflow packs candidates once and hands that artifact to both selected consumer jobs.
-The NuGet release workflow runs both proofs against its own native-packed archives before
-an isolated publisher executes `dotnet nuget push`. See [release operations](../../docs/releases.md)
+The [reusable NuGet packing workflow](../../.github/workflows/release.yml) runs both proofs against
+its own native-packed archives before an isolated publisher executes `dotnet nuget push`. See
+[release operations](../../docs/releases.md)
 for Release Please, registry identities, npm publication and ordinary retry behavior.
