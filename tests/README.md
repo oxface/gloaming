@@ -18,7 +18,7 @@ discovers the cases, applies any class filters, and runs the test fixtures.
 | Inbox and outbox integration | `npm run test:inbox-outbox` | xUnit and Testcontainers run the persistence cases against disposable PostgreSQL. |
 | Wholesale application and provider integration | `npm run test:application` | xUnit runs the application's scenarios. Provider cases use PostgreSQL and RabbitMQ fixtures. |
 | Wholesale system | `npm run test:system` | xUnit uses Aspire Testing to start the Wholesale AppHost and check setup, runtime roles and database outage behavior. |
-| Wholesale browser end to end | `npm run test:browser` | xUnit uses Aspire Testing to start the same AppHost, then Playwright Chromium exercises Keycloak sign-in and protected actions. The explicit load test runs through the performance target. |
+| Wholesale browser end to end | `npm run test:browser` | Chromium covers real Keycloak sign-in, tenant selection and a protected write with PostgreSQL row security, plus rejection of an unmapped identity. The explicit load test runs through the performance target. |
 | Architecture | `npm run test:architecture` | xUnit checks module and package boundaries, schemas and adoption structure. |
 
 Use `npm run nx -- show projects -t test-dotnet` to discover more project names
@@ -139,7 +139,7 @@ workflow run's **Artifacts** section for seven days.
 | CI check | Uploaded artifact | Contents |
 | --- | --- | --- |
 | Build and repository checks | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
-| Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, AppHost diagnostics and Playwright traces. |
+| Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, browser startup milestones, AppHost diagnostics and Playwright traces. |
 | Pack and test NuGet candidates | `nuget-proof-<attempt>` | Package and Kafka diagnostics for the release candidate. |
 | Manual Extended validation with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
 

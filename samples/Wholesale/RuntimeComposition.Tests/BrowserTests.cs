@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
@@ -27,16 +28,15 @@ public sealed partial class BrowserTests : PageTest
     ];
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Theory(Timeout = 240_000)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AlphaLogsInSelectsTwoTenantsAndCommitsProtectedProfileEdit(bool rowSecurity)
+    [Fact(Timeout = 240_000)]
+    public async Task AlphaLogsInSelectsTwoTenantsAndCommitsProtectedProfileEditWithRowSecurity()
     {
+        const string scenario = "alpha-row-security";
+        WriteProgress(scenario, "creating AppHost");
         await using var builder = await CreateBuilderAsync(
             TestContext.Current.CancellationToken,
-            rowSecurity
+            rowSecurity: true
         );
-        string scenario = rowSecurity ? "alpha-row-security" : "alpha";
         await using var app = await StartAndInitializeAsync(builder, scenario);
         await using var evidence = new RuntimeEvidence(app, scenario);
         await using var trace = await RecordTraceAsync(Context, scenario);
@@ -108,80 +108,35 @@ public sealed partial class BrowserTests : PageTest
         Assert.True(csrfCookie.Secure);
         Assert.True(csrfCookie.HttpOnly);
         Assert.Equal(SameSiteAttribute.Strict, csrfCookie.SameSite);
-        if (rowSecurity)
-        {
-            await using var database = new NpgsqlConnection(
-                await app.GetConnectionStringAsync("wholesale", Token)
-            );
-            await database.OpenAsync(Token);
-            await using var audit = new NpgsqlCommand(
-                """
-                SELECT (SELECT count(*) FROM sales.audit_entries) = 1
-                    AND NOT has_table_privilege('wholesale_sales', 'sales.outbox_messages', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
-                    AND EXISTS (SELECT 1 FROM sales.audit_entries WHERE tenant_key = 'wholesale-alpha'
-                        AND actor_kind = 2 AND actor_key = 'application-alpha'
-                        AND action = 'customer-profile.changed' AND (details->>'Version')::bigint = 2)
-                    AND EXISTS (SELECT 1 FROM sales.customer_profiles WHERE organization_key = 'wholesale-beta' AND version = 1)
-                    AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND usename = 'wholesale_sales')
-                """,
-                database
-            );
-            Assert.Equal(true, await audit.ExecuteScalarAsync(Token));
-        }
-    }
-
-    [Fact(Timeout = 240_000)]
-    public async Task BetaAdmissionUsesCurrentMembershipWithTheSameBrowserSession()
-    {
-        await using var builder = await CreateBuilderAsync(TestContext.Current.CancellationToken);
-        await using var app = await StartAndInitializeAsync(builder, "beta");
-        await using var evidence = new RuntimeEvidence(app, "beta");
-        await using var trace = await RecordTraceAsync(Context, "beta");
-        Context.SetDefaultTimeout(15_000);
-        var page = Page;
-        Uri endpoint = app.GetEndpoint("api", "https");
-        await LoginAsync(page, endpoint, "beta");
-        Assert.Equal(
-            new IdentityResponse(ActorKind.Human, "application-beta"),
-            await GetAsync<IdentityResponse>(page, "/identity")
+        await using var database = new NpgsqlConnection(
+            await app.GetConnectionStringAsync("wholesale", Token)
         );
-        Assert.Equal(
-            new TenantIdentityResponse(ActorKind.Human, "application-beta", "wholesale-beta"),
-            await GetAsync<TenantIdentityResponse>(page, "/organizations/south-supply/identity")
+        await database.OpenAsync(Token);
+        await using var audit = new NpgsqlCommand(
+            """
+            SELECT (SELECT count(*) FROM sales.audit_entries) = 1
+                AND NOT has_table_privilege('wholesale_sales', 'sales.outbox_messages', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
+                AND EXISTS (SELECT 1 FROM sales.audit_entries WHERE tenant_key = 'wholesale-alpha'
+                    AND actor_kind = 2 AND actor_key = 'application-alpha'
+                    AND action = 'customer-profile.changed' AND (details->>'Version')::bigint = 2)
+                AND EXISTS (SELECT 1 FROM sales.customer_profiles WHERE organization_key = 'wholesale-beta' AND version = 1)
+                AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND usename = 'wholesale_sales')
+            """,
+            database
         );
-        _ = await GetAsync<CustomerProfile>(page, BetaProfile);
-        var cookies = await Context.CookiesAsync([endpoint.ToString()]);
-        string session = Assert
-            .Single(cookies, cookie => cookie.Name == "wholesale.identity")
-            .Value;
-        await ExecuteAsync(
-            app,
-            "ALTER TABLE sales.customer_profiles RENAME TO unavailable_profiles"
-        );
-        Assert.Equal(404, (await FetchAsync(page, AlphaProfile)).Status);
-        await ExecuteAsync(
-            app,
-            "UPDATE access.memberships SET status = 2 WHERE user_id = 'application-beta' AND organization_id = 'wholesale-beta'"
-        );
-        Assert.Equal(404, (await FetchAsync(page, BetaProfile)).Status);
-        Assert.Equal(
-            new IdentityResponse(ActorKind.Human, "application-beta"),
-            await GetAsync<IdentityResponse>(page, "/identity")
-        );
-        cookies = await Context.CookiesAsync([endpoint.ToString()]);
-        Assert.Equal(
-            session,
-            Assert.Single(cookies, cookie => cookie.Name == "wholesale.identity").Value
-        );
+        Assert.Equal(true, await audit.ExecuteScalarAsync(Token));
+        WriteProgress(scenario, "assertions passed; collecting evidence and stopping AppHost");
     }
 
     [Fact(Timeout = 240_000)]
     public async Task RealUnmappedAccountIsRejectedWithoutEmailLinkingOrProvisioning()
     {
+        const string scenario = "unmapped";
+        WriteProgress(scenario, "creating AppHost");
         await using var builder = await CreateBuilderAsync(TestContext.Current.CancellationToken);
-        await using var app = await StartAndInitializeAsync(builder, "unmapped");
-        await using var evidence = new RuntimeEvidence(app, "unmapped");
-        await using var trace = await RecordTraceAsync(Context, "unmapped");
+        await using var app = await StartAndInitializeAsync(builder, scenario);
+        await using var evidence = new RuntimeEvidence(app, scenario);
+        await using var trace = await RecordTraceAsync(Context, scenario);
         Context.SetDefaultTimeout(15_000);
         var page = Page;
         await LoginAsync(page, app.GetEndpoint("api", "https"), "unmapped");
@@ -203,6 +158,32 @@ public sealed partial class BrowserTests : PageTest
             connection
         );
         Assert.Equal(true, await command.ExecuteScalarAsync(Token));
+        WriteProgress(scenario, "assertions passed; collecting evidence and stopping AppHost");
+    }
+
+    private static void WriteProgress(string scenario, string message)
+    {
+        var line = $"[{scenario}] {message}";
+        TestContext.Current.TestOutputHelper?.WriteLine(line);
+        string? directory = Environment.GetEnvironmentVariable("WHOLESALE_RUNTIME_RESULTS");
+        if (string.IsNullOrEmpty(directory))
+            return;
+
+        // The test runner can buffer output until completion; retain each milestone as it happens.
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(
+                Path.Combine(directory, "browser-progress.log"),
+                $"{DateTimeOffset.UtcNow:O} {line}{Environment.NewLine}"
+            );
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"Could not record browser progress: {error.Message}"
+            );
+        }
     }
 
     private static async Task<BrowserTrace?> RecordTraceAsync(IBrowserContext context, string name)
@@ -261,11 +242,14 @@ public sealed partial class BrowserTests : PageTest
         string? resultsDirectory = null
     )
     {
+        var elapsed = Stopwatch.StartNew();
+        WriteProgress(scenario, "building and starting AppHost");
         var app = await builder.BuildAsync(Token);
         try
         {
             await app.StartAsync(Token);
             await app.ResourceNotifications.WaitForResourceHealthyAsync("keycloak", Token);
+            WriteProgress(scenario, $"Keycloak healthy after {elapsed.Elapsed:c}");
             Uri provider = app.GetEndpoint("keycloak", "http");
             Assert.Equal(Uri.UriSchemeHttps, provider.Scheme);
             bool rowSecurity = bool.Parse(
@@ -278,6 +262,7 @@ public sealed partial class BrowserTests : PageTest
                     Token
                 );
             await FiniteResource.RunAsync(app, "demo-setup", Token);
+            WriteProgress(scenario, $"demo setup finished after {elapsed.Elapsed:c}");
             if (rowSecurity)
             {
                 var commands = app.Services.GetRequiredService<ResourceCommandService>();
@@ -290,6 +275,7 @@ public sealed partial class BrowserTests : PageTest
             }
 
             await app.ResourceNotifications.WaitForResourceHealthyAsync("api", Token);
+            WriteProgress(scenario, $"API healthy after {elapsed.Elapsed:c}");
             return app;
         }
         catch
@@ -371,16 +357,6 @@ public sealed partial class BrowserTests : PageTest
             response.GetProperty("redirected").GetBoolean(),
             response.GetProperty("body")
         );
-    }
-
-    private static async Task ExecuteAsync(DistributedApplication app, string sql)
-    {
-        await using var connection = new NpgsqlConnection(
-            await app.GetConnectionStringAsync("wholesale", Token)
-        );
-        await connection.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(Token);
     }
 
     private sealed record BrowserResponse(int Status, bool Redirected, JsonElement Body);

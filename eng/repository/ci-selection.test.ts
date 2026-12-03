@@ -14,6 +14,36 @@ import picomatch from "picomatch";
 const root = resolve(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
+test("the browser command writes evidence to the directory retained after a failure", () => {
+  const workflow = load(read(".github/workflows/wholesale-runtime.yml")) as {
+    jobs: {
+      runtime: {
+        env?: Record<string, string>;
+        steps: {
+          name: string;
+          env?: Record<string, string>;
+          run?: string;
+          with?: { path?: string };
+        }[];
+      };
+    };
+  };
+  const job = workflow.jobs.runtime;
+  const browser = job.steps.find((step) =>
+    step.run?.includes("npm run test:browser"),
+  );
+  const evidence = job.steps.find(
+    (step) => step.name === "Retain Wholesale runtime evidence",
+  );
+  assert(browser && evidence?.with?.path);
+  assert.equal(
+    browser.env?.WHOLESALE_RUNTIME_RESULTS ??
+      job.env?.WHOLESALE_RUNTIME_RESULTS,
+    evidence.with.path,
+  );
+  assert.match(browser.run ?? "", /--show-live-output/);
+});
+
 test("release consumers and native publishers use separate jobs and the same-run artifact", () => {
   type Job = {
     environment?: string;
