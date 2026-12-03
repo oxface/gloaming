@@ -134,9 +134,9 @@ successful progress.
 
 Poison input, native constraint/checkpoint/save failures or cancellation stop progress and dispose
 the scope. No skip/dead-letter cursor or automatic retry exists. Once commit starts, missing
-acknowledgment returns `Indeterminate`; a fresh turn reads retained progress to determine whether
-the prior page committed. Never automatically repeat external work. An acknowledged result stays
-known if cleanup fails; `Error` retains cleanup diagnostics. Check both result status and error.
+acknowledgment returns `Indeterminate`; [inspect retained state](#inspect-state-after-an-indeterminate-commit)
+before deciding whether to resume. Never automatically repeat external work. An acknowledged result
+stays known if cleanup fails; `Error` retains cleanup diagnostics. Check both result status and error.
 Read-only native failures remain exceptions. Hosts own polling, supervision and retry presentation.
 
 ## Backfill and visible generation
@@ -147,7 +147,8 @@ expectedActiveGeneration)` excludes that candidate's projector, fences source wr
 head row and checks that no retained fact remains after its checkpoint. A lagging candidate returns
 `NotCaughtUp`; a stale expected pointer returns `Conflict`. An already active candidate returns
 `AlreadyActive` even after later appends. Successful pointer commit returns `Activated`; missing
-commit acknowledgment is `Indeterminate` and can be resolved by a fresh pointer observation/retry.
+commit acknowledgment returns `Indeterminate`; [inspect the current pointer](#inspect-state-after-an-indeterminate-commit)
+before deciding whether to retry cutover.
 
 Readers join the pointer and generation-qualified output in **one SQL statement**, or use an
 explicit stable snapshot for both. Separate pointer/read queries can race cutover. Appends after
@@ -160,3 +161,60 @@ consumer maintenance after draining workers. No automated retention or traffic o
 The [native consumers and process hosts](../tests/Fixtures/EventFeed/README.md) demonstrate two
 different reducer/key shapes and independently compiled earlier source writes. This is secondary
 eventual state; it does not weaken the required exact-head inline command aggregate.
+
+## Inspect state after an indeterminate commit
+
+After `ProjectNextAsync` or `ActivateAsync` returns `Indeterminate`, open a fresh connection to the
+authoritative PostgreSQL database, not a replica. Run this statement on its own, outside any ambient
+transaction, against the known v1 installation. Here `"feed"` is the installed schema
+identifier; substitute only the trusted schema from your installation configuration, quoted as an
+SQL identifier. Bind `$1` to the exact projection name and `$2` to the exact candidate generation,
+both as text parameters. Do not interpolate either value into SQL.
+
+```sql
+SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
+FROM (VALUES ($1::text, $2::text)) AS requested(name, generation)
+LEFT JOIN "feed".projection_active AS a ON a.name = requested.name
+LEFT JOIN "feed".projection_checkpoints AS c
+    ON c.name = requested.name AND c.generation = requested.generation;
+```
+
+The query always returns one row from one statement snapshot. `NULL` for `active_generation` means
+no active pointer for this projection. `NULL` for both `definition_id` and `cursor` means no retained
+checkpoint for this candidate. A checkpoint row means the generation is initialized; its definition
+is the retained compatibility identity and its cursor is the retained progress, not an event count.
+
+For a dedicated observer role that can connect to the database, grant only schema `USAGE` and the
+column `SELECT` privileges this query needs. The connection and schema selection identify the
+installation; the query does not inspect or verify feed identity or protocol from `feed_head`.
+
+```sql
+GRANT USAGE ON SCHEMA "feed" TO projection_observer;
+GRANT SELECT (name, generation) ON "feed".projection_active TO projection_observer;
+GRANT SELECT (name, generation, definition, cursor) ON "feed".projection_checkpoints TO projection_observer;
+```
+
+These grants allow reading the listed metadata columns for all projections in this schema. The
+query parameters select rows; they do not restrict the role's access.
+
+This plain `SELECT` reads neither the feed head nor event bodies, source tables, or projection
+output. It takes no row or advisory locks and needs no write grants. It does not run a reducer,
+activate a generation, or retry an operation. `ReadAsync` reads feed facts, not this metadata.
+
+**The result describes current committed state, not the outcome of a particular attempt.** A
+matching pointer means the candidate is selected in this snapshot; a different generation may
+have superseded a successful cutover. `Indeterminate` does not return the attempted page. Without a
+trusted prior observation and control of concurrent progress, a checkpoint cannot be attributed to
+the call that returned `Indeterminate`. Even unchanged progress does not prove rollback: an empty
+turn can commit without changing the retained values. Treat cursor values as opaque; do not order
+them as strings or subtract positions to infer lag or activation readiness.
+
+Use the snapshot to inform a separate, authorized decision. A new `ProjectNextAsync` call may run
+the reducer and write progress; first verify the retained definition matches the intended reducer
+if the checkpoint exists. A new `ActivateAsync` call must use a deliberately chosen expected active
+generation. It fences writers and may change the pointer; even `AlreadyActive` is not a read-only
+check. Grants, admission, supervision, and retry policy are consumer-owned. Inspection does not
+establish the outcome of external effects or a traffic cutover.
+
+The [PostgreSQL recovery tests](../tests/EventSourcingPostgresTests/FeedRecoveryTests.cs) exercise
+the query with those grants after faults before and after the provider commit.
