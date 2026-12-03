@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Gloaming.ActorIdentity;
 using Gloaming.EventReactions;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -20,6 +22,41 @@ internal sealed class DraftOrderCommands(
     )
     {
         RequireWriteScope();
+
+        return await StageCreateAsync(request, operationId: null, cancellationToken);
+    }
+
+    public Task<DraftOrderChangeResult> CreateNewAsync(
+        CreateNewDraftOrder request,
+        CancellationToken cancellationToken
+    )
+    {
+        RequireWriteScope();
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentOutOfRangeException.ThrowIfEqual(request.OperationId, Guid.Empty);
+        ArgumentNullException.ThrowIfNull(request.Lines);
+
+        Guid id = Guid.NewGuid();
+        return StageCreateAsync(
+            new(
+                id,
+                request.CustomerId,
+                $"DRAFT-{id:N}",
+                request.Currency,
+                request.TotalLimit,
+                request.Lines.ToArray()
+            ),
+            request.OperationId,
+            cancellationToken
+        );
+    }
+
+    private async Task<DraftOrderChangeResult> StageCreateAsync(
+        CreateDraftOrder request,
+        Guid? operationId,
+        CancellationToken cancellationToken
+    )
+    {
         DraftOrderAggregate candidate;
         try
         {
@@ -30,13 +67,63 @@ internal sealed class DraftOrderCommands(
             return new DraftOrderChangeResult.LimitExceeded(exception.Limit, exception.Requested);
         }
 
-        if (database.DraftOrders.Local.Any(row => row.Id == candidate.Id))
-            throw new InvalidOperationException(
-                "Use a fresh operation for an already tracked draft."
+        SalesCommandReceipts.SalesCommandReceipt<DraftOrder>? receipt = null;
+        if (operationId is { } key)
+        {
+            // Keep Organization as the receipt's tenant key. Use a bounded namespace for
+            // the stable application user, not the login provider or a caller-supplied identity.
+            string creator = actor.Current.Actor.Id!.Value;
+            string creatorHash = Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(creator))
             );
+            string input = SalesCommandReceipts.Input(
+                new
+                {
+                    request.CustomerId,
+                    request.Currency,
+                    request.TotalLimit,
+                    Lines = request.Lines.Select(line => new
+                    {
+                        line.Id,
+                        line.Sku,
+                        line.Quantity,
+                        line.UnitPrice,
+                    }),
+                }
+            );
+            receipt = await SalesCommandReceipts.AcquireAsync<DraftOrder>(
+                database,
+                $"create-draft:v1:{creatorHash}",
+                key,
+                input,
+                cancellationToken
+            );
+            if (receipt.Result is { } retained)
+            {
+                return await authorization.IsAllowedAsync(
+                    retained.Id,
+                    DraftOrderAction.Edit,
+                    cancellationToken
+                )
+                    ? new DraftOrderChangeResult.Changed(retained)
+                    : new DraftOrderChangeResult.NotFound();
+            }
+        }
+        else
+        {
+            if (database.DraftOrders.Local.Any(row => row.Id == candidate.Id))
+                throw new InvalidOperationException(
+                    "Use a fresh operation for an already tracked draft."
+                );
 
-        if (await database.DraftOrders.AnyAsync(row => row.Id == candidate.Id, cancellationToken))
-            return new DraftOrderChangeResult.Conflict();
+            if (
+                await database.DraftOrders.AnyAsync(
+                    row => row.Id == candidate.Id,
+                    cancellationToken
+                )
+            )
+                return new DraftOrderChangeResult.Conflict();
+        }
 
         if (
             !await database.Customers.AnyAsync(
@@ -64,7 +151,9 @@ internal sealed class DraftOrderCommands(
                 Permission = DraftOrderAction.Edit,
             }
         );
-        return new DraftOrderChangeResult.Changed(candidate.ToView());
+        var proposed = candidate.ToView();
+        receipt?.Retain(proposed);
+        return new DraftOrderChangeResult.Changed(proposed);
     }
 
     public async Task<DraftOrderChangeResult> ChangeLinesAsync(

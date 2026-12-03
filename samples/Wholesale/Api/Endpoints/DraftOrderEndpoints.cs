@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Gloaming.Samples.Wholesale.Api.HttpIntegration;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.AspNetCore.Authorization;
@@ -38,14 +39,25 @@ public static class DraftOrderEndpoints
     }
 
     private static async Task<IResult> CreateAsync(
-        CreateDraftOrder request,
+        CreateDraft request,
         DraftOrderEdits edits,
         CancellationToken cancellationToken
     )
     {
         try
         {
-            return Result(await edits.CreateAsync(request, cancellationToken));
+            return Result(
+                await edits.CreateAsync(
+                    new(
+                        request.OperationId,
+                        request.CustomerId,
+                        request.Currency,
+                        request.TotalLimit,
+                        request.Lines
+                    ),
+                    cancellationToken
+                )
+            );
         }
         catch (ArgumentException)
         {
@@ -283,6 +295,15 @@ public sealed record DraftOrderLineEdit(
 );
 
 public sealed record SubmitDraft(long ExpectedVersion, Guid? OperationId = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record CreateDraft(
+    Guid OperationId,
+    Guid CustomerId,
+    string Currency,
+    decimal TotalLimit,
+    DraftOrderLine[] Lines
+);
 
 public sealed record DraftLinesEdit(
     long ExpectedVersion,

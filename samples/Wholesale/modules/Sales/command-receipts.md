@@ -8,6 +8,9 @@ meaning, operation identity and native save/commit remain consumer code.
 
 ## Explicit callers
 
+- Lifecycle HTTP creation calls `CreateNewAsync` with a required `operationId`. Sales assigns
+  the draft ID and code; see the [HTTP contract](../../Api/README.md). Trusted native callers
+  that supply an ID and code still use unreceipted `CreateAsync`.
 - Draft submission accepts `SubmitDraftOrder(id, expectedVersion, operationId)` or HTTP
   `POST .../draft-orders/{id}/submit` with `{ "expectedVersion": 1, "operationId": "..." }`.
   Omission selects existing unreceipted submission. The client retains an ID before sending and
@@ -16,9 +19,12 @@ meaning, operation identity and native save/commit remain consumer code.
   broker workers accept `--role retry-compensation --OrderId ... --OperationId ...`. A deliberate
   later operator decision needs a new ID; order/workflow identity alone is not action identity.
 
-The key is the admitted Organization, a stable Sales operation name and logical action ID.
+The key is the admitted Organization, a stable Sales operation namespace and logical action ID.
+The create namespace is `create-draft:v1:` plus uppercase SHA-256 hex of the UTF-8 application
+user ID. The creator belongs in the key, not just the compared input. Create compares the
+supplied customer, currency, total limit and ordered lines, not the generated draft ID or code.
 Submission comparison includes draft ID/expected version; retry comparison includes order ID.
-These small V1 values use an explicit JSON representation compared ordinally. Result V1 uses
+These V1 inputs use an explicit JSON representation compared ordinally. Result V1 uses
 the existing business DTO with required constructor fields and known reservation-status names.
 This is consumer encoding, rather than arbitrary JSON equivalence selected by the library.
 
@@ -30,8 +36,11 @@ to `organization_key`, and composes existing tenant ownership/filtering. Native 
 storage selection remain in Sales. The library imports no Sales, Tenancy, Persistence or
 Messaging types.
 
-Draft submission queries the current Edit grant before receipt acquisition. Inaccessible targets
-remain NotFound even when a retained result exists. The sample operator path retains its existing
+Draft submission queries the current Edit grant before receipt acquisition; inaccessible targets
+remain NotFound even when a retained submission result exists. Creation has no
+caller-selected resource to authorize; it checks the current Edit grant on a retained draft
+before returning its original result for an equal retry. An inaccessible retained draft is
+not recreated or re-granted. The sample operator path retains its existing
 admitted Organization/identified-actor mandate; production operator authorization remains the
 consumer's. Grant evaluation follows the native statement snapshot, not a new permission fence
 at commit. A retained result itself grants no authority.
@@ -40,6 +49,7 @@ Inside the caller's ReadCommitted transaction, Acquire waits for any same-key wr
 the original result or a new attempt. A new accepted business proposal retains its result before
 the caller saves. Draft rejection leaves no receipt. Required allowance reactions, workflow
 progress and any next outgoing request commit with the receipt in that same native transaction.
+Creation commits its draft, lines and creator Edit grant with its receipt.
 No completed receipt exists after rollback. A competing equal retry can then recover the original
 result or make the decision if the owner rolled back.
 
@@ -56,6 +66,8 @@ Generic workflow SignalAsync retains its existing contract; this is deliberate c
 ## Retention, RLS and deployment
 
 Sales retains command receipts for its module lifetime, without expiry or automatic pruning.
+Create receipts retain the accepted input and original draft snapshot independently of later
+edits or grant revocation; returning that snapshot still requires a current Edit grant.
 Explicit owner removal ends protection; old admitted IDs can execute again. Retire admission to
 old actions before removing evidence if re-execution is forbidden. Storage and protected result
 content are consumer operational choices; a retained reference can replace a full DTO when its
@@ -91,7 +103,8 @@ conflict, rollback/save failure, cancellation, real process death, uncertain com
 revocation, tenancy and the populated migration. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
 cover atomic receipt/progress/outbox, concurrent retries, an old retry after a new pause and
 invalid retained states. The [restricted-role proof](../../IntegrationTests/Queries/TenantIsolationTests.Receipts.cs)
-uses actual PostgreSQL RLS. The HTTP lifecycle case exercises request selection and 409 mapping.
+uses actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
+exercise create replay, rollback, admission, creator scoping, permission checks and 409 mapping.
 
 These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceiptTests/CommandReceiptTests.csproj)
 and package-only adopter protect the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).
