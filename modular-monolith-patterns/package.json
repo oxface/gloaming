@@ -1,6 +1,6 @@
 {
   "name": "@oxface/modular-monolith-patterns",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Installable agent guidance for consumer-owned .NET modular monoliths.",
   "type": "module",
   "license": "Apache-2.0",

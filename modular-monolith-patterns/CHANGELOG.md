@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.1...modular-monolith-patterns-v0.1.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ci:** shorten required validation and schedule full native coverage ([259e008](https://github.com/oxface/gloaming/commit/259e0088723c8b04c81661f42beb45414c97282a))
+
 ## [0.1.1](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.0...modular-monolith-patterns-v0.1.1) (2026-11-29)
 
 
