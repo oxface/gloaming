@@ -45,18 +45,25 @@ function command(executable: string, args: string[], cwd: string) {
 }
 
 before(() => {
-  const packed = command(
-    npm,
-    ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch],
-    root,
-  );
-  assert.equal(packed.status, 0, packed.stderr);
+  const manifest = process.env.GLOAMING_SKILL_PACK_MANIFEST;
+  const packMetadata = () => {
+    const packed = command(
+      npm,
+      ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch],
+      root,
+    );
+    assert.equal(packed.status, 0, packed.stderr);
+    return packed.stdout;
+  };
   // npm12 keys results by package name; older supported CLIs return an array.
-  const [metadata] = Object.values(JSON.parse(packed.stdout)) as {
+  const [metadata] = Object.values(
+    JSON.parse(manifest ? readFileSync(manifest, "utf8") : packMetadata()),
+  ) as {
     filename: string;
     files: { path: string }[];
   }[];
   assert(metadata);
+  assert.match(metadata.filename, /^[^/\\]+\.tgz$/);
   assert(
     metadata.files.every(
       (item) =>
@@ -75,7 +82,7 @@ before(() => {
       "--offline",
       "--no-audit",
       "--no-fund",
-      join(scratch, metadata.filename),
+      join(manifest ? dirname(resolve(manifest)) : scratch, metadata.filename),
     ],
     scratch,
   );

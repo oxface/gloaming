@@ -16,7 +16,6 @@ const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
 test("release consumers and native publishers use separate jobs and the same-run artifact", () => {
   type Job = {
-    needs?: string | string[];
     environment?: string;
     permissions: Record<string, string>;
     outputs?: Record<string, string>;
@@ -30,37 +29,25 @@ test("release consumers and native publishers use separate jobs and the same-run
       on: Record<string, { inputs: Record<string, unknown> }>;
       jobs: Record<string, Job>;
     };
-    assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
-    assert.deepEqual(Object.keys(workflow.on.workflow_dispatch!.inputs), [
-      "publish",
+    assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
+    assert.deepEqual(Object.keys(workflow.on.workflow_call!.inputs), [
+      "version",
     ]);
-    assert.deepEqual(Object.keys(workflow.jobs), [
-      "prepare",
-      "integrity",
-      "publish",
-    ]);
-    const { prepare, integrity, publish } = workflow.jobs;
-    assert(prepare && integrity && publish);
+    assert.deepEqual(Object.keys(workflow.jobs), ["prepare"]);
+    const { prepare } = workflow.jobs;
+    const release = load(read(".github/workflows/qualify-release.yml")) as {
+      jobs: Record<string, Job>;
+    };
+    const publish = release.jobs[`publish_${environment}`];
+    assert(prepare && publish);
     assert.equal(prepare.permissions.contents, "read");
     assert.equal(prepare.permissions["id-token"], undefined);
     assert.equal(prepare.environment, undefined);
-    assert.deepEqual(publish.needs, ["prepare", "integrity"]);
+
     assert.equal(publish.environment, environment);
     assert.equal(publish.permissions.contents, "read");
     assert.equal(publish.permissions["id-token"], "write");
-    assert.equal(
-      validationWorkflow(file).jobs.integrity?.uses,
-      "./.github/workflows/release-integrity.yml",
-    );
-    assert.equal(
-      validationWorkflow(file).jobs.integrity?.if,
-      "inputs.publish && github.repository == 'oxface/gloaming'",
-    );
-    assert.deepEqual(integrity.permissions, {
-      contents: "read",
-      actions: "read",
-    });
-    assert.equal(integrity.environment, undefined);
+
     assert(
       !publish.steps.some((step) =>
         /npm (?:ci|install)|dotnet (?:run|build|pack)|run check/.test(
@@ -73,10 +60,11 @@ test("release consumers and native publishers use separate jobs and the same-run
     );
     assert.equal(
       download?.with?.["artifact-ids"],
-      "${{ needs.prepare.outputs.artifact-id }}",
+      "${{ needs." + environment + ".outputs.artifact_id }}",
     );
+    assert.equal(download?.with?.["digest-mismatch"], "error");
     assert.equal(download?.with?.["run-id"], undefined);
-    for (const job of Object.values(workflow.jobs))
+    for (const job of [prepare, publish])
       for (const step of job.steps ?? [])
         if (step.uses) assert.match(step.uses, /@[0-9a-f]{40}$/);
   }
