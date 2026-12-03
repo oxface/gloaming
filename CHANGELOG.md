@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.2](https://github.com/oxface/gloaming/compare/gloaming-v0.1.1...gloaming-v0.1.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ci:** defer hosted validation on draft pull requests ([f516dc7](https://github.com/oxface/gloaming/commit/f516dc72381fe98178b388044f3dcc8e62c382fb))
+* **ci:** shorten required validation and schedule full native coverage ([259e008](https://github.com/oxface/gloaming/commit/259e0088723c8b04c81661f42beb45414c97282a))
+* keep private wholesale draft existence o ([#116](https://github.com/oxface/gloaming/issues/116)) ([37d6d26](https://github.com/oxface/gloaming/commit/37d6d269ed7cb4282e489ee3d76a9ff59597453c))
+* **tooling:** update Nx to resolve minimatch advisories ([40c8e1e](https://github.com/oxface/gloaming/commit/40c8e1e280eb531295213b466507c75c364d73b6))
+* **wholesale:** isolate permanent broker intake failures ([d8ac905](https://github.com/oxface/gloaming/commit/d8ac90565df1571162f14839e13cb7d69ef85bca))
+
 ## [0.1.1](https://github.com/oxface/gloaming/compare/gloaming-v0.1.0...gloaming-v0.1.1) (2026-11-29)
 
 
