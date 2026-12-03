@@ -12,40 +12,56 @@ internal sealed partial class WorkflowIntakeWorker(
     ILogger<WorkflowIntakeWorker> logger
 ) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(
+            PollAsync(WorkflowBroker.IssueStock, broker.ReceiveCommandAsync, stoppingToken),
+            PollAsync(WorkflowBroker.StockIssues, broker.ReceiveReplyAsync, stoppingToken),
+            PollAsync(WorkflowBroker.ReserveStock, broker.ReceiveReservationAsync, stoppingToken),
+            PollAsync(WorkflowBroker.ReleaseReservation, broker.ReceiveReleaseAsync, stoppingToken),
+            PollAsync(
+                WorkflowBroker.ReservationOutcomes,
+                broker.ReceiveReservationReplyAsync,
+                stoppingToken
+            )
+        );
+
+    private async Task PollAsync(
+        string route,
+        Func<IServiceScopeFactory, CancellationToken, Task<bool>> receive,
+        CancellationToken stoppingToken
+    )
     {
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                bool command = await broker.ReceiveCommandAsync(scopes, stoppingToken);
-                bool reply = await broker.ReceiveReplyAsync(scopes, stoppingToken);
-                bool reservation = await broker.ReceiveReservationAsync(scopes, stoppingToken);
-                bool release = await broker.ReceiveReleaseAsync(scopes, stoppingToken);
-                bool reservationReply = await broker.ReceiveReservationReplyAsync(
-                    scopes,
-                    stoppingToken
-                );
-                if (!command && !reply && !reservation && !release && !reservationReply)
+                bool found;
+                try
+                {
+                    found = await receive(scopes, stoppingToken);
+                }
+                catch (Exception failure)
+                {
+                    if (stoppingToken.IsCancellationRequested)
+                        return;
+
+                    IntakeFailed(logger, route, failure.GetType().Name);
+                    await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+                    continue;
+                }
+
+                if (!found)
                     await Task.Delay(TimeSpan.FromMilliseconds(100), stoppingToken);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception failure)
-            {
-                IntakeFailed(logger, failure);
-                await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
-            }
         }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
     [LoggerMessage(
         Level = LogLevel.Error,
-        Message = "Workflow intake failed; polling will continue."
+        Message = "Workflow intake failed on {Route} ({FailureType}); polling will continue."
     )]
-    private static partial void IntakeFailed(ILogger logger, Exception failure);
+    private static partial void IntakeFailed(ILogger logger, string route, string failureType);
 }
 
 internal sealed partial class StockIssueDeadlineWorker(

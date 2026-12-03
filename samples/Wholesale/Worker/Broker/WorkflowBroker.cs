@@ -9,32 +9,45 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
 /// <summary>Native sample routing and acknowledgement. Owns separate channels for concurrent hosted roles.</summary>
-public sealed class WorkflowBroker : IAsyncDisposable
+public sealed partial class WorkflowBroker : IAsyncDisposable
 {
+    internal const string IssueStock = "inventory.issue-stock";
+    internal const string StockIssues = "inventory.stock-issues";
+    internal const string ReserveStock = "inventory.reserve-stock";
+    internal const string ReleaseReservation = "inventory.release-reservation";
+    internal const string ReservationOutcomes = "inventory.reservation-outcomes";
+
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(
+        false,
+        throwOnInvalidBytes: true
+    );
     private static readonly string[] Routes =
     [
-        "inventory.issue-stock",
-        "inventory.stock-issues",
-        "inventory.reserve-stock",
-        "inventory.release-reservation",
-        "inventory.reservation-outcomes",
+        IssueStock,
+        StockIssues,
+        ReserveStock,
+        ReleaseReservation,
+        ReservationOutcomes,
     ];
     private readonly RabbitMqSession session;
     private readonly IChannel commands;
     private readonly IChannel replies;
-    private readonly IChannel intake;
+    private readonly IReadOnlyDictionary<string, IChannel> intake;
     private readonly string prefix;
 
     private WorkflowBroker(
         RabbitMqSession session,
         IChannel commands,
         IChannel replies,
-        IChannel intake,
+        IReadOnlyDictionary<string, IChannel> intake,
         string prefix
     ) =>
         (this.session, this.commands, this.replies, this.intake, this.prefix) = (
@@ -65,7 +78,10 @@ public sealed class WorkflowBroker : IAsyncDisposable
             );
             var commands = await session.CreateChannelAsync(publisherOptions, token);
             var replies = await session.CreateChannelAsync(publisherOptions, token);
-            var intake = await session.CreateChannelAsync(cancellationToken: token);
+            var intake = new Dictionary<string, IChannel>(StringComparer.Ordinal);
+            foreach (string route in Routes)
+                intake.Add(route, await session.CreateChannelAsync(cancellationToken: token));
+
             return new(session, commands, replies, intake, queuePrefix);
         }
         catch
@@ -78,31 +94,27 @@ public sealed class WorkflowBroker : IAsyncDisposable
     public async Task SetupAsync(CancellationToken token)
     {
         foreach (string route in Routes)
-            await intake.QueueDeclareAsync(
-                Queue(route),
-                durable: true,
-                exclusive: false,
-                autoDelete: false,
-                cancellationToken: token
-            );
+            await intake[route]
+                .QueueDeclareAsync(
+                    Queue(route),
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    cancellationToken: token
+                );
     }
 
     /// <summary>Checks existing topology without creating queues during worker startup.</summary>
     public async Task RequireQueuesAsync(CancellationToken token)
     {
         foreach (string route in Routes)
-            await intake.QueueDeclarePassiveAsync(Queue(route), token);
+            await intake[route].QueueDeclarePassiveAsync(Queue(route), token);
     }
 
     public async Task PublishCommandAsync(OutgoingMessage message, CancellationToken token)
     {
         if (
-            message.RouteKey
-                is not (
-                    "inventory.issue-stock"
-                    or "inventory.reserve-stock"
-                    or "inventory.release-reservation"
-                )
+            message.RouteKey is not (IssueStock or ReserveStock or ReleaseReservation)
             || message.MessageName != message.RouteKey
             || message.SchemaVersion != 1
         )
@@ -117,10 +129,10 @@ public sealed class WorkflowBroker : IAsyncDisposable
     {
         if (
             !(
-                message.RouteKey == "inventory.stock-issues"
+                message.RouteKey == StockIssues
                     && message.MessageName
                         is ("inventory.stock-issue-recorded" or "inventory.stock-issue-declined")
-                || message.RouteKey == "inventory.reservation-outcomes"
+                || message.RouteKey == ReservationOutcomes
                     && message.MessageName
                         is ("inventory.reservation-decided" or "inventory.reservation-released")
             )
@@ -179,10 +191,11 @@ public sealed class WorkflowBroker : IAsyncDisposable
         );
     }
 
+    /// <summary>Returns true after a delivery is acknowledged or rejected without requeueing.</summary>
     public Task<bool> ReceiveCommandAsync(IServiceScopeFactory scopes, CancellationToken token) =>
         ReceiveAsync<InventoryDbContext>(
             scopes,
-            "inventory.issue-stock",
+            IssueStock,
             StockIssueMessageAdmission.SalesProducer,
             StockIssueMessageAdmission.Subscription,
             message => _ = StockIssueMessageAdmission.Validate(message),
@@ -192,7 +205,7 @@ public sealed class WorkflowBroker : IAsyncDisposable
     public Task<bool> ReceiveReplyAsync(IServiceScopeFactory scopes, CancellationToken token) =>
         ReceiveAsync<SalesDbContext>(
             scopes,
-            "inventory.stock-issues",
+            StockIssues,
             StockIssueReplyAdmission.Producer,
             StockIssueReplyAdmission.Subscription,
             StockIssueReplyAdmission.Validate,
@@ -205,7 +218,7 @@ public sealed class WorkflowBroker : IAsyncDisposable
     ) =>
         ReceiveAsync<InventoryDbContext>(
             scopes,
-            "inventory.reserve-stock",
+            ReserveStock,
             "sales",
             StockReservationAdmission.Subscription,
             StockReservationAdmission.Validate,
@@ -215,7 +228,7 @@ public sealed class WorkflowBroker : IAsyncDisposable
     public Task<bool> ReceiveReleaseAsync(IServiceScopeFactory scopes, CancellationToken token) =>
         ReceiveAsync<InventoryDbContext>(
             scopes,
-            "inventory.release-reservation",
+            ReleaseReservation,
             "sales",
             StockReservationAdmission.Subscription,
             StockReservationAdmission.Validate,
@@ -228,7 +241,7 @@ public sealed class WorkflowBroker : IAsyncDisposable
     ) =>
         ReceiveAsync<SalesDbContext>(
             scopes,
-            "inventory.reservation-outcomes",
+            ReservationOutcomes,
             "inventory",
             StockReservationReplyAdmission.Subscription,
             StockReservationReplyAdmission.Validate,
@@ -245,73 +258,145 @@ public sealed class WorkflowBroker : IAsyncDisposable
     )
         where TDatabase : DbContext
     {
-        var delivery = await intake.BasicGetAsync(Queue(route), autoAck: false, token);
+        var channel = intake[route];
+        var delivery = await channel.BasicGetAsync(Queue(route), autoAck: false, token);
         if (delivery is null)
             return false;
 
+        string? rejection;
         try
         {
-            var properties = delivery.BasicProperties;
-            if (
-                !Guid.TryParseExact(properties.MessageId, "D", out Guid id)
-                || id == Guid.Empty
-                || string.IsNullOrWhiteSpace(properties.Type)
-                || Header(properties, "producer-module") != producer
-                || properties.Headers is null
-                || !properties.Headers.TryGetValue("schema-version", out var schema)
-                || schema is not int version
-                || version <= 0
-            )
-                throw new InvalidDataException("The bound workflow delivery metadata is invalid.");
+            token.ThrowIfCancellationRequested();
 
-            using var document = JsonDocument.Parse(delivery.Body);
-            var message = new IncomingMessage(
-                id,
+            rejection = await RetainAsync<TDatabase>(
+                scopes,
+                delivery,
                 producer,
-                properties.Type!,
-                version,
-                document.RootElement,
-                Header(properties, "owner-key"),
-                properties.CorrelationId,
-                Header(properties, "causation-id"),
-                Header(properties, "traceparent"),
-                Header(properties, "tracestate")
+                subscription,
+                validate,
+                token
             );
-            validate(message);
-            await using var scope = scopes.CreateAsyncScope();
-            var database = scope.ServiceProvider.GetRequiredService<TDatabase>();
-            await using var transaction = await database.Database.BeginTransactionAsync(token);
-            await scope
-                .ServiceProvider.GetRequiredService<IInbox<TDatabase>>()
-                .ReceiveAsync(subscription, message, token);
-            await transaction.CommitAsync(token);
-            await intake.BasicAckAsync(delivery.DeliveryTag, multiple: false, token);
-            return true;
-        }
-        catch (Exception failure)
-            when (failure is InvalidDataException or JsonException or EventDecodingException)
-        {
-            // This finite sample rejects malformed intake. A deployed consumer should bind a DLQ.
-            await intake.BasicNackAsync(
-                delivery.DeliveryTag,
-                multiple: false,
-                requeue: false,
-                CancellationToken.None
-            );
-            throw;
+            if (rejection is null)
+                await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, token);
         }
         catch
         {
             // Commit/ack failures can redeliver; inbox delivery identity makes that safe.
-            await intake.BasicNackAsync(
-                delivery.DeliveryTag,
-                multiple: false,
-                requeue: true,
-                CancellationToken.None
-            );
+            await NackAsync(channel, delivery.DeliveryTag, requeue: true);
             throw;
         }
+
+        if (rejection is not null)
+        {
+            // Do not switch to requeue if sending the terminal disposition itself fails.
+            await NackAsync(channel, delivery.DeliveryTag, requeue: false);
+            await using var scope = scopes.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<ILogger<WorkflowBroker>>() is { } logger)
+                DeliveryRejected(logger, route, rejection);
+        }
+
+        return true;
     }
+
+    private static async Task<string?> RetainAsync<TDatabase>(
+        IServiceScopeFactory scopes,
+        BasicGetResult delivery,
+        string producer,
+        string subscription,
+        Action<IncomingMessage> validate,
+        CancellationToken token
+    )
+        where TDatabase : DbContext
+    {
+        IncomingMessage message;
+        try
+        {
+            message = Decode(delivery, producer);
+            validate(message);
+        }
+        catch (Exception failure)
+            when (failure
+                    is ArgumentException
+                        or InvalidDataException
+                        or JsonException
+                        or EventDecodingException
+            )
+        {
+            return "invalid-envelope";
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<TDatabase>();
+        await using var transaction = await database.Database.BeginTransactionAsync(token);
+        var inbox = scope.ServiceProvider.GetRequiredService<IInbox<TDatabase>>();
+        try
+        {
+            await inbox.ReceiveAsync(subscription, message, token);
+        }
+        catch (InboxMessageConflictException)
+        {
+            return "receipt-conflict";
+        }
+        catch (PostgresException failure)
+            when (failure.SqlState
+                    is PostgresErrorCodes.CharacterNotInRepertoire
+                        or PostgresErrorCodes.UntranslatableCharacter
+                        or PostgresErrorCodes.InvalidTextRepresentation
+                        or PostgresErrorCodes.NumericValueOutOfRange
+            )
+        {
+            // The fixed inbox INSERT/compare casts the wire JSON to jsonb and stores text metadata.
+            return "invalid-inbox-data";
+        }
+
+        await transaction.CommitAsync(token);
+        return null;
+    }
+
+    private static IncomingMessage Decode(BasicGetResult delivery, string producer)
+    {
+        var properties = delivery.BasicProperties;
+        if (
+            !Guid.TryParseExact(properties.MessageId, "D", out Guid id)
+            || id == Guid.Empty
+            || string.IsNullOrWhiteSpace(properties.Type)
+            || Header(properties, "producer-module") != producer
+            || properties.Headers is null
+            || !properties.Headers.TryGetValue("schema-version", out var schema)
+            || schema is not int version
+            || version <= 0
+        )
+            throw new InvalidDataException("The bound workflow delivery metadata is invalid.");
+
+        // The byte parser can defer string decoding until the retained envelope clones the JSON.
+        _ = StrictUtf8.GetCharCount(delivery.Body.Span);
+        using var document = JsonDocument.Parse(delivery.Body);
+        return new(
+            id,
+            producer,
+            properties.Type,
+            version,
+            document.RootElement,
+            Header(properties, "owner-key"),
+            properties.CorrelationId,
+            Header(properties, "causation-id"),
+            Header(properties, "traceparent"),
+            Header(properties, "tracestate")
+        );
+    }
+
+    private static async Task NackAsync(IChannel channel, ulong deliveryTag, bool requeue)
+    {
+        // Allow settlement during host cancellation, bounded independently of the stopping token.
+        using var settlement = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await channel.BasicNackAsync(deliveryTag, multiple: false, requeue, settlement.Token);
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Workflow intake rejected on {Route}: {Reason}."
+    )]
+    private static partial void DeliveryRejected(ILogger logger, string route, string reason);
 
     private string Queue(string route) => prefix + "." + route;
 
@@ -330,7 +415,7 @@ public sealed class WorkflowBroker : IAsyncDisposable
     public async Task DeleteQueuesAsync(CancellationToken token)
     {
         foreach (string route in Routes)
-            await intake.QueueDeleteAsync(Queue(route), cancellationToken: token);
+            await intake[route].QueueDeleteAsync(Queue(route), cancellationToken: token);
     }
 
     public ValueTask DisposeAsync() => session.DisposeAsync();

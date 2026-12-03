@@ -76,7 +76,8 @@ which can otherwise wait after the connection-abort window finishes.
 ## Optional observation and recovery choice
 
 Native automatic recovery is not changed. Native defaults enable it. Finite consumers may
-use ownership/cleanup alone. WorkflowBroker keeps recovery enabled and owns three channels;
+use ownership/cleanup alone. Wholesale's WorkflowBroker keeps recovery enabled and owns
+separate publisher channels and one intake channel per workflow route;
 native connection recovery, topology recovery and their limits remain RabbitMQ.Client behavior.
 The integration does not supply reconnect/session replacement or certify recovery from every
 permanent channel/topology error.
