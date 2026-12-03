@@ -12,7 +12,4 @@ pre-commit:
 commit-msg:
   jobs:
     - name: commitlint
-      run: >-
-        npm exec --prefix eng/repository -- commitlint
-        --config eng/repository/commitlint.config.mjs
-        --edit {1}
+      run: npm run lint:commits -- --edit {1}

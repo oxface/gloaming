@@ -41,6 +41,7 @@ test("only successful full validation and all selected package proofs can qualif
   assert.deepEqual(release.jobs.checks?.with, {
     native_mode: "full",
     release_tools: true,
+    verify_skill: "${{ needs.candidate.outputs.npm == '' }}",
   });
   assert.deepEqual(release.jobs.runtime?.with, { mode: "full" });
   assert.deepEqual(release.jobs.publish_nuget?.needs, [
@@ -83,9 +84,11 @@ test("the qualification shell rejects red or absent proofs even if another compo
         NUGET_RESULT: "success",
         NUGET_VERSION: "0.1.3",
         NUGET_ARTIFACT: "123",
+        NUGET_NOTES: "bm90ZXM=",
         NPM_RESULT: "skipped",
         NPM_VERSION: "",
         NPM_ARTIFACT: "",
+        NPM_NOTES: "",
         RELEASE_PR: "126",
         GITHUB_SHA: "a".repeat(40),
         GITHUB_STEP_SUMMARY: "/dev/null",
@@ -100,6 +103,7 @@ test("the qualification shell rejects red or absent proofs even if another compo
     { CHECKS_RESULT: "cancelled" },
     { NUGET_RESULT: "skipped" },
     { NUGET_ARTIFACT: "" },
+    { NUGET_NOTES: "" },
     { NPM_RESULT: "success" },
     { NPM_VERSION: "0.1.4", NPM_RESULT: "failure" },
   ]) {
@@ -124,4 +128,56 @@ test("an unsuccessful selected upload prevents tag and release creation", () => 
   assert.equal(run("success").status, 0);
   assert.equal(run("skipped").status, 1);
   assert.equal(run("failure").status, 1);
+});
+
+test("announcement uses the selected notes and refuses a conflicting tag", (context) => {
+  const announce = release.jobs.announce?.steps.at(-1)?.run;
+  assert(announce);
+  const scratch = mkdtempSync(join(tmpdir(), "release-announcement-"));
+  context.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const mock = `git() { printf '%s' "$EXISTING_REF"; }
+gh() {
+  case "$1 $2" in
+    'api --method') printf '%s\n' "$*" ;;
+    'api repos/oxface/gloaming/git/ref/tags/gloaming-v0.1.3') printf '%s\n' "$TAG_SHA" ;;
+    'release view') return 1 ;;
+    'release create') printf 'release create\n'; for last in "$@"; do :; done; cat "$last" ;;
+    'pr edit') printf '%s\n' "$*" ;;
+    *) return 99 ;;
+  esac
+}
+`;
+  const sha = "a".repeat(40);
+  const run = (env: Record<string, string> = {}) =>
+    spawnSync("bash", ["-euo", "pipefail", "-c", mock + announce], {
+      env: {
+        ...process.env,
+        TMPDIR: scratch,
+        GITHUB_REPOSITORY: "oxface/gloaming",
+        GITHUB_SHA: sha,
+        RELEASE_PR: "126",
+        NUGET_VERSION: "0.1.3",
+        NUGET_NOTES: Buffer.from("Exact version notes").toString("base64"),
+        NPM_VERSION: "",
+        NPM_NOTES: "",
+        EXISTING_REF: "",
+        TAG_SHA: sha,
+        ...env,
+      },
+      encoding: "utf8",
+    });
+  const accepted = run();
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert(
+    accepted.stdout.includes(`ref=refs/tags/gloaming-v0.1.3 -f sha=${sha}`),
+  );
+  assert(accepted.stdout.includes("release create\nExact version notes"));
+
+  for (const blocked of [
+    run({ EXISTING_REF: "existing", TAG_SHA: "b".repeat(40) }),
+    run({ NUGET_NOTES: "" }),
+  ]) {
+    assert.equal(blocked.status, 1, blocked.stderr);
+    assert.equal(blocked.stdout, "");
+  }
 });

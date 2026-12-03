@@ -96,5 +96,7 @@ npm --prefix modular-monolith-patterns run check
 
 Run from the Gloaming checkout. The checks compile the installer, build the reference bundle,
 pack an actual tarball, and install/test that tarball in separate temporary consumer repositories.
+To keep the tested tarball, run `npm --prefix modular-monolith-patterns run pack:check -- DIRECTORY`
+with an absolute, empty output directory. This is also the release workflow's preparation command.
 The package contains no runtime npm dependencies or install lifecycle hooks. Local bundles
-record dirty-source status; hosted release preparation requires clean committed tag inputs.
+record dirty-source status; hosted release preparation requires the clean, exact candidate commit.

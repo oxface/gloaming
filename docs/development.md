@@ -142,7 +142,7 @@ recent logs alongside the Playwright traces and native test reports.
 ## Prepare package candidates
 
 ~~~bash
-dotnet pack Gloaming.slnx --configuration Release --output .artifacts/packages --include-symbols -p:SymbolPackageFormat=snupkg -p:ContinuousIntegrationBuild=true
+dotnet pack @eng/release/pack.rsp --output .artifacts/packages
 ~~~
 
 The native SDK selects library projects through IsPackable. Use the candidate folder and

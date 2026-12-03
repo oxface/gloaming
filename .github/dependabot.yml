@@ -79,6 +79,9 @@ updates:
 
   - package-ecosystem: npm
     directory: /eng/repository
+    ignore:
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
     schedule:
       interval: weekly
       day: monday

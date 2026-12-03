@@ -9,7 +9,7 @@ not operate a local publishing service or define a release-manifest protocol.
 From the repository root, using the pinned .NET SDK and Node.js:
 
 ```sh
-dotnet pack Gloaming.slnx --configuration Release --output .artifacts/packages --include-symbols -p:SymbolPackageFormat=snupkg -p:ContinuousIntegrationBuild=true
+dotnet pack @eng/release/pack.rsp --output .artifacts/packages
 npm ci --prefix eng/release --ignore-scripts
 ```
 

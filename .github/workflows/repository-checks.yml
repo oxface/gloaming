@@ -14,6 +14,10 @@ on:
         description: Validate the release tooling without publishing
         type: boolean
         default: false
+      verify_skill:
+        description: Run skill checks here unless the caller requires the packed release proof
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -59,11 +63,10 @@ jobs:
       - name: Set up Node.js for repository checks
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.21.0
+          node-version-file: .node-version
           package-manager-cache: false
 
       - name: Install repository tools
-        working-directory: ${{ github.workspace }}
         run: npm ci --prefix eng/repository --ignore-scripts
 
       - name: Install pinned Nx
@@ -84,6 +87,7 @@ jobs:
         run: npm --prefix eng/repository run check
 
       - name: Verify the packaged modular monolith skill and installer
+        if: inputs.verify_skill
         run: |
           npm ci --prefix modular-monolith-patterns --ignore-scripts
           npm --prefix modular-monolith-patterns run check
@@ -104,22 +108,14 @@ jobs:
 
       - name: Check pull-request commits
         if: github.event_name == 'pull_request'
-        working-directory: ${{ github.workspace }}
-        run: >-
-          npm exec --prefix eng/repository -- commitlint
-          --config eng/repository/commitlint.config.mjs
-          --from ${{ github.event.pull_request.base.sha }}
-          --to ${{ github.event.pull_request.head.sha }}
-          --verbose
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: npm run lint:commits -- --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
 
       - name: Check pushed commit
         if: github.event_name == 'push'
-        working-directory: ${{ github.workspace }}
-        run: >-
-          npm exec --prefix eng/repository -- commitlint
-          --config eng/repository/commitlint.config.mjs
-          --last
-          --verbose
+        run: npm run lint:commits -- --last --verbose
 
       - name: Run the selected native tests
         id: native

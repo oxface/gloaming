@@ -25,6 +25,8 @@ and migration notes before upgrading, and retain exact versions and locks.
 Release Please updates the shared [manifest](../.release-please-manifest.json) and the
 component's own version: `VersionPrefix` in [src/Directory.Build.props](../src/Directory.Build.props)
 or the npm [package.json](../modular-monolith-patterns/package.json) and lockfile.
+The grouped PR title names the release branch (`chore: release main`); the PR body lists
+the selected component versions. One grouped PR can contain two different versions.
 The .NET version marker preserves XML formatting and the independent CLR AssemblyVersion.
 Before 1.0, features advance the minor version and compatible fixes advance the patch.
 For a deliberate next version, use Release Please's `Release-As` override. The default GitHub
