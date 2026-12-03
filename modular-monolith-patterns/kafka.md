@@ -123,8 +123,8 @@ closure and zero ProjectReferences, then uses Testcontainers to provision an iso
 PostgreSQL. It retains redacted logs, selected package identities, per-scenario outcomes and cleanup
 evidence. See the [consumer guide](https://github.com/oxface/gloaming/blob/main/eng/release/consumers/Kafka/README.md)
 for rootless Podman setup.
-The [Native Kafka package adoption check](https://github.com/oxface/gloaming/blob/main/.github/workflows/ci.yml)
-owns this profile. The ordinary package command uses PostgreSQL.
+The [NuGet release workflow](https://github.com/oxface/gloaming/blob/main/.github/workflows/release.yml)
+runs this profile against the candidate packages before publication. The ordinary package command uses PostgreSQL.
 
 The selected proofs cover process death before/after intake commit, accepted publication before
 outbox completion, duplicate effects, native local rollback, conflicting/malformed disposition,

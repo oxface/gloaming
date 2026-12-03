@@ -36,6 +36,11 @@ repository_dotnet:
 
 # Package README links are artifact content, so this lane includes their changes.
 packages:
+  - 'Directory.Build.{props,targets}'
+  - 'Directory.Packages.props'
+  - 'global.json'
+  - 'NuGet.Config'
+  - 'Gloaming.slnx'
   - 'src/Gloaming.Persistence/tests/Fixtures/{JsonOwnership,RelationalOwnership}/**'
   - 'src/Gloaming.Agents/samples/AgentPersistenceDemo/**'
   - 'src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/**'
@@ -49,12 +54,13 @@ packages:
   - '!eng/release/tests/**'
   - 'modular-monolith-patterns/kafka.md'
 
-# Kafka's package consumer uses only this native messaging closure and DI.
-kafka:
-  - 'src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/**'
-  - 'src/Gloaming.Messaging/Gloaming.Messaging/**'
-  - 'src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/**'
-  - 'src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/**'
-  - 'eng/release/**'
-  - '!eng/release/tests/**'
-  - 'modular-monolith-patterns/kafka.md'
+# Targeted host smoke; the broad browser and system sweep is extended validation.
+runtime:
+  - 'aspire.config.json'
+  - 'samples/Wholesale/AppHost/**'
+  - 'samples/Wholesale/Api/**'
+  - 'samples/Wholesale/RuntimeComposition.Tests/**'
+  - 'samples/Wholesale/Directory.Build.{props,targets}'
+  - 'src/Gloaming.ActorIdentity/Gloaming.*/**'
+  - 'src/Gloaming.Tenancy/Gloaming.*/**'
+  - '!**/*.md'

@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  schedule:
+    - cron: '23 3 * * *'
   workflow_dispatch:
     inputs:
       performance:
@@ -18,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || 'required' }}
   cancel-in-progress: true
 
 jobs:
@@ -32,11 +34,11 @@ jobs:
       actions: read
     outputs:
       base: ${{ steps.range.outputs.base }}
-      full: ${{ steps.plan.outputs.full }}
       runtime: ${{ steps.plan.outputs.runtime }}
       repository_dotnet: ${{ steps.plan.outputs.repository_dotnet }}
       packages: ${{ steps.plan.outputs.packages }}
-      kafka: ${{ steps.plan.outputs.kafka }}
+      native_mode: ${{ steps.plan.outputs.native_mode }}
+      runtime_mode: ${{ steps.plan.outputs.runtime_mode }}
     steps:
       - name: Check out filters and push history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,10 +52,11 @@ jobs:
         uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
         with:
           workflow-id: ci.yml
+          last-successful-event: push
           fallback-sha: ${{ github.sha }}
           set-environment-variables-for-job: false
       - name: Validate the shared comparison base
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         id: range
         env:
           CI_BASE: ${{ github.event.pull_request.base.sha || (steps.last_green.outcome == 'success' && steps.last_green.outputs.base) || '' }}
@@ -74,42 +77,6 @@ jobs:
           token: ''
           base: ${{ steps.range.outputs.base }}
           ref: ${{ github.event_name == 'push' && github.sha || '' }}
-      - name: Set up .NET for Nx selection
-        if: github.event_name == 'pull_request' && steps.filter.outputs.repository_dotnet == 'true' && steps.filter.outputs.shared != 'true' && steps.filter.outputs.unmapped != 'true'
-        id: scope_sdk
-        continue-on-error: true
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          global-json-file: global.json
-      - name: Set up Node.js for Nx selection
-        if: steps.scope_sdk.outcome == 'success'
-        id: scope_node
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-      - name: Install pinned Nx for scope
-        if: steps.scope_node.outcome == 'success'
-        id: scope_nx
-        continue-on-error: true
-        run: npm ci --ignore-scripts
-      - name: Select Wholesale runtime using Nx
-        if: github.event_name == 'pull_request' && steps.filter.outputs.repository_dotnet == 'true' && steps.filter.outputs.shared != 'true' && steps.filter.outputs.unmapped != 'true'
-        id: runtime
-        env:
-          NX_SETUP_RESULT: ${{ steps.scope_nx.outcome }}
-          NX_DAEMON: 'false'
-          NX_BASE: ${{ steps.range.outputs.base }}
-          NX_HEAD: ${{ github.sha }}
-        run: |
-          if [[ "$NX_SETUP_RESULT" != success ]]; then
-            echo '::error::Wholesale runtime selection requires a successful Nx setup.'
-            exit 1
-          fi
-          affected=$(npm run --silent nx -- show projects --affected -t test-dotnet --json)
-          runtime=$(jq -c 'if type == "array" then index("RuntimeComposition.Tests") != null else error("Expected an affected project array") end' <<< "$affected")
-          printf 'affected=%s\n' "$runtime" >> "$GITHUB_OUTPUT"
       - name: Publish CI scope
         id: plan
         env:
@@ -118,63 +85,61 @@ jobs:
           CI_UNMAPPED: ${{ steps.filter.outputs.unmapped }}
           CI_REPOSITORY_DOTNET: ${{ steps.filter.outputs.repository_dotnet || 'false' }}
           CI_PACKAGES: ${{ steps.filter.outputs.packages || 'false' }}
-          CI_KAFKA: ${{ steps.filter.outputs.kafka || 'false' }}
-          CI_RUNTIME: ${{ steps.runtime.outputs.affected || 'false' }}
+          CI_RUNTIME: ${{ steps.filter.outputs.runtime || 'false' }}
         run: |
-          full=true
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            reason='Manual dispatch'
-          elif [[ -z "$CI_BASE" ]]; then
-            reason='No usable comparison base'
-          elif [[ "$CI_SHARED" == true ]]; then
-            reason='Shared build, project, or CI inputs changed'
-          elif [[ "$CI_UNMAPPED" == true ]]; then
-            reason='Unmapped paths changed'
-          else
-            full=false
-            reason='Changed paths and affected projects'
-          fi
+          native_mode=off runtime_mode=off
+          reason='Changed paths and affected projects'
+          case "$GITHUB_EVENT_NAME" in
+            schedule|workflow_dispatch)
+              reason='Extended validation'
+              CI_REPOSITORY_DOTNET=true
+              native_mode=full runtime_mode=full
+              ;;
+            pull_request|push)
+              if [[ -z "$CI_BASE" ]]; then
+                reason='No usable comparison base; using the fast baseline'
+                CI_REPOSITORY_DOTNET=true CI_PACKAGES=true
+                native_mode=fast
+              elif [[ "$CI_REPOSITORY_DOTNET" == true ]]; then
+                native_mode=affected
+              elif [[ "$CI_SHARED" == true || "$CI_UNMAPPED" == true ]]; then
+                reason='Shared or unmapped inputs; using the fast baseline'
+                CI_REPOSITORY_DOTNET=true
+                native_mode=fast
+              fi
+              if [[ "$CI_RUNTIME" == true ]]; then runtime_mode=smoke; fi
+              ;;
+            *) echo '::error::Unsupported CI event'; exit 1 ;;
+          esac
 
-          if [[ "$full" == true ]]; then
-            CI_REPOSITORY_DOTNET=true CI_PACKAGES=true CI_KAFKA=true CI_RUNTIME=true
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            CI_RUNTIME=false
-          fi
-
-          printf 'full=%s\nrepository_dotnet=%s\npackages=%s\nkafka=%s\nruntime=%s\n' \
-            "$full" "$CI_REPOSITORY_DOTNET" "$CI_PACKAGES" "$CI_KAFKA" "$CI_RUNTIME" >> "$GITHUB_OUTPUT"
+          runtime=false
+          if [[ "$runtime_mode" != off ]]; then runtime=true; fi
+          printf 'repository_dotnet=%s\npackages=%s\nnative_mode=%s\nruntime=%s\nruntime_mode=%s\n' \
+            "$CI_REPOSITORY_DOTNET" "$CI_PACKAGES" "$native_mode" "$runtime" "$runtime_mode" >> "$GITHUB_OUTPUT"
           {
             printf '## CI scope\n\nBase `%s` · Head `%s`\n\n%s\n\n' "${CI_BASE:-unavailable}" "$GITHUB_SHA" "$reason"
             printf '| Check | Selected |\n| --- | --- |\n'
-            printf '| Repository integrity | true (.NET checks: %s) |\n' "$CI_REPOSITORY_DOTNET"
-            printf '| Package integrity and adoption | %s |\n' "$CI_PACKAGES"
-            printf '| Native Kafka package adoption | %s |\n' "$CI_KAFKA"
-            printf '| Wholesale runtime | %s |\n' "$CI_RUNTIME"
+            printf '| Repository checks | true (.NET checks: %s) |\n' "$CI_REPOSITORY_DOTNET"
+            printf '| Package smoke | %s |\n' "$CI_PACKAGES"
+            printf '| Native tests | %s |\n' "$native_mode"
+            printf '| Wholesale runtime | %s |\n' "$runtime_mode"
           } >> "$GITHUB_STEP_SUMMARY"
 
-
   repository:
-    needs: [changes, packages, kafka, runtime]
+    needs: [changes, checks, pack, runtime]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     # A skipped job under the required name could satisfy branch protection.
-    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}
+    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Extended validation' || (github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      NX_DAEMON: 'false'
-      NX_BASE: ${{ needs.changes.outputs.base }}
-      NX_HEAD: ${{ github.sha }}
-
+    timeout-minutes: 5
     steps:
       - name: Require the selected checks to pass
         id: gate
         env:
           SCOPE_RESULT: ${{ needs.changes.result }}
-          PACKAGES_SELECTED: ${{ needs.changes.outputs.packages }}
-          PACKAGES_RESULT: ${{ needs.packages.result }}
-          KAFKA_SELECTED: ${{ needs.changes.outputs.kafka }}
-          KAFKA_RESULT: ${{ needs.kafka.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          PACK_SELECTED: ${{ needs.changes.outputs.packages }}
+          PACK_RESULT: ${{ needs.pack.result }}
           RUNTIME_SELECTED: ${{ needs.changes.outputs.runtime }}
           RUNTIME_RESULT: ${{ needs.runtime.result }}
         run: |
@@ -194,10 +159,20 @@ jobs:
               return 1
             fi
           }
-          require_result 'Package integrity and adoption' "$PACKAGES_SELECTED" "$PACKAGES_RESULT"
-          require_result 'Native Kafka package adoption' "$KAFKA_SELECTED" "$KAFKA_RESULT"
+          require_result 'Repository checks' true "$CHECKS_RESULT"
+          require_result 'Package smoke' "$PACK_SELECTED" "$PACK_RESULT"
           require_result 'Wholesale runtime' "$RUNTIME_SELECTED" "$RUNTIME_RESULT"
 
+  checks:
+    needs: changes
+    name: Build and repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NX_DAEMON: 'false'
+      NX_BASE: ${{ needs.changes.outputs.base }}
+      NX_HEAD: ${{ github.sha }}
+    steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,7 +180,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        if: needs.changes.outputs.repository_dotnet == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.kafka == 'true'
+        if: needs.changes.outputs.repository_dotnet == 'true' || needs.changes.outputs.packages == 'true'
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
@@ -259,11 +234,11 @@ jobs:
           npm --prefix modular-monolith-patterns run check
 
       - name: Restore active formatter
-        if: needs.changes.outputs.repository_dotnet == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.kafka == 'true'
+        if: needs.changes.outputs.repository_dotnet == 'true' || needs.changes.outputs.packages == 'true'
         run: dotnet tool restore
 
       - name: Verify release tooling
-        if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.kafka == 'true'
+        if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.native_mode == 'full'
         run: |
           npm ci --prefix eng/release --ignore-scripts
           npm --prefix eng/release run check
@@ -291,17 +266,20 @@ jobs:
           --last
           --verbose
 
-      - name: Run affected native test projects
-        if: needs.changes.outputs.repository_dotnet == 'true' && needs.changes.outputs.full != 'true'
-        run: >-
-          npm run test:affected -- --excludeTaskDependencies --parallel=3 --outputStyle=static
-          --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
-
-      - name: Run every ordinary native test project
-        if: needs.changes.outputs.full == 'true'
-        run: >-
-          npm run test:ordinary -- --excludeTaskDependencies --parallel=3 --outputStyle=static
-          --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
+      - name: Run the selected native tests
+        id: native
+        env:
+          NATIVE_MODE: ${{ needs.changes.outputs.native_mode }}
+        run: |
+          case "$NATIVE_MODE" in
+            off) exit 0 ;;
+            fast) suite=test:fast ;;
+            affected) suite=test:affected ;;
+            full) suite=test:ordinary ;;
+            *) echo '::error::Unexpected native test selection'; exit 1 ;;
+          esac
+          npm run "$suite" -- --excludeTaskDependencies --parallel=3 --outputStyle=static \
+            --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
 
       - name: Retain native test reports
         if: ${{ !cancelled() && needs.changes.outputs.repository_dotnet == 'true' }}
@@ -314,13 +292,10 @@ jobs:
 
   pack:
     needs: changes
-    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.kafka == 'true'
-    name: Pack package candidates
+    if: needs.changes.outputs.packages == 'true'
+    name: Package smoke
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      artifact-id: ${{ steps.packages.outputs.artifact-id }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -330,118 +305,19 @@ jobs:
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - name: Read the native package version
-        id: version
-        run: |
-          version=$(dotnet msbuild src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj -getProperty:Version -nologo)
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Pack with the .NET SDK
         run: dotnet pack Gloaming.slnx --configuration Release --output "$RUNNER_TEMP/packages" --include-symbols -p:SymbolPackageFormat=snupkg -p:ContinuousIntegrationBuild=true -p:GloamingReadmeRef="$GITHUB_SHA"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: packages
-        with:
-          name: package-candidates-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/packages
-          if-no-files-found: error
-          retention-days: 7
-
-  packages:
-    needs: [changes, pack]
-    if: needs.changes.outputs.packages == 'true'
-    name: Package integrity and adoption
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18.6
-        env:
-          POSTGRES_PASSWORD: package-local-only
-        ports:
-          - 5432:5432
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
-    env:
-      GLOAMING_PACKAGE_TEST_CONNECTION_STRING: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=package-local-only;Pooling=false
-      PACKAGE_VERSION: ${{ needs.pack.outputs.version }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          global-json-file: global.json
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
-          path: ${{ runner.temp }}/packages
-      - name: Install package verification tooling
-        run: npm ci --prefix eng/release --ignore-scripts
-      - name: Prove the candidate packages and external consumers
-        run: npm run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$PACKAGE_VERSION" --output "$RUNNER_TEMP/package-proof"
-      - name: Retain package adoption evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: package-adoption-evidence-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/package-proof/*.log
-            ${{ runner.temp }}/package-proof/summary.json
-          if-no-files-found: ignore
-          retention-days: 7
-
-  kafka:
-    needs: [changes, pack]
-    if: needs.changes.outputs.kafka == 'true'
-    name: Native Kafka package adoption
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      PACKAGE_VERSION: ${{ needs.pack.outputs.version }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          global-json-file: global.json
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
-          path: ${{ runner.temp }}/packages
-      - name: Install package verification tooling
-        run: npm ci --prefix eng/release --ignore-scripts
-      - name: Prove Kafka delivery from the same candidate packages
-        run: npm run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$PACKAGE_VERSION" --output "$RUNNER_TEMP/kafka-proof"
-      - name: Retain Kafka adoption evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: kafka-adoption-evidence-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/kafka-proof/*.log
-            ${{ runner.temp }}/kafka-proof/*.json
-          if-no-files-found: ignore
-          retention-days: 7
+      - name: Require packages and symbols
+        run: |
+          compgen -G "$RUNNER_TEMP/packages/*.nupkg" > /dev/null
+          compgen -G "$RUNNER_TEMP/packages/*.snupkg" > /dev/null
 
   runtime:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
     name: Wholesale runtime
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.performance && inputs.performance != 'off' && 45 || 15 }}
+    timeout-minutes: ${{ inputs.performance && inputs.performance != 'off' && 45 || (needs.changes.outputs.runtime_mode == 'full' && 25 || 15) }}
     env:
       NX_DAEMON: 'false'
     defaults:
@@ -490,23 +366,34 @@ jobs:
       - name: Build runtime consumer and its dependencies
         run: dotnet build samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj --no-restore
       - name: Install matching Chromium and browser system dependencies
+        if: needs.changes.outputs.runtime_mode == 'full'
+        id: chromium
         run: pwsh samples/Wholesale/RuntimeComposition.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
-      - name: Test runtime setup, database outage and real OIDC browser journeys
+      - name: Test runtime setup and database outage
         shell: bash
         env:
           WHOLESALE_RUNTIME_RESULTS: ${{ runner.temp }}/wholesale-runtime
+          RUNTIME_MODE: ${{ needs.changes.outputs.runtime_mode }}
         run: |
           mkdir -p "$WHOLESALE_RUNTIME_RESULTS"
-          timeout --signal=INT --kill-after=20s 10m bash -c '
-            args=(--excludeTaskDependencies --outputStyle=static
-                  --results-directory="$WHOLESALE_RUNTIME_RESULTS"
-                  --report-xunit-trx --report-xunit-markdown)
-            npm run test:system -- "${args[@]}" --report-xunit-trx-filename=wholesale-system.trx
-            system_status=$?
-            npm run test:browser -- "${args[@]}" --report-xunit-trx-filename=wholesale-browser.trx
-            browser_status=$?
-            (( system_status == 0 && browser_status == 0 ))
-          ' 2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/test.log"
+          args=(--excludeTaskDependencies --outputStyle=static
+                --results-directory="$WHOLESALE_RUNTIME_RESULTS"
+                --report-xunit-trx --report-xunit-markdown
+                --report-xunit-trx-filename=wholesale-system.trx)
+          case "$RUNTIME_MODE" in
+            smoke) command=(npm test -- -p RuntimeComposition.Tests '--filter-class=*.RuntimeTests') ;;
+            full) command=(npm run test:system --) ;;
+            *) echo '::error::Unexpected Wholesale runtime selection'; exit 1 ;;
+          esac
+          timeout --signal=INT --kill-after=20s 10m "${command[@]}" "${args[@]}" 2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/system.log"
+      - name: Test real OIDC browser journeys
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        shell: bash
+        run: |
+          timeout --signal=INT --kill-after=20s 10m npm run test:browser -- \
+            --excludeTaskDependencies --outputStyle=static --results-directory="$RUNNER_TEMP/wholesale-runtime" \
+            --report-xunit-trx --report-xunit-markdown --report-xunit-trx-filename=wholesale-browser.trx \
+            2>&1 | tee "$RUNNER_TEMP/wholesale-runtime/browser.log"
       - name: Retain Wholesale runtime evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

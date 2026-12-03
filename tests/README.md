@@ -128,16 +128,15 @@ Available diagnostics are uploaded even when execution or verification fails.
 Package verifiers print their scratch evidence paths. Generated consumers, logs and diagnostic
 summary.json stay there; candidate archives remain in the explicitly selected folder.
 
-In [CI](../.github/workflows/ci.yml), each job writes its own results on the
-runner. `actions/upload-artifact` archives those files for download from the
+In [CI](../.github/workflows/ci.yml) and the [NuGet release workflow](../.github/workflows/release.yml),
+proof jobs write their results on the runner. `actions/upload-artifact` archives those files for download from the
 workflow run's **Artifacts** section for seven days.
 
 | CI check | Uploaded artifact | Contents |
 | --- | --- | --- |
-| Repository integrity | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
+| Build and repository checks | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
 | Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, AppHost diagnostics and Playwright traces. |
-| Package integrity and adoption | `package-adoption-evidence-<attempt>` | Consumer verification logs and diagnostic summary. |
-| Native Kafka package adoption | `kafka-adoption-evidence-<attempt>` | Execution log, manifest, results and container cleanup evidence. |
+| Pack and test NuGet candidates | `nuget-proof-<attempt>` | Package and Kafka diagnostics for the release candidate. |
 | Manual CI with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
 
 ## Repository tooling
