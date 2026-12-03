@@ -15,6 +15,7 @@
     "test:system": "npm test -- -p RuntimeComposition.Tests --filter-class=\"*RuntimeTests\"",
     "test:browser": "npm test -- -p RuntimeComposition.Tests --filter-class=\"*BrowserTests\"",
     "test:architecture": "npm test -- -p ArchitectureTests",
+    "test:fast": "npm test -- -p ActorIdentityTests,ActorIdentityAspNetCoreTests,ContextCompositionTests,EventSerializationTests,MessagingTests,TenantTests,TenancyAspNetCoreTests,WorkflowTests",
     "test:affected": "nx affected -t test-dotnet --exclude=RuntimeComposition.Tests,ArchitectureTests",
     "test:ordinary": "nx run-many -t test-dotnet --exclude=RuntimeComposition.Tests,ArchitectureTests",
     "perf": "node eng/repository/run-suites.ts performance --parallel=1",

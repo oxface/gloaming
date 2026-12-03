@@ -28,6 +28,7 @@ Run the day-to-day commands from the repository root.
 | --- | --- |
 | Build the full solution | `dotnet build Gloaming.slnx --no-restore` |
 | Test projects affected by your changes | `npm run test:affected` |
+| Run the fast native baseline without provider services | `npm run test:fast` |
 | Run all regular .NET tests, including architecture and Wholesale runtime | `npm test` |
 | Run selected .NET test projects | `npm test -- -p InboxPostgresTests,OutboxPostgresTests` |
 | Run ordinary .NET tests without architecture and Wholesale runtime | `npm run test:ordinary` |
@@ -41,16 +42,21 @@ Run `npm test` or `npm run perf` from a capability directory such as
 `npm run nx -- show projects -t test-dotnet` or
 `npm run nx -- show projects -t performance` to list selectable projects.
 
-CI uses these same commands after installing their prerequisites. The scope job
-selects the affected ordinary tests and the checks that require separate runner
-setup. Manual CI dispatch runs the full correctness suite. Its `performance`
-option runs all performance targets or selects the Events, Messaging, or Wholesale
-suite using the corresponding npm command, then uploads the native reports.
+On ready PRs and pushes to `main`, CI runs repository checks and selects affected
+native tests, package smoke, and a Wholesale host smoke as applicable. Shared or
+unmapped changes without a scoped .NET change use the fast baseline. The required
+`Repository integrity` job checks the results of these jobs; it does not run the suites itself.
+
+Nightly CI on `main` and manual CI dispatch run all ordinary native projects and the
+full Wholesale system and browser suite. Manual dispatch also offers a `performance`
+option for all performance targets or just Events, Messaging, or Wholesale. Package
+adoption, including Kafka, is a release-candidate check, not part of the nightly sweep.
 The [test guide](../tests/README.md#run-one-suite) shows the individual suite
 commands, execution order and report locations.
 
-Full correctness needs a container engine, the Wholesale browser prerequisites
-below, and the [package proof's PostgreSQL connection](../eng/release/README.md#full-package-adoption-proof).
+The full native sweep needs a container engine and the Wholesale browser prerequisites
+below. Package-candidate verification has its own
+[PostgreSQL connection](../eng/release/README.md#full-package-adoption-proof).
 The [package guide](../eng/release/README.md) shows how to pack candidates and pass their
 folder/version explicitly to either proof.
 
@@ -157,21 +163,13 @@ The [release-tool checks](../eng/release/README.md#full-package-adoption-proof) 
 the retained package-consumer C# sources. The [native proxy suite](../eng/release/tests/KafkaProxy.Tests.csproj)
 exercises socket lifecycles as part of the ordinary Nx tests.
 
-The [CI workflow](../.github/workflows/ci.yml) uses one scope job for Repository integrity,
-package adoption, Kafka adoption, and Wholesale runtime. The run summary shows the comparison
-range and selected checks. Repository integrity verifies the results of the selected environment
-checks before running repository validation. It builds the solution once for .NET checks and uses
-Nx's MSBuild graph to select ordinary native tests. Inspect the graph and verify selection locally
-with the following commands.
+The [CI workflow](../.github/workflows/ci.yml) reports the comparison range and selected checks.
+Inspect Nx's MSBuild graph and verify affected selection locally with the following commands.
 
 ~~~bash
 npm run graph
 npm run check:nx
 ~~~
 
-Provider/process tests still need a reachable Docker-compatible runtime. Build outputs may
-be cached locally; tests always execute. Ordinary commands leave architecture checks to
-Repository integrity and browser/Aspire tests to the runtime job. Shared inputs and manual
-CI dispatch run all ordinary tests. Central package edits conservatively select full coverage.
 See the [Nx and CI selection rules](../eng/repository/README.md#nx-task-graph-and-ci-selection)
 for the environment scopes, comparison SHAs, linked fixture inputs and limits.

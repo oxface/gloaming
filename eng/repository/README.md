@@ -112,7 +112,7 @@ Local affected commands include staged and unstaged changes when `--head` is omi
 CI supplies explicit comparison SHAs.
 
 The ordinary test commands exclude `RuntimeComposition.Tests`, which needs Aspire,
-certificate trust and browser setup, and `ArchitectureTests`, which Repository integrity
+certificate trust and browser setup, and `ArchitectureTests`, which the build and repository job
 runs for relevant .NET changes. Wholesale integration and native provider/process
 tests remain ordinary inferred tasks and require a Docker-compatible runtime. Nx runs up
 to two tasks concurrently by default. CI runs up to three ordinary test projects at a time.
@@ -128,42 +128,26 @@ adds the repository's `Fixtures`/`fixtures` trees and project declarations (also
 for coverage without maintaining fixture-to-family closures. A deleted fixture path is
 also covered by these patterns. New external inputs outside those trees need declared
 Nx inputs; custom targets reading files outside their project need their own inputs.
-The root minimatch override keeps Nx's glob dependency on its patched release; verify the
-graph and affected-selection proofs when updating it.
-
 The [main workflow](../../.github/workflows/ci.yml) shares one Git comparison range between
 Nx and path filters. PRs compare their base SHA with the checked-out merge SHA. Pushes to
 `main` compare against the last successful push run of this workflow so a failed or canceled
-run does not drop pending changes from scope. If the base is unavailable, equal to the
-checked-out commit, or outside its history, all checks eligible for that event run.
-Manual dispatch, changes to shared build or CI inputs, and paths outside the
-configured source and tooling roots also request full coverage.
-The scope job summary records the comparison range, selection or fallback reason, and which
-checks will run.
+run does not drop pending changes from scope. With no usable base, CI runs the fast native
+baseline and package smoke. A scoped .NET source or test change still runs Nx affected
+tests, even if accompanied by a tooling change. The scope summary records the comparison
+range and selected checks or fallback reason.
 
-The scope job uses SHA-pinned [`dorny/paths-filter`](https://github.com/dorny/paths-filter)
-and the [environment scope map](../../.github/ci-paths.yml) for Repository integrity's .NET
-steps, package adoption, and Kafka adoption. Package and Kafka proof scripts own the inputs
-for consumers they generate outside the checkout.
+The [path filters](../../.github/ci-paths.yml) select work without loading Nx. Build and
+repository checks, package smoke, and the selected Wholesale host checks start independently
+after scope; `Repository integrity` only checks the outcomes. The fast baseline's explicit
+project list lives in `package.json`. Keep it service-free; the full native sweep, broader
+Wholesale system and browser tests, and exact-artifact release proofs are separate checks.
+See the [development guide](../../docs/development.md#build) for dispatch and
+the [test guide](../../tests/README.md) for evidence locations.
 
-The Kafka path filter and full-run fallbacks control the Kafka job. CI packs one native
-candidate artifact for the selected package/Kafka jobs; both test that directory and version.
-
-Wholesale runtime remains eligible on PRs and manual dispatch. Scoped PRs use Nx to detect
-changes that affect `RuntimeComposition.Tests`, including its AppHost and API references.
-Its [Nx target inputs](../../samples/Wholesale/RuntimeComposition.Tests/project.json) also
-cover the entire Wholesale sample and root Aspire configuration, including files Aspire
-reads at runtime. Scope needs the SDK and pinned Nx to evaluate the graph. The runtime job
-owns the restore, browser installation, certificate trust, and Aspire test execution. The
-`wholesale-runtime-diagnostics-<attempt>` artifact retains the test log, native xUnit TRX
-and Markdown reports, bounded AppHost resource diagnostics and Playwright traces when
-available. Repository integrity publishes its native xUnit reports and verifies release
-tooling once whenever either package proof is selected. The two package jobs retain their
-logs and diagnostic summaries, with per-case results and cleanup evidence for Kafka. These
-artifacts are retained for seven days.
-
-`Directory.Packages.props` is a shared input and selects full coverage. Packaged README
-and recipe changes select the package proofs whose inputs include them.
+Central package version changes select the fast baseline and package smoke. Use manual
+extended validation for dependency or build changes that warrant exercising providers
+before merge. Packaged README and Kafka recipe changes select package smoke without
+claiming adoption evidence.
 
 `npm --prefix eng/repository run check` verifies environment scopes, the scope summary, gate
 handling of check results and local references. After installing root Nx and restoring the solution,
@@ -172,15 +156,6 @@ each is in `Gloaming.slnx`. It exercises affected selection for a leaf library, 
 application consumers, shared C# fixtures, retained/deleted JSON fixture paths and central
 build inputs. It checks the native references of the Wholesale runtime project and its
 runtime-only inputs. It also checks that provider test targets disable caching.
-These graph proofs do not execute providers or GitHub's expression engine. Affected
-selection of a removed project/topology change is covered in CI by the shared `*.csproj`
-full-run fallback. New ordinary test projects do not require a family lane entry.
-
-**Repository integrity** is the aggregate gate. It requires successful selection and successful
-results from every selected environment check. It accepts a skipped result when scope or event
-policy excludes that check, such as Wholesale runtime on pushes. Once those results are verified,
-the gate runs repository validation. When .NET checks are selected, it builds the solution once
-and uses those outputs for architecture checks and Nx-selected tests. The
-[codec adoption test](../../src/Gloaming.Events/tests/CodecAdoptionTests/CompatibilityTests.cs)
-starts the actual sample and checks its output. The three
-environment checks have individual results in **CI**.
+These graph proofs do not execute providers or GitHub's expression engine. New ordinary
+test projects do not require a family lane entry. A topology change can require the manual
+full sweep when the current graph cannot identify a removed dependency's former consumers.

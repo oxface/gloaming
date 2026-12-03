@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import {
+  execFileSync,
+  spawnSync,
+  type SpawnSyncReturns,
+} from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -105,11 +109,11 @@ function matches(lane: string, path: string): boolean {
   );
 }
 
-test("only environment-specific scopes remain and uncertain inputs retain full coverage", () => {
+test("shared build and unknown inputs remain visible to the fast baseline", () => {
   assert.deepEqual(Object.keys(filters).sort(), [
-    "kafka",
     "packages",
     "repository_dotnet",
+    "runtime",
     "shared",
     "unmapped",
   ]);
@@ -135,7 +139,7 @@ test("skill source has its packed consumer proof without forcing unrelated nativ
     assert(!matches("shared", path));
     assert(!matches("repository_dotnet", path));
   }
-  const proof = jobs.repository!.steps.find((step) =>
+  const proof = jobs.checks!.steps.find((step) =>
     step.run?.includes("npm --prefix modular-monolith-patterns run check"),
   );
   assert(
@@ -148,7 +152,7 @@ test("skill source has its packed consumer proof without forcing unrelated nativ
   );
 });
 
-test("package artifacts and native Kafka inputs keep their separate proofs", () => {
+test("package inputs select smoke packing and only host-sensitive paths select runtime", () => {
   for (const path of [
     "src/Gloaming.Messaging/README.md",
     "src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/previous.json",
@@ -156,29 +160,34 @@ test("package artifacts and native Kafka inputs keep their separate proofs", () 
     "src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/ReviewedAgentJourney.cs",
     "src/Gloaming.Agents/tests/Fixtures/RetainedHistory/RetainedNativeHistory.json",
     "eng/release/verify.ts",
-  ])
-    assert(matches("packages", path), path);
-  for (const path of [
     "modular-monolith-patterns/kafka.md",
     "eng/release/verify-kafka.ts",
     "src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/PostgresInbox.cs",
+    "Directory.Packages.props",
   ])
-    assert(matches("kafka", path), path);
-  assert(
-    !matches(
-      "kafka",
-      "src/Gloaming.Evaluations/Gloaming.Evaluations/EvaluationRunner.cs",
-    ),
-  );
+    assert(matches("packages", path), path);
+  for (const path of [
+    "samples/Wholesale/AppHost/Program.cs",
+    "samples/Wholesale/Api/Program.cs",
+    "src/Gloaming.Tenancy/Gloaming.Tenancy/Tenant.cs",
+    "aspire.config.json",
+  ])
+    assert(matches("runtime", path), path);
+  for (const path of [
+    "samples/Wholesale/AppHost/README.md",
+    "samples/Wholesale/Worker/Broker/WorkflowBroker.cs",
+    ".github/workflows/ci.yml",
+    "package-lock.json",
+  ])
+    assert(!matches("runtime", path), path);
   const proxy = "eng/release/consumers/Kafka/BrokerProxy.cs";
   const proxyTest = "eng/release/tests/BrokerProxyTests.cs";
   assert(matches("repository_dotnet", proxy));
-  assert(matches("kafka", proxy));
+  assert(matches("packages", proxy));
   assert(matches("repository_dotnet", proxyTest));
   assert(!matches("shared", proxyTest));
   assert(!matches("unmapped", proxyTest));
   assert(!matches("packages", proxyTest));
-  assert(!matches("kafka", proxyTest));
 });
 
 function assertClosure(scope: string, start: string): void {
@@ -210,9 +219,9 @@ function assertClosure(scope: string, start: string): void {
   }
 }
 
-test("Kafka scope covers the native libraries consumed through packages", () => {
+test("package smoke covers the libraries consumed by Kafka", () => {
   assertClosure(
-    "kafka",
+    "packages",
     "src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj",
   );
 });
@@ -263,47 +272,69 @@ test("CI accepts an older successful ancestor and falls back for an unusable bas
   }
 });
 
-test("the scope summary and outputs agree on affected coverage and full fallbacks", () => {
+test("scope limits uncertain PRs to the baseline and reserves broad coverage for extended runs", () => {
   const script = jobs.changes!.steps.find(({ id }) => id === "plan")?.run;
   assert(script);
   const base = "b".repeat(40);
   const head = "a".repeat(40);
   const empty = {
-    full: "false",
     repository_dotnet: "false",
     packages: "false",
-    kafka: "false",
+    native_mode: "off",
     runtime: "false",
+    runtime_mode: "off",
   };
+  const baseline = { ...empty, repository_dotnet: "true", native_mode: "fast" };
   const full = {
-    full: "true",
+    ...empty,
     repository_dotnet: "true",
-    packages: "true",
-    kafka: "true",
+    native_mode: "full",
     runtime: "true",
+    runtime_mode: "full",
   };
   const cases: [NodeJS.ProcessEnv, typeof empty, string][] = [
     [{}, empty, "Changed paths and affected projects"],
     [
-      { CI_REPOSITORY_DOTNET: "true", CI_RUNTIME: "true" },
-      { ...empty, repository_dotnet: "true", runtime: "true" },
+      { CI_SHARED: "true", CI_REPOSITORY_DOTNET: "true", CI_RUNTIME: "true" },
+      {
+        ...empty,
+        repository_dotnet: "true",
+        native_mode: "affected",
+        runtime: "true",
+        runtime_mode: "smoke",
+      },
       "Changed paths and affected projects",
     ],
-    [{ CI_BASE: "" }, full, "No usable comparison base"],
     [
-      { CI_SHARED: "true" },
-      full,
-      "Shared build, project, or CI inputs changed",
+      { CI_BASE: "" },
+      { ...baseline, packages: "true" },
+      "No usable comparison base",
     ],
-    [{ CI_UNMAPPED: "true" }, full, "Unmapped paths changed"],
+    [{ CI_SHARED: "true" }, baseline, "Shared or unmapped inputs"],
+    [{ CI_UNMAPPED: "true" }, baseline, "Shared or unmapped inputs"],
+    [
+      { CI_REPOSITORY_DOTNET: "true", CI_PACKAGES: "true" },
+      {
+        ...empty,
+        repository_dotnet: "true",
+        packages: "true",
+        native_mode: "affected",
+      },
+      "Changed paths and affected projects",
+    ],
     [
       { GITHUB_EVENT_NAME: "workflow_dispatch", CI_BASE: "" },
       full,
-      "Manual dispatch",
+      "Extended validation",
+    ],
+    [
+      { GITHUB_EVENT_NAME: "schedule", CI_BASE: "" },
+      full,
+      "Extended validation",
     ],
     [
       { GITHUB_EVENT_NAME: "push", CI_BASE: "" },
-      { ...full, runtime: "false" },
+      { ...baseline, packages: "true" },
       "No usable comparison base",
     ],
   ];
@@ -324,7 +355,6 @@ test("the scope summary and outputs agree on affected coverage and full fallback
           CI_UNMAPPED: "false",
           CI_REPOSITORY_DOTNET: "false",
           CI_PACKAGES: "false",
-          CI_KAFKA: "false",
           CI_RUNTIME: "false",
           GITHUB_EVENT_NAME: "pull_request",
           ...overrides,
@@ -350,7 +380,7 @@ test("the scope summary and outputs agree on affected coverage and full fallback
       );
       assert(report.includes(head), report);
       assert(
-        report.includes(`| Wholesale runtime | ${expected.runtime} |`),
+        report.includes(`| Wholesale runtime | ${expected.runtime_mode} |`),
         report,
       );
     }
@@ -377,26 +407,37 @@ test("drafts do not allocate CI runners or emit the required check name", () => 
   assert.equal(jobs.repository?.if, `\${{ !cancelled() && (${eligible}) }}`);
   assert.equal(
     jobs.repository?.name,
-    "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}",
+    "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Extended validation' || (github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity') }}",
   );
   assert.equal(jobs.pack?.needs, "changes");
 });
 
-test("the four CI checks share scope and Repository integrity depends on every proof", () => {
+test("build, native tests and package smoke do not wait on runtime proofs", () => {
+  for (const lane of ["checks", "pack", "runtime"])
+    assert.equal(jobs[lane]?.needs, "changes", lane);
+  assert.deepEqual(jobs.repository?.needs, [
+    "changes",
+    "checks",
+    "pack",
+    "runtime",
+  ]);
+  assert.equal(jobs.repository?.steps.length, 1);
+  assert(Object.hasOwn(events, "schedule"));
+});
+
+test("the merge gate validates each selected proof and the always-required checks", () => {
   assert.deepEqual(Object.keys(jobs).sort(), [
     "changes",
-    "kafka",
+    "checks",
     "pack",
-    "packages",
     "repository",
     "runtime",
   ]);
-  for (const name of ["kafka", "packages", "runtime"]) {
-    assert.deepEqual(
-      jobs[name]?.needs,
-      name === "runtime" ? "changes" : ["changes", "pack"],
-    );
-    assert.equal(jobs[name]?.if, `needs.changes.outputs.${name} == 'true'`);
+  for (const [job, name] of [
+    ["pack", "packages"],
+    ["runtime", "runtime"],
+  ] as const) {
+    assert.equal(jobs[job]?.if, `needs.changes.outputs.${name} == 'true'`);
     assert.equal(
       jobs.changes?.outputs?.[name],
       `\${{ steps.plan.outputs.${name} }}`,
@@ -404,22 +445,42 @@ test("the four CI checks share scope and Repository integrity depends on every p
   }
 
   const repository = jobs.repository!;
-  assert.deepEqual(repository.needs, [
-    "changes",
-    "packages",
-    "kafka",
-    "runtime",
-  ]);
   assert.equal(repository.steps[0]?.id, "gate");
   assert.deepEqual(repository.steps[0]?.env, {
     SCOPE_RESULT: "${{ needs.changes.result }}",
-    PACKAGES_SELECTED: "${{ needs.changes.outputs.packages }}",
-    PACKAGES_RESULT: "${{ needs.packages.result }}",
-    KAFKA_SELECTED: "${{ needs.changes.outputs.kafka }}",
-    KAFKA_RESULT: "${{ needs.kafka.result }}",
+    CHECKS_RESULT: "${{ needs.checks.result }}",
+    PACK_SELECTED: "${{ needs.changes.outputs.packages }}",
+    PACK_RESULT: "${{ needs.pack.result }}",
     RUNTIME_SELECTED: "${{ needs.changes.outputs.runtime }}",
     RUNTIME_RESULT: "${{ needs.runtime.result }}",
   });
+});
+
+test("native execution dispatches only the selected suite and rejects unknown modes", () => {
+  const script = jobs.checks!.steps.find(({ id }) => id === "native")?.run;
+  assert(script);
+  for (const [mode, command] of [
+    ["fast", "test:fast"],
+    ["affected", "test:affected"],
+    ["full", "test:ordinary"],
+    ["off", ""],
+    ["", ""],
+  ] as const) {
+    const result: SpawnSyncReturns<string> = spawnSync(
+      "bash",
+      ["-e", "-c", `npm() { printf '%s\\n' "$@"; };\n${script}`],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, NATIVE_MODE: mode },
+      },
+    );
+    assert.ifError(result.error);
+    assert.equal(result.status, mode ? 0 : 1, result.stdout);
+    if (command) assert.equal(result.stdout.split("\n")[1], command);
+    else if (mode) assert.equal(result.stdout, "");
+    else assert.match(result.stdout, /Unexpected native test selection/);
+  }
 });
 
 test("Repository integrity fails on scope errors and unexpected proof statuses", () => {
@@ -427,10 +488,9 @@ test("Repository integrity fails on scope errors and unexpected proof statuses",
   assert(script);
   const skipped = {
     SCOPE_RESULT: "success",
-    PACKAGES_SELECTED: "false",
-    PACKAGES_RESULT: "skipped",
-    KAFKA_SELECTED: "false",
-    KAFKA_RESULT: "skipped",
+    CHECKS_RESULT: "success",
+    PACK_SELECTED: "false",
+    PACK_RESULT: "skipped",
     RUNTIME_SELECTED: "false",
     RUNTIME_RESULT: "skipped",
   };
@@ -448,8 +508,10 @@ test("Repository integrity fails on scope errors and unexpected proof statuses",
   verify({});
   for (const result of ["failure", "cancelled", "skipped"])
     verify({ SCOPE_RESULT: result }, `CI scope was ${result}`);
+  for (const result of ["failure", "cancelled", "skipped", ""])
+    verify({ CHECKS_RESULT: result }, `Repository checks was ${result}`);
 
-  for (const proof of ["PACKAGES", "KAFKA", "RUNTIME"]) {
+  for (const proof of ["PACK", "RUNTIME"]) {
     const selected = `${proof}_SELECTED`;
     const status = `${proof}_RESULT`;
     verify({ [selected]: "true", [status]: "success" });
