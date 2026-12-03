@@ -14,9 +14,10 @@ release under this workflow, [configure publishing](#configure-publishing-before
 1. Merge ordinary PRs after fast CI passes. [Update release PR (Release Please)](../.github/workflows/release-please.yml)
    refreshes the rolling release PR without creating tags or publishing packages.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
-   **Approve workflows to run** on the PR. Wait for **Repository integrity** to pass,
-   then squash-merge. The merge selects the exact source commit; advancing `main` does not
-   change that candidate.
+   **Approve workflows to run** on the PR. For the same-repository Release Please PR into
+   `main`, **Repository integrity** requires the full ordinary .NET and Wholesale system/browser
+   suites before merge. Wait for it to pass, then squash-merge. The merge selects the exact source
+   commit; advancing `main` does not change that candidate.
 3. In **Actions → Qualify and publish releases** (workflow file: [`qualify-release.yml`](../.github/workflows/qualify-release.yml)),
    open the run for that merge and check the **Require all release proofs** summary. The workflow
    runs full ordinary .NET and Wholesale runtime/browser tests, plus the package proofs for
