@@ -12,8 +12,8 @@ reporting an issue. Do not mirror the public inbox onto the board.
   existing issues or PRs, and verify the claim where possible. Return a disposition,
   specific questions, or a draft brief. Keep reporter communication in the issue.
   Issue forms apply `needs-triage` and the matching category; reports without a
-  [triage state](triage-labels.md) still count as intake. PRs are delivery and review,
-  not intake.
+  [triage state](triage-labels.md) still count as intake. Follow the [contribution guide](../../CONTRIBUTING.md)
+  for proposals and outside patches. PRs are delivery and review, not intake.
 - **Research finding:** Report `ID · owning project · suggested decision`, the
   reason it matters, the evidence location, and any decision needed. Report incomplete
   coverage; successful no-change runs stay silent. Verify ownership and the gap

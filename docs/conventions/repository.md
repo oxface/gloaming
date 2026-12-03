@@ -57,5 +57,7 @@ workflow and build changes, before approving a run. Run fork validation only on 
 GitHub-hosted runners with read-only credentials and no repository secrets.
 
 `Repository integrity` must actually pass for the current PR head before completing PR delivery.
-Report checks that did not run or did not pass. The maintainer decides whether to approve and
-performs the merge; agents must not merge or enable auto-merge.
+Use the same required check for maintainer and invited PRs. Choose any wider validation by
+the risk of the change, not by its author. Report checks that did not run or did not pass.
+The maintainer reviews outside patches and performs all merges; agents must not merge or
+enable auto-merge.
