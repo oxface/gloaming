@@ -1,0 +1,30 @@
+name: Extended validation
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      performance:
+        description: Performance suite to run
+        type: choice
+        options: ['off', all, events, messaging, wholesale]
+        default: 'off'
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Extended repository sweep
+    uses: ./.github/workflows/repository-checks.yml
+    with:
+      native_mode: full
+      release_tools: true
+
+  runtime:
+    name: Extended Wholesale sweep
+    uses: ./.github/workflows/wholesale-runtime.yml
+    with:
+      mode: full
+      performance: ${{ github.event_name == 'workflow_dispatch' && inputs.performance || 'off' }}

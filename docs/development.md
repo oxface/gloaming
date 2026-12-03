@@ -47,8 +47,9 @@ native tests, package smoke, and a Wholesale host smoke as applicable. Shared or
 unmapped changes without a scoped .NET change use the fast baseline. The required
 `Repository integrity` job checks the results of these jobs; it does not run the suites itself.
 
-Nightly CI on `main` and manual CI dispatch run all ordinary native projects and the
-full Wholesale system and browser suite. Manual dispatch also offers a `performance`
+[Extended validation](../.github/workflows/extended-validation.yml) runs all ordinary native
+projects and the full Wholesale system and browser suite nightly on `main`. To run it on
+demand, use **Actions → Extended validation → Run workflow**. Manual dispatch also offers a `performance`
 option for all performance targets or just Events, Messaging, or Wholesale. Package
 adoption, including Kafka, is a release-candidate check, not part of the nightly sweep.
 The [test guide](../tests/README.md#run-one-suite) shows the individual suite

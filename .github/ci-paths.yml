@@ -14,7 +14,7 @@ shared:
   - '.release-please-manifest.json'
   - '!**/*.md'
 
-# Inputs outside the existing source/tool roots conservatively request full proofs.
+# Inputs outside the existing source/tool roots select the fast baseline unless .NET paths select affected tests.
 unmapped:
   - '**'
   - '!**/*.md'

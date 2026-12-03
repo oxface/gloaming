@@ -1,0 +1,136 @@
+name: Wholesale runtime (shared)
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: Wholesale runtime coverage (smoke or full)
+        type: string
+        required: true
+      performance:
+        description: Performance suite to run after full runtime validation
+        type: string
+        default: 'off'
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Wholesale runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.performance && inputs.performance != 'off' && 45 || (inputs.mode == 'full' && 25 || 15) }}
+    env:
+      NX_DAEMON: 'false'
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          package-manager-cache: false
+      - name: Install pinned Nx
+        run: npm ci --ignore-scripts
+      - name: Install Aspire CLI matching the AppHost SDK
+        env:
+          DOTNET_NOLOGO: "true"
+        run: |
+          aspire_version="$(dotnet msbuild samples/Wholesale/AppHost/Wholesale.AppHost.csproj -getProperty:AspireHostingSDKVersion -nologo)"
+          dotnet tool install --global Aspire.Cli --version "$aspire_version"
+      - name: Trust native development HTTPS certificate
+        run: |
+          command -v certutil
+          nss_db="${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"
+          if [[ -d "$HOME/.pki/nssdb" ]]; then
+            nss_db="$HOME/.pki/nssdb"
+          fi
+          mkdir -p "$nss_db"
+          if [[ ! -f "$nss_db/cert9.db" ]]; then
+            certutil -N --empty-password -d "sql:$nss_db"
+          fi
+          export DOTNET_DEV_CERTS_NSSDB_PATHS="$nss_db"
+          export SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:${SSL_CERT_DIR:-/etc/ssl/certs}"
+          dotnet dev-certs https --trust
+          dotnet dev-certs https --check --trust
+          printf 'SSL_CERT_DIR=%s\n' "$SSL_CERT_DIR" >> "$GITHUB_ENV"
+      - name: Restore runtime consumer and its dependencies
+        run: dotnet restore samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj
+      - name: Build runtime consumer and its dependencies
+        run: dotnet build samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj --no-restore
+      - name: Install matching Chromium and browser system dependencies
+        if: inputs.mode == 'full'
+        id: chromium
+        run: pwsh samples/Wholesale/RuntimeComposition.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+      - name: Test runtime setup and database outage
+        shell: bash
+        env:
+          WHOLESALE_RUNTIME_RESULTS: ${{ runner.temp }}/wholesale-runtime
+          RUNTIME_MODE: ${{ inputs.mode }}
+        run: |
+          mkdir -p "$WHOLESALE_RUNTIME_RESULTS"
+          args=(--excludeTaskDependencies --outputStyle=static
+                --results-directory="$WHOLESALE_RUNTIME_RESULTS"
+                --report-xunit-trx --report-xunit-markdown
+                --report-xunit-trx-filename=wholesale-system.trx)
+          case "$RUNTIME_MODE" in
+            smoke) command=(npm test -- -p RuntimeComposition.Tests '--filter-class=*.RuntimeTests') ;;
+            full) command=(npm run test:system --) ;;
+            *) echo '::error::Unexpected Wholesale runtime selection'; exit 1 ;;
+          esac
+          timeout --signal=INT --kill-after=20s 10m "${command[@]}" "${args[@]}" 2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/system.log"
+      - name: Test real OIDC browser journeys
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        shell: bash
+        run: |
+          timeout --signal=INT --kill-after=20s 10m npm run test:browser -- \
+            --excludeTaskDependencies --outputStyle=static --results-directory="$RUNNER_TEMP/wholesale-runtime" \
+            --report-xunit-trx --report-xunit-markdown --report-xunit-trx-filename=wholesale-browser.trx \
+            2>&1 | tee "$RUNNER_TEMP/wholesale-runtime/browser.log"
+      - name: Retain Wholesale runtime evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wholesale-runtime-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wholesale-runtime
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Run selected performance suites
+        id: performance
+        if: inputs.performance && inputs.performance != 'off'
+        env:
+          PERFORMANCE_SUITE: ${{ inputs.performance }}
+        run: |
+          mkdir -p .artifacts/performance
+          GLOAMING_PERFORMANCE_RESULTS="$(mktemp -d "$PWD/.artifacts/performance/ci-XXXXXX")"
+          export GLOAMING_PERFORMANCE_RESULTS
+          printf 'directory=%s\n' "$GLOAMING_PERFORMANCE_RESULTS" >> "$GITHUB_OUTPUT"
+          if [[ "$PERFORMANCE_SUITE" == all ]]; then
+            npm run perf -- --outputStyle=static
+          else
+            npm run "perf:$PERFORMANCE_SUITE" -- --outputStyle=static
+          fi
+      - name: Verify native performance reports
+        if: steps.performance.outputs.directory != ''
+        env:
+          PERFORMANCE_DIRECTORY: ${{ steps.performance.outputs.directory }}
+          PERFORMANCE_SUITE: ${{ inputs.performance }}
+        run: node eng/repository/verify-performance.ts "$PERFORMANCE_DIRECTORY" "$PERFORMANCE_SUITE"
+      - name: Retain native performance reports
+        if: ${{ !cancelled() && steps.performance.outputs.directory != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-reports-${{ github.run_attempt }}
+          path: ${{ steps.performance.outputs.directory }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

@@ -56,10 +56,12 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Cross-family composition | [Native DI](ContextCompositionTests/ContextCompositionTests.csproj), [architecture](ArchitectureTests/ArchitectureTests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition and sample schema/migration policy. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
-In the [CI workflow](../.github/workflows/ci.yml), Repository integrity uses Nx to select
-ordinary suites, including provider/adoption tests and Wholesale integration. The Wholesale
-runtime check owns browser and topology proofs. One scope job applies the
-[environment path map](../.github/ci-paths.yml). Manual dispatch runs all checks.
+In [required CI](../.github/workflows/ci.yml), the [path map](../.github/ci-paths.yml)
+selects the jobs, and the repository checks use Nx to select affected native suites,
+including provider tests and Wholesale integration. `Repository integrity` checks the job
+results. [Extended validation](../.github/workflows/extended-validation.yml) runs the full
+native and Wholesale system/browser suites nightly or on demand. Package adoption runs
+against [release candidates](../.github/workflows/release.yml), not during extended validation.
 The [development guide](../docs/development.md) documents native local/container prerequisites.
 
 ## Test boundaries
@@ -119,7 +121,7 @@ target. Each target prints its suite directory when it exits, and the root
 command prints the shared directory when it finishes. The live k6 dashboard is
 optional and the HTML export works in headless runs.
 
-Manual CI verifies the selected suites in that invocation's directory before
+Manual **Extended validation** verifies the selected suites in that invocation's directory before
 upload. It requires benchmark HTML and JSON with measurements, and Wholesale
 k6 HTML, HTTP metrics JSON, and xUnit TRX. After verification,
 `manifest.json` records the run ID, checkout revision, and verified report paths.
@@ -128,7 +130,8 @@ Available diagnostics are uploaded even when execution or verification fails.
 Package verifiers print their scratch evidence paths. Generated consumers, logs and diagnostic
 summary.json stay there; candidate archives remain in the explicitly selected folder.
 
-In [CI](../.github/workflows/ci.yml) and the [NuGet release workflow](../.github/workflows/release.yml),
+In [CI](../.github/workflows/ci.yml), [extended validation](../.github/workflows/extended-validation.yml),
+and the [NuGet release workflow](../.github/workflows/release.yml),
 proof jobs write their results on the runner. `actions/upload-artifact` archives those files for download from the
 workflow run's **Artifacts** section for seven days.
 
@@ -137,7 +140,7 @@ workflow run's **Artifacts** section for seven days.
 | Build and repository checks | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
 | Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, AppHost diagnostics and Playwright traces. |
 | Pack and test NuGet candidates | `nuget-proof-<attempt>` | Package and Kafka diagnostics for the release candidate. |
-| Manual CI with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
+| Manual Extended validation with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
 
 ## Repository tooling
 
