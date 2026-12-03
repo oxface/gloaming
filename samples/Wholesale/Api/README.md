@@ -3,12 +3,31 @@
 The [Wholesale product](../README.md) owns this single HTTP host. Its default composition also
 exposes `POST /organizations/{organization}/draft-orders`,
 `PUT /organizations/{organization}/draft-orders/{draftId}/lines` and
-`POST /organizations/{organization}/draft-orders/{draftId}/submit`. Creation accepts the native
-`CreateDraftOrder` Contract. Batch line editing accepts `expectedVersion`, `add` (complete line
-DTOs), `change` (the existing line-edit DTOs) and `remove` (line IDs). Submission accepts
-`expectedVersion`. All writes use authenticated, admitted Human context and actor-bound
-antiforgery. Existing Edit grants govern line changes/submission; creating a draft grants Edit
-to its creator. Native module validation and required allowance reservation run before commit.
+`POST /organizations/{organization}/draft-orders/{draftId}/submit`. Batch line editing accepts
+`expectedVersion`, `add` (complete line DTOs), `change` (the existing line-edit DTOs) and
+`remove` (line IDs). Submission accepts `expectedVersion`. All writes use authenticated,
+admitted Human context and actor-bound antiforgery. Existing Edit grants govern line changes and
+submission; creating a draft grants Edit to its creator. Native module validation and required
+allowance reservation run before commit.
+
+**Create a draft.** Send `operationId` (a nonempty UUID), `customerId`, `currency`, `totalLimit`
+and `lines` (each with `id`, `sku`, `quantity` and `unitPrice`). Sales assigns the draft `id`
+and the Organization-unique `code`; clients cannot select either. Use the `id` in the `200 OK`
+draft response for later reads, edits and submission. Old HTTP payloads containing top-level
+`id` or `code` are rejected with `400`; trusted in-process Sales callers retain their separate
+explicit-ID Contract. Existing drafts keep their IDs and codes.
+
+Generate and save an `operationId` before sending, and reuse it with the same input after an
+uncertain response. The key is scoped to the creating application user and admitted Organization;
+another member using the same key starts an independent create. An equal retry returns the
+original accepted draft, not its current version, only if the creator is still admitted and
+has Edit access. A missing Edit grant returns `404` for an equal retry. Different valid input
+returns `409` for the creator's own accepted key, even if the creator no longer has Edit access;
+the response contains no draft data. Rejected or rolled-back creates do not consume the key.
+Requests from before this contract change have no create receipt to replay. If an old request's
+outcome is uncertain, reconcile it with an authorized read of its original draft ID before
+issuing a new create. See [Sales command receipts](../modules/Sales/command-receipts.md) for
+transaction and retention details.
 
 Finite full product setup applies Access, Sales and Inventory migrations and seeds EUR 1000
 customer allowances. Exceeding an allowance returns Conflict with the draft/allowance rolled back.

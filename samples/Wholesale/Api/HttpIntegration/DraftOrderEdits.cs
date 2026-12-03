@@ -8,9 +8,9 @@ namespace Gloaming.Samples.Wholesale.Api.HttpIntegration;
 internal sealed class DraftOrderEdits(SalesDbContext database, IDraftOrderCommands commands)
 {
     internal Task<DraftOrderChangeResult> CreateAsync(
-        CreateDraftOrder request,
+        CreateNewDraftOrder request,
         CancellationToken cancellationToken
-    ) => SaveAsync(() => commands.CreateAsync(request, cancellationToken), cancellationToken);
+    ) => SaveAsync(() => commands.CreateNewAsync(request, cancellationToken), cancellationToken);
 
     internal Task<DraftOrderChangeResult> SubmitAsync(
         SubmitDraftOrder request,
