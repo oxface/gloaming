@@ -82,8 +82,10 @@ test("release consumers and native publishers use separate jobs and the same-run
   );
 });
 const filters = load(read(".github/ci-paths.yml")) as Record<string, string[]>;
-const { on: events, jobs } = load(read(".github/workflows/ci.yml")) as {
+type ValidationWorkflow = {
   on: Record<string, unknown>;
+  permissions: Record<string, string>;
+  concurrency?: unknown;
   jobs: Record<
     string,
     {
@@ -91,10 +93,24 @@ const { on: events, jobs } = load(read(".github/workflows/ci.yml")) as {
       needs?: string | string[];
       if?: string;
       outputs?: Record<string, string>;
-      steps: { id?: string; env?: Record<string, string>; run?: string }[];
+      uses?: string;
+      with?: Record<string, unknown>;
+      steps: {
+        id?: string;
+        if?: string;
+        env?: Record<string, string>;
+        run?: string;
+        with?: Record<string, unknown>;
+      }[];
     }
   >;
 };
+const validationWorkflow = (file: string) =>
+  load(read(`.github/workflows/${file}`)) as ValidationWorkflow;
+const { on: events, jobs } = validationWorkflow("ci.yml");
+const extended = validationWorkflow("extended-validation.yml");
+const sharedChecks = validationWorkflow("repository-checks.yml");
+const sharedRuntime = validationWorkflow("wholesale-runtime.yml");
 function matches(lane: string, path: string): boolean {
   const patterns = filters[lane]!;
   return (
@@ -139,7 +155,7 @@ test("skill source has its packed consumer proof without forcing unrelated nativ
     assert(!matches("shared", path));
     assert(!matches("repository_dotnet", path));
   }
-  const proof = jobs.checks!.steps.find((step) =>
+  const proof = sharedChecks.jobs.checks!.steps.find((step) =>
     step.run?.includes("npm --prefix modular-monolith-patterns run check"),
   );
   assert(
@@ -227,6 +243,10 @@ test("package smoke covers the libraries consumed by Kafka", () => {
 });
 
 test("CI accepts an older successful ancestor and falls back for an unusable baseline", () => {
+  const lastGreen = jobs.changes!.steps.find(({ id }) => id === "last_green");
+  assert.equal(lastGreen?.if, "github.event_name == 'push'");
+  assert.equal(lastGreen?.with?.["workflow-id"], "ci.yml");
+  assert.equal(lastGreen?.with?.["last-successful-event"], "push");
   const script = jobs.changes!.steps.find(({ id }) => id === "range")?.run;
   assert(script);
   const [head, previous] = execFileSync(
@@ -272,36 +292,25 @@ test("CI accepts an older successful ancestor and falls back for an unusable bas
   }
 });
 
-test("scope limits uncertain PRs to the baseline and reserves broad coverage for extended runs", () => {
+test("required CI selects only the fast baseline, affected tests, and relevant smoke checks", () => {
   const script = jobs.changes!.steps.find(({ id }) => id === "plan")?.run;
   assert(script);
   const base = "b".repeat(40);
   const head = "a".repeat(40);
   const empty = {
-    repository_dotnet: "false",
     packages: "false",
     native_mode: "off",
     runtime: "false",
-    runtime_mode: "off",
   };
-  const baseline = { ...empty, repository_dotnet: "true", native_mode: "fast" };
-  const full = {
-    ...empty,
-    repository_dotnet: "true",
-    native_mode: "full",
-    runtime: "true",
-    runtime_mode: "full",
-  };
+  const baseline = { ...empty, native_mode: "fast" };
   const cases: [NodeJS.ProcessEnv, typeof empty, string][] = [
     [{}, empty, "Changed paths and affected projects"],
     [
       { CI_SHARED: "true", CI_REPOSITORY_DOTNET: "true", CI_RUNTIME: "true" },
       {
         ...empty,
-        repository_dotnet: "true",
         native_mode: "affected",
         runtime: "true",
-        runtime_mode: "smoke",
       },
       "Changed paths and affected projects",
     ],
@@ -316,26 +325,10 @@ test("scope limits uncertain PRs to the baseline and reserves broad coverage for
       { CI_REPOSITORY_DOTNET: "true", CI_PACKAGES: "true" },
       {
         ...empty,
-        repository_dotnet: "true",
         packages: "true",
         native_mode: "affected",
       },
       "Changed paths and affected projects",
-    ],
-    [
-      { GITHUB_EVENT_NAME: "workflow_dispatch", CI_BASE: "" },
-      full,
-      "Extended validation",
-    ],
-    [
-      { GITHUB_EVENT_NAME: "schedule", CI_BASE: "" },
-      full,
-      "Extended validation",
-    ],
-    [
-      { GITHUB_EVENT_NAME: "push", CI_BASE: "" },
-      { ...baseline, packages: "true" },
-      "No usable comparison base",
     ],
   ];
 
@@ -356,7 +349,6 @@ test("scope limits uncertain PRs to the baseline and reserves broad coverage for
           CI_REPOSITORY_DOTNET: "false",
           CI_PACKAGES: "false",
           CI_RUNTIME: "false",
-          GITHUB_EVENT_NAME: "pull_request",
           ...overrides,
           GITHUB_SHA: head,
           GITHUB_OUTPUT: output,
@@ -380,7 +372,9 @@ test("scope limits uncertain PRs to the baseline and reserves broad coverage for
       );
       assert(report.includes(head), report);
       assert(
-        report.includes(`| Wholesale runtime | ${expected.runtime_mode} |`),
+        report.includes(
+          `| Wholesale runtime | ${expected.runtime === "true" ? "smoke" : "off"} |`,
+        ),
         report,
       );
     }
@@ -400,14 +394,13 @@ test("drafts do not allocate CI runners or emit the required check name", () => 
     ],
   });
   assert.deepEqual(events.push, { branches: ["main"] });
-  assert(Object.hasOwn(events, "workflow_dispatch"));
   const eligible =
     "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
   assert.equal(jobs.changes?.if, `\${{ ${eligible} }}`);
   assert.equal(jobs.repository?.if, `\${{ !cancelled() && (${eligible}) }}`);
   assert.equal(
     jobs.repository?.name,
-    "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Extended validation' || (github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity') }}",
+    "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}",
   );
   assert.equal(jobs.pack?.needs, "changes");
 });
@@ -422,7 +415,59 @@ test("build, native tests and package smoke do not wait on runtime proofs", () =
     "runtime",
   ]);
   assert.equal(jobs.repository?.steps.length, 1);
-  assert(Object.hasOwn(events, "schedule"));
+  assert.deepEqual(Object.keys(events).sort(), ["pull_request", "push"]);
+});
+
+test("nightly and manual sweeps use only read-only validation jobs, not the required gate", () => {
+  assert.deepEqual(extended.on, {
+    schedule: [{ cron: "23 3 * * *" }],
+    workflow_dispatch: {
+      inputs: {
+        performance: {
+          description: "Performance suite to run",
+          type: "choice",
+          options: ["off", "all", "events", "messaging", "wholesale"],
+          default: "off",
+        },
+      },
+    },
+  });
+  assert.equal(extended.concurrency, undefined);
+  assert.deepEqual(Object.keys(extended.jobs).sort(), ["checks", "runtime"]);
+  for (const [id, file, workflow] of [
+    ["checks", "repository-checks.yml", sharedChecks],
+    ["runtime", "wholesale-runtime.yml", sharedRuntime],
+  ] as const) {
+    assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
+    assert.deepEqual(workflow.permissions, { contents: "read" });
+    const invocation = extended.jobs[id]!;
+    assert.equal(invocation.uses, `./.github/workflows/${file}`);
+    assert.equal(jobs[id]?.uses, invocation.uses);
+    assert(!Object.hasOwn(invocation, "secrets"));
+    assert(!Object.hasOwn(jobs[id]!, "secrets"));
+    assert(!invocation.name.includes("Repository integrity"));
+    assert(
+      Object.values(workflow.jobs).every(
+        (job) => !job.name.includes("Repository integrity"),
+      ),
+    );
+  }
+  assert.deepEqual(extended.permissions, { contents: "read" });
+  assert.deepEqual(extended.jobs.checks?.with, {
+    native_mode: "full",
+    release_tools: true,
+  });
+  assert.deepEqual(extended.jobs.runtime?.with, {
+    mode: "full",
+    performance:
+      "${{ github.event_name == 'workflow_dispatch' && inputs.performance || 'off' }}",
+  });
+  assert.deepEqual(jobs.runtime?.with, { mode: "smoke" });
+  assert.deepEqual(jobs.checks?.with, {
+    base: "${{ needs.changes.outputs.base }}",
+    native_mode: "${{ needs.changes.outputs.native_mode }}",
+    release_tools: "${{ needs.changes.outputs.packages == 'true' }}",
+  });
 });
 
 test("the merge gate validates each selected proof and the always-required checks", () => {
@@ -457,7 +502,9 @@ test("the merge gate validates each selected proof and the always-required check
 });
 
 test("native execution dispatches only the selected suite and rejects unknown modes", () => {
-  const script = jobs.checks!.steps.find(({ id }) => id === "native")?.run;
+  const script = sharedChecks.jobs.checks!.steps.find(
+    ({ id }) => id === "native",
+  )?.run;
   assert(script);
   for (const [mode, command] of [
     ["fast", "test:fast"],

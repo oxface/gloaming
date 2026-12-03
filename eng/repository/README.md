@@ -140,7 +140,9 @@ The [path filters](../../.github/ci-paths.yml) select work without loading Nx. B
 repository checks, package smoke, and the selected Wholesale host checks start independently
 after scope; `Repository integrity` only checks the outcomes. The fast baseline's explicit
 project list lives in `package.json`. Keep it service-free; the full native sweep, broader
-Wholesale system and browser tests, and exact-artifact release proofs are separate checks.
+Wholesale system and browser tests run through [Extended validation](../../.github/workflows/extended-validation.yml),
+which shares the repository and Wholesale runtime jobs with required CI but never reports the
+required check name. Exact-artifact release proofs remain in the release workflows.
 See the [development guide](../../docs/development.md#build) for dispatch and
 the [test guide](../../tests/README.md) for evidence locations.
 

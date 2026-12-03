@@ -1,0 +1,146 @@
+name: Repository checks (shared)
+
+on:
+  workflow_call:
+    inputs:
+      native_mode:
+        description: Native suite to run (off, fast, affected, or full)
+        type: string
+        required: true
+      base:
+        description: Comparison SHA for affected native tests
+        type: string
+      release_tools:
+        description: Validate the release tooling without publishing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Build and repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NX_DAEMON: 'false'
+      NX_BASE: ${{ inputs.base }}
+      NX_HEAD: ${{ github.sha }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up .NET
+        if: inputs.native_mode != 'off' || inputs.release_tools
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore active projects
+        if: inputs.native_mode != 'off'
+        run: dotnet restore Gloaming.slnx
+
+      - name: Verify active code style
+        if: inputs.native_mode != 'off'
+        run: dotnet format style Gloaming.slnx --verify-no-changes --no-restore
+
+      - name: Verify active analyzers
+        if: inputs.native_mode != 'off'
+        run: dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
+
+      - name: Build active solution
+        if: inputs.native_mode != 'off'
+        run: dotnet build Gloaming.slnx --no-restore
+
+      - name: Set up Node.js for repository checks
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          package-manager-cache: false
+
+      - name: Install repository tools
+        working-directory: ${{ github.workspace }}
+        run: npm ci --prefix eng/repository --ignore-scripts
+
+      - name: Install pinned Nx
+        if: inputs.native_mode != 'off'
+        run: npm ci --ignore-scripts
+
+      - name: Verify Nx project inference and affected selection
+        if: inputs.native_mode != 'off'
+        run: npm run check:nx
+
+      - name: Test architecture, module schemas and independent adoption
+        if: inputs.native_mode != 'off'
+        run: >-
+          npm run test:architecture -- --excludeTaskDependencies --outputStyle=static
+          --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
+
+      - name: Verify repository tooling and local references
+        run: npm --prefix eng/repository run check
+
+      - name: Verify the packaged modular monolith skill and installer
+        run: |
+          npm ci --prefix modular-monolith-patterns --ignore-scripts
+          npm --prefix modular-monolith-patterns run check
+
+      - name: Restore active formatter
+        if: inputs.native_mode != 'off' || inputs.release_tools
+        run: dotnet tool restore
+
+      - name: Verify release tooling
+        if: inputs.release_tools
+        run: |
+          npm ci --prefix eng/release --ignore-scripts
+          npm --prefix eng/release run check
+
+      - name: Verify root formatting
+        if: inputs.native_mode != 'off'
+        run: dotnet csharpier check . --include-generated
+
+      - name: Check pull-request commits
+        if: github.event_name == 'pull_request'
+        working-directory: ${{ github.workspace }}
+        run: >-
+          npm exec --prefix eng/repository -- commitlint
+          --config eng/repository/commitlint.config.mjs
+          --from ${{ github.event.pull_request.base.sha }}
+          --to ${{ github.event.pull_request.head.sha }}
+          --verbose
+
+      - name: Check pushed commit
+        if: github.event_name == 'push'
+        working-directory: ${{ github.workspace }}
+        run: >-
+          npm exec --prefix eng/repository -- commitlint
+          --config eng/repository/commitlint.config.mjs
+          --last
+          --verbose
+
+      - name: Run the selected native tests
+        id: native
+        env:
+          NATIVE_MODE: ${{ inputs.native_mode }}
+        run: |
+          case "$NATIVE_MODE" in
+            off) exit 0 ;;
+            fast) suite=test:fast ;;
+            affected) suite=test:affected ;;
+            full) suite=test:ordinary ;;
+            *) echo '::error::Unexpected native test selection'; exit 1 ;;
+          esac
+          npm run "$suite" -- --excludeTaskDependencies --parallel=3 --outputStyle=static \
+            --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
+
+      - name: Retain native test reports
+        if: ${{ !cancelled() && inputs.native_mode != 'off' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repository-test-reports-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/repository-tests
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,15 +1,6 @@
 name: CI
 
 on:
-  schedule:
-    - cron: '23 3 * * *'
-  workflow_dispatch:
-    inputs:
-      performance:
-        description: Performance suite to run
-        type: choice
-        options: ['off', all, events, messaging, wholesale]
-        default: 'off'
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   push:
@@ -20,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || 'required' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-required
   cancel-in-progress: true
 
 jobs:
@@ -35,10 +26,8 @@ jobs:
     outputs:
       base: ${{ steps.range.outputs.base }}
       runtime: ${{ steps.plan.outputs.runtime }}
-      repository_dotnet: ${{ steps.plan.outputs.repository_dotnet }}
       packages: ${{ steps.plan.outputs.packages }}
       native_mode: ${{ steps.plan.outputs.native_mode }}
-      runtime_mode: ${{ steps.plan.outputs.runtime_mode }}
     steps:
       - name: Check out filters and push history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,7 +45,6 @@ jobs:
           fallback-sha: ${{ github.sha }}
           set-environment-variables-for-job: false
       - name: Validate the shared comparison base
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
         id: range
         env:
           CI_BASE: ${{ github.event.pull_request.base.sha || (steps.last_green.outcome == 'success' && steps.last_green.outputs.base) || '' }}
@@ -89,37 +77,23 @@ jobs:
         run: |
           native_mode=off runtime_mode=off
           reason='Changed paths and affected projects'
-          case "$GITHUB_EVENT_NAME" in
-            schedule|workflow_dispatch)
-              reason='Extended validation'
-              CI_REPOSITORY_DOTNET=true
-              native_mode=full runtime_mode=full
-              ;;
-            pull_request|push)
-              if [[ -z "$CI_BASE" ]]; then
-                reason='No usable comparison base; using the fast baseline'
-                CI_REPOSITORY_DOTNET=true CI_PACKAGES=true
-                native_mode=fast
-              elif [[ "$CI_REPOSITORY_DOTNET" == true ]]; then
-                native_mode=affected
-              elif [[ "$CI_SHARED" == true || "$CI_UNMAPPED" == true ]]; then
-                reason='Shared or unmapped inputs; using the fast baseline'
-                CI_REPOSITORY_DOTNET=true
-                native_mode=fast
-              fi
-              if [[ "$CI_RUNTIME" == true ]]; then runtime_mode=smoke; fi
-              ;;
-            *) echo '::error::Unsupported CI event'; exit 1 ;;
-          esac
-
-          runtime=false
-          if [[ "$runtime_mode" != off ]]; then runtime=true; fi
-          printf 'repository_dotnet=%s\npackages=%s\nnative_mode=%s\nruntime=%s\nruntime_mode=%s\n' \
-            "$CI_REPOSITORY_DOTNET" "$CI_PACKAGES" "$native_mode" "$runtime" "$runtime_mode" >> "$GITHUB_OUTPUT"
+          if [[ -z "$CI_BASE" ]]; then
+            reason='No usable comparison base; using the fast baseline'
+            CI_PACKAGES=true
+            native_mode=fast
+          elif [[ "$CI_REPOSITORY_DOTNET" == true ]]; then
+            native_mode=affected
+          elif [[ "$CI_SHARED" == true || "$CI_UNMAPPED" == true ]]; then
+            reason='Shared or unmapped inputs; using the fast baseline'
+            native_mode=fast
+          fi
+          if [[ "$CI_RUNTIME" == true ]]; then runtime_mode=smoke; fi
+          printf 'packages=%s\nnative_mode=%s\nruntime=%s\n' \
+            "$CI_PACKAGES" "$native_mode" "$CI_RUNTIME" >> "$GITHUB_OUTPUT"
           {
             printf '## CI scope\n\nBase `%s` · Head `%s`\n\n%s\n\n' "${CI_BASE:-unavailable}" "$GITHUB_SHA" "$reason"
             printf '| Check | Selected |\n| --- | --- |\n'
-            printf '| Repository checks | true (.NET checks: %s) |\n' "$CI_REPOSITORY_DOTNET"
+            printf '| Repository checks | always |\n'
             printf '| Package smoke | %s |\n' "$CI_PACKAGES"
             printf '| Native tests | %s |\n' "$native_mode"
             printf '| Wholesale runtime | %s |\n' "$runtime_mode"
@@ -129,7 +103,7 @@ jobs:
     needs: [changes, checks, pack, runtime]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     # A skipped job under the required name could satisfy branch protection.
-    name: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Extended validation' || (github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity') }}
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -165,130 +139,12 @@ jobs:
 
   checks:
     needs: changes
-    name: Build and repository checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      NX_DAEMON: 'false'
-      NX_BASE: ${{ needs.changes.outputs.base }}
-      NX_HEAD: ${{ github.sha }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Set up .NET
-        if: needs.changes.outputs.repository_dotnet == 'true' || needs.changes.outputs.packages == 'true'
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          global-json-file: global.json
-
-      - name: Restore active projects
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: dotnet restore Gloaming.slnx
-
-      - name: Verify active code style
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: dotnet format style Gloaming.slnx --verify-no-changes --no-restore
-
-      - name: Verify active analyzers
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
-
-      - name: Build active solution
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: dotnet build Gloaming.slnx --no-restore
-
-      - name: Set up Node.js for repository checks
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-
-      - name: Install repository tools
-        working-directory: ${{ github.workspace }}
-        run: npm ci --prefix eng/repository --ignore-scripts
-
-      - name: Install pinned Nx
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: npm ci --ignore-scripts
-
-      - name: Verify Nx project inference and affected selection
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: npm run check:nx
-
-      - name: Test architecture, module schemas and independent adoption
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: >-
-          npm run test:architecture -- --excludeTaskDependencies --outputStyle=static
-          --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
-
-      - name: Verify repository tooling and local references
-        run: npm --prefix eng/repository run check
-
-      - name: Verify the packaged modular monolith skill and installer
-        run: |
-          npm ci --prefix modular-monolith-patterns --ignore-scripts
-          npm --prefix modular-monolith-patterns run check
-
-      - name: Restore active formatter
-        if: needs.changes.outputs.repository_dotnet == 'true' || needs.changes.outputs.packages == 'true'
-        run: dotnet tool restore
-
-      - name: Verify release tooling
-        if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.native_mode == 'full'
-        run: |
-          npm ci --prefix eng/release --ignore-scripts
-          npm --prefix eng/release run check
-
-      - name: Verify root formatting
-        if: needs.changes.outputs.repository_dotnet == 'true'
-        run: dotnet csharpier check . --include-generated
-
-      - name: Check pull-request commits
-        if: github.event_name == 'pull_request'
-        working-directory: ${{ github.workspace }}
-        run: >-
-          npm exec --prefix eng/repository -- commitlint
-          --config eng/repository/commitlint.config.mjs
-          --from ${{ github.event.pull_request.base.sha }}
-          --to ${{ github.event.pull_request.head.sha }}
-          --verbose
-
-      - name: Check pushed commit
-        if: github.event_name == 'push'
-        working-directory: ${{ github.workspace }}
-        run: >-
-          npm exec --prefix eng/repository -- commitlint
-          --config eng/repository/commitlint.config.mjs
-          --last
-          --verbose
-
-      - name: Run the selected native tests
-        id: native
-        env:
-          NATIVE_MODE: ${{ needs.changes.outputs.native_mode }}
-        run: |
-          case "$NATIVE_MODE" in
-            off) exit 0 ;;
-            fast) suite=test:fast ;;
-            affected) suite=test:affected ;;
-            full) suite=test:ordinary ;;
-            *) echo '::error::Unexpected native test selection'; exit 1 ;;
-          esac
-          npm run "$suite" -- --excludeTaskDependencies --parallel=3 --outputStyle=static \
-            --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
-
-      - name: Retain native test reports
-        if: ${{ !cancelled() && needs.changes.outputs.repository_dotnet == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: repository-test-reports-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/repository-tests
-          if-no-files-found: ignore
-          retention-days: 7
+    name: Required repository checks
+    uses: ./.github/workflows/repository-checks.yml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+      native_mode: ${{ needs.changes.outputs.native_mode }}
+      release_tools: ${{ needs.changes.outputs.packages == 'true' }}
 
   pack:
     needs: changes
@@ -315,120 +171,7 @@ jobs:
   runtime:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
-    name: Wholesale runtime
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.performance && inputs.performance != 'off' && 45 || (needs.changes.outputs.runtime_mode == 'full' && 25 || 15) }}
-    env:
-      NX_DAEMON: 'false'
-    defaults:
-      run:
-        working-directory: ${{ github.workspace }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          global-json-file: global.json
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-      - name: Install pinned Nx
-        run: npm ci --ignore-scripts
-      - name: Install Aspire CLI matching the AppHost SDK
-        env:
-          DOTNET_NOLOGO: "true"
-        run: |
-          aspire_version="$(dotnet msbuild samples/Wholesale/AppHost/Wholesale.AppHost.csproj -getProperty:AspireHostingSDKVersion -nologo)"
-          dotnet tool install --global Aspire.Cli --version "$aspire_version"
-      - name: Trust native development HTTPS certificate
-        run: |
-          command -v certutil
-          nss_db="${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"
-          if [[ -d "$HOME/.pki/nssdb" ]]; then
-            nss_db="$HOME/.pki/nssdb"
-          fi
-          mkdir -p "$nss_db"
-          if [[ ! -f "$nss_db/cert9.db" ]]; then
-            certutil -N --empty-password -d "sql:$nss_db"
-          fi
-          export DOTNET_DEV_CERTS_NSSDB_PATHS="$nss_db"
-          export SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:${SSL_CERT_DIR:-/etc/ssl/certs}"
-          dotnet dev-certs https --trust
-          dotnet dev-certs https --check --trust
-          printf 'SSL_CERT_DIR=%s\n' "$SSL_CERT_DIR" >> "$GITHUB_ENV"
-      - name: Restore runtime consumer and its dependencies
-        run: dotnet restore samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj
-      - name: Build runtime consumer and its dependencies
-        run: dotnet build samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj --no-restore
-      - name: Install matching Chromium and browser system dependencies
-        if: needs.changes.outputs.runtime_mode == 'full'
-        id: chromium
-        run: pwsh samples/Wholesale/RuntimeComposition.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
-      - name: Test runtime setup and database outage
-        shell: bash
-        env:
-          WHOLESALE_RUNTIME_RESULTS: ${{ runner.temp }}/wholesale-runtime
-          RUNTIME_MODE: ${{ needs.changes.outputs.runtime_mode }}
-        run: |
-          mkdir -p "$WHOLESALE_RUNTIME_RESULTS"
-          args=(--excludeTaskDependencies --outputStyle=static
-                --results-directory="$WHOLESALE_RUNTIME_RESULTS"
-                --report-xunit-trx --report-xunit-markdown
-                --report-xunit-trx-filename=wholesale-system.trx)
-          case "$RUNTIME_MODE" in
-            smoke) command=(npm test -- -p RuntimeComposition.Tests '--filter-class=*.RuntimeTests') ;;
-            full) command=(npm run test:system --) ;;
-            *) echo '::error::Unexpected Wholesale runtime selection'; exit 1 ;;
-          esac
-          timeout --signal=INT --kill-after=20s 10m "${command[@]}" "${args[@]}" 2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/system.log"
-      - name: Test real OIDC browser journeys
-        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
-        shell: bash
-        run: |
-          timeout --signal=INT --kill-after=20s 10m npm run test:browser -- \
-            --excludeTaskDependencies --outputStyle=static --results-directory="$RUNNER_TEMP/wholesale-runtime" \
-            --report-xunit-trx --report-xunit-markdown --report-xunit-trx-filename=wholesale-browser.trx \
-            2>&1 | tee "$RUNNER_TEMP/wholesale-runtime/browser.log"
-      - name: Retain Wholesale runtime evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wholesale-runtime-diagnostics-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/wholesale-runtime
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Run selected performance suites
-        id: performance
-        if: inputs.performance && inputs.performance != 'off'
-        env:
-          PERFORMANCE_SUITE: ${{ inputs.performance }}
-        run: |
-          mkdir -p .artifacts/performance
-          GLOAMING_PERFORMANCE_RESULTS="$(mktemp -d "$PWD/.artifacts/performance/ci-XXXXXX")"
-          export GLOAMING_PERFORMANCE_RESULTS
-          printf 'directory=%s\n' "$GLOAMING_PERFORMANCE_RESULTS" >> "$GITHUB_OUTPUT"
-          if [[ "$PERFORMANCE_SUITE" == all ]]; then
-            npm run perf -- --outputStyle=static
-          else
-            npm run "perf:$PERFORMANCE_SUITE" -- --outputStyle=static
-          fi
-      - name: Verify native performance reports
-        if: steps.performance.outputs.directory != ''
-        env:
-          PERFORMANCE_DIRECTORY: ${{ steps.performance.outputs.directory }}
-          PERFORMANCE_SUITE: ${{ inputs.performance }}
-        run: node eng/repository/verify-performance.ts "$PERFORMANCE_DIRECTORY" "$PERFORMANCE_SUITE"
-      - name: Retain native performance reports
-        if: ${{ !cancelled() && steps.performance.outputs.directory != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: performance-reports-${{ github.run_attempt }}
-          path: ${{ steps.performance.outputs.directory }}
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 7
+    name: Required Wholesale smoke
+    uses: ./.github/workflows/wholesale-runtime.yml
+    with:
+      mode: smoke
