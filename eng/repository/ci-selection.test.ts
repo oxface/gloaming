@@ -78,7 +78,8 @@ test("release consumers and native publishers use separate jobs and the same-run
   );
 });
 const filters = load(read(".github/ci-paths.yml")) as Record<string, string[]>;
-const { jobs } = load(read(".github/workflows/ci.yml")) as {
+const { on: events, jobs } = load(read(".github/workflows/ci.yml")) as {
+  on: Record<string, unknown>;
   jobs: Record<
     string,
     {
@@ -358,6 +359,29 @@ test("the scope summary and outputs agree on affected coverage and full fallback
   }
 });
 
+test("drafts do not allocate CI runners or emit the required check name", () => {
+  assert.deepEqual(events.pull_request, {
+    types: [
+      "opened",
+      "reopened",
+      "synchronize",
+      "ready_for_review",
+      "converted_to_draft",
+    ],
+  });
+  assert.deepEqual(events.push, { branches: ["main"] });
+  assert(Object.hasOwn(events, "workflow_dispatch"));
+  const eligible =
+    "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
+  assert.equal(jobs.changes?.if, `\${{ ${eligible} }}`);
+  assert.equal(jobs.repository?.if, `\${{ !cancelled() && (${eligible}) }}`);
+  assert.equal(
+    jobs.repository?.name,
+    "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}",
+  );
+  assert.equal(jobs.pack?.needs, "changes");
+});
+
 test("the four CI checks share scope and Repository integrity depends on every proof", () => {
   assert.deepEqual(Object.keys(jobs).sort(), [
     "changes",
@@ -380,8 +404,6 @@ test("the four CI checks share scope and Repository integrity depends on every p
   }
 
   const repository = jobs.repository!;
-  assert.equal(repository.name, "Repository integrity");
-  assert.equal(repository.if, "${{ !cancelled() }}");
   assert.deepEqual(repository.needs, [
     "changes",
     "packages",

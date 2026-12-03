@@ -9,6 +9,7 @@ on:
         options: ['off', all, events, messaging, wholesale]
         default: 'off'
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   push:
     branches:
       - main
@@ -22,6 +23,7 @@ concurrency:
 
 jobs:
   changes:
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     name: CI scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -154,8 +156,9 @@ jobs:
 
   repository:
     needs: [changes, packages, kafka, runtime]
-    if: ${{ !cancelled() }}
-    name: Repository integrity
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    # A skipped job under the required name could satisfy branch protection.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

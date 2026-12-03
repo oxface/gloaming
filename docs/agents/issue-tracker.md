@@ -64,9 +64,11 @@ security diff review on the exact candidate and include the findings or explain 
 the scan did not run. Send fixes back to the implementer, then verify the revised
 candidate.
 
-For authorized PR delivery, hand off a reviewed draft PR, link the source issue if
-there is one, and verify `Repository integrity` on the PR's current head. For local-only
-work, hand off the tested, uncommitted diff. Follow the
+For authorized PR delivery, hand off a reviewed draft PR with local evidence and link the
+source issue if there is one. Record the PR and head on the card. If CI is deferred or
+pending, explicitly hand off the remaining action instead of polling or marking Done.
+After the maintainer marks it ready, verify the required check on the current head before
+completing the card. For local-only work, hand off the tested, uncommitted diff. Follow the
 [repository workflow](../conventions/repository.md); the maintainer performs merges.
 
 ## Tool mappings
