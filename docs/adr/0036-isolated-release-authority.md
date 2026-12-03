@@ -11,12 +11,12 @@ Preparation jobs are read-only and receive no publishing environment or OIDC
 permission. Native publishing jobs depend on successful preparation, download its artifact,
 and use only the SDK/registry tools. NuGet receives its short-lived key immediately before
 push; npm publishes the prepared tarball with lifecycle scripts disabled. Environment review
-and tag restrictions are owner configuration.
+and deployment ref restrictions are owner configuration; see
+[release operations](../releases.md) for the current branch policies.
 
-Package consumer proofs execute against the prepared archives before publication. Finish the
-release workflow after native registry upload; immediate hosted smoke checks are not a release
-gate because registry validation and propagation are asynchronous. A successful upload can
-precede public availability.
+Package consumer proofs execute against the prepared archives before publication. Immediate
+hosted smoke checks are not a release gate because registry validation and propagation are
+asynchronous. A successful upload can precede public availability.
 
 Native same-run artifact handoff supplies the required preparation seam. There is no custom
 draft-release lookup, cross-run authority receipt or hosted-acceptance bundle. Preserve this

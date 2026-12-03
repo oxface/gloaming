@@ -1,4 +1,4 @@
-name: Extended validation
+name: Full validation (nightly and manual)
 
 on:
   schedule:

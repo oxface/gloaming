@@ -1,4 +1,4 @@
-name: Prepare NuGet release packages (shared)
+name: 'Reusable: Pack and test NuGet packages'
 
 on:
   workflow_call:

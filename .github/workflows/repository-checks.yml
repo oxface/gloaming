@@ -1,4 +1,4 @@
-name: Repository checks (shared)
+name: 'Reusable: Repository build and checks'
 
 on:
   workflow_call:

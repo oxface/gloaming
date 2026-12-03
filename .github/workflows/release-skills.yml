@@ -1,4 +1,4 @@
-name: Prepare the npm release distribution (shared)
+name: 'Reusable: Pack and test the npm skill'
 
 on:
   workflow_call:

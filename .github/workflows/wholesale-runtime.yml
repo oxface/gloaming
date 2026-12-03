@@ -1,4 +1,4 @@
-name: Wholesale runtime (shared)
+name: 'Reusable: Wholesale runtime tests'
 
 on:
   workflow_call:

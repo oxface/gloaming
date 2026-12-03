@@ -6,8 +6,9 @@ These change notes and the [compatibility contract](../../docs/compatibility.md)
 upgrade obligations. Release workflows finish after registry upload; public availability
 follows registry validation and propagation.
 
-Release Please owns reviewed versions, changelogs and GitHub tags/releases. Native dotnet/npm
-commands create and publish archives; Actions passes tested candidates to isolated publishers.
+Release Please proposes reviewed versions and changelogs. Native dotnet/npm commands create and
+publish archives; Actions passes tested candidates to isolated publishers and tags the source
+after successful uploads. See [release operations](../../docs/releases.md) for the current flow.
 The consumer proofs accept a package directory and version, with no local distribution or
 release-manifest protocol. Library CLR binding identity remains explicitly 1.0.0.0.
 
