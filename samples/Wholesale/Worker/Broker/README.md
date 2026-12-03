@@ -5,9 +5,9 @@ Its separate commands and business state support the stock-issue journey below.
 
 WorkflowBroker shares native connection/channel ownership and cleanup through optional
 [Gloaming.Messaging.RabbitMQ](../../../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).
-It retains native automatic recovery, separate confirm-enabled command/reply channels and an
-intake channel. The host selects native timeout/close values, routing, publication budgets,
-retrying intake and process policy.
+It retains native automatic recovery, separate confirm-enabled command/reply channels and one
+intake channel and poller per workflow route. The host selects native timeout/close values,
+routing, publication budgets, retrying intake and process policy.
 
 For an independent Sales dispatcher with a database login limited to the existing outbox,
 use the optional [restricted dispatch role](sales-outbox-dispatch.md). Inbox processing and
@@ -138,13 +138,26 @@ ServiceDefaults and the optional Gloaming OTel adapter subscribe to native messa
 metrics and RabbitMQ sources. Adapters preserve diagnostic context. This slice proves workflow
 behavior, not another dashboard/export contract; OBS1 contains those separate proofs.
 
-The demo rejects malformed transport intake without requeueing; provision a dead-letter queue
-before using that policy in a deployed consumer. Processing conflicts/invalid outcomes remain
-pending and use the consumer's default delayed-retry policy. The Messaging library supports
-an optional dead-letter policy and metadata/retry store; this workflow host does not register
-operator operations. Retention, execution caps including crashes and deduplication expiry
-remain separate. Queue prefix/producer identity
-must remain stable across restarts; changing them is a deployment policy change.
+Malformed or unadmitted envelopes, input that the native inbox cannot store as JSONB/text,
+and deliveries that conflict with an existing inbox receipt are negatively acknowledged with
+`requeue: false`. A conflict does not change the original receipt. Equivalent replay follows the
+same commit-before-acknowledgement path as first intake. Other failures, including an uncertain
+commit or acknowledgement, remain eligible for redelivery. If settlement cannot reach the
+broker, an unsettled delivery may wait for the channel or connection to close. The sample relies
+on native automatic recovery and does not replace a permanently closed channel. A route's
+in-flight intake or retry delay does not block another route's poller; the routes still share the
+broker connection.
+Intake logs identify the configured route and a fixed rejection reason or exception type, not
+payloads, delivery headers, exception messages or credentials.
+
+The sample does not provision a dead-letter exchange or queue: with no dead-letter routing,
+RabbitMQ discards rejected deliveries. To retain them, provision a dedicated dead-letter exchange
+and bound queue and apply a RabbitMQ policy to the source queues before running the worker.
+Restrict access and set retention on that queue since it contains original deliveries. Do not
+route it automatically back to the source; investigate and correct the cause before any manual
+redrive. This is broker-side intake policy, distinct from processing failures after inbox commit,
+which continue to use the existing inbox retry policy. The host does not register inbox operator
+operations. Queue prefix and producer identity must remain stable across restarts.
 
 The host colocates roles for a small executable journey. Workers can be placed separately as
 demonstrated by the worker example; the journey adds no generic host framework, scheduler, saga base class or replica

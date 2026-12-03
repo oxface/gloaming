@@ -284,6 +284,21 @@ internal sealed class WorkflowProof(
         );
     }
 
+    internal Task PublishStockIssueReplyAsync(IncomingMessage message, CancellationToken token) =>
+        broker.PublishReplyAsync(
+            new(
+                message.MessageId,
+                "inventory.stock-issues",
+                message.MessageName,
+                message.SchemaVersion,
+                message.Payload,
+                message.TenantKey,
+                message.CorrelationId,
+                message.CausationId
+            ),
+            token
+        );
+
     internal static async Task SqlAsync(string database, string sql, CancellationToken token)
     {
         await using var connection = new NpgsqlConnection(database);

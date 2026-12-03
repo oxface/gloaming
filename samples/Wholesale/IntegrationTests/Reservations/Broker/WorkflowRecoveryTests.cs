@@ -5,6 +5,7 @@ using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
@@ -82,6 +83,50 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
         );
         Assert.True(await read.WaitForExitAsync(token) == 0, read.Output);
         Assert.Contains(request.ToString("D"), read.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BlockedCommandIntakeDoesNotHoldUpRepliesAndShutdownRequeuesUncommittedWork()
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        bounded.CancelAfter(TimeSpan.FromSeconds(40));
+        var token = bounded.Token;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        var started = await proof.StartAsync(Request(Guid.NewGuid()), token);
+        await using var barrier = await WorkflowBarrier.HoldAsync(
+            proof.InventoryConnection,
+            insert: true,
+            token,
+            table: "inventory.inbox_messages"
+        );
+        await using var worker = new ChildHost(
+            typeof(WorkflowComposition).Assembly,
+            proof.Environment,
+            "--role",
+            "run"
+        );
+        await barrier.WaitForAdvisoryAsync(1, token);
+        await proof.PublishStockIssueReplyAsync(WorkflowProof.Recorded(started), token);
+        await WorkflowProof.EventuallyAsync(
+            async () =>
+                (await proof.ReadAsync(started.RequestId, token))!.Status
+                == StockIssueRequestStatus.Issued,
+            token
+        );
+
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token);
+        stopping.CancelAfter(TimeSpan.FromSeconds(10));
+        await worker.StopAsync(stopping.Token);
+        const string count = "SELECT count(*) FROM inventory.inbox_messages";
+        Assert.Equal(0, await WorkflowProof.CountAsync(proof.InventoryConnection, count, token));
+        await barrier.ReleaseAsync(token);
+
+        var scopes = proof.Services.GetRequiredService<IServiceScopeFactory>();
+        await WorkflowProof.EventuallyAsync(
+            () => proof.Broker.ReceiveCommandAsync(scopes, token),
+            token
+        );
+        Assert.Equal(1, await WorkflowProof.CountAsync(proof.InventoryConnection, count, token));
     }
 
     [Fact]
