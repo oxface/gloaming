@@ -29,8 +29,11 @@
     "build": "node eng/bundle.ts",
     "typecheck": "tsc --noEmit -p tsconfig.check.json",
     "format:check": "prettier --check 'src/*.ts' 'eng/*.ts' 'tests/*.ts' '*.json' 'SKILL.md'",
-    "test": "npm run build && node --test tests/*.test.ts",
-    "check": "npm run typecheck && npm run format:check && npm test",
+    "test": "npm run build && npm run test:packed",
+    "test:packed": "node --test tests/*.test.ts",
+    "check:source": "npm run typecheck && npm run format:check",
+    "check": "npm run check:source && npm test",
+    "pack:check": "node eng/pack-checked.ts",
     "prepack": "npm run build"
   },
   "devDependencies": {

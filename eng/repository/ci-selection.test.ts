@@ -74,10 +74,13 @@ test("release consumers and native publishers use separate jobs and the same-run
   const commands = nuget.jobs
     .prepare!.steps.map((step) => step.run ?? "")
     .join("\n");
-  assert(commands.includes("dotnet pack Gloaming.slnx"));
+  const pack =
+    'dotnet pack @eng/release/pack.rsp --output "$RUNNER_TEMP/packages" -p:GloamingReadmeRef="$GITHUB_SHA"';
+  assert(commands.includes(pack));
+  assert(read(".github/workflows/ci.yml").includes(pack));
   assert(
     commands.includes(
-      'run verify -- --feed "$RUNNER_TEMP/packages" --version "$VERSION"',
+      'run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$VERSION"',
     ),
   );
   assert(
@@ -168,10 +171,13 @@ test("skill source has its packed consumer proof without forcing unrelated nativ
     proof,
     "Repository integrity must include the packed skill consumer proof.",
   );
-  assert(
-    !Object.hasOwn(proof, "if"),
-    "The required repository check must exercise every skill change.",
-  );
+  const call = sharedChecks.on.workflow_call as {
+    inputs: Record<string, { default?: boolean }>;
+  };
+  assert.equal(proof.if, "inputs.verify_skill");
+  assert.equal(call.inputs.verify_skill?.default, true);
+  assert.equal(jobs.checks?.with?.verify_skill, undefined);
+  assert.equal(extended.jobs.checks?.with?.verify_skill, undefined);
 });
 
 test("package inputs select smoke packing and only host-sensitive paths select runtime", () => {

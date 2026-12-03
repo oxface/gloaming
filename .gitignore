@@ -111,6 +111,8 @@ StyleCopReport.xml
 *.rsp
 # but not Directory.Build.rsp, as it configures directory-level build defaults
 !Directory.Build.rsp
+# NuGet packaging flags shared by local, smoke and release builds.
+!/eng/release/pack.rsp
 *.sbr
 *.tlb
 *.tli

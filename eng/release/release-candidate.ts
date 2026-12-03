@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
+import { releaseNotes } from "./release-notes.ts";
 
 const manifest = ".release-please-manifest.json";
 const componentPaths = [".", "modular-monolith-patterns"] as const;
@@ -88,20 +89,28 @@ if (import.meta.main) {
   const { GITHUB_SHA: sha, GITHUB_OUTPUT: output } = process.env;
   if (!sha || !output || !/^[0-9a-f]{40}$/.test(sha))
     throw new Error("Missing release workflow context");
-  const show = (rev: string): unknown =>
-    JSON.parse(
-      execFileSync("git", ["show", `${rev}:${manifest}`], { encoding: "utf8" }),
-    );
+  const show = (rev: string, file: string) =>
+    execFileSync("git", ["show", `${rev}:${file}`], { encoding: "utf8" });
   const candidate = selectCandidate(
     sha,
-    show(`${sha}^1`),
-    show(sha),
+    JSON.parse(show(`${sha}^1`, manifest)) as unknown,
+    JSON.parse(show(sha, manifest)) as unknown,
     JSON.parse(readFileSync(0, "utf8")) as PullRequest[],
   );
   if (candidate) {
+    const notes = (file: string, version: string) => {
+      if (!version) return "";
+      const content = Buffer.from(releaseNotes(show(sha, file), version));
+      // Keep the encoded value within the per-variable environment limit on Linux.
+      if (content.length > 64 * 1024)
+        throw new Error(`Release notes are too long for ${file}`);
+      return content.toString("base64");
+    };
     appendFileSync(
       output,
-      `number=${candidate.number}\nnuget=${candidate.nuget}\nnpm=${candidate.npm}\n`,
+      `number=${candidate.number}\nnuget=${candidate.nuget}\nnpm=${candidate.npm}\n` +
+        `nuget_notes=${notes("CHANGELOG.md", candidate.nuget)}\n` +
+        `npm_notes=${notes("modular-monolith-patterns/CHANGELOG.md", candidate.npm)}\n`,
     );
     console.log(
       `PR #${candidate.number} at ${sha}: NuGet ${candidate.nuget || "unchanged"}; npm ${candidate.npm || "unchanged"}`,

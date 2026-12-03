@@ -32,21 +32,6 @@ const status = spawnSync(
   { cwd: root, encoding: "utf8" },
 );
 assert.equal(status.status, 0);
-if (
-  process.env.GITHUB_ACTIONS === "true" &&
-  process.env.GITHUB_REF?.startsWith("refs/tags/")
-) {
-  assert.equal(
-    status.stdout,
-    "",
-    "Release bundles require clean committed inputs.",
-  );
-  assert.equal(process.env.GITHUB_SHA, sha);
-  assert.equal(
-    process.env.GITHUB_REF,
-    `refs/tags/modular-monolith-patterns-v${metadata.version}`,
-  );
-}
 const output = join(root, "dist/skill");
 rmSync(join(root, "dist"), { recursive: true, force: true });
 const compile = spawnSync(

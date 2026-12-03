@@ -25,6 +25,7 @@
     "verify": "npm test && npm run check:nx && npm --prefix eng/repository run check && npm --prefix eng/release run check && npm --prefix modular-monolith-patterns run check",
     "verify:packages": "node eng/release/verify.ts",
     "verify:kafka": "node eng/release/verify-kafka.ts",
+    "lint:commits": "npm exec --prefix eng/repository -- commitlint --config eng/repository/commitlint.config.mjs",
     "check:nx": "node --test eng/repository/nx-selection.proof.ts"
   },
   "devDependencies": {

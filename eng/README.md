@@ -6,7 +6,7 @@ repository root.
 | Tooling                                                   | Responsibility                                                           | Entry points                                                                                 |
 | --------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | [Repository validation](repository/README.md)             | Check source references, Git hooks and CI selection.                     | `npm ci --prefix eng/repository --ignore-scripts`, `npm --prefix eng/repository run check`   |
-| [Package tooling](release/README.md)                      | Verify SDK-packed candidates through isolated consumers.                 | `dotnet pack Gloaming.slnx`, `npm run verify:packages -- --feed DIRECTORY --version VERSION` |
+| [Package tooling](release/README.md)                      | Verify SDK-packed candidates through isolated consumers.                 | `dotnet pack @eng/release/pack.rsp`, `npm run verify:packages -- --feed DIRECTORY --version VERSION` |
 | [Nx](repository/README.md#nx-task-graph-and-ci-selection) | Discover test projects, select affected work and run repository targets. | `npm ci --ignore-scripts`, `npm run check:nx`                                                |
 
 Library and application scenarios run through their native test projects. The C#

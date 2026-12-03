@@ -1,6 +1,7 @@
 # Repository tooling
 
-Requires Node.js 24.21 or newer within the 24.x line; CI pins 24.21.0.
+Requires Node.js 24.21 or newer within the 24.x line; CI uses the exact version in
+[`.node-version`](../../.node-version). Install the committed lockfiles with `npm ci`.
 Install the locked tools and run the lightweight integrity checks from any checkout:
 
 ```sh
