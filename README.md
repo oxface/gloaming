@@ -79,6 +79,8 @@ Family-local READMEs list their own suites. See the [development commands](docs/
 [repository workflow](docs/conventions/repository.md) and [.NET conventions](docs/conventions/dotnet.md).
 CI selects affected families, package adopters and dependent consumers through an explicit path map.
 
+Start reports and proposals in an issue; see [Contributing](CONTRIBUTING.md).
+
 See the [public documentation](docs/README.md), [glossary](CONTEXT.md) and
 [test guide](tests/README.md). Current capabilities, setup and supported limits remain beside
 their owning libraries.
