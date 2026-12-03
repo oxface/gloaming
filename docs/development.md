@@ -44,7 +44,11 @@ Run `npm test` or `npm run perf` from a capability directory such as
 
 On ready PRs and pushes to `main`, CI runs repository checks and selects affected
 native tests, package smoke, and a Wholesale host smoke as applicable. Shared or
-unmapped changes without a scoped .NET change use the fast baseline. The required
+unmapped changes without a scoped .NET change use the fast baseline. A verified NuGet
+version bump with only release metadata changes also uses the fast baseline, plus
+package smoke and release-tool checks. Other edits to the shared build properties or
+mixed changes still use normal affected selection. CI uses the verifier from the
+comparison base, and cannot narrow the checks if that base has no verifier. The required
 `Repository integrity` job checks the results of these jobs; it does not run the suites itself.
 
 [Extended validation](../.github/workflows/extended-validation.yml) runs all ordinary native

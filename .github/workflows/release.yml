@@ -84,9 +84,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  integrity:
+    if: inputs.publish && github.repository == 'oxface/gloaming'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release-integrity.yml
+
   publish:
     name: Publish to NuGet
-    needs: prepare
+    needs: [prepare, integrity]
     if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 20

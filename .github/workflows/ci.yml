@@ -65,6 +65,24 @@ jobs:
           token: ''
           base: ${{ steps.range.outputs.base }}
           ref: ${{ github.event_name == 'push' && github.sha || '' }}
+      - name: Set up Node.js for release diff verification
+        if: steps.filter.outputs.release_version == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.21.0
+          package-manager-cache: false
+      - name: Classify the release diff
+        if: steps.filter.outputs.release_version == 'true'
+        id: release_version
+        env:
+          CI_BASE: ${{ steps.range.outputs.base }}
+        run: |
+          # The proposed change must not supply the code that narrows its checks.
+          version_only=false
+          if verifier=$(git show "$CI_BASE:eng/repository/release-version-only.ts" 2>/dev/null); then
+            version_only=$(node --input-type=module-typescript - "$CI_BASE" "$GITHUB_SHA" <<< "$verifier")
+          fi
+          printf 'version_only=%s\n' "$version_only" >> "$GITHUB_OUTPUT"
       - name: Publish CI scope
         id: plan
         env:
@@ -74,12 +92,16 @@ jobs:
           CI_REPOSITORY_DOTNET: ${{ steps.filter.outputs.repository_dotnet || 'false' }}
           CI_PACKAGES: ${{ steps.filter.outputs.packages || 'false' }}
           CI_RUNTIME: ${{ steps.filter.outputs.runtime || 'false' }}
+          CI_RELEASE_VERSION_ONLY: ${{ steps.release_version.outputs.version_only || 'false' }}
         run: |
           native_mode=off runtime_mode=off
           reason='Changed paths and affected projects'
           if [[ -z "$CI_BASE" ]]; then
             reason='No usable comparison base; using the fast baseline'
             CI_PACKAGES=true
+            native_mode=fast
+          elif [[ "$CI_RELEASE_VERSION_ONLY" == true ]]; then
+            reason='Verified release version changes; using the fast baseline'
             native_mode=fast
           elif [[ "$CI_REPOSITORY_DOTNET" == true ]]; then
             native_mode=affected

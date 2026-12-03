@@ -16,7 +16,10 @@ Owner review and merge of a release PR authorizes its tagged source releases and
 publication. **Release and publish** creates the tags/releases, then automatically starts
 the relevant publishing workflows at those exact tags. Only newly released components are
 published; ordinary pushes do not publish packages. Existing environment rules still apply.
-Opening or updating a release PR runs CI; publication follows its merge into `main`.
+Opening or updating a release PR runs CI. After merging into `main`, registry uploads
+wait for a successful `Repository integrity` job from `CI` on the exact tagged commit's
+`main` push. Package preparation and testing can run while CI is in progress. A green PR
+or a green run on another commit does not satisfy the publish gate.
 Release Please owns version updates and tags. Use its native `Release-As` override when
 choosing a specific next version. Release branches are reserved for maintaining an older
 supported version line alongside development on `main`.
@@ -69,8 +72,8 @@ gh workflow run release.yml --repo oxface/gloaming --ref gloaming-v0.1.0 -f publ
 gh workflow run release-skills.yml --repo oxface/gloaming --ref modular-monolith-patterns-v0.1.0 -f publish=false
 ```
 
-Use `publish=true` in those commands for direct publication. Starting either receiver at
-`main` fails its tag/version check; use **Publish packages** for browser-based publication.
+Use **Publish packages** for publication retries. The tagged receivers also accept
+`publish=true`; starting either receiver at `main` fails its tag/version check.
 
 ## NuGet
 
@@ -125,7 +128,14 @@ upload. Public smoke checks are not part of the release gate. A successful publi
 registry acceptance, not immediate public availability.
 
 GitHub loads each publishing workflow from its selected tag. Workflow changes therefore apply
-to new tags; rerunning an older release uses the workflow recorded at that tag.
+to new tags; rerunning an older release uses the workflow recorded at that tag, which may
+predate the exact-commit CI gate.
+
+If the gate is blocked because the tagged commit's `CI` push run failed or was superseded
+by a newer push, inspect that exact run. Rerun it after current `main` CI finishes if it
+was cancelled or failed transiently. A source regression needs a new version, not a
+different commit's green result. If no exact push run appears, publication times out
+without uploading.
 
 If a tag/release exists but dispatch failed, use **Publish packages** above.
 Rerunning Release Please alone does not redispatch a release it already created.
