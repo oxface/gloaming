@@ -54,9 +54,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  integrity:
+    if: inputs.publish && github.repository == 'oxface/gloaming'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/release-integrity.yml
+
   publish:
     name: Publish to npm
-    needs: prepare
+    needs: [prepare, integrity]
     if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -34,6 +34,10 @@ repository_dotnet:
   - 'tests/**'
   - '!**/*.md'
 
+# A props change is a candidate, not proof that only the release version changed.
+release_version:
+  - 'src/Directory.Build.props'
+
 # Package README links are artifact content, so this lane includes their changes.
 packages:
   - 'Directory.Build.{props,targets}'

@@ -25,7 +25,7 @@ test("release consumers and native publishers use separate jobs and the same-run
   for (const [file, environment] of [
     ["release.yml", "nuget"],
     ["release-skills.yml", "npm"],
-  ]) {
+  ] as const) {
     const workflow = load(read(`.github/workflows/${file}`)) as {
       on: Record<string, { inputs: Record<string, unknown> }>;
       jobs: Record<string, Job>;
@@ -34,16 +34,33 @@ test("release consumers and native publishers use separate jobs and the same-run
     assert.deepEqual(Object.keys(workflow.on.workflow_dispatch!.inputs), [
       "publish",
     ]);
-    assert.deepEqual(Object.keys(workflow.jobs), ["prepare", "publish"]);
-    const { prepare, publish } = workflow.jobs;
-    assert(prepare && publish);
+    assert.deepEqual(Object.keys(workflow.jobs), [
+      "prepare",
+      "integrity",
+      "publish",
+    ]);
+    const { prepare, integrity, publish } = workflow.jobs;
+    assert(prepare && integrity && publish);
     assert.equal(prepare.permissions.contents, "read");
     assert.equal(prepare.permissions["id-token"], undefined);
     assert.equal(prepare.environment, undefined);
-    assert.equal(publish.needs, "prepare");
+    assert.deepEqual(publish.needs, ["prepare", "integrity"]);
     assert.equal(publish.environment, environment);
     assert.equal(publish.permissions.contents, "read");
     assert.equal(publish.permissions["id-token"], "write");
+    assert.equal(
+      validationWorkflow(file).jobs.integrity?.uses,
+      "./.github/workflows/release-integrity.yml",
+    );
+    assert.equal(
+      validationWorkflow(file).jobs.integrity?.if,
+      "inputs.publish && github.repository == 'oxface/gloaming'",
+    );
+    assert.deepEqual(integrity.permissions, {
+      contents: "read",
+      actions: "read",
+    });
+    assert.equal(integrity.environment, undefined);
     assert(
       !publish.steps.some((step) =>
         /npm (?:ci|install)|dotnet (?:run|build|pack)|run check/.test(
@@ -60,7 +77,7 @@ test("release consumers and native publishers use separate jobs and the same-run
     );
     assert.equal(download?.with?.["run-id"], undefined);
     for (const job of Object.values(workflow.jobs))
-      for (const step of job.steps)
+      for (const step of job.steps ?? [])
         if (step.uses) assert.match(step.uses, /@[0-9a-f]{40}$/);
   }
   const nuget = load(read(".github/workflows/release.yml")) as {
@@ -128,6 +145,7 @@ function matches(lane: string, path: string): boolean {
 test("shared build and unknown inputs remain visible to the fast baseline", () => {
   assert.deepEqual(Object.keys(filters).sort(), [
     "packages",
+    "release_version",
     "repository_dotnet",
     "runtime",
     "shared",
@@ -293,7 +311,22 @@ test("CI accepts an older successful ancestor and falls back for an unusable bas
 });
 
 test("required CI selects only the fast baseline, affected tests, and relevant smoke checks", () => {
-  const script = jobs.changes!.steps.find(({ id }) => id === "plan")?.run;
+  const selector = jobs.changes!.steps.find(({ id }) => id === "plan");
+  const classifier = jobs.changes!.steps.find(
+    ({ id }) => id === "release_version",
+  );
+  assert.deepEqual(filters.release_version, ["src/Directory.Build.props"]);
+  assert.equal(
+    classifier?.if,
+    "steps.filter.outputs.release_version == 'true'",
+  );
+  assert.equal(classifier?.env?.CI_BASE, "${{ steps.range.outputs.base }}");
+  assert(classifier?.run);
+  assert.equal(
+    selector?.env?.CI_RELEASE_VERSION_ONLY,
+    "${{ steps.release_version.outputs.version_only || 'false' }}",
+  );
+  const script = selector?.run;
   assert(script);
   const base = "b".repeat(40);
   const head = "a".repeat(40);
@@ -322,6 +355,15 @@ test("required CI selects only the fast baseline, affected tests, and relevant s
     [{ CI_SHARED: "true" }, baseline, "Shared or unmapped inputs"],
     [{ CI_UNMAPPED: "true" }, baseline, "Shared or unmapped inputs"],
     [
+      {
+        CI_REPOSITORY_DOTNET: "true",
+        CI_PACKAGES: "true",
+        CI_RELEASE_VERSION_ONLY: "true",
+      },
+      { ...baseline, packages: "true" },
+      "Verified release version changes",
+    ],
+    [
       { CI_REPOSITORY_DOTNET: "true", CI_PACKAGES: "true" },
       {
         ...empty,
@@ -349,6 +391,7 @@ test("required CI selects only the fast baseline, affected tests, and relevant s
           CI_REPOSITORY_DOTNET: "false",
           CI_PACKAGES: "false",
           CI_RUNTIME: "false",
+          CI_RELEASE_VERSION_ONLY: "false",
           ...overrides,
           GITHUB_SHA: head,
           GITHUB_OUTPUT: output,
