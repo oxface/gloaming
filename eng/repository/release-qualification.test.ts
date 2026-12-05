@@ -15,7 +15,14 @@ const workflow = (name: string) =>
 const release = load(workflow("qualify-release")) as {
   jobs: Record<
     string,
-    { needs?: string[]; with?: unknown; if?: string; steps: { run?: string }[] }
+    {
+      needs?: string[];
+      with?: unknown;
+      if?: string;
+      environment?: string;
+      permissions?: Record<string, string>;
+      steps: { run?: string }[];
+    }
   >;
 };
 
@@ -103,6 +110,7 @@ test("the qualification shell rejects red or absent proofs even if another compo
     { CHECKS_RESULT: "cancelled" },
     { NUGET_RESULT: "skipped" },
     { NUGET_ARTIFACT: "" },
+    { NUGET_ARTIFACT: "not-an-artifact-id" },
     { NUGET_NOTES: "" },
     { NPM_RESULT: "success" },
     { NPM_VERSION: "0.1.4", NPM_RESULT: "failure" },
@@ -110,6 +118,50 @@ test("the qualification shell rejects red or absent proofs even if another compo
     const result = run(changed);
     assert.equal(result.status, 1, result.stderr);
   }
+});
+
+test("the protected publication preflight needs no switch and blocks existing tags or lookup failures", () => {
+  const preflight = release.jobs.release;
+  assert(preflight);
+  assert.equal(preflight.environment, "release");
+  assert.equal(preflight.permissions?.["id-token"], undefined);
+  assert.equal(preflight.steps.length, 1);
+  const guard = preflight.steps[0]?.run;
+  assert(guard);
+  const mock = `git() {
+    [[ "$1" == ls-remote && "$2" == 'https://github.com/oxface/gloaming.git' ]] || return 99
+    printf '%s\\n' "$3" >&2
+    [[ "$3" != "$UNAVAILABLE_REF" ]] || return 2
+    if [[ "$3" == "$EXISTING_REF" ]]; then printf 'existing\\n'; fi
+  }
+`;
+  const run = (overrides: Record<string, string> = {}) =>
+    spawnSync("bash", ["-eo", "pipefail", "-c", mock + guard], {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_REPOSITORY: "oxface/gloaming",
+        NUGET_VERSION: "0.1.3",
+        NPM_VERSION: "0.1.4",
+        EXISTING_REF: "",
+        UNAVAILABLE_REF: "",
+        ...overrides,
+      },
+      encoding: "utf8",
+    });
+  const clear = run();
+  const nuget = "refs/tags/gloaming-v0.1.3";
+  const npm = "refs/tags/modular-monolith-patterns-v0.1.4";
+  assert.equal(clear.status, 0, clear.stderr);
+  assert.equal(clear.stderr, `${nuget}\n${npm}\n`);
+  for (const ref of [nuget, npm]) {
+    const existing = run({ EXISTING_REF: ref });
+    assert.equal(existing.status, 1, existing.stderr);
+    assert.match(existing.stdout, /already exists/);
+    assert.equal(run({ UNAVAILABLE_REF: ref }).status, 2);
+  }
+  const onlyNuget = run({ NPM_VERSION: "" });
+  assert.equal(onlyNuget.status, 0, onlyNuget.stderr);
+  assert.equal(onlyNuget.stderr, `${nuget}\n`);
 });
 
 test("an unsuccessful selected upload prevents tag and release creation", () => {
