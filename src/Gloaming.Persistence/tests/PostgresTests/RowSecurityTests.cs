@@ -351,10 +351,8 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres) : IClassFixture
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var hook = new CancelAfterStarting(cancelled);
         await using (
-            var operation = new Operation(
-                proof.Runtime,
-                ProofDatabase.Alpha,
-                configure: options => options.AddInterceptors(hook)
+            var operation = new Operation(proof.Runtime, ProofDatabase.Alpha, configure: options =>
+                options.AddInterceptors(hook)
             )
         )
         {

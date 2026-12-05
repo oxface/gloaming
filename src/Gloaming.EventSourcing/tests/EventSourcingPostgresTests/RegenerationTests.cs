@@ -74,16 +74,13 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         );
         await using var provider = services.BuildServiceProvider();
         var initializations = new List<ScopeState>();
-        var result = await Executor(
-                provider,
-                scope =>
-                {
-                    var state = scope.GetRequiredService<ScopeState>();
-                    Assert.False(state.Initialized);
-                    state.Initialized = true;
-                    initializations.Add(state);
-                }
-            )
+        var result = await Executor(provider, scope =>
+            {
+                var state = scope.GetRequiredService<ScopeState>();
+                Assert.False(state.Initialized);
+                state.Initialized = true;
+                initializations.Add(state);
+            })
             .RegenerateAsync(
                 id,
                 new() { MaxAttempts = 2 },
@@ -118,14 +115,11 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
             BeforeSave = phase == "retrying" ? () => MoveAsync(connection, id) : null,
         };
         await using var provider = Services(connection, native).BuildServiceProvider();
-        var result = await Executor(
-                provider,
-                _ =>
-                {
-                    if (phase == "initialize")
-                        throw error;
-                }
-            )
+        var result = await Executor(provider, _ =>
+            {
+                if (phase == "initialize")
+                    throw error;
+            })
             .RegenerateAsync(
                 id,
                 new() { MaxAttempts = 3 },
@@ -231,9 +225,8 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         await using var provider = new ServiceCollection().BuildServiceProvider();
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        var result = await Executor(
-                provider,
-                _ => throw new InvalidOperationException("Must not run.")
+        var result = await Executor(provider, _ =>
+                throw new InvalidOperationException("Must not run.")
             )
             .RegenerateAsync(Guid.NewGuid(), new(), cancellationToken: cancellation.Token);
         Assert.Equal(AggregateRegenerationStatus.Cancelled, result.Status);
@@ -282,9 +275,8 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         var services = Services(connection, native);
         services.AddScoped<CleanupFailure>();
         await using var provider = services.BuildServiceProvider();
-        var result = await Executor(
-                provider,
-                scope => _ = scope.GetRequiredService<CleanupFailure>()
+        var result = await Executor(provider, scope =>
+                _ = scope.GetRequiredService<CleanupFailure>()
             )
             .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: cancellation.Token);
         Assert.Equal(
@@ -296,9 +288,8 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         if (commit)
             Assert.IsType<IOException>(result.Error);
         else
-            Assert.Contains(
-                Assert.IsType<AggregateException>(result.Error).InnerExceptions,
-                item => item is IOException
+            Assert.Contains(Assert.IsType<AggregateException>(result.Error).InnerExceptions, item =>
+                item is IOException
             );
 
         AssertDisposed(native.Contexts);
@@ -405,14 +396,11 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         ScopeProbe? probe = null;
         var error = new InvalidOperationException("Injected scope establishment failure.");
         var reports = new List<AggregateRegenerationProgress>();
-        var result = await Executor(
-                provider,
-                scope =>
-                {
-                    probe = scope.GetRequiredService<ScopeProbe>();
-                    throw error;
-                }
-            )
+        var result = await Executor(provider, scope =>
+            {
+                probe = scope.GetRequiredService<ScopeProbe>();
+                throw error;
+            })
             .RegenerateAsync(
                 Guid.NewGuid(),
                 new() { MaxAttempts = 3 },

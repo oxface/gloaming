@@ -228,15 +228,12 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
 
         await ExpectedAsync(connection, expected.Select(Parse).ToArray());
         await using var read = Open(connection);
-        Assert.All(
-            await read.Set<DueIntentRecord>().ToArrayAsync(Token),
-            row =>
-            {
-                Assert.Equal("tenant-indications", row.TenantKey);
-                Assert.Equal("growth.review-indicated", row.MessageName);
-                Assert.Equal("manager", row.Payload.GetProperty("recipient").GetString());
-            }
-        );
+        Assert.All(await read.Set<DueIntentRecord>().ToArrayAsync(Token), row =>
+        {
+            Assert.Equal("tenant-indications", row.TenantKey);
+            Assert.Equal("growth.review-indicated", row.MessageName);
+            Assert.Equal("manager", row.Payload.GetProperty("recipient").GetString());
+        });
     }
 
     [Theory]
@@ -526,21 +523,18 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         var definition = Interval(MissedOccurrences.CatchUp(3));
         string connection = await SetupAsync(definition);
         await PlanAsync(connection, definition, Anchor.AddMinutes(15));
-        await WriteAsync(
-            connection,
-            async database =>
-            {
-                Assert.Single(
-                    await new PostgresDueIntents<RecurrenceDatabase>(database).ReleaseAsync(
-                        Key.ScopeKey,
-                        Anchor.AddMinutes(5),
-                        1,
-                        Token
-                    )
-                );
-                return true;
-            }
-        );
+        await WriteAsync(connection, async database =>
+        {
+            Assert.Single(
+                await new PostgresDueIntents<RecurrenceDatabase>(database).ReleaseAsync(
+                    Key.ScopeKey,
+                    Anchor.AddMinutes(5),
+                    1,
+                    Token
+                )
+            );
+            return true;
+        });
         Assert.Equal(new(1, true), await StopAsync(connection, 1));
         Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor.AddDays(1)));
         Assert.Equal(new(1, false), await StopAsync(connection, 1));
@@ -575,28 +569,23 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
             Key.ScheduleId,
             Guid.Parse("00000000-0000-0000-0000-000000000053")
         );
-        await WriteAsync(
-            connection,
-            database =>
-            {
-                new PostgresRecurringIntents<RecurrenceDatabase>(database).Register(
-                    replacement,
-                    definition
-                );
-                return Task.FromResult(true);
-            }
-        );
-        await WriteAsync(
-            connection,
-            database =>
-                new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
-                    replacement,
-                    definition,
-                    Anchor,
-                    100,
-                    Maintenance,
-                    Token
-                )
+        await WriteAsync(connection, database =>
+        {
+            new PostgresRecurringIntents<RecurrenceDatabase>(database).Register(
+                replacement,
+                definition
+            );
+            return Task.FromResult(true);
+        });
+        await WriteAsync(connection, database =>
+            new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
+                replacement,
+                definition,
+                Anchor,
+                100,
+                Maintenance,
+                Token
+            )
         );
         Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor));
         await using var read = Open(connection);
@@ -946,17 +935,11 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
             await database.Database.EnsureCreatedAsync(Token);
 
-        await WriteAsync(
-            connection,
-            database =>
-            {
-                new PostgresRecurringIntents<RecurrenceDatabase>(database).Register(
-                    Key,
-                    definition
-                );
-                return Task.FromResult(true);
-            }
-        );
+        await WriteAsync(connection, database =>
+        {
+            new PostgresRecurringIntents<RecurrenceDatabase>(database).Register(Key, definition);
+            return Task.FromResult(true);
+        });
         return connection;
     }
 
@@ -1004,28 +987,24 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         int budget = 100,
         Func<RecurringOccurrence, OutgoingMessage>? envelope = null
     ) =>
-        WriteAsync(
-            connection,
-            database =>
-                new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
-                    Key,
-                    definition,
-                    observed,
-                    budget,
-                    envelope ?? Maintenance,
-                    Token
-                )
+        WriteAsync(connection, database =>
+            new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
+                Key,
+                definition,
+                observed,
+                budget,
+                envelope ?? Maintenance,
+                Token
+            )
         );
 
     private static Task<RecurrenceStop> StopAsync(string connection, int maximum) =>
-        WriteAsync(
-            connection,
-            database =>
-                new PostgresRecurringIntents<RecurrenceDatabase>(database).StopAsync(
-                    Key,
-                    maximum,
-                    Token
-                )
+        WriteAsync(connection, database =>
+            new PostgresRecurringIntents<RecurrenceDatabase>(database).StopAsync(
+                Key,
+                maximum,
+                Token
+            )
         );
 
     private static async Task<T> WriteAsync<T>(
@@ -1096,15 +1075,13 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
             switch (fault)
             {
                 case "generation-filter":
-                    row.HasQueryFilter(
-                        "wrong-generation",
-                        value => value.State == RecurringIntentState.Active
+                    row.HasQueryFilter("wrong-generation", value =>
+                        value.State == RecurringIntentState.Active
                     );
                     break;
                 case "finite-filter":
-                    finite.HasQueryFilter(
-                        "wrong-finite",
-                        value => value.State == DueIntentState.Pending
+                    finite.HasQueryFilter("wrong-finite", value =>
+                        value.State == DueIntentState.Pending
                     );
                     break;
                 case "outbox-filter":

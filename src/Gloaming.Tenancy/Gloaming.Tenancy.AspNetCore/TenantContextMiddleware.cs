@@ -43,8 +43,9 @@ public sealed class TenantContextMiddleware
         cancellationToken.ThrowIfCancellationRequested();
 
         ClaimsPrincipal principal = context.User;
-        TenantRequirement requirement =
-            endpoint.Metadata.GetMetadata<TenantRequirementAttribute>()?.Requirement
+        TenantRequirement requirement = endpoint
+            .Metadata.GetMetadata<TenantRequirementAttribute>()
+            ?.Requirement
             ?? _defaultRequirement;
         TenantContext? resolved = await resolver.ResolveAsync(context, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -55,8 +56,7 @@ public sealed class TenantContextMiddleware
                 "Tenant resolution must not replace the request principal."
             );
 
-        TenantContext tenant =
-            resolved
+        TenantContext tenant = resolved
             ?? throw new HttpTenantResolutionException(
                 "The request could not be resolved to an admitted tenant context."
             );

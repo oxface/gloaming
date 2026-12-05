@@ -216,14 +216,11 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             await Dispatcher(recovered, publisher).DispatchNextAsync(Token)
         );
         Assert.Equal(2, publisher.Messages.Count);
-        Assert.All(
-            publisher.Messages,
-            delivered =>
-            {
-                Assert.Equal(message.MessageId, delivered.MessageId);
-                Assert.True(JsonElement.DeepEquals(message.Payload, delivered.Payload));
-            }
-        );
+        Assert.All(publisher.Messages, delivered =>
+        {
+            Assert.Equal(message.MessageId, delivered.MessageId);
+            Assert.True(JsonElement.DeepEquals(message.Payload, delivered.Payload));
+        });
         Assert.Single(
             publisher.Messages.Select(delivered => delivered.Payload.GetRawText()).Distinct()
         );

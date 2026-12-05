@@ -8,9 +8,8 @@ namespace Gloaming.Samples.Messaging.Rendering;
 public sealed class RenderDbContext(DbContextOptions<RenderDbContext> options) : DbContext(options)
 {
     public static void Configure(DbContextOptionsBuilder options, string connection) =>
-        options.UseNpgsql(
-            connection,
-            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "rendering")
+        options.UseNpgsql(connection, postgres =>
+            postgres.MigrationsHistoryTable("__EFMigrationsHistory", "rendering")
         );
 
     public static RenderDbContext Create(string connection)
@@ -33,10 +32,8 @@ public sealed class RenderDbContext(DbContextOptions<RenderDbContext> options) :
             })
             .HasFilter("processed_at IS NOT NULL AND quarantined_at IS NULL");
         var job = modelBuilder.Entity<RenderJob>();
-        job.ToTable(
-            "jobs",
-            "rendering",
-            table => table.HasCheckConstraint("ck_job_pages", "\"Pages\" > 0")
+        job.ToTable("jobs", "rendering", table =>
+            table.HasCheckConstraint("ck_job_pages", "\"Pages\" > 0")
         );
         job.HasKey(row => row.ExportRequestId);
         job.Property(row => row.ExportRequestId).ValueGeneratedNever();

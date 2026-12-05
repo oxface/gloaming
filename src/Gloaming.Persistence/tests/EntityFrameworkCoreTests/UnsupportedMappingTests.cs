@@ -53,9 +53,8 @@ public sealed class UnsupportedMappingTests
         using var context = new JsonDocumentsContext(Options(), "alpha");
         var entity = Assert.Single(context.Model.GetEntityTypes());
         Assert.Equal(3, entity.GetComplexProperties().Count());
-        Assert.All(
-            entity.GetComplexProperties(),
-            value => Assert.True(value.ComplexType.IsMappedToJson())
+        Assert.All(entity.GetComplexProperties(), value =>
+            Assert.True(value.ComplexType.IsMappedToJson())
         );
         Assert.Equal(
             ["Archived", "TenantScope"],

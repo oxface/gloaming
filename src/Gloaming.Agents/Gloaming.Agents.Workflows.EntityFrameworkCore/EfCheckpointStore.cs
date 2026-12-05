@@ -80,11 +80,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (parent is not null)
             await RetrieveCheckpointAsync(sessionId, parent);
 
-        var sequence =
-            await Query
-                .Where(x => x.SessionId == sessionId)
-                .Select(x => (long?)x.Sequence)
-                .MaxAsync(cancellationToken)
+        var sequence = await Query
+            .Where(x => x.SessionId == sessionId)
+            .Select(x => (long?)x.Sequence)
+            .MaxAsync(cancellationToken)
             ?? 0;
         var id = Guid.NewGuid().ToString("N");
         database.Add(
@@ -114,11 +113,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (key.SessionId != sessionId)
             throw new KeyNotFoundException("The checkpoint is unavailable in this session.");
 
-        var payload =
-            await Query
-                .Where(x => x.SessionId == sessionId && x.CheckpointId == key.CheckpointId)
-                .Select(x => x.Payload)
-                .SingleOrDefaultAsync(cancellationToken)
+        var payload = await Query
+            .Where(x => x.SessionId == sessionId && x.CheckpointId == key.CheckpointId)
+            .Select(x => x.Payload)
+            .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
         using var document = JsonDocument.Parse(payload);
         return document.RootElement.Clone();

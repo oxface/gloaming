@@ -376,12 +376,11 @@ public static class ReviewedAgentJourney
                     );
                     break;
                 case "accept":
-                    var proposal =
-                        await context.ReadStateAsync<string>(
-                            "proposal",
-                            "consumer-draft",
-                            cancellationToken
-                        ) ?? throw new InvalidOperationException("No proposal retained.");
+                    var proposal = await context.ReadStateAsync<string>(
+                        "proposal",
+                        "consumer-draft",
+                        cancellationToken
+                    ) ?? throw new InvalidOperationException("No proposal retained.");
                     await context.YieldOutputAsync("accepted:" + proposal, cancellationToken);
                     break;
                 case "discard":

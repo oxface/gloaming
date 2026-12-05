@@ -43,10 +43,11 @@ public partial class InitialSales : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_customer_profiles", x => x.id);
-                table.UniqueConstraint(
-                    "AK_customer_profiles_organization_key_id",
-                    x => new { x.organization_key, x.id }
-                );
+                table.UniqueConstraint("AK_customer_profiles_organization_key_id", x => new
+                {
+                    x.organization_key,
+                    x.id,
+                });
                 table.CheckConstraint("positive_version", "version >= 1");
             }
         );

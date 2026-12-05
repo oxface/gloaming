@@ -2,8 +2,7 @@ using AgentPersistenceDemo;
 using Npgsql;
 using RetainedHistoryConsumer;
 
-var connection =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+var connection = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("Configure the package-proof PostgreSQL server.");
 string name = "agent_package_" + Guid.NewGuid().ToString("N");
 await using var setup = new NpgsqlConnection(connection);

@@ -35,8 +35,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
         if (value.Length > 16384)
             throw new ArgumentException("Invalid feed cursor length.", nameof(value));
 
-        var data =
-            JsonSerializer.Deserialize<CursorData>(Convert.FromBase64String(value))
+        var data = JsonSerializer.Deserialize<CursorData>(Convert.FromBase64String(value))
             ?? throw new ArgumentException("Missing feed cursor.", nameof(value));
         if (
             data.Protocol != 1

@@ -11,9 +11,8 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
 
     public static DbContextOptions<StorageDbContext> Options(string connection) =>
         new DbContextOptionsBuilder<StorageDbContext>()
-            .UseNpgsql(
-                connection,
-                postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "journal")
+            .UseNpgsql(connection, postgres =>
+                postgres.MigrationsHistoryTable("__EFMigrationsHistory", "journal")
             )
             .Options;
 

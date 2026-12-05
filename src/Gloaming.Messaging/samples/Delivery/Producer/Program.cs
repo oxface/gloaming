@@ -19,8 +19,7 @@ builder
     .WithTracing(tracing => tracing.AddSource("Gloaming.Messaging"))
     .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
 
-string connection =
-    builder.Configuration.GetConnectionString("Exports")
+string connection = builder.Configuration.GetConnectionString("Exports")
     ?? throw new InvalidOperationException("Configure ConnectionStrings:Exports.");
 builder.Services.AddDbContext<ExportDbContext>(options =>
     ExportDbContext.Configure(options, connection)

@@ -42,15 +42,12 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         int notifications = 0;
-        using var observer = session.ObserveTerminalShutdown(
-            stopping.Token,
-            reason =>
-            {
-                Interlocked.Increment(ref notifications);
-                stopping.Cancel();
-                signal.TrySetResult(reason);
-            }
-        );
+        using var observer = session.ObserveTerminalShutdown(stopping.Token, reason =>
+        {
+            Interlocked.Increment(ref notifications);
+            stopping.Cancel();
+            signal.TrySetResult(reason);
+        });
         var later = await session.CreateChannelAsync(cancellationToken: token);
         var failure = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
             later.QueueDeclarePassiveAsync("missing-" + Guid.NewGuid().ToString("N"), token)
@@ -72,9 +69,8 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
         var token = deadline.Token;
         await using var session = await OpenAsync(token);
         int notifications = 0;
-        using var observer = session.ObserveTerminalShutdown(
-            stopping.Token,
-            _ => Interlocked.Increment(ref notifications)
+        using var observer = session.ObserveTerminalShutdown(stopping.Token, _ =>
+            Interlocked.Increment(ref notifications)
         );
         if (cancelLifetime)
             stopping.Cancel();
@@ -109,9 +105,8 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
         var token = deadline.Token;
         await using var session = await OpenAsync(token);
         int notifications = 0;
-        using var observer = session.ObserveTerminalShutdown(
-            CancellationToken.None,
-            _ => Interlocked.Increment(ref notifications)
+        using var observer = session.ObserveTerminalShutdown(CancellationToken.None, _ =>
+            Interlocked.Increment(ref notifications)
         );
         await session.CreateChannelAsync(cancellationToken: token);
         Assert.Throws<InvalidOperationException>(() =>
@@ -202,14 +197,11 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
             TaskCreationOptions.RunContinuationsAsynchronously
         );
         int notifications = 0;
-        using var observation = session.ObserveTerminalShutdown(
-            CancellationToken.None,
-            reason =>
-            {
-                Interlocked.Increment(ref notifications);
-                signal.TrySetResult(reason);
-            }
-        );
+        using var observation = session.ObserveTerminalShutdown(CancellationToken.None, reason =>
+        {
+            Interlocked.Increment(ref notifications);
+            signal.TrySetResult(reason);
+        });
         Assert.Same(failure.ShutdownReason, await signal.Task.WaitAsync(token));
         Assert.Equal(404, failure.ShutdownReason.ReplyCode);
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

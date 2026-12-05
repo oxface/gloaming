@@ -28,80 +28,67 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity(
-                "Gloaming.Auditing.EntityFrameworkCore.AuditRecord",
-                b =>
-                {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+            modelBuilder.Entity("Gloaming.Auditing.EntityFrameworkCore.AuditRecord", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
 
-                    b.Property<string>("Action")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("action");
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("action");
 
-                    b.Property<string>("ActorKey").HasColumnType("text").HasColumnName("actor_key");
+                b.Property<string>("ActorKey").HasColumnType("text").HasColumnName("actor_key");
 
-                    b.Property<int>("ActorKind")
-                        .HasColumnType("integer")
-                        .HasColumnName("actor_kind");
+                b.Property<int>("ActorKind").HasColumnType("integer").HasColumnName("actor_kind");
 
-                    b.Property<JsonElement>("Details")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("details");
+                b.Property<JsonElement>("Details").HasColumnType("jsonb").HasColumnName("details");
 
-                    b.Property<string>("InitiatorKey")
-                        .HasColumnType("text")
-                        .HasColumnName("initiator_key");
+                b.Property<string>("InitiatorKey")
+                    .HasColumnType("text")
+                    .HasColumnName("initiator_key");
 
-                    b.Property<int?>("InitiatorKind")
-                        .HasColumnType("integer")
-                        .HasColumnName("initiator_kind");
+                b.Property<int?>("InitiatorKind")
+                    .HasColumnType("integer")
+                    .HasColumnName("initiator_kind");
 
-                    b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("occurred_at");
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at");
 
-                    b.Property<string>("Outcome")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("outcome");
+                b.Property<string>("Outcome")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("outcome");
 
-                    b.Property<string>("ReasonCode")
-                        .HasColumnType("text")
-                        .HasColumnName("reason_code");
+                b.Property<string>("ReasonCode").HasColumnType("text").HasColumnName("reason_code");
 
-                    b.Property<int>("SchemaVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("schema_version");
+                b.Property<int>("SchemaVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("schema_version");
 
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("source");
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("source");
 
-                    b.Property<string>("SubjectKey")
-                        .HasColumnType("text")
-                        .HasColumnName("subject_key");
+                b.Property<string>("SubjectKey").HasColumnType("text").HasColumnName("subject_key");
 
-                    b.Property<string>("SubjectType")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("subject_type");
+                b.Property<string>("SubjectType")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("subject_type");
 
-                    b.Property<string>("TenantKey")
-                        .HasColumnType("text")
-                        .HasColumnName("tenant_key");
+                b.Property<string>("TenantKey").HasColumnType("text").HasColumnName("tenant_key");
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("TenantKey", "SubjectType", "SubjectKey", "OccurredAt", "Id")
-                        .HasDatabaseName("ix_audit_subject_timeline");
+                b.HasIndex("TenantKey", "SubjectType", "SubjectKey", "OccurredAt", "Id")
+                    .HasDatabaseName("ix_audit_subject_timeline");
 
-                    b.ToTable("audit_entries", "access");
+                b.ToTable("audit_entries", "access");
 
-                    b.HasAnnotation("Gloaming:Audit", true);
-                }
-            );
+                b.HasAnnotation("Gloaming:Audit", true);
+            });
 
             modelBuilder.Entity(
                 "Gloaming.Samples.Wholesale.Access.Persistence.ExternalIdentityRow",
@@ -131,58 +118,51 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
                 }
             );
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow",
-                b =>
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+                b.Property<bool>("CanAdministerMemberships")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("can_administer_memberships");
+
+                b.Property<string>("OrganizationId")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("organization_id");
+
+                b.Property<long>("Revision")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(1L)
+                    .HasColumnName("revision");
+
+                b.Property<int>("Status").HasColumnType("integer").HasColumnName("status");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("OrganizationId", "UserId").IsUnique().HasFilter("status IN (1, 2)");
+
+                b.ToTable("memberships", "access", t =>
                 {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                    t.HasCheckConstraint("ck_memberships_revision", "revision >= 1");
 
-                    b.Property<bool>("CanAdministerMemberships")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("can_administer_memberships");
-
-                    b.Property<string>("OrganizationId")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("organization_id");
-
-                    b.Property<long>("Revision")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint")
-                        .HasDefaultValue(1L)
-                        .HasColumnName("revision");
-
-                    b.Property<int>("Status").HasColumnType("integer").HasColumnName("status");
-
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId");
-
-                    b.HasIndex("OrganizationId", "UserId").IsUnique().HasFilter("status IN (1, 2)");
-
-                    b.ToTable(
-                        "memberships",
-                        "access",
-                        t =>
-                        {
-                            t.HasCheckConstraint("ck_memberships_revision", "revision >= 1");
-
-                            t.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
-                        }
-                    );
-                }
-            );
+                    t.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
+                });
+            });
 
             modelBuilder.Entity(
                 "Gloaming.Samples.Wholesale.Access.Persistence.OrganizationRow",
@@ -203,34 +183,27 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
 
                     b.HasIndex("Slug").IsUnique();
 
-                    b.ToTable(
-                        "organizations",
-                        "access",
-                        t =>
-                        {
-                            t.HasCheckConstraint(
-                                "ck_organizations_slug",
-                                "slug ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'"
-                            );
-                        }
-                    );
+                    b.ToTable("organizations", "access", t =>
+                    {
+                        t.HasCheckConstraint(
+                            "ck_organizations_slug",
+                            "slug ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'"
+                        );
+                    });
                 }
             );
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Access.Persistence.UserRow",
-                b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("id");
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Access.Persistence.UserRow", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("id");
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.ToTable("users", "access");
-                }
-            );
+                b.ToTable("users", "access");
+            });
 
             modelBuilder.Entity(
                 "Gloaming.Samples.Wholesale.Access.Persistence.ExternalIdentityRow",
@@ -244,23 +217,20 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
                 }
             );
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow",
-                b =>
-                {
-                    b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.OrganizationRow", null)
-                        .WithMany()
-                        .HasForeignKey("OrganizationId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow", b =>
+            {
+                b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.OrganizationRow", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
 
-                    b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.UserRow", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                }
-            );
+                b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.UserRow", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
 #pragma warning restore 612, 618
         }
     }

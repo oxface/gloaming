@@ -43,18 +43,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         {
             Assert.Equal(
                 OutboxRetryResult.Retried,
-                await StoreAsync(
-                    connection,
-                    store =>
-                        store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                await StoreAsync(connection, store =>
+                    store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
             );
             Assert.Equal(
                 OutboxRetryResult.NotApplied,
-                await StoreAsync(
-                    connection,
-                    store =>
-                        store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                await StoreAsync(connection, store =>
+                    store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
             );
             var retried = await ReadAsync(connection, original.MessageId);
@@ -70,10 +66,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 Assert.Equal(1, again.FailuresSinceRedrive);
                 Assert.Equal(
                     OutboxRetryResult.NotApplied,
-                    await StoreAsync(
-                        connection,
-                        store =>
-                            store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                    await StoreAsync(connection, store =>
+                        store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                     )
                 );
                 stopped = again;
@@ -94,9 +88,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.NotNull(completed.DispatchedAt);
         Assert.Equal(
             OutboxRetryResult.NotApplied,
-            await StoreAsync(
-                connection,
-                store => store.RetryAsync("exports", original.MessageId, completed.Revision, Token)
+            await StoreAsync(connection, store =>
+                store.RetryAsync("exports", original.MessageId, completed.Revision, Token)
             )
         );
         Assert.True(JsonElement.DeepEquals(original.Payload, completed.Payload));
@@ -149,10 +142,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(2, stopped.Attempts);
             Assert.Equal(
                 OutboxRetryResult.Retried,
-                await StoreAsync(
-                    connection,
-                    store =>
-                        store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                await StoreAsync(connection, store =>
+                    store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
             );
             var retried = await ReadAsync(connection, original.MessageId);

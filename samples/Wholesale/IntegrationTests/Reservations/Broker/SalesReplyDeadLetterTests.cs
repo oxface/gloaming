@@ -42,9 +42,8 @@ public sealed partial class SalesReplyTests
         Assert.Equal(alphaReply.MessageId, Assert.Single(page.Items).MessageId);
         Assert.Null(page.NextCursor);
         Assert.Null(await letters.GetAsync(subscription, "inventory", betaReply.MessageId, token));
-        await using var betaServices = proof.Services(
-            WorkflowProof.Beta,
-            services => services.AddPostgresInboxDeadLetters<SalesDbContext>()
+        await using var betaServices = proof.Services(WorkflowProof.Beta, services =>
+            services.AddPostgresInboxDeadLetters<SalesDbContext>()
         );
         await using var betaScope = betaServices.CreateAsyncScope();
         var betaLetters = betaScope.ServiceProvider.GetRequiredService<

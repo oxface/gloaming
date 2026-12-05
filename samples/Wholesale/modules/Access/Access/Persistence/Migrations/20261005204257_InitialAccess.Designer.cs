@@ -54,42 +54,35 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
                 }
             );
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow",
-                b =>
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("organization_id");
+
+                b.Property<int>("Status").HasColumnType("integer").HasColumnName("status");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("user_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("OrganizationId", "UserId").IsUnique().HasFilter("status IN (1, 2)");
+
+                b.ToTable("memberships", "access", t =>
                 {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
-
-                    b.Property<string>("OrganizationId")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("organization_id");
-
-                    b.Property<int>("Status").HasColumnType("integer").HasColumnName("status");
-
-                    b.Property<string>("UserId")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId");
-
-                    b.HasIndex("OrganizationId", "UserId").IsUnique().HasFilter("status IN (1, 2)");
-
-                    b.ToTable(
-                        "memberships",
-                        "access",
-                        t =>
-                        {
-                            t.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
-                        }
-                    );
-                }
-            );
+                    t.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
+                });
+            });
 
             modelBuilder.Entity(
                 "Gloaming.Samples.Wholesale.Access.Persistence.OrganizationRow",
@@ -110,34 +103,27 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
 
                     b.HasIndex("Slug").IsUnique();
 
-                    b.ToTable(
-                        "organizations",
-                        "access",
-                        t =>
-                        {
-                            t.HasCheckConstraint(
-                                "ck_organizations_slug",
-                                "slug ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'"
-                            );
-                        }
-                    );
+                    b.ToTable("organizations", "access", t =>
+                    {
+                        t.HasCheckConstraint(
+                            "ck_organizations_slug",
+                            "slug ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'"
+                        );
+                    });
                 }
             );
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Access.Persistence.UserRow",
-                b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("id");
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Access.Persistence.UserRow", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("id");
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.ToTable("users", "access");
-                }
-            );
+                b.ToTable("users", "access");
+            });
 
             modelBuilder.Entity(
                 "Gloaming.Samples.Wholesale.Access.Persistence.ExternalIdentityRow",
@@ -151,23 +137,20 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
                 }
             );
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow",
-                b =>
-                {
-                    b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.OrganizationRow", null)
-                        .WithMany()
-                        .HasForeignKey("OrganizationId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Access.Persistence.MembershipRow", b =>
+            {
+                b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.OrganizationRow", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
 
-                    b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.UserRow", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                }
-            );
+                b.HasOne("Gloaming.Samples.Wholesale.Access.Persistence.UserRow", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
 #pragma warning restore 612, 618
         }
     }

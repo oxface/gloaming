@@ -7,8 +7,7 @@ using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
-var supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+var supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("GLOAMING_PACKAGE_TEST_CONNECTION_STRING is required.");
 var databaseName = "gloaming_workflow_" + Guid.NewGuid().ToString("N");
 var connection = new NpgsqlConnectionStringBuilder(supplied) { Pooling = false };
@@ -47,21 +46,11 @@ try
                 );
             }
         )
-        .OnReply<Decision>(
-            "checked",
-            "checks.completed",
-            1,
-            (_, progress, decision) =>
-            {
-                continuations++;
-                return WorkflowTurn<Progress>.Complete(
-                    progress with
-                    {
-                        Accepted = decision.Accepted,
-                    }
-                );
-            }
-        )
+        .OnReply<Decision>("checked", "checks.completed", 1, (_, progress, decision) =>
+        {
+            continuations++;
+            return WorkflowTurn<Progress>.Complete(progress with { Accepted = decision.Accepted });
+        })
         .Build();
     IWorkflow<Start, Progress> Runner(ProcessDatabase database) =>
         new EfWorkflow<ProcessDatabase, Start, Progress>(

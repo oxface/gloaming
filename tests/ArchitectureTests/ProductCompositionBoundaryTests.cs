@@ -36,9 +36,8 @@ public sealed class ProductCompositionBoundaryTests
             var types = Types().That().ResideInAssembly(source);
             Assert.NotEmpty(types.GetObjects(architecture));
             types.Should().NotDependOnAny(forbidden).Check(architecture);
-            Assert.DoesNotContain(
-                source.GetReferencedAssemblies(),
-                dependency => dependency.Name == "Wholesale.IntegrationTests"
+            Assert.DoesNotContain(source.GetReferencedAssemblies(), dependency =>
+                dependency.Name == "Wholesale.IntegrationTests"
             );
         }
     }

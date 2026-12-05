@@ -132,14 +132,11 @@ public sealed class CompositionTests
             .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.Equal(new TenantId("tenant-a"), results[0].Tenant);
         Assert.Equal(new TenantId("tenant-b"), results[1].Tenant);
-        Assert.All(
-            results,
-            result =>
-            {
-                Assert.Same(executor, result.Actor);
-                Assert.Same(human, result.Initiator);
-            }
-        );
+        Assert.All(results, result =>
+        {
+            Assert.Same(executor, result.Actor);
+            Assert.Same(human, result.Initiator);
+        });
 
         async Task<Snapshot> ReadAsync(TenantId tenant)
         {

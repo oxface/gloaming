@@ -52,15 +52,12 @@ public partial class InitialRendering : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey(
-                    "PK_incoming_work",
-                    x => new
-                    {
-                        x.subscription_key,
-                        x.producer_key,
-                        x.message_id,
-                    }
-                );
+                table.PrimaryKey("PK_incoming_work", x => new
+                {
+                    x.subscription_key,
+                    x.producer_key,
+                    x.message_id,
+                });
                 table.CheckConstraint("ck_inbox_schema", "schema_version > 0");
             }
         );

@@ -21,14 +21,11 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
     public async Task ImportConsumerRequiresAllChunksAndAppliesItsOwnResultReaderOnlyAfterTechnicalCompletion()
     {
         string connection = await SetupAsync();
-        await WriteImportAsync(
-            connection,
-            database =>
-            {
-                Importing.Open(database, Key, Due);
-                return Task.FromResult(true);
-            }
-        );
+        await WriteImportAsync(connection, database =>
+        {
+            Importing.Open(database, Key, Due);
+            return Task.FromResult(true);
+        });
         Assert.Equal(
             ContributionResult.Accepted,
             await ReceiveImportAsync(connection, "chunk-1", 10)
@@ -38,9 +35,8 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
             await ReceiveImportAsync(connection, "chunk-2", 20)
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            WriteImportAsync(
-                connection,
-                database => Importing.ApplyReadyAsync(database, Key, Token)
+            WriteImportAsync(connection, database =>
+                Importing.ApplyReadyAsync(database, Key, Token)
             )
         );
         Assert.Equal(
@@ -61,15 +57,13 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
         }
 
         Assert.True(
-            await WriteImportAsync(
-                connection,
-                database => Importing.ApplyReadyAsync(database, Key, Token)
+            await WriteImportAsync(connection, database =>
+                Importing.ApplyReadyAsync(database, Key, Token)
             )
         );
         Assert.False(
-            await WriteImportAsync(
-                connection,
-                database => Importing.ApplyReadyAsync(database, Key, Token)
+            await WriteImportAsync(connection, database =>
+                Importing.ApplyReadyAsync(database, Key, Token)
             )
         );
         await using var read = Imports(connection);
@@ -87,14 +81,11 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SetupAsync();
-        await WriteOfferAsync(
-            connection,
-            database =>
-            {
-                Offers.Open(database, Key, budget);
-                return Task.FromResult(true);
-            }
-        );
+        await WriteOfferAsync(connection, database =>
+        {
+            Offers.Open(database, Key, budget);
+            return Task.FromResult(true);
+        });
         Assert.Equal(ContributionResult.Accepted, await ReceiveOfferAsync(connection, "gamma", 23));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             ReceiveOfferAsync(connection, "alpha", -1)
@@ -125,16 +116,14 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             expected,
-            await WriteOfferAsync(
-                connection,
-                database => Offers.ApplyReadyAsync(database, Key, Token)
+            await WriteOfferAsync(connection, database =>
+                Offers.ApplyReadyAsync(database, Key, Token)
             )
         );
         Assert.Equal(
             expected,
-            await WriteOfferAsync(
-                connection,
-                database => Offers.ApplyReadyAsync(database, Key, Token)
+            await WriteOfferAsync(connection, database =>
+                Offers.ApplyReadyAsync(database, Key, Token)
             )
         );
         await using var read = OfferContext(connection);
@@ -148,22 +137,16 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
     public async Task IdenticalTechnicalKeysInSeparateConsumerSchemasKeepTheirOwnPolicyAndEvidence()
     {
         string connection = await SetupAsync();
-        await WriteImportAsync(
-            connection,
-            database =>
-            {
-                Importing.Open(database, Key, Due);
-                return Task.FromResult(true);
-            }
-        );
-        await WriteOfferAsync(
-            connection,
-            database =>
-            {
-                Offers.Open(database, Key, 100);
-                return Task.FromResult(true);
-            }
-        );
+        await WriteImportAsync(connection, database =>
+        {
+            Importing.Open(database, Key, Due);
+            return Task.FromResult(true);
+        });
+        await WriteOfferAsync(connection, database =>
+        {
+            Offers.Open(database, Key, 100);
+            return Task.FromResult(true);
+        });
         await ReceiveImportAsync(connection, "chunk-1", 10);
         await ReceiveOfferAsync(connection, "alpha", 17);
         await ReceiveOfferAsync(connection, "beta", 23);
@@ -232,9 +215,8 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
             await ReceiveImportAsync(connection, "chunk-3", 30)
         );
         Assert.True(
-            await WriteImportAsync(
-                connection,
-                database => Importing.ApplyReadyAsync(database, Key, Token)
+            await WriteImportAsync(connection, database =>
+                Importing.ApplyReadyAsync(database, Key, Token)
             )
         );
         await using var recovered = Imports(connection);
@@ -273,9 +255,8 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
             committed
                 ? ContributionTimeoutResult.AlreadyTimedOut
                 : ContributionTimeoutResult.TimedOut,
-            await WriteImportAsync(
-                connection,
-                database => Importing.TimeoutAsync(database, Key, Due, Token)
+            await WriteImportAsync(connection, database =>
+                Importing.TimeoutAsync(database, Key, Due, Token)
             )
         );
         await using (var before = Imports(connection))
@@ -285,15 +266,13 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
             );
 
         Assert.True(
-            await WriteImportAsync(
-                connection,
-                database => Importing.ApplyExpiredAsync(database, Key, Token)
+            await WriteImportAsync(connection, database =>
+                Importing.ApplyExpiredAsync(database, Key, Token)
             )
         );
         Assert.False(
-            await WriteImportAsync(
-                connection,
-                database => Importing.ApplyExpiredAsync(database, Key, Token)
+            await WriteImportAsync(connection, database =>
+                Importing.ApplyExpiredAsync(database, Key, Token)
             )
         );
         await using var read = Imports(connection);
@@ -309,15 +288,12 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
     public async Task ConsumerCurrentGenerationRejectsStaleContributionsBeforeTechnicalWork()
     {
         string connection = await OpenImportWithTwoChunksAsync();
-        await WriteImportAsync(
-            connection,
-            async database =>
-            {
-                var batch = await database.Set<ImportBatch>().SingleAsync(Token);
-                batch.GenerationId = Guid.NewGuid();
-                return true;
-            }
-        );
+        await WriteImportAsync(connection, async database =>
+        {
+            var batch = await database.Set<ImportBatch>().SingleAsync(Token);
+            batch.GenerationId = Guid.NewGuid();
+            return true;
+        });
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ReceiveImportAsync(connection, "chunk-3", 30)
         );
@@ -340,14 +316,11 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         if (offer)
         {
-            await WriteOfferAsync(
-                connection,
-                database =>
-                {
-                    Offers.Open(database, Key, 100);
-                    return Task.FromResult(true);
-                }
-            );
+            await WriteOfferAsync(connection, database =>
+            {
+                Offers.Open(database, Key, 100);
+                return Task.FromResult(true);
+            });
             await using (var corrupt = OfferContext(connection))
                 await corrupt.Database.ExecuteSqlInterpolatedAsync(
                     $"UPDATE offers.requests SET \"State\" = {state}",
@@ -355,22 +328,18 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
                 );
 
             await Assert.ThrowsAsync<InvalidDataException>(() =>
-                WriteOfferAsync(
-                    connection,
-                    database => Offers.ApplyReadyAsync(database, Key, Token)
+                WriteOfferAsync(connection, database =>
+                    Offers.ApplyReadyAsync(database, Key, Token)
                 )
             );
         }
         else
         {
-            await WriteImportAsync(
-                connection,
-                database =>
-                {
-                    Importing.Open(database, Key, Due);
-                    return Task.FromResult(true);
-                }
-            );
+            await WriteImportAsync(connection, database =>
+            {
+                Importing.Open(database, Key, Due);
+                return Task.FromResult(true);
+            });
             await using (var corrupt = Imports(connection))
                 await corrupt.Database.ExecuteSqlInterpolatedAsync(
                     $"UPDATE imports.batches SET \"State\" = {state}",
@@ -378,9 +347,8 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
                 );
 
             await Assert.ThrowsAsync<InvalidDataException>(() =>
-                WriteImportAsync(
-                    connection,
-                    database => Importing.ApplyReadyAsync(database, Key, Token)
+                WriteImportAsync(connection, database =>
+                    Importing.ApplyReadyAsync(database, Key, Token)
                 )
             );
         }
@@ -389,14 +357,11 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
     private async Task<string> OpenImportWithTwoChunksAsync()
     {
         string connection = await SetupAsync();
-        await WriteImportAsync(
-            connection,
-            database =>
-            {
-                Importing.Open(database, Key, Due);
-                return Task.FromResult(true);
-            }
-        );
+        await WriteImportAsync(connection, database =>
+        {
+            Importing.Open(database, Key, Due);
+            return Task.FromResult(true);
+        });
         await ReceiveImportAsync(connection, "chunk-1", 10);
         await ReceiveImportAsync(connection, "chunk-2", 20);
         return connection;
@@ -423,9 +388,8 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
         string chunk,
         int rows
     ) =>
-        WriteImportAsync(
-            connection,
-            database => Importing.ReceiveAsync(database, Key, chunk, rows, Token)
+        WriteImportAsync(connection, database =>
+            Importing.ReceiveAsync(database, Key, chunk, rows, Token)
         );
 
     private static Task<ContributionResult> ReceiveOfferAsync(
@@ -433,9 +397,8 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
         string vendor,
         decimal price
     ) =>
-        WriteOfferAsync(
-            connection,
-            database => Offers.ReceiveAsync(database, Key, vendor, price, Token)
+        WriteOfferAsync(connection, database =>
+            Offers.ReceiveAsync(database, Key, vendor, price, Token)
         );
 
     private static async Task<T> WriteImportAsync<T>(

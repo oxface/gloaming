@@ -11,8 +11,7 @@ using Npgsql;
 // Disposable application policy inspired by Umbrine's FND-04/FND-10. This is not its model.
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
-string supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+string supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("GLOAMING_PACKAGE_TEST_CONNECTION_STRING is required.");
 string name = "gloaming_personnel_" + Guid.NewGuid().ToString("N");
 var settings = new NpgsqlConnectionStringBuilder(supplied) { Pooling = false };
@@ -313,10 +312,8 @@ sealed class PersonnelDatabase(
     protected override void OnModelCreating(ModelBuilder model)
     {
         var people = model.Entity<Person>();
-        people.ToTable(
-            "people",
-            "personnel",
-            table => table.HasCheckConstraint("person_name_required", "length(name) > 0")
+        people.ToTable("people", "personnel", table =>
+            table.HasCheckConstraint("person_name_required", "length(name) > 0")
         );
         people.HasKey(row => new { row.Organization, row.Id });
         people.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();

@@ -27,8 +27,8 @@ internal static class FiniteResource
                 || resource.Snapshot.State?.Text == KnownResourceStates.FailedToStart,
             cancellation
         );
-        string exitCode =
-            terminal.Snapshot.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "missing";
+        string exitCode = terminal.Snapshot.ExitCode?.ToString(CultureInfo.InvariantCulture)
+            ?? "missing";
         Assert.True(
             terminal.Snapshot.ExitCode == 0,
             $"Resource '{name}' ended in state '{terminal.Snapshot.State?.Text}' with exit code {exitCode}."

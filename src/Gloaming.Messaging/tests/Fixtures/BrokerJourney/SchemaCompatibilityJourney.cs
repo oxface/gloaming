@@ -197,8 +197,7 @@ public static class SchemaCompatibilityJourney
                 throw new InvalidOperationException("Expected a retained outgoing render command.");
         }
 
-        var delivery =
-            await channel.BasicGetAsync(queue, autoAck: false, cancellation)
+        var delivery = await channel.BasicGetAsync(queue, autoAck: false, cancellation)
             ?? throw new InvalidOperationException("No confirmed render command was available.");
         var envelope = RabbitMqRenderReceiver.Parse(delivery);
         if (

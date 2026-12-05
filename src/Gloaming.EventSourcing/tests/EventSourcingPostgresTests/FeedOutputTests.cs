@@ -20,16 +20,11 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres) : IClassFixture<
         string connection = await SetupAsync();
         await LedgerAsync(connection, 1, 10, Token);
         string json = new string('[', 65) + "1" + new string(']', 65);
-        var generation = new ProjectionGeneration<Outputs>(
-            "json",
-            "v1",
-            "json-v1",
-            (db, _, _, _) =>
-            {
-                db.Add(new JsonRow { Json = json });
-                return Task.CompletedTask;
-            }
-        );
+        var generation = new ProjectionGeneration<Outputs>("json", "v1", "json-v1", (db, _, _, _) =>
+        {
+            db.Add(new JsonRow { Json = json });
+            return Task.CompletedTask;
+        });
         await using (
             var services = Services(connection, new AlterOutput(mutate ? "json" : "control"))
         )
@@ -237,22 +232,17 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres) : IClassFixture<
     }
 
     private static ProjectionGeneration<Outputs> Amount(int amount) =>
-        new(
-            "amount",
-            "v1",
-            "amount-v1",
-            async (db, selected, _, ct) =>
+        new("amount", "v1", "amount-v1", async (db, selected, _, ct) =>
+        {
+            var row = await db.Set<AmountRow>().SingleOrDefaultAsync(ct);
+            if (row is null)
             {
-                var row = await db.Set<AmountRow>().SingleOrDefaultAsync(ct);
-                if (row is null)
-                {
-                    row = new() { Generation = selected };
-                    db.Add(row);
-                }
-
-                row.Amount = amount;
+                row = new() { Generation = selected };
+                db.Add(row);
             }
-        );
+
+            row.Amount = amount;
+        });
 
     private static ServiceProvider Services(
         string connection,

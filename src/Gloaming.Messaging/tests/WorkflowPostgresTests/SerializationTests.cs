@@ -28,12 +28,8 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
                         "deep"
                     )
             )
-            .OnReply<DeepReply>(
-                "deep",
-                "deep",
-                1,
-                (_, state, _) =>
-                    WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "done" })
+            .OnReply<DeepReply>("deep", "deep", 1, (_, state, _) =>
+                WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "done" })
             )
             .Build();
         var key = new WorkflowKey(Guid.NewGuid());
@@ -98,11 +94,8 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         );
         var frozen = builder.Build();
         // Changes to the builder or original options cannot change a definition already used for persistence.
-        builder.OnReply<ResourceReply>(
-            "late",
-            "ready",
-            1,
-            (context, state, reply) => WorkflowTurn<WorkspaceState>.Complete(state)
+        builder.OnReply<ResourceReply>("late", "ready", 1, (context, state, reply) =>
+            WorkflowTurn<WorkspaceState>.Complete(state)
         );
         json.PropertyNamingPolicy = null;
         await using var db = Context(connection);
@@ -148,19 +141,15 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
                         "ready"
                     )
             )
-            .OnReply<ResourceReply>(
-                "ready",
-                "ready",
-                1,
-                (context, state, reply) =>
-                    WorkflowTurn<WorkspaceState>.Request(
-                        state with
-                        {
-                            Phase = "changed",
-                        },
-                        Command(context, new SetupWorkspace("next")),
-                        "ready"
-                    )
+            .OnReply<ResourceReply>("ready", "ready", 1, (context, state, reply) =>
+                WorkflowTurn<WorkspaceState>.Request(
+                    state with
+                    {
+                        Phase = "changed",
+                    },
+                    Command(context, new SetupWorkspace("next")),
+                    "ready"
+                )
             )
             .Build();
         var key = new WorkflowKey(Guid.NewGuid());

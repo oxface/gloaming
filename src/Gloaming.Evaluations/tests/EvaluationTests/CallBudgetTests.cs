@@ -89,22 +89,18 @@ public sealed partial class RunnerTests
     public async Task SharedBudget_GenerationStreamingAndJudge_AllCountBeforeTransport()
     {
         var transportCalls = 0;
-        var target = Target(
-            "tool-loop",
-            async (input, execution, token) =>
-            {
-                using var client = execution.WrapChatClient(
-                    new CountingClient(() => Interlocked.Increment(ref transportCalls))
-                );
-                await client.GetResponseAsync([], cancellationToken: token);
-                await foreach (
-                    var _ in client.GetStreamingResponseAsync([], cancellationToken: token)
-                ) { }
+        var target = Target("tool-loop", async (input, execution, token) =>
+        {
+            using var client = execution.WrapChatClient(
+                new CountingClient(() => Interlocked.Increment(ref transportCalls))
+            );
+            await client.GetResponseAsync([], cancellationToken: token);
+            await foreach (var _ in client.GetStreamingResponseAsync([], cancellationToken: token))
+            { }
 
-                execution.RecordArtifact("count", JsonSerializer.SerializeToElement(2));
-                return input;
-            }
-        );
+            execution.RecordArtifact("count", JsonSerializer.SerializeToElement(2));
+            return input;
+        });
         var judge = new EvaluationCheck<int, int>(
             "judge",
             "judge-v1",
@@ -156,22 +152,19 @@ public sealed partial class RunnerTests
     public async Task ConcurrentBudget_NeverAdmitsMoreThanCap_AndSwallowingLimitCannotPass()
     {
         var transportCalls = 0;
-        var target = Target(
-            "parallel",
-            async (input, execution, token) =>
+        var target = Target("parallel", async (input, execution, token) =>
+        {
+            using var client = execution.WrapChatClient(
+                new CountingClient(() => Interlocked.Increment(ref transportCalls))
+            );
+            try
             {
-                using var client = execution.WrapChatClient(
-                    new CountingClient(() => Interlocked.Increment(ref transportCalls))
-                );
-                try
-                {
-                    await client.GetResponseAsync([], cancellationToken: token);
-                }
-                catch (EvaluationCallLimitException) { }
-
-                return input;
+                await client.GetResponseAsync([], cancellationToken: token);
             }
-        );
+            catch (EvaluationCallLimitException) { }
+
+            return input;
+        });
         var report = await EvaluationRunner.RunAsync(
             Suite(),
             [target],
@@ -196,22 +189,15 @@ public sealed partial class RunnerTests
         var calls = 0;
         var report = await EvaluationRunner.RunAsync(
             Suite(),
-            [
-                Target(
-                    "offline",
-                    async (input, execution, token) =>
-                    {
-                        using (var document = JsonDocument.Parse("{\"version\":2}"))
-                            execution.RecordArtifact("proof", document.RootElement);
+            [Target("offline", async (input, execution, token) =>
+                {
+                    using (var document = JsonDocument.Parse("{\"version\":2}"))
+                        execution.RecordArtifact("proof", document.RootElement);
 
-                        using var client = execution.WrapChatClient(
-                            new CountingClient(() => calls++)
-                        );
-                        await client.GetResponseAsync([], cancellationToken: token);
-                        return input;
-                    }
-                ),
-            ],
+                    using var client = execution.WrapChatClient(new CountingClient(() => calls++));
+                    await client.GetResponseAsync([], cancellationToken: token);
+                    return input;
+                })],
             cancellationToken: Token
         );
         Assert.Equal(0, calls);

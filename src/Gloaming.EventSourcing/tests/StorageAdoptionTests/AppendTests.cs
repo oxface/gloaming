@@ -554,8 +554,8 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             {
                 EventName = "proof.counter-increased",
                 SchemaVersion = 1,
-                Payload =
-                    payload ?? JsonSerializer.SerializeToElement(new { amount = fact.Amount }),
+                Payload = payload
+                    ?? JsonSerializer.SerializeToElement(new { amount = fact.Amount }),
             };
             if (fault == "reused-row")
                 return reused ??= row;
@@ -634,9 +634,8 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         if (failure is DbUpdateConcurrencyException concurrency)
         {
             Assert.NotEmpty(concurrency.Entries);
-            Assert.All(
-                concurrency.Entries,
-                entry => Assert.IsType<EventStreamRecord>(entry.Entity)
+            Assert.All(concurrency.Entries, entry =>
+                Assert.IsType<EventStreamRecord>(entry.Entity)
             );
             return;
         }

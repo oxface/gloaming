@@ -59,11 +59,9 @@ public sealed class RetentionMigrationTests(PostgreSqlFixture postgres)
                 "SELECT indexdef AS \"Value\" FROM pg_indexes WHERE schemaname = 'rendering' AND tablename = 'incoming_work'"
             )
             .ToArrayAsync(token);
-        Assert.Contains(
-            indexes,
-            definition =>
-                definition.Contains("processed_at, message_id", StringComparison.Ordinal)
-                && definition.Contains("processed_at IS NOT NULL", StringComparison.Ordinal)
+        Assert.Contains(indexes, definition =>
+            definition.Contains("processed_at, message_id", StringComparison.Ordinal)
+            && definition.Contains("processed_at IS NOT NULL", StringComparison.Ordinal)
         );
     }
 }

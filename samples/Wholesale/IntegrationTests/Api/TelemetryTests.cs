@@ -50,37 +50,27 @@ public sealed partial class CompositionTests
         await app.StopAsync(Token);
         Assert.True(app.Services.GetRequiredService<TracerProvider>().ForceFlush());
         Assert.True(app.Services.GetRequiredService<MeterProvider>().ForceFlush());
-        Activity request = Assert.Single(
-            activities,
-            activity =>
-                activity.Kind == ActivityKind.Server
-                && Equals(
-                    activity.GetTagItem("http.route"),
-                    "/organizations/{organization}/catalog"
-                )
+        Activity request = Assert.Single(activities, activity =>
+            activity.Kind == ActivityKind.Server
+            && Equals(activity.GetTagItem("http.route"), "/organizations/{organization}/catalog")
         );
-        Assert.Contains(
-            activities,
-            activity =>
-                activity.Source.Name == "Npgsql"
-                && activity.Kind == ActivityKind.Client
-                && activity.TraceId == request.TraceId
-                && activity.ParentSpanId == request.SpanId
+        Assert.Contains(activities, activity =>
+            activity.Source.Name == "Npgsql"
+            && activity.Kind == ActivityKind.Client
+            && activity.TraceId == request.TraceId
+            && activity.ParentSpanId == request.SpanId
         );
         Assert.Contains(metrics, metric => metric.Name == "http.server.request.duration");
         if (databaseFault)
         {
             Assert.Equal(ActivityStatusCode.Error, request.Status);
-            Assert.Contains(
-                activities,
-                activity =>
-                    activity.Source.Name == "Npgsql"
-                    && activity.TraceId == request.TraceId
-                    && activity.Status == ActivityStatusCode.Error
+            Assert.Contains(activities, activity =>
+                activity.Source.Name == "Npgsql"
+                && activity.TraceId == request.TraceId
+                && activity.Status == ActivityStatusCode.Error
             );
-            Assert.Contains(
-                logs,
-                log => log.TraceId == request.TraceId && log.LogLevel == LogLevel.Error
+            Assert.Contains(logs, log =>
+                log.TraceId == request.TraceId && log.LogLevel == LogLevel.Error
             );
         }
     }

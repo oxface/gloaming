@@ -48,8 +48,7 @@ public abstract class EventSourcedAggregate<TState, TEvent> : IEventSourcedAggre
         if (batch.Length == 0)
             return;
         long nextVersion = checked(Version + batch.Length);
-        TState candidate =
-            Evolve(State, batch)
+        TState candidate = Evolve(State, batch)
             ?? throw new InvalidOperationException("Evolution must produce a candidate state.");
         ValidateCandidate(candidate);
         pending.AddRange(batch);

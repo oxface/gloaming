@@ -40,33 +40,23 @@ internal static class TestApplication
                 options.FallbackPolicy = new AuthorizationPolicyBuilder()
                     .RequireAuthenticatedUser()
                     .Build();
-            options.AddPolicy(
-                "ObserveActor",
-                policy =>
-                    policy.RequireAuthenticatedUser().AddRequirements(new ObserveActorRequirement())
+            options.AddPolicy("ObserveActor", policy =>
+                policy.RequireAuthenticatedUser().AddRequirements(new ObserveActorRequirement())
             );
-            options.AddPolicy(
-                "Selected",
-                policy =>
-                    policy
-                        .AddAuthenticationSchemes("secondary")
-                        .RequireAuthenticatedUser()
-                        .AddRequirements(new ObserveActorRequirement())
+            options.AddPolicy("Selected", policy =>
+                policy
+                    .AddAuthenticationSchemes("secondary")
+                    .RequireAuthenticatedUser()
+                    .AddRequirements(new ObserveActorRequirement())
             );
-            options.AddPolicy(
-                "Permissive",
-                policy =>
-                    policy
-                        .RequireAssertion(_ => true)
-                        .AddRequirements(new ObserveActorRequirement())
+            options.AddPolicy("Permissive", policy =>
+                policy.RequireAssertion(_ => true).AddRequirements(new ObserveActorRequirement())
             );
-            options.AddPolicy(
-                "DeniedPermission",
-                policy =>
-                    policy
-                        .RequireAuthenticatedUser()
-                        .RequireClaim("permission", "change")
-                        .AddRequirements(new ObserveActorRequirement())
+            options.AddPolicy("DeniedPermission", policy =>
+                policy
+                    .RequireAuthenticatedUser()
+                    .RequireClaim("permission", "change")
+                    .AddRequirements(new ObserveActorRequirement())
             );
         });
         builder.Services.AddControllers().AddApplicationPart(typeof(SelectedController).Assembly);
@@ -138,19 +128,16 @@ internal static class TestApplication
         app.MapGet("/selected", Read).RequireAuthorization("Selected");
         app.MapGet("/forbidden", Read).RequireAuthorization("DeniedPermission");
         app.MapGet("/cancel", Read).RequireAuthorization();
-        app.MapGet(
-                "/overlap",
-                async (HttpContext context, IActorContextAccessor accessor) =>
-                {
-                    if (Interlocked.Increment(ref observations.OverlappingRequests) == 2)
-                        observations.BothRequestsEntered.TrySetResult();
-                    await observations.BothRequestsEntered.Task.WaitAsync(
-                        TimeSpan.FromSeconds(10),
-                        context.RequestAborted
-                    );
-                    return Read(context, accessor);
-                }
-            )
+        app.MapGet("/overlap", async (HttpContext context, IActorContextAccessor accessor) =>
+            {
+                if (Interlocked.Increment(ref observations.OverlappingRequests) == 2)
+                    observations.BothRequestsEntered.TrySetResult();
+                await observations.BothRequestsEntered.Task.WaitAsync(
+                    TimeSpan.FromSeconds(10),
+                    context.RequestAborted
+                );
+                return Read(context, accessor);
+            })
             .RequireAuthorization();
         app.MapControllers();
         await app.StartAsync(TestContext.Current.CancellationToken);
@@ -158,10 +145,8 @@ internal static class TestApplication
 
         IResult Read(HttpContext context, IActorContextAccessor accessor)
         {
-            observations.EndpointCalls.AddOrUpdate(
-                context.Request.Path.Value!,
-                1,
-                (_, count) => count + 1
+            observations.EndpointCalls.AddOrUpdate(context.Request.Path.Value!, 1, (_, count) =>
+                count + 1
             );
             return Results.Text(Snapshot(accessor));
         }
@@ -217,10 +202,8 @@ internal sealed class FixtureResolver(RequestObservations observations) : IHttpA
         CancellationToken cancellationToken
     )
     {
-        observations.MappingCalls.AddOrUpdate(
-            httpContext.Request.Path.Value!,
-            1,
-            (_, count) => count + 1
+        observations.MappingCalls.AddOrUpdate(httpContext.Request.Path.Value!, 1, (_, count) =>
+            count + 1
         );
         if (httpContext.User.FindFirst("sub")?.Value == "deferred")
         {

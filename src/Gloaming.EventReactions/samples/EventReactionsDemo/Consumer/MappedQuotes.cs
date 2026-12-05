@@ -98,10 +98,8 @@ public static class MappedQuotesDatabase
 {
     public static DbContextOptions<MappedQuotesContext> Options(string connection) =>
         new DbContextOptionsBuilder<MappedQuotesContext>()
-            .UseNpgsql(
-                connection,
-                postgres =>
-                    postgres.MigrationsHistoryTable("__EFMigrationsHistory", "mapped_quotes")
+            .UseNpgsql(connection, postgres =>
+                postgres.MigrationsHistoryTable("__EFMigrationsHistory", "mapped_quotes")
             )
             .Options;
 }

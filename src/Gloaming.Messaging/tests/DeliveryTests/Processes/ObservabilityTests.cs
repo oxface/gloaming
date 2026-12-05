@@ -151,12 +151,10 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgres, RabbitMqFixtu
             token
         );
         var spans = await collector.SpansAsync(token);
-        Assert.Contains(
-            spans,
-            record =>
-                record.Service == "proof-api"
-                && Id(record.Record, "traceId") == creation.TraceId.ToString()
-                && Id(record.Record, "spanId") == creation.SpanId.ToString()
+        Assert.Contains(spans, record =>
+            record.Service == "proof-api"
+            && Id(record.Record, "traceId") == creation.TraceId.ToString()
+            && Id(record.Record, "spanId") == creation.SpanId.ToString()
         );
 
         var failedDispatch = Single(spans, "proof-dispatch-failed", "gloaming.outbox.dispatch");
@@ -179,23 +177,17 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgres, RabbitMqFixtu
         AssertOutcome(recoveredProcess, message, "processed", 1);
 
         var send = Assert
-            .Single(
-                spans,
-                record =>
-                    record.Service == "proof-dispatch-failed"
-                    && Id(record.Record, "spanId") == received.SpanId.ToString()
+            .Single(spans, record =>
+                record.Service == "proof-dispatch-failed"
+                && Id(record.Record, "spanId") == received.SpanId.ToString()
             )
             .Record;
         Assert.Equal(Id(failedDispatch, "spanId"), Id(send, "parentSpanId"));
         Assert.Equal(Id(failedDispatch, "traceId"), Id(send, "traceId"));
-        Assert.Contains(
-            spans,
-            record =>
-                record.Service == "proof-intake"
-                && record.Record.TryGetProperty("links", out var links)
-                && links
-                    .EnumerateArray()
-                    .Any(link => Id(link, "spanId") == received.SpanId.ToString())
+        Assert.Contains(spans, record =>
+            record.Service == "proof-intake"
+            && record.Record.TryGetProperty("links", out var links)
+            && links.EnumerateArray().Any(link => Id(link, "spanId") == received.SpanId.ToString())
         );
 
         var logs = await collector.LogsAsync(token);
@@ -206,17 +198,15 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgres, RabbitMqFixtu
                 ("proof-process-failed", failedProcess),
             }
         )
-            Assert.Contains(
-                logs,
-                record =>
-                    record.Service == service
-                    && Id(record.Record, "traceId") == Id(span, "traceId")
-                    && Id(record.Record, "spanId") == Id(span, "spanId")
-                    && record
-                        .Record.GetProperty("body")
-                        .GetProperty("stringValue")
-                        .GetString()!
-                        .Contains("attempt failed", StringComparison.Ordinal)
+            Assert.Contains(logs, record =>
+                record.Service == service
+                && Id(record.Record, "traceId") == Id(span, "traceId")
+                && Id(record.Record, "spanId") == Id(span, "spanId")
+                && record
+                    .Record.GetProperty("body")
+                    .GetProperty("stringValue")
+                    .GetString()!
+                    .Contains("attempt failed", StringComparison.Ordinal)
             );
 
         var metrics = await collector.MetricsAsync(token);
@@ -230,28 +220,24 @@ public sealed class ObservabilityTests(PostgreSqlFixture postgres, RabbitMqFixtu
             }
         )
         {
-            Assert.Contains(
-                metrics,
-                record =>
-                    record.Service == service
-                    && Name(record.Record) == "gloaming.messaging.attempts"
-                    && record
-                        .Record.GetProperty("sum")
-                        .GetProperty("dataPoints")
-                        .EnumerateArray()
-                        .Any(point =>
-                            OtlpCollector.Attribute(point, "result") == outcome
-                            && long.Parse(
-                                point.GetProperty("asInt").GetString()!,
-                                System.Globalization.CultureInfo.InvariantCulture
-                            ) >= 1
-                        )
+            Assert.Contains(metrics, record =>
+                record.Service == service
+                && Name(record.Record) == "gloaming.messaging.attempts"
+                && record
+                    .Record.GetProperty("sum")
+                    .GetProperty("dataPoints")
+                    .EnumerateArray()
+                    .Any(point =>
+                        OtlpCollector.Attribute(point, "result") == outcome
+                        && long.Parse(
+                            point.GetProperty("asInt").GetString()!,
+                            System.Globalization.CultureInfo.InvariantCulture
+                        ) >= 1
+                    )
             );
-            Assert.Contains(
-                metrics,
-                record =>
-                    record.Service == service
-                    && Name(record.Record) == "gloaming.messaging.attempt.duration"
+            Assert.Contains(metrics, record =>
+                record.Service == service
+                && Name(record.Record) == "gloaming.messaging.attempt.duration"
             );
         }
     }

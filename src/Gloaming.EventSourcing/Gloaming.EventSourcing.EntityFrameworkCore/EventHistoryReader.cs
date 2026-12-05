@@ -22,14 +22,11 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamType);
 
-        var streamModel =
-            database.Model.FindEntityType(typeof(TStreamRecord))
+        var streamModel = database.Model.FindEntityType(typeof(TStreamRecord))
             ?? throw new InvalidOperationException("Map the stream record before reading history.");
-        var eventModel =
-            database.Model.FindEntityType(typeof(TStoredEventRecord))
+        var eventModel = database.Model.FindEntityType(typeof(TStoredEventRecord))
             ?? throw new InvalidOperationException("Map the event record before reading history.");
-        var streamKey =
-            streamModel.FindPrimaryKey()
+        var streamKey = streamModel.FindPrimaryKey()
             ?? throw new InvalidOperationException("Map the complete stream primary key.");
         streamForeignKey = eventModel
             .GetForeignKeys()
@@ -101,8 +98,7 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         {
             cancellationToken.ThrowIfCancellationRequested();
             var record = rows[index];
-            var decodedEvent =
-                DecodeEvent(record)
+            var decodedEvent = DecodeEvent(record)
                 ?? throw new InvalidDataException("An event decoder returned null.");
             events[index] = new(record.StreamVersion, record.RecordedAt, decodedEvent);
         }

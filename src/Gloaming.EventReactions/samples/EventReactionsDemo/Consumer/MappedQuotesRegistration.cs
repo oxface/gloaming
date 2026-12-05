@@ -28,13 +28,8 @@ public static class MappedQuotesRegistration
             (provider, options) =>
                 options
                     .ConfigureGloamingCapabilities<MappedQuotesContext>(provider)
-                    .UseNpgsql(
-                        connection,
-                        postgres =>
-                            postgres.MigrationsHistoryTable(
-                                "__EFMigrationsHistory",
-                                "mapped_quotes"
-                            )
+                    .UseNpgsql(connection, postgres =>
+                        postgres.MigrationsHistoryTable("__EFMigrationsHistory", "mapped_quotes")
                     )
         );
     }

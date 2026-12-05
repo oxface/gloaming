@@ -60,8 +60,7 @@ internal static class SalesCommandReceipts
                     "Unsupported Sales command receipt format; use a compatible reader."
                 );
 
-            Result =
-                JsonSerializer.Deserialize<TResult>(retained.Payload, Json)
+            Result = JsonSerializer.Deserialize<TResult>(retained.Payload, Json)
                 ?? throw new InvalidOperationException(
                     "A Sales command receipt requires a retained result."
                 );

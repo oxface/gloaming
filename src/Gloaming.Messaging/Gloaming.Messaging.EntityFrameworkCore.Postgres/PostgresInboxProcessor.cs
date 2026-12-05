@@ -84,16 +84,15 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     var policy = services.GetKeyedService<IInboxFailurePolicy<TDbContext>>(
                         subscriptionKey
                     );
-                    var decision =
-                        policy?.Decide(
-                            new InboxFailure(
-                                subscriptionKey,
-                                delivery,
-                                processingFailure,
-                                checked(locked.FailureCount + 1),
-                                checked(locked.FailuresSinceRedrive + 1)
-                            )
+                    var decision = policy?.Decide(
+                        new InboxFailure(
+                            subscriptionKey,
+                            delivery,
+                            processingFailure,
+                            checked(locked.FailureCount + 1),
+                            checked(locked.FailuresSinceRedrive + 1)
                         )
+                    )
                         ?? (
                             policy is null
                                 ? new InboxFailureDecision.RetryAfter(

@@ -9,8 +9,7 @@ internal static class TestEntryPoint
     {
         if (args is ["--scenario", var scenario])
         {
-            var connection =
-                Environment.GetEnvironmentVariable("WHOLESALE_SCENARIO_CONNECTION")
+            var connection = Environment.GetEnvironmentVariable("WHOLESALE_SCENARIO_CONNECTION")
                 ?? throw new InvalidOperationException(
                     "A scenario child needs its disposable database."
                 );

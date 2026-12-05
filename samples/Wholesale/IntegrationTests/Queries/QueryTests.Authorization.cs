@@ -35,9 +35,8 @@ public sealed partial class QueryTests
         Assert.Equal(2, item.LineCount);
         Assert.Equal(2, probe.Commands.Count);
         Assert.All(probe.Commands, sql => Assert.Contains("EXISTS", sql, StringComparison.Ordinal));
-        Assert.All(
-            probe.Commands,
-            sql => Assert.Contains("draft_order_grants", sql, StringComparison.Ordinal)
+        Assert.All(probe.Commands, sql =>
+            Assert.Contains("draft_order_grants", sql, StringComparison.Ordinal)
         );
         var second = await queries.SearchAsync(Filter with { Offset = 1 }, Token);
         Assert.Equal(2, second.TotalCount);

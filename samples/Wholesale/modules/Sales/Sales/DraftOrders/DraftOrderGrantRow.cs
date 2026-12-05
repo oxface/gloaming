@@ -17,15 +17,12 @@ internal sealed class DraftOrderGrantRow
     internal static void Configure(ModelBuilder model, Expression<Func<string>> organization)
     {
         var grant = model.Entity<DraftOrderGrantRow>();
-        grant.ToTable(
-            "draft_order_grants",
-            table =>
-            {
-                table.HasCheckConstraint("ck_draft_grant_subject", "subject_kind IN (2, 3)");
-                table.HasCheckConstraint("ck_draft_grant_permission", "permission IN (1, 2)");
-                table.HasCheckConstraint("ck_draft_grant_key", "subject_key ~ '[^[:space:]]'");
-            }
-        );
+        grant.ToTable("draft_order_grants", table =>
+        {
+            table.HasCheckConstraint("ck_draft_grant_subject", "subject_kind IN (2, 3)");
+            table.HasCheckConstraint("ck_draft_grant_permission", "permission IN (1, 2)");
+            table.HasCheckConstraint("ck_draft_grant_key", "subject_key ~ '[^[:space:]]'");
+        });
         grant.HasKey(row => new
         {
             row.OrganizationKey,

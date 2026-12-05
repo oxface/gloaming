@@ -76,16 +76,15 @@ public static class NativeWorkflowExecution
             cancellationToken: cancellationToken
         );
         var waiting = await Drain(run, observe, cancellationToken);
-        var request =
-            waiting
-                .OfType<RequestInfoEvent>()
-                .Select(x => x.Request)
-                .SingleOrDefault(x =>
-                    x.RequestId == requestId
-                    && x.PortInfo.RequestType.IsMatch<TRequest>()
-                    && x.PortInfo.ResponseType.IsMatch<TResponse>()
-                    && x.IsDataOfType<TRequest>()
-                )
+        var request = waiting
+            .OfType<RequestInfoEvent>()
+            .Select(x => x.Request)
+            .SingleOrDefault(x =>
+                x.RequestId == requestId
+                && x.PortInfo.RequestType.IsMatch<TRequest>()
+                && x.PortInfo.ResponseType.IsMatch<TResponse>()
+                && x.IsDataOfType<TRequest>()
+            )
             ?? throw new InvalidOperationException(
                 "The selected typed request is not pending at this checkpoint."
             );

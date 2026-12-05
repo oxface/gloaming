@@ -63,8 +63,7 @@ public static class DemoWorkflow
         if (!request.TryGetDataAs<ReviewRequest>(out var data))
             throw new InvalidOperationException("Unexpected review request.");
 
-        var checkpoint =
-            events.OfType<SuperStepCompletedEvent>().Last().CompletionInfo?.Checkpoint
+        var checkpoint = events.OfType<SuperStepCompletedEvent>().Last().CompletionInfo?.Checkpoint
             ?? throw new InvalidOperationException("No checkpoint completed.");
         head.SessionId = checkpoint.SessionId;
         head.CheckpointId = checkpoint.CheckpointId;

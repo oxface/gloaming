@@ -21,17 +21,14 @@ internal sealed class OrderAllowanceRow
     )
     {
         var row = model.Entity<OrderAllowanceRow>();
-        row.ToTable(
-            "customer_order_allowances",
-            table =>
-            {
-                table.HasCheckConstraint(
-                    "ck_order_allowance_amounts",
-                    "ceiling > 0 AND reserved >= 0 AND reserved <= ceiling"
-                );
-                table.HasCheckConstraint("ck_order_allowance_version", "version > 0");
-            }
-        );
+        row.ToTable("customer_order_allowances", table =>
+        {
+            table.HasCheckConstraint(
+                "ck_order_allowance_amounts",
+                "ceiling > 0 AND reserved >= 0 AND reserved <= ceiling"
+            );
+            table.HasCheckConstraint("ck_order_allowance_version", "version > 0");
+        });
         row.HasKey(value => new
         {
             value.OrganizationKey,

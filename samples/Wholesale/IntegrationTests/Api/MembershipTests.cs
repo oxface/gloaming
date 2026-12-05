@@ -149,34 +149,27 @@ public sealed partial class CompositionTests
         Assert.Equal(3, state.Revision);
         var audits = await MembershipAuditsAsync(app);
         Assert.Equal(2, audits.Length);
-        Assert.All(
-            audits,
-            entry =>
-            {
-                Assert.Equal(ActorKind.Human, entry.ActorKind);
-                Assert.Equal(Administrator, entry.ActorKey);
-                Assert.Equal("wholesale-alpha", entry.TenantKey);
-                Assert.Equal("membership", entry.SubjectType);
-                Assert.Equal(TargetMembership.ToString("D"), entry.SubjectKey);
-                Assert.Equal("accepted", entry.Outcome);
-                Assert.Null(entry.InitiatorKey);
-                Assert.Equal("application-alpha", entry.Details.GetProperty("UserId").GetString());
-                Assert.Equal(5, entry.Details.EnumerateObject().Count());
-            }
+        Assert.All(audits, entry =>
+        {
+            Assert.Equal(ActorKind.Human, entry.ActorKind);
+            Assert.Equal(Administrator, entry.ActorKey);
+            Assert.Equal("wholesale-alpha", entry.TenantKey);
+            Assert.Equal("membership", entry.SubjectType);
+            Assert.Equal(TargetMembership.ToString("D"), entry.SubjectKey);
+            Assert.Equal("accepted", entry.Outcome);
+            Assert.Null(entry.InitiatorKey);
+            Assert.Equal("application-alpha", entry.Details.GetProperty("UserId").GetString());
+            Assert.Equal(5, entry.Details.EnumerateObject().Count());
+        });
+        Assert.Contains(audits, entry =>
+            entry.Action == "membership.suspended"
+            && entry.Details.GetProperty("PreviousRevision").GetInt64() == 1
+            && entry.Details.GetProperty("Revision").GetInt64() == 2
         );
-        Assert.Contains(
-            audits,
-            entry =>
-                entry.Action == "membership.suspended"
-                && entry.Details.GetProperty("PreviousRevision").GetInt64() == 1
-                && entry.Details.GetProperty("Revision").GetInt64() == 2
-        );
-        Assert.Contains(
-            audits,
-            entry =>
-                entry.Action == "membership.reactivated"
-                && entry.Details.GetProperty("PreviousStatus").GetInt32() == 2
-                && entry.Details.GetProperty("Status").GetInt32() == 1
+        Assert.Contains(audits, entry =>
+            entry.Action == "membership.reactivated"
+            && entry.Details.GetProperty("PreviousStatus").GetInt32() == 2
+            && entry.Details.GetProperty("Status").GetInt32() == 1
         );
     }
 

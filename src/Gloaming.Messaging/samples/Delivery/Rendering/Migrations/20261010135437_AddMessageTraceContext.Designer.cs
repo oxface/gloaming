@@ -26,108 +26,88 @@ namespace InboxDemo.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Messaging.Rendering.RenderJob",
-                b =>
+            modelBuilder.Entity("Gloaming.Samples.Messaging.Rendering.RenderJob", b =>
+            {
+                b.Property<Guid>("ExportRequestId").HasColumnType("uuid");
+
+                b.Property<int>("Pages").HasColumnType("integer");
+
+                b.HasKey("ExportRequestId");
+
+                b.ToTable("jobs", "rendering", t =>
                 {
-                    b.Property<Guid>("ExportRequestId").HasColumnType("uuid");
+                    t.HasCheckConstraint("ck_job_pages", "\"Pages\" > 0");
+                });
+            });
 
-                    b.Property<int>("Pages").HasColumnType("integer");
+            modelBuilder.Entity("Gloaming.Messaging.EntityFrameworkCore.InboxMessageRecord", b =>
+            {
+                b.Property<string>("SubscriptionKey")
+                    .HasColumnType("text")
+                    .HasColumnName("subscription_key");
 
-                    b.HasKey("ExportRequestId");
+                b.Property<string>("ProducerKey")
+                    .HasColumnType("text")
+                    .HasColumnName("producer_key");
 
-                    b.ToTable(
-                        "jobs",
-                        "rendering",
-                        t =>
-                        {
-                            t.HasCheckConstraint("ck_job_pages", "\"Pages\" > 0");
-                        }
-                    );
-                }
-            );
+                b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
 
-            modelBuilder.Entity(
-                "Gloaming.Messaging.EntityFrameworkCore.InboxMessageRecord",
-                b =>
+                b.Property<DateTimeOffset>("AvailableAt")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("available_at")
+                    .HasDefaultValueSql("clock_timestamp()");
+
+                b.Property<string>("CausationId")
+                    .HasColumnType("text")
+                    .HasColumnName("causation_id");
+
+                b.Property<string>("CorrelationId")
+                    .HasColumnType("text")
+                    .HasColumnName("correlation_id");
+
+                b.Property<string>("MessageName")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("message_name");
+
+                b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
+
+                b.Property<DateTimeOffset?>("ProcessedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("processed_at");
+
+                b.Property<DateTimeOffset>("ReceivedAt")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("received_at")
+                    .HasDefaultValueSql("clock_timestamp()");
+
+                b.Property<int>("SchemaVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("schema_version");
+
+                b.Property<string>("TenantKey").HasColumnType("text").HasColumnName("tenant_key");
+
+                b.Property<string>("TraceParent")
+                    .HasColumnType("text")
+                    .HasColumnName("trace_parent");
+
+                b.Property<string>("TraceState").HasColumnType("text").HasColumnName("trace_state");
+
+                b.HasKey("SubscriptionKey", "ProducerKey", "MessageId");
+
+                b.HasIndex("SubscriptionKey", "AvailableAt", "ReceivedAt")
+                    .HasFilter("processed_at IS NULL");
+
+                b.ToTable("incoming_work", "rendering", t =>
                 {
-                    b.Property<string>("SubscriptionKey")
-                        .HasColumnType("text")
-                        .HasColumnName("subscription_key");
+                    t.HasCheckConstraint("ck_inbox_schema", "schema_version > 0");
+                });
 
-                    b.Property<string>("ProducerKey")
-                        .HasColumnType("text")
-                        .HasColumnName("producer_key");
-
-                    b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
-
-                    b.Property<DateTimeOffset>("AvailableAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("available_at")
-                        .HasDefaultValueSql("clock_timestamp()");
-
-                    b.Property<string>("CausationId")
-                        .HasColumnType("text")
-                        .HasColumnName("causation_id");
-
-                    b.Property<string>("CorrelationId")
-                        .HasColumnType("text")
-                        .HasColumnName("correlation_id");
-
-                    b.Property<string>("MessageName")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("message_name");
-
-                    b.Property<JsonElement>("Payload")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("payload");
-
-                    b.Property<DateTimeOffset?>("ProcessedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("processed_at");
-
-                    b.Property<DateTimeOffset>("ReceivedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("received_at")
-                        .HasDefaultValueSql("clock_timestamp()");
-
-                    b.Property<int>("SchemaVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("schema_version");
-
-                    b.Property<string>("TenantKey")
-                        .HasColumnType("text")
-                        .HasColumnName("tenant_key");
-
-                    b.Property<string>("TraceParent")
-                        .HasColumnType("text")
-                        .HasColumnName("trace_parent");
-
-                    b.Property<string>("TraceState")
-                        .HasColumnType("text")
-                        .HasColumnName("trace_state");
-
-                    b.HasKey("SubscriptionKey", "ProducerKey", "MessageId");
-
-                    b.HasIndex("SubscriptionKey", "AvailableAt", "ReceivedAt")
-                        .HasFilter("processed_at IS NULL");
-
-                    b.ToTable(
-                        "incoming_work",
-                        "rendering",
-                        t =>
-                        {
-                            t.HasCheckConstraint("ck_inbox_schema", "schema_version > 0");
-                        }
-                    );
-
-                    b.HasAnnotation("Gloaming:Inbox", true)
-                        .HasAnnotation("Gloaming:InboxProvider", "Postgres");
-                }
-            );
+                b.HasAnnotation("Gloaming:Inbox", true)
+                    .HasAnnotation("Gloaming:InboxProvider", "Postgres");
+            });
 #pragma warning restore 612, 618
         }
     }

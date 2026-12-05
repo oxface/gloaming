@@ -119,16 +119,11 @@ public static class TenantIsolationJourney
             );
 
         var services = CqrsComposition.CreateServices(dataSource.ConnectionString);
-        services.AddDbContext<SalesDbContext>(builder =>
-            builder.UseNpgsql(
-                dataSource,
-                postgres =>
-                {
-                    if (retry)
-                        postgres.EnableRetryOnFailure(1, TimeSpan.Zero, null);
-                }
-            )
-        );
+        services.AddDbContext<SalesDbContext>(builder => builder.UseNpgsql(dataSource, postgres =>
+            {
+                if (retry)
+                    postgres.EnableRetryOnFailure(1, TimeSpan.Zero, null);
+            }));
         return services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
         );

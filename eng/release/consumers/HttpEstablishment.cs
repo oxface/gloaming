@@ -32,29 +32,27 @@ builder
 builder.Services.AddAuthorization(options =>
 {
     foreach (string scheme in new[] { "primary", "selected" })
-        options.AddPolicy(
-            scheme,
-            policy =>
-                policy
-                    .AddAuthenticationSchemes(scheme)
-                    .RequireAuthenticatedUser()
-                    .RequireClaim("permission", "read")
-                    .RequireAssertion(context =>
-                    {
-                        var http = (HttpContext)context.Resource!;
-                        var proof = http.RequestServices.GetRequiredService<RequestProof>();
-                        string subject = http.User.FindFirstValue("sub") ?? "anonymous";
-                        proof.Trace.Add("authorize:" + subject);
-                        Check(
-                            !TenantPublished(http),
-                            "Tenant admission must follow native authorization."
-                        );
-                        Check(
-                            ActorName(http) == ApplicationActor(subject),
-                            "Authorization must see the policy-selected actor."
-                        );
-                        return true;
-                    })
+        options.AddPolicy(scheme, policy =>
+            policy
+                .AddAuthenticationSchemes(scheme)
+                .RequireAuthenticatedUser()
+                .RequireClaim("permission", "read")
+                .RequireAssertion(context =>
+                {
+                    var http = (HttpContext)context.Resource!;
+                    var proof = http.RequestServices.GetRequiredService<RequestProof>();
+                    string subject = http.User.FindFirstValue("sub") ?? "anonymous";
+                    proof.Trace.Add("authorize:" + subject);
+                    Check(
+                        !TenantPublished(http),
+                        "Tenant admission must follow native authorization."
+                    );
+                    Check(
+                        ActorName(http) == ApplicationActor(subject),
+                        "Authorization must see the policy-selected actor."
+                    );
+                    return true;
+                })
         );
 });
 builder.Services.AddHttpActorContext<ActorResolver>();

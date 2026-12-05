@@ -29,15 +29,12 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
         Assert.All(full, item => Assert.Equal(stream.UpdatedAt, item.RecordedAt));
         Assert.Empty(database.ChangeTracker.Entries());
         Assert.Equal(2, commands.Commands.Count);
-        Assert.All(
-            commands.Commands,
-            sql =>
-            {
-                Assert.StartsWith("SELECT", sql, StringComparison.Ordinal);
-                Assert.Contains("ORDER BY", sql, StringComparison.Ordinal);
-                Assert.DoesNotContain("event_streams", sql, StringComparison.Ordinal);
-            }
-        );
+        Assert.All(commands.Commands, sql =>
+        {
+            Assert.StartsWith("SELECT", sql, StringComparison.Ordinal);
+            Assert.Contains("ORDER BY", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("event_streams", sql, StringComparison.Ordinal);
+        });
         await AssertCommittedAsync(connection, id);
     }
 

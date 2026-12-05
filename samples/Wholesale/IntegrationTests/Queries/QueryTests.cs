@@ -68,13 +68,11 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         Assert.Equal(2, first.Items[0].LineCount);
         Assert.Equal("Alpha Customer", first.Items[0].CustomerName);
         Assert.Equal(2, sql.Commands.Count);
-        Assert.All(
-            sql.Commands,
-            command => Assert.Contains("customer_profiles", command, StringComparison.Ordinal)
+        Assert.All(sql.Commands, command =>
+            Assert.Contains("customer_profiles", command, StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(
-            sql.Commands,
-            command => command.Contains("inventory.", StringComparison.Ordinal)
+        Assert.DoesNotContain(sql.Commands, command =>
+            command.Contains("inventory.", StringComparison.Ordinal)
         );
 
         var second = await queries.SearchAsync(Filter with { Offset = 1 }, Token);
@@ -176,13 +174,11 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         var queries = alpha.ServiceProvider.GetRequiredService<IStockPositionQueries>();
         Assert.Equal(3, Assert.Single(await queries.ReadAvailableAsync(3, Token)).Available);
         Assert.Empty(await queries.ReadAvailableAsync(4, Token));
-        Assert.All(
-            sql.Commands,
-            command => Assert.Contains("JOIN", command, StringComparison.Ordinal)
+        Assert.All(sql.Commands, command =>
+            Assert.Contains("JOIN", command, StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(
-            sql.Commands,
-            command => command.Contains("stored_events", StringComparison.Ordinal)
+        Assert.DoesNotContain(sql.Commands, command =>
+            command.Contains("stored_events", StringComparison.Ordinal)
         );
         Assert.Empty(
             alpha.ServiceProvider.GetRequiredService<InventoryDbContext>().ChangeTracker.Entries()

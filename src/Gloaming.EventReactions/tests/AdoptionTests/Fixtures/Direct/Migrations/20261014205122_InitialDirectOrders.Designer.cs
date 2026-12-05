@@ -26,97 +26,79 @@ partial class InitialDirectOrders
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.DirectAllocation",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.DirectAllocation", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<Guid>("OrderId").HasColumnType("uuid");
+            b.Property<Guid>("OrderId").HasColumnType("uuid");
 
-                b.Property<decimal>("Amount").HasColumnType("numeric");
+            b.Property<decimal>("Amount").HasColumnType("numeric");
 
-                b.HasKey("Owner", "OrderId");
+            b.HasKey("Owner", "OrderId");
 
-                b.ToTable("allocations", "direct_orders");
-            }
-        );
+            b.ToTable("allocations", "direct_orders");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.DirectAllowance",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.DirectAllowance", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<decimal>("Ceiling").HasColumnType("numeric");
+            b.Property<decimal>("Ceiling").HasColumnType("numeric");
 
-                b.Property<decimal>("Reserved").HasColumnType("numeric");
+            b.Property<decimal>("Reserved").HasColumnType("numeric");
 
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+            b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
 
-                b.HasKey("Owner");
+            b.HasKey("Owner");
 
-                b.ToTable("allowances", "direct_orders");
-            }
-        );
+            b.ToTable("allowances", "direct_orders");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.DirectOrder",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.DirectOrder", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<Guid>("Id").HasColumnType("uuid");
+            b.Property<Guid>("Id").HasColumnType("uuid");
 
-                b.Property<decimal>("Amount").HasColumnType("numeric");
+            b.Property<decimal>("Amount").HasColumnType("numeric");
 
-                b.Property<bool>("Submitted").HasColumnType("boolean");
+            b.Property<bool>("Submitted").HasColumnType("boolean");
 
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+            b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
 
-                b.HasKey("Owner", "Id");
+            b.HasKey("Owner", "Id");
 
-                b.ToTable("orders", "direct_orders");
-            }
-        );
+            b.ToTable("orders", "direct_orders");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.DirectReceipt",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.DirectReceipt", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<Guid>("OrderId").HasColumnType("uuid");
+            b.Property<Guid>("OrderId").HasColumnType("uuid");
 
-                b.HasKey("Owner", "OrderId");
+            b.HasKey("Owner", "OrderId");
 
-                b.ToTable("receipts", "direct_orders");
-            }
-        );
+            b.ToTable("receipts", "direct_orders");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.DirectAllocation",
-            b =>
-            {
-                b.HasOne("Gloaming.Samples.EventReactions.DirectOrder", null)
-                    .WithMany()
-                    .HasForeignKey("Owner", "OrderId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            }
-        );
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.DirectAllocation", b =>
+        {
+            b.HasOne("Gloaming.Samples.EventReactions.DirectOrder", null)
+                .WithMany()
+                .HasForeignKey("Owner", "OrderId")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.DirectReceipt",
-            b =>
-            {
-                b.HasOne("Gloaming.Samples.EventReactions.DirectOrder", null)
-                    .WithMany()
-                    .HasForeignKey("Owner", "OrderId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            }
-        );
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.DirectReceipt", b =>
+        {
+            b.HasOne("Gloaming.Samples.EventReactions.DirectOrder", null)
+                .WithMany()
+                .HasForeignKey("Owner", "OrderId")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+        });
 #pragma warning restore 612, 618
     }
 }

@@ -10,8 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-string supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+string supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("GLOAMING_PACKAGE_TEST_CONNECTION_STRING is required.");
 string databaseName = "gloaming_package_" + Guid.NewGuid().ToString("N");
 var adminOptions = new NpgsqlConnectionStringBuilder(supplied) { Pooling = false };
@@ -225,10 +224,8 @@ sealed class PackageDatabase(DbContextOptions<PackageDatabase> options, string t
     protected override void OnModelCreating(ModelBuilder model)
     {
         var documents = model.Entity<Document>();
-        documents.ToTable(
-            "documents",
-            "package_proof",
-            table => table.HasCheckConstraint("positive_amount", "\"Amount\" > 0")
+        documents.ToTable("documents", "package_proof", table =>
+            table.HasCheckConstraint("positive_amount", "\"Amount\" > 0")
         );
         documents.HasKey(row => row.Id);
         documents.Property(row => row.Id).ValueGeneratedNever();

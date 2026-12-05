@@ -8,9 +8,8 @@ namespace Gloaming.Samples.Messaging.Exports;
 public sealed class ExportDbContext(DbContextOptions<ExportDbContext> options) : DbContext(options)
 {
     public static void Configure(DbContextOptionsBuilder options, string connection) =>
-        options.UseNpgsql(
-            connection,
-            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "exports")
+        options.UseNpgsql(connection, postgres =>
+            postgres.MigrationsHistoryTable("__EFMigrationsHistory", "exports")
         );
 
     public static ExportDbContext Create(string connection)

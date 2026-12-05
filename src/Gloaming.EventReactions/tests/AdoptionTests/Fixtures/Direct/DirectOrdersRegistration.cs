@@ -29,13 +29,8 @@ public static class DirectOrdersRegistration
             (provider, options) =>
                 options
                     .ConfigureGloamingCapabilities<DirectOrdersContext>(provider)
-                    .UseNpgsql(
-                        connection,
-                        postgres =>
-                            postgres.MigrationsHistoryTable(
-                                "__EFMigrationsHistory",
-                                "direct_orders"
-                            )
+                    .UseNpgsql(connection, postgres =>
+                        postgres.MigrationsHistoryTable("__EFMigrationsHistory", "direct_orders")
                     )
         );
     }

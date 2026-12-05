@@ -13,9 +13,8 @@ internal static class InlineStateMapping
     )
     {
         var current = model.Entity<StockPositionStateRow>();
-        current.ToTable(
-            "stock_position_current",
-            table => table.HasCheckConstraint("ck_stock_position_current_version", "version > 0")
+        current.ToTable("stock_position_current", table =>
+            table.HasCheckConstraint("ck_stock_position_current_version", "version > 0")
         );
         current.HasKey(row => new { row.OrganizationKey, row.StreamId });
         current

@@ -12,12 +12,12 @@ public sealed class ActorContextPolicyEvaluator(
     IActorContextInitializer initializer
 ) : IPolicyEvaluator
 {
-    private readonly IPolicyEvaluator _inner =
-        inner ?? throw new ArgumentNullException(nameof(inner));
-    private readonly IHttpActorContextResolver _resolver =
-        resolver ?? throw new ArgumentNullException(nameof(resolver));
-    private readonly IActorContextInitializer _initializer =
-        initializer ?? throw new ArgumentNullException(nameof(initializer));
+    private readonly IPolicyEvaluator _inner = inner
+        ?? throw new ArgumentNullException(nameof(inner));
+    private readonly IHttpActorContextResolver _resolver = resolver
+        ?? throw new ArgumentNullException(nameof(resolver));
+    private readonly IActorContextInitializer _initializer = initializer
+        ?? throw new ArgumentNullException(nameof(initializer));
 
     /// <summary>Delegates native authentication and establishes the canonical actor before authorization handlers run.</summary>
     public async Task<AuthenticateResult> AuthenticateAsync(

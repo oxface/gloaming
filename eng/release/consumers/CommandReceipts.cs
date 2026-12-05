@@ -2,8 +2,7 @@ using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
-var supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+var supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("A disposable PostgreSQL server is required.");
 
 string name = "gloaming_receipts_" + Guid.NewGuid().ToString("N");

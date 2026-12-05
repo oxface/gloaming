@@ -8,8 +8,7 @@ using Npgsql;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
-string supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+string supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("Select disposable PostgreSQL credentials.");
 string suffix = Guid.NewGuid().ToString("N");
 string databaseName = "gloaming_feed_" + suffix;
@@ -283,100 +282,86 @@ finally
 }
 
 static ProjectionGeneration<AdoptionDatabase> Accounts(string generation) =>
-    new(
-        "balances",
-        generation,
-        "balances-v1",
-        async (db, selected, page, ct) =>
+    new("balances", generation, "balances-v1", async (db, selected, page, ct) =>
+    {
+        foreach (var fact in page.Events.Where(x => x.Source == "accounts"))
         {
-            foreach (var fact in page.Events.Where(x => x.Source == "accounts"))
-            {
-                Check(
-                    fact.Envelope.GetProperty("kind").GetString() == "account.adjusted"
-                        && fact.Envelope.GetProperty("schema").GetInt32() is 1 or 99,
-                    "Consumer owns historical reader compatibility."
-                );
-                long subject = fact.StreamKey[0].GetInt64();
-                var row =
-                    db.Set<View>()
-                        .Local.SingleOrDefault(x =>
+            Check(
+                fact.Envelope.GetProperty("kind").GetString() == "account.adjusted"
+                    && fact.Envelope.GetProperty("schema").GetInt32() is 1 or 99,
+                "Consumer owns historical reader compatibility."
+            );
+            long subject = fact.StreamKey[0].GetInt64();
+            var row = db.Set<View>()
+                .Local.SingleOrDefault(x =>
+                    x.Projection == "balances" && x.Generation == selected && x.Subject == subject
+                )
+                ?? await db.Set<View>()
+                    .SingleOrDefaultAsync(
+                        x =>
                             x.Projection == "balances"
                             && x.Generation == selected
-                            && x.Subject == subject
-                        )
-                    ?? await db.Set<View>()
-                        .SingleOrDefaultAsync(
-                            x =>
-                                x.Projection == "balances"
-                                && x.Generation == selected
-                                && x.Subject == subject,
-                            ct
-                        );
-                if (row is null)
+                            && x.Subject == subject,
+                        ct
+                    );
+            if (row is null)
+            {
+                row = new()
                 {
-                    row = new()
-                    {
-                        Projection = "balances",
-                        Generation = selected,
-                        Owner = "",
-                        Subject = subject,
-                    };
-                    db.Add(row);
-                }
-
-                row.Value += fact.Envelope.GetProperty("body").GetProperty("amount").GetInt32();
+                    Projection = "balances",
+                    Generation = selected,
+                    Owner = "",
+                    Subject = subject,
+                };
+                db.Add(row);
             }
+
+            row.Value += fact.Envelope.GetProperty("body").GetProperty("amount").GetInt32();
         }
-    );
+    });
 
 static ProjectionGeneration<AdoptionDatabase> Counts(string generation) =>
-    new(
-        "counts",
-        generation,
-        "count-v1",
-        async (db, selected, page, ct) =>
+    new("counts", generation, "count-v1", async (db, selected, page, ct) =>
+    {
+        foreach (var fact in page.Events.Where(x => x.Source == "audit"))
         {
-            foreach (var fact in page.Events.Where(x => x.Source == "audit"))
-            {
-                Check(
-                    fact.Envelope.GetProperty("kind").GetString() == "owner.action",
-                    "Consumer chooses countable facts."
-                );
-                string scope = fact.StreamKey[0].GetString()!;
-                long subject = fact.StreamKey[1].GetInt64();
-                var row =
-                    db.Set<View>()
-                        .Local.SingleOrDefault(x =>
+            Check(
+                fact.Envelope.GetProperty("kind").GetString() == "owner.action",
+                "Consumer chooses countable facts."
+            );
+            string scope = fact.StreamKey[0].GetString()!;
+            long subject = fact.StreamKey[1].GetInt64();
+            var row = db.Set<View>()
+                .Local.SingleOrDefault(x =>
+                    x.Projection == "counts"
+                    && x.Generation == selected
+                    && x.Owner == scope
+                    && x.Subject == subject
+                )
+                ?? await db.Set<View>()
+                    .SingleOrDefaultAsync(
+                        x =>
                             x.Projection == "counts"
                             && x.Generation == selected
                             && x.Owner == scope
-                            && x.Subject == subject
-                        )
-                    ?? await db.Set<View>()
-                        .SingleOrDefaultAsync(
-                            x =>
-                                x.Projection == "counts"
-                                && x.Generation == selected
-                                && x.Owner == scope
-                                && x.Subject == subject,
-                            ct
-                        );
-                if (row is null)
+                            && x.Subject == subject,
+                        ct
+                    );
+            if (row is null)
+            {
+                row = new()
                 {
-                    row = new()
-                    {
-                        Projection = "counts",
-                        Generation = selected,
-                        Owner = scope,
-                        Subject = subject,
-                    };
-                    db.Add(row);
-                }
-
-                row.Value++;
+                    Projection = "counts",
+                    Generation = selected,
+                    Owner = scope,
+                    Subject = subject,
+                };
+                db.Add(row);
             }
+
+            row.Value++;
         }
-    );
+    });
 
 static async Task ValuesAsync(
     ServiceProvider services,

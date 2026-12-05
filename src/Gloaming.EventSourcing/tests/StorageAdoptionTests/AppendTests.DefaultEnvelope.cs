@@ -45,15 +45,12 @@ public sealed partial class AppendTests
             .ToArrayAsync(Token);
         Assert.Equal([1L, 2L], rows.Select(row => row.StreamVersion));
         Assert.Equal(["proof.opened", "proof.renamed"], rows.Select(row => row.EventName));
-        Assert.All(
-            rows,
-            row =>
-            {
-                Assert.NotEqual(Guid.Empty, row.EventId);
-                Assert.Equal(1, row.SchemaVersion);
-                Assert.Equal(RecordedAt, row.RecordedAt);
-            }
-        );
+        Assert.All(rows, row =>
+        {
+            Assert.NotEqual(Guid.Empty, row.EventId);
+            Assert.Equal(1, row.SchemaVersion);
+            Assert.Equal(RecordedAt, row.RecordedAt);
+        });
         Assert.Equal(new Opened(12.5m, "USD"), rows[0].Payload.Deserialize<Opened>(EnvelopeJson));
         Assert.Equal(new Renamed("Review"), rows[1].Payload.Deserialize<Renamed>(EnvelopeJson));
     }

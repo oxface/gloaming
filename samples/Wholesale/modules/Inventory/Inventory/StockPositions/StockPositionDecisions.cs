@@ -27,9 +27,8 @@ internal static class StockPositionDecisions
         decimal[] quantities
     )
     {
-        decimal requested = quantities.Aggregate(
-            0m,
-            (total, quantity) => checked(total + quantity)
+        decimal requested = quantities.Aggregate(0m, (total, quantity) =>
+            checked(total + quantity)
         );
         // Whole-batch eligibility precedes fact production and candidate evolution.
         return (

@@ -62,9 +62,8 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
 
         string second = Guid.NewGuid().ToString("D");
         string third = Guid.NewGuid().ToString("D");
-        Assert.All(
-            new[] { commands, replies, intake },
-            channel => Assert.Equal(TimeSpan.FromSeconds(5), channel.ContinuationTimeout)
+        Assert.All(new[] { commands, replies, intake }, channel =>
+            Assert.Equal(TimeSpan.FromSeconds(5), channel.ContinuationTimeout)
         );
         await PublishAsync(replies, queue, second, token);
         await PublishAsync(commands, queue, third, token);

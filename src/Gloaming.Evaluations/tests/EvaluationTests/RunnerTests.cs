@@ -24,19 +24,15 @@ public sealed partial class RunnerTests
         Assert.Equal(2, report.ModelCalls);
         Assert.Equal(4, report.Comparisons.Count);
         Assert.All(report.Comparisons, x => Assert.Equal(0, x.NumericDeltas["TitleLength"]));
-        Assert.All(
-            report.Attempts.Where(x => x.TargetId == "rules"),
-            x => Assert.False(x.Artifacts.ContainsKey("conversation"))
+        Assert.All(report.Attempts.Where(x => x.TargetId == "rules"), x =>
+            Assert.False(x.Artifacts.ContainsKey("conversation"))
         );
-        Assert.All(
-            report.Attempts.Where(x => x.TargetId == "agent"),
-            x => Assert.True(x.Artifacts.ContainsKey("conversation"))
+        Assert.All(report.Attempts.Where(x => x.TargetId == "agent"), x =>
+            Assert.True(x.Artifacts.ContainsKey("conversation"))
         );
-        Assert.DoesNotContain(
-            typeof(EvaluationRunner).Assembly.GetReferencedAssemblies(),
-            x =>
-                x.Name!.StartsWith("Microsoft.Agents", StringComparison.Ordinal)
-                || x.Name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+        Assert.DoesNotContain(typeof(EvaluationRunner).Assembly.GetReferencedAssemblies(), x =>
+            x.Name!.StartsWith("Microsoft.Agents", StringComparison.Ordinal)
+            || x.Name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
         );
         await using var output = new MemoryStream();
         await report.WriteJsonAsync(output, cancellationToken: Token);
@@ -49,9 +45,8 @@ public sealed partial class RunnerTests
         Assert.NotNull(restored);
         Assert.True(restored.Passed);
         Assert.Equal("titles-v1", restored.DatasetVersion);
-        Assert.Contains(
-            restored.Targets,
-            x => x.Id == "agent" && x.Metadata["prompt"] == "normalize-v1"
+        Assert.Contains(restored.Targets, x =>
+            x.Id == "agent" && x.Metadata["prompt"] == "normalize-v1"
         );
         Assert.IsType<BooleanMetric>(restored.Attempts[0].Metrics.Metrics["ExactTitle"]);
         Assert.NotNull(restored.Attempts[0].Output);
@@ -106,15 +101,12 @@ public sealed partial class RunnerTests
             [1, 2],
             report.Attempts.Where(x => x.TargetId == "candidate").Select(x => x.Repetition)
         );
-        Assert.All(
-            report.Comparisons,
-            x =>
-            {
-                Assert.Equal(EvaluationStatus.Passed, x.BaselineStatus);
-                Assert.Equal(EvaluationStatus.Failed, x.TargetStatus);
-                Assert.Equal(1, x.NumericDeltas["Value"]);
-            }
-        );
+        Assert.All(report.Comparisons, x =>
+        {
+            Assert.Equal(EvaluationStatus.Passed, x.BaselineStatus);
+            Assert.Equal(EvaluationStatus.Failed, x.TargetStatus);
+            Assert.Equal(1, x.NumericDeltas["Value"]);
+        });
         Assert.False(report.Passed);
     }
 
@@ -137,12 +129,8 @@ public sealed partial class RunnerTests
                 ),
             ],
             [
-                new(
-                    "size",
-                    "v1",
-                    ["Size"],
-                    (observation, _, _) =>
-                        Metrics(Boolean("Size", observation.Actual == observation.Expected))
+                new("size", "v1", ["Size"], (observation, _, _) =>
+                    Metrics(Boolean("Size", observation.Actual == observation.Expected))
                 ),
             ]
         );
@@ -203,11 +191,8 @@ public sealed partial class RunnerTests
         {
             Checks =
             [
-                new(
-                    "required",
-                    "v1",
-                    ["Exact"],
-                    (_, _, _) => condition == "missing" ? Metrics() : Metrics(metric)
+                new("required", "v1", ["Exact"], (_, _, _) =>
+                    condition == "missing" ? Metrics() : Metrics(metric)
                 ),
             ],
         };
@@ -255,14 +240,11 @@ public sealed partial class RunnerTests
     public async Task Preflight_InvalidSelectionAndOversizedMatrix_ExecuteNoCallbacks()
     {
         var calls = 0;
-        var target = Target(
-            "one",
-            (value, _, _) =>
-            {
-                calls++;
-                return new(value);
-            }
-        );
+        var target = Target("one", (value, _, _) =>
+        {
+            calls++;
+            return new(value);
+        });
         foreach (
             var options in new EvaluationRunOptions[]
             {
@@ -294,10 +276,8 @@ public sealed partial class RunnerTests
         var report = await EvaluationRunner.RunAsync(
             Suite(),
             [
-                Target(
-                    "bad",
-                    (_, _, _) =>
-                        throw new InvalidOperationException("private prompt and credentials")
+                Target("bad", (_, _, _) =>
+                    throw new InvalidOperationException("private prompt and credentials")
                 ),
                 Target("good"),
             ],
@@ -324,24 +304,21 @@ public sealed partial class RunnerTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
         var disposed = false;
-        var target = Target(
-            "blocked",
-            async (_, _, token) =>
+        var target = Target("blocked", async (_, _, token) =>
+        {
+            calls++;
+            try
             {
-                calls++;
-                try
-                {
-                    entered.SetResult();
-                    await Task.Delay(Timeout.Infinite, token);
-                    return 1;
-                }
-                finally
-                {
-                    await Task.Yield();
-                    disposed = true;
-                }
+                entered.SetResult();
+                await Task.Delay(Timeout.Infinite, token);
+                return 1;
             }
-        );
+            finally
+            {
+                await Task.Yield();
+                disposed = true;
+            }
+        });
         var run = EvaluationRunner.RunAsync(
             Suite(),
             [target],
@@ -361,28 +338,18 @@ public sealed partial class RunnerTests
     public async Task Timeout_UsesAttemptToken_AndAwaitsCallbackDisposal()
     {
         var disposed = false;
-        var report = await EvaluationRunner.RunAsync(
-            Suite(),
-            [
-                Target(
-                    "slow",
-                    async (_, _, token) =>
+        var report = await EvaluationRunner.RunAsync(Suite(), [Target("slow", async (_, _, token) =>
+                {
+                    try
                     {
-                        try
-                        {
-                            await Task.Delay(Timeout.Infinite, token);
-                            return 1;
-                        }
-                        finally
-                        {
-                            disposed = true;
-                        }
+                        await Task.Delay(Timeout.Infinite, token);
+                        return 1;
                     }
-                ),
-            ],
-            new() { AttemptTimeout = TimeSpan.FromMilliseconds(50) },
-            Token
-        );
+                    finally
+                    {
+                        disposed = true;
+                    }
+                })], new() { AttemptTimeout = TimeSpan.FromMilliseconds(50) }, Token);
         Assert.True(disposed);
         Assert.Equal(EvaluationStatus.TimedOut, Assert.Single(report.Attempts).Status);
     }
@@ -425,18 +392,14 @@ public sealed partial class RunnerTests
             "dataset-v1",
             [new("one", () => 1, 1)],
             [
-                new(
-                    "contract",
-                    "check-v1",
-                    ["Exact", "Value"],
-                    (observation, _, _) =>
-                        Metrics(
-                            Boolean("Exact", observation.Actual == observation.Expected),
-                            new NumericMetric("Value", observation.Actual)
-                            {
-                                Interpretation = new(EvaluationRating.Good, false),
-                            }
-                        )
+                new("contract", "check-v1", ["Exact", "Value"], (observation, _, _) =>
+                    Metrics(
+                        Boolean("Exact", observation.Actual == observation.Expected),
+                        new NumericMetric("Value", observation.Actual)
+                        {
+                            Interpretation = new(EvaluationRating.Good, false),
+                        }
+                    )
                 ),
             ]
         );

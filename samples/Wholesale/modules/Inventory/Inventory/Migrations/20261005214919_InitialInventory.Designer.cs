@@ -26,43 +26,40 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Inventory.StockRow",
-                b =>
-                {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Inventory.StockRow", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
 
-                    b.Property<int>("AvailableQuantity")
-                        .HasColumnType("integer")
-                        .HasColumnName("available_quantity");
+                b.Property<int>("AvailableQuantity")
+                    .HasColumnType("integer")
+                    .HasColumnName("available_quantity");
 
-                    b.Property<string>("OrganizationKey")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("organization_key");
+                b.Property<string>("OrganizationKey")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("organization_key");
 
-                    b.Property<string>("Sku")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("sku");
+                b.Property<string>("Sku")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("sku");
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("OrganizationKey", "Sku").IsUnique();
+                b.HasIndex("OrganizationKey", "Sku").IsUnique();
 
-                    b.ToTable("stock_availability", "inventory");
+                b.ToTable("stock_availability", "inventory");
 
-                    b.HasAnnotation(
-                            "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                        )
-                        .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                        .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-                }
-            );
+                b.HasAnnotation(
+                        "Gloaming:TenantContextMember",
+                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                    )
+                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+            });
 #pragma warning restore 612, 618
         }
     }

@@ -95,19 +95,18 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         if (current.Head is null)
             return [];
 
-        var payload =
-            await database
-                .Set<AgentHistorySnapshot>()
-                .AsNoTracking()
-                .Where(x =>
-                    x.PartitionKey == partitionKey
-                    && x.ConversationKey == conversationKey
-                    && x.AgentKey == agentKey
-                    && x.SessionKey == current.SessionKey
-                    && x.Id == current.Head
-                )
-                .Select(x => x.Messages)
-                .SingleOrDefaultAsync(cancellationToken)
+        var payload = await database
+            .Set<AgentHistorySnapshot>()
+            .AsNoTracking()
+            .Where(x =>
+                x.PartitionKey == partitionKey
+                && x.ConversationKey == conversationKey
+                && x.AgentKey == agentKey
+                && x.SessionKey == current.SessionKey
+                && x.Id == current.Head
+            )
+            .Select(x => x.Messages)
+            .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException(
                 "The referenced history snapshot is unavailable in this scope."
             );

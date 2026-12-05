@@ -170,10 +170,8 @@ public static class DirectOrdersDatabase
 {
     public static DbContextOptions<DirectOrdersContext> Options(string connection) =>
         new DbContextOptionsBuilder<DirectOrdersContext>()
-            .UseNpgsql(
-                connection,
-                postgres =>
-                    postgres.MigrationsHistoryTable("__EFMigrationsHistory", "direct_orders")
+            .UseNpgsql(connection, postgres =>
+                postgres.MigrationsHistoryTable("__EFMigrationsHistory", "direct_orders")
             )
             .Options;
 }

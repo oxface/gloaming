@@ -26,10 +26,8 @@ public static class CommandReceiptConfiguration
         model.RequireGloamingCapability(Capability);
         var row = model.Entity<CommandReceiptRecord>();
         row.HasAnnotation(Capability, true);
-        row.ToTable(
-            table,
-            schema,
-            mapping => mapping.HasCheckConstraint("ck_command_receipt_format", "format_version > 0")
+        row.ToTable(table, schema, mapping =>
+            mapping.HasCheckConstraint("ck_command_receipt_format", "format_version > 0")
         );
         row.HasKey(value => new
         {

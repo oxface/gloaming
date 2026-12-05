@@ -60,9 +60,8 @@ public sealed partial class DueTimeIntentTests
         await using var releaser = PersonnelContext(connection);
         await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
         Assert.Single(await NativeDueIntents.ReleaseAsync(releaser, Scope, Due, 1, Token));
-        var cancellation = WriteAsync(
-            connection,
-            database => Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
+        var cancellation = WriteAsync(connection, database =>
+            Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
         );
         await WaitForBlockedAsync(connection);
         Assert.False(cancellation.IsCompleted);
@@ -87,9 +86,8 @@ public sealed partial class DueTimeIntentTests
         await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
         await NativeDueIntents.ReleaseAsync(releaser, Scope, Due, 1, Token);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var cancellation = WriteAsync(
-            connection,
-            database => Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, stop.Token)
+        var cancellation = WriteAsync(connection, database =>
+            Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, stop.Token)
         );
         await WaitForBlockedAsync(connection);
         await stop.CancelAsync();
@@ -121,9 +119,8 @@ public sealed partial class DueTimeIntentTests
             Acceptance.Accepted,
             await Personnel.AcceptAsync(receiver, Scope, message, Due, Token)
         );
-        var cancellation = WriteAsync(
-            connection,
-            database => Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
+        var cancellation = WriteAsync(connection, database =>
+            Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
         );
         await WaitForBlockedAsync(connection);
         Assert.False(cancellation.IsCompleted);
@@ -147,9 +144,8 @@ public sealed partial class DueTimeIntentTests
         await using var releaser = PersonnelContext(connection);
         await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
         await NativeDueIntents.ReleaseAsync(releaser, Scope, Due, 1, Token);
-        var extension = WriteAsync(
-            connection,
-            database => Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(7), Token)
+        var extension = WriteAsync(connection, database =>
+            Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(7), Token)
         );
         await WaitForBlockedAsync(connection);
         await releaser.SaveChangesAsync(Token);

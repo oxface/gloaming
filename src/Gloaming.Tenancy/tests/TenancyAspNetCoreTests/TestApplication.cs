@@ -38,13 +38,11 @@ internal static class TestApplication
                     .RequireAuthenticatedUser()
                     .Build();
             options.AddPolicy("Permissive", policy => policy.RequireAssertion(_ => true));
-            options.AddPolicy(
-                "Change",
-                policy => policy.RequireAuthenticatedUser().RequireClaim("permission", "change")
+            options.AddPolicy("Change", policy =>
+                policy.RequireAuthenticatedUser().RequireClaim("permission", "change")
             );
-            options.AddPolicy(
-                "Selected",
-                policy => policy.AddAuthenticationSchemes("selected").RequireAuthenticatedUser()
+            options.AddPolicy("Selected", policy =>
+                policy.AddAuthenticationSchemes("selected").RequireAuthenticatedUser()
             );
         });
         builder.Services.AddControllers().AddApplicationPart(typeof(TenantController).Assembly);
@@ -54,14 +52,12 @@ internal static class TestApplication
                 options.DefaultRequirement = defaultRequirement
             );
         else if (observations.BaseDomain is { } domain)
-            builder.Services.AddSubdomainTenancy<FixtureResolver>(
-                domain,
-                options => options.DefaultRequirement = defaultRequirement
+            builder.Services.AddSubdomainTenancy<FixtureResolver>(domain, options =>
+                options.DefaultRequirement = defaultRequirement
             );
         else
-            builder.Services.AddRouteTenancy<FixtureResolver>(
-                "workspace",
-                options => options.DefaultRequirement = defaultRequirement
+            builder.Services.AddRouteTenancy<FixtureResolver>("workspace", options =>
+                options.DefaultRequirement = defaultRequirement
             );
         var app = builder.Build();
         app.Use(
@@ -144,10 +140,8 @@ internal static class TestApplication
 
         string Read(HttpContext context, ITenantContextAccessor accessor)
         {
-            observations.EndpointCalls.AddOrUpdate(
-                context.Request.Path.Value!,
-                1,
-                (_, count) => count + 1
+            observations.EndpointCalls.AddOrUpdate(context.Request.Path.Value!, 1, (_, count) =>
+                count + 1
             );
             return Snapshot(accessor);
         }
@@ -235,10 +229,8 @@ internal sealed class FixtureResolver(RequestObservations observations)
         CancellationToken cancellationToken
     )
     {
-        observations.MappingCalls.AddOrUpdate(
-            httpContext.Request.Path.Value!,
-            1,
-            (_, count) => count + 1
+        observations.MappingCalls.AddOrUpdate(httpContext.Request.Path.Value!, 1, (_, count) =>
+            count + 1
         );
         observations.Principals.Enqueue(httpContext.User.FindFirstValue("sub"));
         if (observations.Resolve is not null)

@@ -33,15 +33,12 @@ public partial class AddSalesCommandReceipts : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey(
-                    "PK_command_receipts",
-                    x => new
-                    {
-                        x.organization_key,
-                        x.operation,
-                        x.operation_id,
-                    }
-                );
+                table.PrimaryKey("PK_command_receipts", x => new
+                {
+                    x.organization_key,
+                    x.operation,
+                    x.operation_id,
+                });
                 table.CheckConstraint("ck_command_receipt_format", "format_version > 0");
             }
         );

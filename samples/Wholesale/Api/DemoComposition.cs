@@ -26,8 +26,7 @@ public static class DemoComposition
             options.DefaultPolicy = authenticated;
             options.FallbackPolicy = authenticated;
         });
-        string connection =
-            configuration.GetConnectionString("Access")
+        string connection = configuration.GetConnectionString("Access")
             ?? throw new InvalidOperationException(
                 "Configure ConnectionStrings:Access for the HTTP sample."
             );
@@ -82,29 +81,22 @@ public static class DemoComposition
         app.UseHttpActorContext();
         app.UseHttpTenantContext();
         app.MapGet("/health", () => TypedResults.Ok("healthy")).AllowAnonymous().AllowTenantless();
-        app.MapGet(
-                "/antiforgery",
-                (HttpContext context, IAntiforgery antiforgery) =>
-                {
-                    context.Response.Headers.CacheControl = "no-store";
-                    return TypedResults.Ok(
-                        new AntiforgeryResponse(
-                            antiforgery.GetAndStoreTokens(context).RequestToken!
-                        )
-                    );
-                }
-            )
+        app.MapGet("/antiforgery", (HttpContext context, IAntiforgery antiforgery) =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(
+                    new AntiforgeryResponse(antiforgery.GetAndStoreTokens(context).RequestToken!)
+                );
+            })
             .RequireAuthorization()
             .AllowTenantless();
         app.MapGet("/identity", ReadIdentity).RequireAuthorization().AllowTenantless();
         app.MapGet("/public-identity", ReadIdentity).AllowAnonymous().AllowTenantless();
-        app.MapGet(
-                "/login",
-                () =>
-                    Results.Challenge(
-                        new AuthenticationProperties { RedirectUri = "/identity" },
-                        [NativeAuthentication.OidcScheme]
-                    )
+        app.MapGet("/login", () =>
+                Results.Challenge(
+                    new AuthenticationProperties { RedirectUri = "/identity" },
+                    [NativeAuthentication.OidcScheme]
+                )
             )
             .AllowAnonymous()
             .AllowTenantless();

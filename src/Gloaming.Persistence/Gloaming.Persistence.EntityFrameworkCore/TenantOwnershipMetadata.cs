@@ -38,25 +38,21 @@ internal static class TenantOwnershipMetadata
     }
 
     internal static void ValidateModelShape(IModel model) =>
-        ValidatedModels.GetValue(
-            model,
-            static value =>
+        ValidatedModels.GetValue(model, static value =>
+        {
+            foreach (var entity in value.GetEntityTypes())
             {
-                foreach (var entity in value.GetEntityTypes())
-                {
-                    if (entity.FindAnnotation(PropertyAnnotation)?.Value is string property)
-                        ValidateTable(entity, property);
-                }
-
-                return new object();
+                if (entity.FindAnnotation(PropertyAnnotation)?.Value is string property)
+                    ValidateTable(entity, property);
             }
-        );
+
+            return new object();
+        });
 
     internal static IProperty Validate<TEntityKey>(IEntityType entity, string propertyName)
         where TEntityKey : notnull
     {
-        IProperty property =
-            entity.FindProperty(propertyName)
+        IProperty property = entity.FindProperty(propertyName)
             ?? throw Invalid(entity, propertyName, "The ownership property is not mapped.");
         if (
             property.ClrType != typeof(TEntityKey)

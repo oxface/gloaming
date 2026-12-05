@@ -96,8 +96,7 @@ internal static class Growth
         CancellationToken token
     )
     {
-        var row =
-            await LockAsync(database, scope, person, token)
+        var row = await LockAsync(database, scope, person, token)
             ?? throw new InvalidOperationException("An approved closure anchor is required.");
         // Cancelling an unfinished review does not replace the last approved closure's cycle.
         row.UnfinishedReviewCancelled = true;

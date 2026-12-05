@@ -12,61 +12,51 @@ public sealed partial class DueTimeIntentTests
     {
         string connection = await SetupAsync();
         Guid person = Guid.NewGuid();
-        await GrowthWriteAsync(
-            connection,
-            database =>
-                Growth.ApprovedClosureAsync(database, Scope, person, Due.AddYears(-1), Due, Token)
+        await GrowthWriteAsync(connection, database =>
+            Growth.ApprovedClosureAsync(database, Scope, person, Due.AddYears(-1), Due, Token)
         );
-        await GrowthWriteAsync(
-            connection,
-            database => NativeDueIntents.ReleaseAsync(database, Scope, Due, 1, Token)
+        await GrowthWriteAsync(connection, database =>
+            NativeDueIntents.ReleaseAsync(database, Scope, Due, 1, Token)
         );
         var old = await GrowthDispatchAsync(connection);
         DateTimeOffset newPreparation = Due.AddMonths(3);
-        await GrowthWriteAsync(
-            connection,
-            database =>
-                Growth.ApprovedClosureAsync(
-                    database,
-                    Scope,
-                    person,
-                    Due.AddMonths(-9),
-                    newPreparation,
-                    Token
-                )
+        await GrowthWriteAsync(connection, database =>
+            Growth.ApprovedClosureAsync(
+                database,
+                Scope,
+                person,
+                Due.AddMonths(-9),
+                newPreparation,
+                Token
+            )
         );
         Assert.Equal(
             Acceptance.Stale,
-            await GrowthWriteAsync(
-                connection,
-                database => Growth.AcceptAsync(database, Scope, old, newPreparation, Token)
+            await GrowthWriteAsync(connection, database =>
+                Growth.AcceptAsync(database, Scope, old, newPreparation, Token)
             )
         );
         Assert.Empty(
-            await GrowthWriteAsync(
-                connection,
-                database => NativeDueIntents.ReleaseAsync(database, Scope, Due, 1, Token)
+            await GrowthWriteAsync(connection, database =>
+                NativeDueIntents.ReleaseAsync(database, Scope, Due, 1, Token)
             )
         );
         Assert.Single(
-            await GrowthWriteAsync(
-                connection,
-                database => NativeDueIntents.ReleaseAsync(database, Scope, newPreparation, 1, Token)
+            await GrowthWriteAsync(connection, database =>
+                NativeDueIntents.ReleaseAsync(database, Scope, newPreparation, 1, Token)
             )
         );
         var current = await GrowthDispatchAsync(connection);
         Assert.Equal(
             Acceptance.Accepted,
-            await GrowthWriteAsync(
-                connection,
-                database => Growth.AcceptAsync(database, Scope, current, newPreparation, Token)
+            await GrowthWriteAsync(connection, database =>
+                Growth.AcceptAsync(database, Scope, current, newPreparation, Token)
             )
         );
         Assert.Equal(
             Acceptance.Duplicate,
-            await GrowthWriteAsync(
-                connection,
-                database => Growth.AcceptAsync(database, Scope, current, newPreparation, Token)
+            await GrowthWriteAsync(connection, database =>
+                Growth.AcceptAsync(database, Scope, current, newPreparation, Token)
             )
         );
         await using var read = GrowthContext(connection);
@@ -81,29 +71,22 @@ public sealed partial class DueTimeIntentTests
     {
         string connection = await SetupAsync();
         Guid person = Guid.NewGuid();
-        Guid original = await GrowthWriteAsync(
-            connection,
-            database =>
-                Growth.ApprovedClosureAsync(database, Scope, person, Due.AddYears(-1), Due, Token)
+        Guid original = await GrowthWriteAsync(connection, database =>
+            Growth.ApprovedClosureAsync(database, Scope, person, Due.AddYears(-1), Due, Token)
         );
-        await GrowthWriteAsync(
-            connection,
-            async database =>
-            {
-                await Growth.CancelUnfinishedReviewAsync(database, Scope, person, Token);
-                return true;
-            }
-        );
-        await GrowthWriteAsync(
-            connection,
-            database => NativeDueIntents.ReleaseAsync(database, Scope, Due, 1, Token)
+        await GrowthWriteAsync(connection, async database =>
+        {
+            await Growth.CancelUnfinishedReviewAsync(database, Scope, person, Token);
+            return true;
+        });
+        await GrowthWriteAsync(connection, database =>
+            NativeDueIntents.ReleaseAsync(database, Scope, Due, 1, Token)
         );
         var message = await GrowthDispatchAsync(connection);
         Assert.Equal(
             Acceptance.Accepted,
-            await GrowthWriteAsync(
-                connection,
-                database => Growth.AcceptAsync(database, Scope, message, Due, Token)
+            await GrowthWriteAsync(connection, database =>
+                Growth.AcceptAsync(database, Scope, message, Due, Token)
             )
         );
         await using var read = GrowthContext(connection);

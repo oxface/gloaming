@@ -55,19 +55,16 @@ public sealed class RecoveryMigrationTests(PostgreSqlFixture postgres)
                 JsonSerializer.Deserialize<JsonElement>(after)
             )
         );
-        Assert.All(
-            await database.Set<OutboxMessageRecord>().ToArrayAsync(token),
-            row =>
-            {
-                Assert.Equal(0, row.Revision);
-                Assert.Equal(0, row.FailureCount);
-                Assert.Equal(0, row.FailuresSinceRedrive);
-                Assert.Equal(0, row.RedriveCount);
-                Assert.Null(row.LastFailedAt);
-                Assert.Null(row.LastFailureCode);
-                Assert.Null(row.DeadLetteredAt);
-                Assert.Null(row.LastRedrivenAt);
-            }
-        );
+        Assert.All(await database.Set<OutboxMessageRecord>().ToArrayAsync(token), row =>
+        {
+            Assert.Equal(0, row.Revision);
+            Assert.Equal(0, row.FailureCount);
+            Assert.Equal(0, row.FailuresSinceRedrive);
+            Assert.Equal(0, row.RedriveCount);
+            Assert.Null(row.LastFailedAt);
+            Assert.Null(row.LastFailureCode);
+            Assert.Null(row.DeadLetteredAt);
+            Assert.Null(row.LastRedrivenAt);
+        });
     }
 }

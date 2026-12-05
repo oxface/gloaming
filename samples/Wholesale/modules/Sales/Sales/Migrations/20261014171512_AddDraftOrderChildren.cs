@@ -74,15 +74,12 @@ public partial class AddDraftOrderChildren : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey(
-                    "pk_draft_order_lines",
-                    x => new
-                    {
-                        x.organization_key,
-                        x.order_id,
-                        x.id,
-                    }
-                );
+                table.PrimaryKey("pk_draft_order_lines", x => new
+                {
+                    x.organization_key,
+                    x.order_id,
+                    x.id,
+                });
                 table.CheckConstraint("ck_draft_line_price", "unit_price >= 0");
                 table.CheckConstraint("ck_draft_line_quantity", "quantity > 0");
                 table.ForeignKey(

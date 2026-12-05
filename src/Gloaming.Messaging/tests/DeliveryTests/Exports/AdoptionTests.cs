@@ -155,9 +155,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         Assert.Equal(2, delivered.Length);
         Assert.Equal(delivered[0].MessageId, delivered[1].MessageId);
         Assert.True(JsonElement.DeepEquals(delivered[0].Payload, delivered[1].Payload));
-        Assert.All(
-            delivered,
-            message => Assert.Equal(id, message.Payload.GetProperty("ExportRequestId").GetGuid())
+        Assert.All(delivered, message =>
+            Assert.Equal(id, message.Payload.GetProperty("ExportRequestId").GetGuid())
         );
     }
 
@@ -237,22 +236,19 @@ internal sealed class HttpReceiver(WebApplication application, Uri endpoint) : I
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         var application = builder.Build();
         HttpReceiver? receiver = null;
-        application.MapPost(
-            "/commands",
-            async (Microsoft.AspNetCore.Http.HttpContext context) =>
-            {
-                using var payload = await JsonDocument.ParseAsync(
-                    context.Request.Body,
-                    cancellationToken: context.RequestAborted
-                );
-                Guid id = Guid.Parse(context.Request.Headers["X-Message-Id"].ToString());
-                receiver!.Messages.Enqueue((id, payload.RootElement.Clone()));
-                if (receiver.LoseResponse)
-                    context.Abort();
-                else
-                    context.Response.StatusCode = receiver.StatusCode;
-            }
-        );
+        application.MapPost("/commands", async (Microsoft.AspNetCore.Http.HttpContext context) =>
+        {
+            using var payload = await JsonDocument.ParseAsync(
+                context.Request.Body,
+                cancellationToken: context.RequestAborted
+            );
+            Guid id = Guid.Parse(context.Request.Headers["X-Message-Id"].ToString());
+            receiver!.Messages.Enqueue((id, payload.RootElement.Clone()));
+            if (receiver.LoseResponse)
+                context.Abort();
+            else
+                context.Response.StatusCode = receiver.StatusCode;
+        });
         await application.StartAsync(cancellationToken);
         var address = application
             .Services.GetRequiredService<IServer>()

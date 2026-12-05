@@ -8,8 +8,9 @@ if (args.Contains("--cleanup", StringComparer.Ordinal))
     if (args.Length != 1)
         throw new ArgumentException("Use --cleanup as a separate finite maintenance role.");
 
-    string maintenance =
-        Environment.GetEnvironmentVariable("INBOX_DEMO_MAINTENANCE_CONNECTION_STRING")
+    string maintenance = Environment.GetEnvironmentVariable(
+        "INBOX_DEMO_MAINTENANCE_CONNECTION_STRING"
+    )
         ?? throw new InvalidOperationException(
             "Set INBOX_DEMO_MAINTENANCE_CONNECTION_STRING for cleanup."
         );
@@ -45,8 +46,7 @@ if (args.Contains("--cleanup", StringComparer.Ordinal))
     return;
 }
 
-string connection =
-    Environment.GetEnvironmentVariable("INBOX_DEMO_CONNECTION_STRING")
+string connection = Environment.GetEnvironmentVariable("INBOX_DEMO_CONNECTION_STRING")
     ?? throw new InvalidOperationException(
         "Set INBOX_DEMO_CONNECTION_STRING to a disposable PostgreSQL database."
     );

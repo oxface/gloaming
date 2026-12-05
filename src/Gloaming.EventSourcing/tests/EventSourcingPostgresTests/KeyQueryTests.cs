@@ -82,9 +82,8 @@ public sealed class KeyQueryTests(PostgreSqlFixture postgres) : IClassFixture<Po
 
         Assert.Empty(database.ChangeTracker.Entries());
         Assert.Equal(0, await database.SaveChangesAsync(Token));
-        Assert.All(
-            commands.Items,
-            command => Assert.StartsWith("SELECT", command.Sql, StringComparison.Ordinal)
+        Assert.All(commands.Items, command =>
+            Assert.StartsWith("SELECT", command.Sql, StringComparison.Ordinal)
         );
     }
 

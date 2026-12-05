@@ -33,10 +33,11 @@ public partial class AddStockPositionCurrent : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey(
-                    "PK_stock_position_current",
-                    x => new { x.organization_key, x.stream_id }
-                );
+                table.PrimaryKey("PK_stock_position_current", x => new
+                {
+                    x.organization_key,
+                    x.stream_id,
+                });
                 table.CheckConstraint("ck_stock_position_current_version", "version > 0");
                 table.ForeignKey(
                     name: "FK_stock_position_current_event_streams_organization_key_strea~",

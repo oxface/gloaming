@@ -19,8 +19,7 @@ internal sealed class StockPositionStateRow : IInlineStateRecord
 
     internal StockPositionState ReadState()
     {
-        var state =
-            State.Deserialize<StockPositionState>(StateJson)
+        var state = State.Deserialize<StockPositionState>(StateJson)
             ?? throw new InvalidDataException("The stock-position write view is unreadable.");
         if (
             state.StockItemId == Guid.Empty

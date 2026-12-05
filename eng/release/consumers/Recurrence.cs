@@ -11,8 +11,7 @@ using Npgsql;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
-string supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+string supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("Select a disposable PostgreSQL connection.");
 string name = "gloaming_recurrence_" + Guid.NewGuid().ToString("N");
 string role = "gloaming_recurring_worker_" + Guid.NewGuid().ToString("N");

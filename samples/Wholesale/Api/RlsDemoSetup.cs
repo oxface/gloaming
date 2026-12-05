@@ -11,18 +11,15 @@ internal static class RlsDemoSetup
     )
     {
         var identities = DemoIdentitySetup.Read(configuration);
-        string setup =
-            configuration.GetConnectionString("Setup")
+        string setup = configuration.GetConnectionString("Setup")
             ?? throw new InvalidOperationException(
                 "Configure ConnectionStrings:Setup only for finite provisioning."
             );
-        string access =
-            configuration.GetConnectionString("Access")
+        string access = configuration.GetConnectionString("Access")
             ?? throw new InvalidOperationException(
                 "Configure the restricted Access runtime connection."
             );
-        string sales =
-            configuration.GetConnectionString("Sales")
+        string sales = configuration.GetConnectionString("Sales")
             ?? throw new InvalidOperationException(
                 "Configure the restricted Sales runtime connection."
             );

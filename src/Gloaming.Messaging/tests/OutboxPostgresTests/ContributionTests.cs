@@ -44,17 +44,11 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             document.RootElement
         );
         var definition = new ContributionSetDefinition(["a"], 1, completion, null);
-        await WriteAsync(
-            connection,
-            database =>
-            {
-                new PostgresContributionSets<ContributionDatabase>(database).Register(
-                    Key,
-                    definition
-                );
-                return Task.FromResult(true);
-            }
-        );
+        await WriteAsync(connection, database =>
+        {
+            new PostgresContributionSets<ContributionDatabase>(database).Register(Key, definition);
+            return Task.FromResult(true);
+        });
         var value = new ContributionValue("deep", 1, document.RootElement);
         Assert.Equal(ContributionResult.Completed, await AddAsync(connection, "a", value));
         Assert.Equal(ContributionResult.Duplicate, await AddAsync(connection, "a", value));
@@ -107,9 +101,8 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         using var actual = JsonDocument.Parse(head.Expected);
         Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
         Assert.Equal(3, head.Revision);
-        Assert.All(
-            await read.Set<ContributionRecord>().ToArrayAsync(Token),
-            row => Assert.Equal(7, row.SchemaVersion)
+        Assert.All(await read.Set<ContributionRecord>().ToArrayAsync(Token), row =>
+            Assert.Equal(7, row.SchemaVersion)
         );
     }
 
@@ -178,24 +171,21 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     public async Task AlreadyReleasedTimeoutSignalMustRecheckRetainedCompletionAndCannotRecallIt()
     {
         string connection = await SetupAsync();
-        await WriteAsync(
-            connection,
-            async database =>
-            {
-                Assert.Equal(
-                    SignalId,
-                    Assert.Single(
-                        await new PostgresDueIntents<ContributionDatabase>(database).ReleaseAsync(
-                            Key.ScopeKey,
-                            Due,
-                            1,
-                            Token
-                        )
+        await WriteAsync(connection, async database =>
+        {
+            Assert.Equal(
+                SignalId,
+                Assert.Single(
+                    await new PostgresDueIntents<ContributionDatabase>(database).ReleaseAsync(
+                        Key.ScopeKey,
+                        Due,
+                        1,
+                        Token
                     )
-                );
-                return true;
-            }
-        );
+                )
+            );
+            return true;
+        });
         await AddAsync(connection, "a", Value(17));
         Assert.Equal(ContributionResult.Completed, await AddAsync(connection, "b", Value(23)));
         Assert.Equal(
@@ -525,15 +515,13 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         using var ambiguous = JsonDocument.Parse(text);
         string connection = await SetupAsync();
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            WriteAsync(
-                connection,
-                database =>
-                    new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
-                        Key,
-                        "a",
-                        new("consumer.content", 7, ambiguous.RootElement),
-                        Token
-                    )
+            WriteAsync(connection, database =>
+                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                    Key,
+                    "a",
+                    new("consumer.content", 7, ambiguous.RootElement),
+                    Token
+                )
             )
         );
         var message = new OutgoingMessage(
@@ -724,17 +712,14 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
             await database.Database.EnsureCreatedAsync(Token);
 
-        await WriteAsync(
-            connection,
-            database =>
-            {
-                new PostgresContributionSets<ContributionDatabase>(database).Register(
-                    Key,
-                    Definition(timeout, expected, required)
-                );
-                return Task.FromResult(true);
-            }
-        );
+        await WriteAsync(connection, database =>
+        {
+            new PostgresContributionSets<ContributionDatabase>(database).Register(
+                Key,
+                Definition(timeout, expected, required)
+            );
+            return Task.FromResult(true);
+        });
         return connection;
     }
 
@@ -788,29 +773,25 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         string contributor,
         ContributionValue value
     ) =>
-        WriteAsync(
-            connection,
-            database =>
-                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
-                    Key,
-                    contributor,
-                    value,
-                    Token
-                )
+        WriteAsync(connection, database =>
+            new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                Key,
+                contributor,
+                value,
+                Token
+            )
         );
 
     private static Task<ContributionTimeoutResult> TimeoutAsync(
         string connection,
         DateTimeOffset observed
     ) =>
-        WriteAsync(
-            connection,
-            database =>
-                new PostgresContributionSets<ContributionDatabase>(database).TimeoutAsync(
-                    Key,
-                    observed,
-                    Token
-                )
+        WriteAsync(connection, database =>
+            new PostgresContributionSets<ContributionDatabase>(database).TimeoutAsync(
+                Key,
+                observed,
+                Token
+            )
         );
 
     private static async Task<T> WriteAsync<T>(

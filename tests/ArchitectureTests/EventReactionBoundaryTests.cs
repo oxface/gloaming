@@ -32,9 +32,8 @@ public sealed class EventReactionBoundaryTests
         Assert.Empty(declaration.Descendants("PackageReference"));
         Assert.Empty(declaration.Descendants("FrameworkReference"));
         Assert.Empty(declaration.Descendants("ProjectReference"));
-        Assert.All(
-            typeof(PendingEvents).Assembly.GetReferencedAssemblies(),
-            reference => Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
+        Assert.All(typeof(PendingEvents).Assembly.GetReferencedAssemblies(), reference =>
+            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
         );
     }
 
@@ -83,24 +82,19 @@ public sealed class EventReactionBoundaryTests
     public void IndependentConsumerUsesReactionsWithoutWholesaleOrOtherGloamingFamilies()
     {
         var dependencies = typeof(ReactionExample).Assembly.GetReferencedAssemblies();
-        Assert.Contains(
-            dependencies,
-            reference =>
-                reference.Name is "Gloaming.EventReactions" or "Gloaming.EntityFrameworkCore"
+        Assert.Contains(dependencies, reference =>
+            reference.Name is "Gloaming.EventReactions" or "Gloaming.EntityFrameworkCore"
         );
-        Assert.Contains(
-            dependencies,
-            reference => reference.Name == "Gloaming.EventReactions.EntityFrameworkCore"
+        Assert.Contains(dependencies, reference =>
+            reference.Name == "Gloaming.EventReactions.EntityFrameworkCore"
         );
-        Assert.DoesNotContain(
-            dependencies,
-            reference =>
-                reference.Name is "Sales" or "Sales.Contracts" or "Inventory" or "Access"
-                || reference.Name!.StartsWith("Gloaming.", StringComparison.Ordinal)
-                    && reference.Name
-                        is not "Gloaming.EventReactions"
-                            and not "Gloaming.EventReactions.EntityFrameworkCore"
-                            and not "Gloaming.EntityFrameworkCore"
+        Assert.DoesNotContain(dependencies, reference =>
+            reference.Name is "Sales" or "Sales.Contracts" or "Inventory" or "Access"
+            || reference.Name!.StartsWith("Gloaming.", StringComparison.Ordinal)
+                && reference.Name
+                    is not "Gloaming.EventReactions"
+                        and not "Gloaming.EventReactions.EntityFrameworkCore"
+                        and not "Gloaming.EntityFrameworkCore"
         );
     }
 
@@ -111,13 +105,11 @@ public sealed class EventReactionBoundaryTests
         Assert.Empty(declaration.Descendants("PackageReference"));
         Assert.Empty(declaration.Descendants("FrameworkReference"));
         Assert.Empty(declaration.Descendants("ProjectReference"));
-        Assert.All(
-            typeof(QuoteDomain).Assembly.GetReferencedAssemblies(),
-            reference => Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
+        Assert.All(typeof(QuoteDomain).Assembly.GetReferencedAssemblies(), reference =>
+            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(
-            typeof(QuoteAccepted).GetInterfaces(),
-            contract => contract.Assembly == typeof(PendingEvents).Assembly
+        Assert.DoesNotContain(typeof(QuoteAccepted).GetInterfaces(), contract =>
+            contract.Assembly == typeof(PendingEvents).Assembly
         );
     }
 

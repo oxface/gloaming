@@ -566,8 +566,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using var scope = Scope(provider);
         var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        long version =
-            expected
+        long version = expected
             ?? (
                 await scope
                     .ServiceProvider.GetRequiredService<IStockPositionQueries>()
