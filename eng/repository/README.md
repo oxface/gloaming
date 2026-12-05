@@ -12,9 +12,9 @@ npm --prefix eng/repository run check
 `check` verifies TypeScript types, tooling formatting, reference/CI-selection regression cases and
 local references. Repository integrity includes it in repository validation, including for
 documentation-only PRs. The pre-commit hook selects it for documentation, project and tooling inputs.
-Release dispatch regression cases also require Bash and jq, both provided by CI's Ubuntu
-runners. They execute the actual workflow shell and release filters with recorded GitHub
-responses and dispatches; they do not publish packages or execute GitHub's expression engine.
+Release qualification regression cases also require Bash and coreutils, provided by CI's Ubuntu
+runners. They execute the workflow's gate and announcement shell against local inputs and stub
+GitHub commands; they do not publish packages or execute GitHub's expression engine.
 
 ## Local commit checks
 
@@ -141,7 +141,7 @@ The [path filters](../../.github/ci-paths.yml) select work without loading Nx. B
 repository checks, package smoke, and the selected Wholesale host checks start independently
 after scope; `Repository integrity` only checks the outcomes. The fast baseline's explicit
 project list lives in `package.json`. Keep it service-free; the full native sweep, broader
-Wholesale system and browser tests run through [Extended validation](../../.github/workflows/extended-validation.yml),
+Wholesale system and browser tests run through [Full validation (nightly and manual)](../../.github/workflows/extended-validation.yml),
 which shares the repository and Wholesale runtime jobs with required CI but never reports the
 required check name. Exact-artifact release proofs remain in the release workflows.
 See the [development guide](../../docs/development.md#build) for dispatch and

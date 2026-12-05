@@ -1,4 +1,4 @@
-name: Wholesale runtime (shared)
+name: 'Reusable: Wholesale runtime tests'
 
 on:
   workflow_call:
@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - name: Set up Node.js
@@ -91,11 +91,14 @@ jobs:
       - name: Test real OIDC browser journeys
         if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         shell: bash
+        env:
+          WHOLESALE_RUNTIME_RESULTS: ${{ runner.temp }}/wholesale-runtime
         run: |
           timeout --signal=INT --kill-after=20s 10m npm run test:browser -- \
-            --excludeTaskDependencies --outputStyle=static --results-directory="$RUNNER_TEMP/wholesale-runtime" \
+            --excludeTaskDependencies --outputStyle=stream --results-directory="$WHOLESALE_RUNTIME_RESULTS" \
+            --show-live-output=on \
             --report-xunit-trx --report-xunit-markdown --report-xunit-trx-filename=wholesale-browser.trx \
-            2>&1 | tee "$RUNNER_TEMP/wholesale-runtime/browser.log"
+            2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/browser.log"
       - name: Retain Wholesale runtime evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

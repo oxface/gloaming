@@ -1,4 +1,4 @@
-name: Release Please
+name: Update release PR (Release Please)
 
 on:
   push:

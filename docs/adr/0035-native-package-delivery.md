@@ -1,12 +1,15 @@
 # 0035: Native package delivery
 
-Date: 2026-11-28. Status: implemented for owner review.
+Date: 2026-11-28. Status: native packaging and same-run artifact handoff retained.
+
+The original Release Please tag and release ownership described below was superseded. See
+[release operations](../releases.md) for the current qualify-before-publish flow.
 
 Use native .NET/npm packaging and registry commands, Release Please's release lifecycle,
 and GitHub Actions job dependencies/artifacts. The native project/package metadata owns
 versions and package selection. A read-only preparation job packs once and executes relevant
 consumers against those archives; an isolated protected publisher consumes the resulting
-same-run artifact. Release Please owns GitHub tags, releases and label transitions.
+same-run artifact. In the original flow, Release Please owned tags, releases and label transitions.
 
 Consumer proofs take a package directory and version. A temporary package folder supports
 prepublication testing; it is not a persistent local distribution service. Keep actual

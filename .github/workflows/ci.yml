@@ -1,4 +1,4 @@
-name: CI
+name: Validate pull requests and main
 
 on:
   pull_request:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-required
+  group: ci-required-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +26,7 @@ jobs:
     outputs:
       base: ${{ steps.range.outputs.base }}
       runtime: ${{ steps.plan.outputs.runtime }}
+      runtime_mode: ${{ steps.plan.outputs.runtime_mode }}
       packages: ${{ steps.plan.outputs.packages }}
       native_mode: ${{ steps.plan.outputs.native_mode }}
     steps:
@@ -93,12 +94,20 @@ jobs:
           CI_PACKAGES: ${{ steps.filter.outputs.packages || 'false' }}
           CI_RUNTIME: ${{ steps.filter.outputs.runtime || 'false' }}
           CI_RELEASE_VERSION_ONLY: ${{ steps.release_version.outputs.version_only || 'false' }}
+          CI_PR_BASE: ${{ github.event.pull_request.base.ref }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.ref }}
+          CI_PR_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           native_mode=off runtime_mode=off
           reason='Changed paths and affected projects'
-          if [[ -z "$CI_BASE" ]]; then
+          if [[ -z "$CI_BASE" ]]; then CI_PACKAGES=true; fi
+          if [[ "$CI_RUNTIME" == true ]]; then runtime_mode=smoke; fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$CI_PR_BASE" == main &&
+                "$CI_PR_HEAD" == release-please--branches--main && "$CI_PR_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
+            reason='Release PR: full validation'
+            native_mode=full runtime_mode=full CI_RUNTIME=true
+          elif [[ -z "$CI_BASE" ]]; then
             reason='No usable comparison base; using the fast baseline'
-            CI_PACKAGES=true
             native_mode=fast
           elif [[ "$CI_RELEASE_VERSION_ONLY" == true ]]; then
             reason='Verified release version changes; using the fast baseline'
@@ -109,9 +118,8 @@ jobs:
             reason='Shared or unmapped inputs; using the fast baseline'
             native_mode=fast
           fi
-          if [[ "$CI_RUNTIME" == true ]]; then runtime_mode=smoke; fi
-          printf 'packages=%s\nnative_mode=%s\nruntime=%s\n' \
-            "$CI_PACKAGES" "$native_mode" "$CI_RUNTIME" >> "$GITHUB_OUTPUT"
+          printf 'packages=%s\nnative_mode=%s\nruntime=%s\nruntime_mode=%s\n' \
+            "$CI_PACKAGES" "$native_mode" "$CI_RUNTIME" "$runtime_mode" >> "$GITHUB_OUTPUT"
           {
             printf '## CI scope\n\nBase `%s` · Head `%s`\n\n%s\n\n' "${CI_BASE:-unavailable}" "$GITHUB_SHA" "$reason"
             printf '| Check | Selected |\n| --- | --- |\n'
@@ -166,7 +174,7 @@ jobs:
     with:
       base: ${{ needs.changes.outputs.base }}
       native_mode: ${{ needs.changes.outputs.native_mode }}
-      release_tools: ${{ needs.changes.outputs.packages == 'true' }}
+      release_tools: ${{ needs.changes.outputs.packages == 'true' || needs.changes.outputs.native_mode == 'full' }}
 
   pack:
     needs: changes
@@ -180,7 +188,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - name: Pack with the .NET SDK
@@ -193,7 +201,7 @@ jobs:
   runtime:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
-    name: Required Wholesale smoke
+    name: Required Wholesale validation
     uses: ./.github/workflows/wholesale-runtime.yml
     with:
-      mode: smoke
+      mode: ${{ needs.changes.outputs.runtime_mode }}

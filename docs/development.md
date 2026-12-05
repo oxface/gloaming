@@ -42,7 +42,8 @@ Run `npm test` or `npm run perf` from a capability directory such as
 `npm run nx -- show projects -t test-dotnet` or
 `npm run nx -- show projects -t performance` to list selectable projects.
 
-On ready PRs and pushes to `main`, CI runs repository checks and selects affected
+On ordinary ready PRs and pushes to `main`, [Validate pull requests and main](../.github/workflows/ci.yml)
+runs repository checks and selects affected
 native tests, package smoke, and a Wholesale host smoke as applicable. Shared or
 unmapped changes without a scoped .NET change use the fast baseline. A verified NuGet
 version bump with only release metadata changes also uses the fast baseline, plus
@@ -50,10 +51,12 @@ package smoke and release-tool checks. Other edits to the shared build propertie
 mixed changes still use normal affected selection. CI uses the verifier from the
 comparison base, and cannot narrow the checks if that base has no verifier. The required
 `Repository integrity` job checks the results of these jobs; it does not run the suites itself.
+The same-repository Release Please PR into `main` is the exception: it selects the full native
+and Wholesale runtime/browser suites before merge. See [release operations](releases.md).
 
-[Extended validation](../.github/workflows/extended-validation.yml) runs all ordinary native
-projects and the full Wholesale system and browser suite nightly on `main`. To run it on
-demand, use **Actions → Extended validation → Run workflow**. Manual dispatch also offers a `performance`
+[Full validation (nightly and manual)](../.github/workflows/extended-validation.yml) runs all
+ordinary native projects and the full Wholesale system and browser suite nightly on `main`.
+To run it on demand, open that workflow in **Actions** and select **Run workflow**. It also offers a `performance`
 option for all performance targets or just Events, Messaging, or Wholesale. Package
 adoption, including Kafka, is a release-candidate check, not part of the nightly sweep.
 The [test guide](../tests/README.md#run-one-suite) shows the individual suite

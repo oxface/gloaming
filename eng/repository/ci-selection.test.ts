@@ -14,6 +14,36 @@ import picomatch from "picomatch";
 const root = resolve(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
+test("the browser command writes evidence to the directory retained after a failure", () => {
+  const workflow = load(read(".github/workflows/wholesale-runtime.yml")) as {
+    jobs: {
+      runtime: {
+        env?: Record<string, string>;
+        steps: {
+          name: string;
+          env?: Record<string, string>;
+          run?: string;
+          with?: { path?: string };
+        }[];
+      };
+    };
+  };
+  const job = workflow.jobs.runtime;
+  const browser = job.steps.find((step) =>
+    step.run?.includes("npm run test:browser"),
+  );
+  const evidence = job.steps.find(
+    (step) => step.name === "Retain Wholesale runtime evidence",
+  );
+  assert(browser && evidence?.with?.path);
+  assert.equal(
+    browser.env?.WHOLESALE_RUNTIME_RESULTS ??
+      job.env?.WHOLESALE_RUNTIME_RESULTS,
+    evidence.with.path,
+  );
+  assert.match(browser.run ?? "", /--show-live-output/);
+});
+
 test("release consumers and native publishers use separate jobs and the same-run artifact", () => {
   type Job = {
     environment?: string;
@@ -304,7 +334,7 @@ test("CI accepts an older successful ancestor and falls back for an unusable bas
   }
 });
 
-test("required CI selects only the fast baseline, affected tests, and relevant smoke checks", () => {
+test("required CI selects full validation for release PRs and keeps other checks scoped", () => {
   const selector = jobs.changes!.steps.find(({ id }) => id === "plan");
   const classifier = jobs.changes!.steps.find(
     ({ id }) => id === "release_version",
@@ -328,16 +358,49 @@ test("required CI selects only the fast baseline, affected tests, and relevant s
     packages: "false",
     native_mode: "off",
     runtime: "false",
+    runtime_mode: "off",
   };
   const baseline = { ...empty, native_mode: "fast" };
+  const releasePr = {
+    CI_PR_BASE: "main",
+    CI_PR_HEAD: "release-please--branches--main",
+    CI_PR_REPOSITORY: "oxface/gloaming",
+    GITHUB_EVENT_NAME: "pull_request",
+  };
   const cases: [NodeJS.ProcessEnv, typeof empty, string][] = [
     [{}, empty, "Changed paths and affected projects"],
+    [
+      { ...releasePr, CI_PACKAGES: "true", CI_RELEASE_VERSION_ONLY: "true" },
+      {
+        packages: "true",
+        native_mode: "full",
+        runtime: "true",
+        runtime_mode: "full",
+      },
+      "Release PR: full validation",
+    ],
+    [
+      releasePr,
+      { ...empty, native_mode: "full", runtime: "true", runtime_mode: "full" },
+      "Release PR: full validation",
+    ],
+    ...[
+      { CI_PR_REPOSITORY: "contributor/gloaming" },
+      { CI_PR_BASE: "maintenance" },
+      { CI_PR_HEAD: "fix/another-change" },
+      { GITHUB_EVENT_NAME: "push" },
+    ].map((override): (typeof cases)[number] => [
+      { ...releasePr, ...override },
+      empty,
+      "Changed paths and affected projects",
+    ]),
     [
       { CI_SHARED: "true", CI_REPOSITORY_DOTNET: "true", CI_RUNTIME: "true" },
       {
         ...empty,
         native_mode: "affected",
         runtime: "true",
+        runtime_mode: "smoke",
       },
       "Changed paths and affected projects",
     ],
@@ -386,6 +449,11 @@ test("required CI selects only the fast baseline, affected tests, and relevant s
           CI_PACKAGES: "false",
           CI_RUNTIME: "false",
           CI_RELEASE_VERSION_ONLY: "false",
+          CI_PR_BASE: "",
+          CI_PR_HEAD: "",
+          CI_PR_REPOSITORY: "",
+          GITHUB_EVENT_NAME: "pull_request",
+          GITHUB_REPOSITORY: "oxface/gloaming",
           ...overrides,
           GITHUB_SHA: head,
           GITHUB_OUTPUT: output,
@@ -409,9 +477,7 @@ test("required CI selects only the fast baseline, affected tests, and relevant s
       );
       assert(report.includes(head), report);
       assert(
-        report.includes(
-          `| Wholesale runtime | ${expected.runtime === "true" ? "smoke" : "off"} |`,
-        ),
+        report.includes(`| Wholesale runtime | ${expected.runtime_mode} |`),
         report,
       );
     }
@@ -499,11 +565,18 @@ test("nightly and manual sweeps use only read-only validation jobs, not the requ
     performance:
       "${{ github.event_name == 'workflow_dispatch' && inputs.performance || 'off' }}",
   });
-  assert.deepEqual(jobs.runtime?.with, { mode: "smoke" });
+  assert.deepEqual(jobs.runtime?.with, {
+    mode: "${{ needs.changes.outputs.runtime_mode }}",
+  });
+  assert.equal(
+    jobs.changes?.outputs?.runtime_mode,
+    "${{ steps.plan.outputs.runtime_mode }}",
+  );
   assert.deepEqual(jobs.checks?.with, {
     base: "${{ needs.changes.outputs.base }}",
     native_mode: "${{ needs.changes.outputs.native_mode }}",
-    release_tools: "${{ needs.changes.outputs.packages == 'true' }}",
+    release_tools:
+      "${{ needs.changes.outputs.packages == 'true' || needs.changes.outputs.native_mode == 'full' }}",
   });
 });
 
