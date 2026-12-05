@@ -10,9 +10,11 @@ Use separate runner jobs for preparation and registry publication.
 Preparation jobs are read-only and receive no publishing environment or OIDC
 permission. Native publishing jobs depend on successful preparation, download its artifact,
 and use only the SDK/registry tools. NuGet receives its short-lived key immediately before
-push; npm publishes the prepared tarball with lifecycle scripts disabled. Environment review
-and deployment ref restrictions are owner configuration; see
-[release operations](../releases.md) for the current branch policies.
+push; npm publishes the prepared tarball with lifecycle scripts disabled. Squash-merging the
+green Release Please PR is the maintainer's publication authorization. The exact merge must
+pass qualification and the tag preflight before the publishers can run. Keep deployment
+ref restrictions on the preflight and publisher environments without a second per-release
+review; see [release operations](../releases.md) for the branch policies.
 
 Package consumer proofs execute against the prepared archives before publication. Immediate
 hosted smoke checks are not a release gate because registry validation and propagation are

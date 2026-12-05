@@ -126,21 +126,13 @@ jobs:
           retention-days: 30
 
   release:
-    name: Approve the qualified release
+    name: Check tags before publishing
     needs: [candidate, qualified]
     if: ${{ !cancelled() && needs.candidate.result == 'success' && needs.qualified.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: release
     steps:
-      - name: Require the publishing cutover to be enabled
-        env:
-          PROMOTION_ENABLED: ${{ vars.RELEASE_PROMOTION_ENABLED }}
-        run: |
-          if [[ "$PROMOTION_ENABLED" != true ]]; then
-            echo '::error::Publishing is disabled. Complete the cutover in docs/releases.md, then retry this job.'
-            exit 1
-          fi
       - name: Prevent publishing over an existing tag
         env:
           NUGET_VERSION: ${{ needs.candidate.outputs.nuget }}
