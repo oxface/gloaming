@@ -1,12 +1,5 @@
 # Changelog
 
-## [0.1.3](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.2...modular-monolith-patterns-v0.1.3) (2026-12-03)
-
-
-### Bug Fixes
-
-* **release:** qualify exact artifacts before publishing ([f942938](https://github.com/oxface/gloaming/commit/f94293823a02944ef989dd35de4bb73eb2cbcdfb))
-
 ## [0.1.2](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.1...modular-monolith-patterns-v0.1.2) (2026-12-03)
 
 
