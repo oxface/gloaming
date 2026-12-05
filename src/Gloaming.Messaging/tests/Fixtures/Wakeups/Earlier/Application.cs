@@ -7,8 +7,7 @@ public static class Application
 {
     public static async Task Main(string[] args)
     {
-        string endpoint =
-            Environment.GetEnvironmentVariable("WAKEUP_CONNECTION")
+        string endpoint = Environment.GetEnvironmentVariable("WAKEUP_CONNECTION")
             ?? throw new InvalidOperationException("Select a disposable queue database.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var connection = new NpgsqlConnection(endpoint);

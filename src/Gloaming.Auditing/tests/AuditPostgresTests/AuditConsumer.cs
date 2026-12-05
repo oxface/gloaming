@@ -18,10 +18,8 @@ internal sealed class AuditDatabase(DbContextOptions<AuditDatabase> options) : D
         audit.Property(row => row.Details).HasColumnType("jsonb");
         audit.Property(row => row.Id).HasColumnName("audit_id");
         var business = model.Entity<BusinessRow>();
-        business.ToTable(
-            "documents",
-            "operations",
-            table => table.HasCheckConstraint("nonempty_name", "\"Name\" <> ''")
+        business.ToTable("documents", "operations", table =>
+            table.HasCheckConstraint("nonempty_name", "\"Name\" <> ''")
         );
         business.HasKey(row => row.Id);
         business.Property(row => row.Id).ValueGeneratedNever();

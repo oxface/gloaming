@@ -25,8 +25,8 @@ internal sealed class RuntimeEvidence(
 
     public async ValueTask DisposeAsync()
     {
-        string? directory =
-            resultsDirectory ?? Environment.GetEnvironmentVariable("WHOLESALE_RUNTIME_RESULTS");
+        string? directory = resultsDirectory
+            ?? Environment.GetEnvironmentVariable("WHOLESALE_RUNTIME_RESULTS");
         if (string.IsNullOrEmpty(directory))
             return;
 

@@ -106,9 +106,8 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         Assert.Equal(!commitResponseLost, row.LeaseToken is not null);
         Assert.Equal(
             OutboxRetryResult.NotApplied,
-            await StoreAsync(
-                connection,
-                store => store.RetryAsync("exports", message.MessageId, row.Revision, Token)
+            await StoreAsync(connection, store =>
+                store.RetryAsync("exports", message.MessageId, row.Revision, Token)
             )
         );
     }
@@ -200,9 +199,8 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             OutboxDispatchResult.Published,
             await Dispatcher(successor, publisher).DispatchNextAsync(Token)
         );
-        Assert.All(
-            publisher.Messages,
-            delivered => Assert.Equal(message.MessageId, delivered.MessageId)
+        Assert.All(publisher.Messages, delivered =>
+            Assert.Equal(message.MessageId, delivered.MessageId)
         );
     }
 

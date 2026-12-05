@@ -13,29 +13,26 @@ public sealed partial class RunnerTests
         var finished = 0;
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var target = Target(
-            "bounded",
-            async (input, _, token) =>
+        var target = Target("bounded", async (input, _, token) =>
+        {
+            var current = Interlocked.Increment(ref active);
+            lock (observations)
+                maximum = Math.Max(current, maximum);
+
+            if (current == 2)
+                entered.TrySetResult();
+
+            try
             {
-                var current = Interlocked.Increment(ref active);
-                lock (observations)
-                    maximum = Math.Max(current, maximum);
-
-                if (current == 2)
-                    entered.TrySetResult();
-
-                try
-                {
-                    await release.Task.WaitAsync(token);
-                    return input;
-                }
-                finally
-                {
-                    Interlocked.Decrement(ref active);
-                    Interlocked.Increment(ref finished);
-                }
+                await release.Task.WaitAsync(token);
+                return input;
             }
-        );
+            finally
+            {
+                Interlocked.Decrement(ref active);
+                Interlocked.Increment(ref finished);
+            }
+        });
         var run = EvaluationRunner.RunAsync(
             Suite(),
             [target],
@@ -66,18 +63,12 @@ public sealed partial class RunnerTests
         string[] selected = ["one"];
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var target = Target(
-            "one",
-            async (input, _, token) =>
-            {
-                entered.TrySetResult();
-                await release.Task.WaitAsync(token);
-                return input;
-            }
-        ) with
+        var target = Target("one", async (input, _, token) =>
         {
-            Metadata = metadata,
-        };
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+            return input;
+        }) with { Metadata = metadata };
         var run = EvaluationRunner.RunAsync(
             Suite(),
             [target],

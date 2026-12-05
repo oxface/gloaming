@@ -430,21 +430,17 @@ public sealed partial class CompositionTests
             .App.Services.GetRequiredService<EndpointDataSource>()
             .Endpoints.OfType<RouteEndpoint>()
             .ToArray();
-        Assert.Contains(
-            endpoints,
-            endpoint =>
-                endpoint.RoutePattern.RawText == "/organizations/{organization}/draft-orders"
+        Assert.Contains(endpoints, endpoint =>
+            endpoint.RoutePattern.RawText == "/organizations/{organization}/draft-orders"
         );
-        Assert.DoesNotContain(
-            endpoints,
-            endpoint =>
-                endpoint.RoutePattern.RawText!.StartsWith(
-                    "/organizations/{organization}/draft-orders",
-                    StringComparison.Ordinal
-                )
-                && endpoint
-                    .Metadata.GetMetadata<HttpMethodMetadata>()!
-                    .HttpMethods.Contains("POST", StringComparer.Ordinal)
+        Assert.DoesNotContain(endpoints, endpoint =>
+            endpoint.RoutePattern.RawText!.StartsWith(
+                "/organizations/{organization}/draft-orders",
+                StringComparison.Ordinal
+            )
+            && endpoint
+                .Metadata.GetMetadata<HttpMethodMetadata>()!
+                .HttpMethods.Contains("POST", StringComparer.Ordinal)
         );
         var before = await proof.ScalarAsync<long>("SELECT count(*) FROM sales.draft_orders");
         using var client = SecureClient(proof.App);

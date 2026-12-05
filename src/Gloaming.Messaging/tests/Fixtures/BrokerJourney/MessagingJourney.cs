@@ -75,8 +75,7 @@ public static class MessagingJourney
             new RabbitMqExportPublisher(channel, queue),
             new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
         ).DispatchNextAsync(cancellationToken);
-        var delivery =
-            await channel.BasicGetAsync(queue, autoAck: false, cancellationToken)
+        var delivery = await channel.BasicGetAsync(queue, autoAck: false, cancellationToken)
             ?? throw new InvalidOperationException("No confirmed export was available.");
         var received = await new RabbitMqRenderReceiver(
             channel,

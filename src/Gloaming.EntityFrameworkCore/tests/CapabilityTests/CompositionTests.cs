@@ -27,10 +27,8 @@ public sealed class CompositionTests
             CapabilityPhase.Prepare,
             (_, _) => throw new InvalidOperationException("Unselected work must not run.")
         );
-        services.TryAddGloamingCapability<ProbeContext>(
-            "probe",
-            CapabilityPhase.Prepare,
-            (_, _) => throw new InvalidOperationException("The first binding must win.")
+        services.TryAddGloamingCapability<ProbeContext>("probe", CapabilityPhase.Prepare, (_, _) =>
+            throw new InvalidOperationException("The first binding must win.")
         );
         services.AddDbContext<ProbeContext>(
             (provider, options) =>
@@ -88,10 +86,8 @@ public sealed class CompositionTests
             CapabilityPhase.Validate,
             (provider, _) => provider.GetRequiredService<Counter>().Count++
         );
-        services.TryAddGloamingCapability<PlainContext>(
-            "probe",
-            CapabilityPhase.Validate,
-            (_, _) => throw new InvalidOperationException("This model has no requirement.")
+        services.TryAddGloamingCapability<PlainContext>("probe", CapabilityPhase.Validate, (_, _) =>
+            throw new InvalidOperationException("This model has no requirement.")
         );
         services.AddDbContext<ProbeContext>(
             (provider, options) =>
@@ -280,10 +276,8 @@ public sealed class CompositionTests
     public async Task AnotherContextsBindingCannotSatisfyARequiredCapability(bool synchronous)
     {
         var services = new ServiceCollection();
-        services.TryAddGloamingCapability<PlainContext>(
-            "probe",
-            CapabilityPhase.Validate,
-            (_, _) => throw new ValidationStopped()
+        services.TryAddGloamingCapability<PlainContext>("probe", CapabilityPhase.Validate, (_, _) =>
+            throw new ValidationStopped()
         );
         AddContext<ProbeContext>(services);
         await using var provider = services.BuildServiceProvider();

@@ -42,15 +42,12 @@ public partial class AddRequiredDraftSubmission : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey(
-                    "PK_customer_order_allowances",
-                    x => new
-                    {
-                        x.organization_key,
-                        x.customer_id,
-                        x.currency,
-                    }
-                );
+                table.PrimaryKey("PK_customer_order_allowances", x => new
+                {
+                    x.organization_key,
+                    x.customer_id,
+                    x.currency,
+                });
                 table.CheckConstraint(
                     "ck_order_allowance_amounts",
                     "ceiling > 0 AND reserved >= 0 AND reserved <= ceiling"

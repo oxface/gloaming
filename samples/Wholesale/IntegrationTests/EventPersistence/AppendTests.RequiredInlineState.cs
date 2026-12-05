@@ -162,15 +162,12 @@ public sealed partial class AppendTests
                     .ServiceProvider.GetRequiredService<IStockPositionQueries>()
                     .ReadAvailableAsync(1, Token)
             );
-        Assert.DoesNotContain(
-            observation.Commands,
-            command => command.Sql.Contains("FROM inventory.events", StringComparison.Ordinal)
+        Assert.DoesNotContain(observation.Commands, command =>
+            command.Sql.Contains("FROM inventory.events", StringComparison.Ordinal)
         );
-        Assert.Contains(
-            observation.Commands,
-            command =>
-                command.Sql.Contains("onHand", StringComparison.Ordinal)
-                && command.Sql.Contains(">=", StringComparison.Ordinal)
+        Assert.Contains(observation.Commands, command =>
+            command.Sql.Contains("onHand", StringComparison.Ordinal)
+            && command.Sql.Contains(">=", StringComparison.Ordinal)
         );
     }
 }

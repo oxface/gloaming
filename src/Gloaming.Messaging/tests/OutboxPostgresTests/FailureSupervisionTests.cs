@@ -144,9 +144,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(
                 OutboxRetryResult.NotApplied,
-                await StoreAsync(
-                    connection,
-                    store => store.RetryAsync("exports", stopped.MessageId, 1, Token)
+                await StoreAsync(connection, store =>
+                    store.RetryAsync("exports", stopped.MessageId, 1, Token)
                 )
             );
             Assert.Empty(

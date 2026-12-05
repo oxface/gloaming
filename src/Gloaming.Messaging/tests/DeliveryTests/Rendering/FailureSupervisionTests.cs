@@ -42,9 +42,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         if (fault == "policy")
         {
             builder.Services.Remove(
-                Assert.Single(
-                    builder.Services,
-                    item => item.ServiceType == typeof(IInboxFailurePolicy<RenderDbContext>)
+                Assert.Single(builder.Services, item =>
+                    item.ServiceType == typeof(IInboxFailurePolicy<RenderDbContext>)
                 )
             );
             builder.Services.AddInboxFailurePolicy<RenderDbContext, ThrowingPolicy>(

@@ -26,97 +26,79 @@ partial class InitialMappedQuotes
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.QuoteAllocation",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.QuoteAllocation", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<Guid>("OrderId").HasColumnType("uuid");
+            b.Property<Guid>("OrderId").HasColumnType("uuid");
 
-                b.Property<decimal>("Amount").HasColumnType("numeric");
+            b.Property<decimal>("Amount").HasColumnType("numeric");
 
-                b.HasKey("Owner", "OrderId");
+            b.HasKey("Owner", "OrderId");
 
-                b.ToTable("allocations", "mapped_quotes");
-            }
-        );
+            b.ToTable("allocations", "mapped_quotes");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.QuoteAllowanceRow",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.QuoteAllowanceRow", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<decimal>("Ceiling").HasColumnType("numeric");
+            b.Property<decimal>("Ceiling").HasColumnType("numeric");
 
-                b.Property<decimal>("Reserved").HasColumnType("numeric");
+            b.Property<decimal>("Reserved").HasColumnType("numeric");
 
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+            b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
 
-                b.HasKey("Owner");
+            b.HasKey("Owner");
 
-                b.ToTable("allowances", "mapped_quotes");
-            }
-        );
+            b.ToTable("allowances", "mapped_quotes");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.QuoteReceipt",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.QuoteReceipt", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<Guid>("OrderId").HasColumnType("uuid");
+            b.Property<Guid>("OrderId").HasColumnType("uuid");
 
-                b.HasKey("Owner", "OrderId");
+            b.HasKey("Owner", "OrderId");
 
-                b.ToTable("receipts", "mapped_quotes");
-            }
-        );
+            b.ToTable("receipts", "mapped_quotes");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.QuoteRow",
-            b =>
-            {
-                b.Property<string>("Owner").HasColumnType("text");
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.QuoteRow", b =>
+        {
+            b.Property<string>("Owner").HasColumnType("text");
 
-                b.Property<Guid>("Id").HasColumnType("uuid");
+            b.Property<Guid>("Id").HasColumnType("uuid");
 
-                b.Property<bool>("Accepted").HasColumnType("boolean");
+            b.Property<bool>("Accepted").HasColumnType("boolean");
 
-                b.Property<decimal>("Amount").HasColumnType("numeric");
+            b.Property<decimal>("Amount").HasColumnType("numeric");
 
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+            b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
 
-                b.HasKey("Owner", "Id");
+            b.HasKey("Owner", "Id");
 
-                b.ToTable("quotes", "mapped_quotes");
-            }
-        );
+            b.ToTable("quotes", "mapped_quotes");
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.QuoteAllocation",
-            b =>
-            {
-                b.HasOne("Gloaming.Samples.EventReactions.QuoteRow", null)
-                    .WithMany()
-                    .HasForeignKey("Owner", "OrderId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            }
-        );
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.QuoteAllocation", b =>
+        {
+            b.HasOne("Gloaming.Samples.EventReactions.QuoteRow", null)
+                .WithMany()
+                .HasForeignKey("Owner", "OrderId")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+        });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.EventReactions.QuoteReceipt",
-            b =>
-            {
-                b.HasOne("Gloaming.Samples.EventReactions.QuoteRow", null)
-                    .WithMany()
-                    .HasForeignKey("Owner", "OrderId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            }
-        );
+        modelBuilder.Entity("Gloaming.Samples.EventReactions.QuoteReceipt", b =>
+        {
+            b.HasOne("Gloaming.Samples.EventReactions.QuoteRow", null)
+                .WithMany()
+                .HasForeignKey("Owner", "OrderId")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+        });
 #pragma warning restore 612, 618
     }
 }

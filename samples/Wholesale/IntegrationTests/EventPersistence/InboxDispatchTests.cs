@@ -161,9 +161,8 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
             .Build();
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         telemetry.ForceFlush();
-        var processed = Assert.Single(
-            spans,
-            span => Equals(span.GetTagItem("messaging.message.id"), request.MessageId.ToString())
+        var processed = Assert.Single(spans, span =>
+            Equals(span.GetTagItem("messaging.message.id"), request.MessageId.ToString())
         );
         Assert.Equal(ActivityKind.Consumer, processed.Kind);
         Assert.Equal(

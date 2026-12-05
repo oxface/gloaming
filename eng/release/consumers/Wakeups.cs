@@ -10,8 +10,7 @@ using Npgsql;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
-string supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+string supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("Select disposable PostgreSQL credentials.");
 string suffix = Guid.NewGuid().ToString("N");
 string databaseName = "gloaming_wakeup_" + suffix;

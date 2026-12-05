@@ -15,8 +15,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
 var builder = Host.CreateApplicationBuilder(args);
-string role =
-    builder.Configuration["role"]
+string role = builder.Configuration["role"]
     ?? throw new InvalidOperationException("Choose --role setup, dispatch, receive or process.");
 using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 if (role == "setup")

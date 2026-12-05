@@ -27,15 +27,11 @@ public static class PostgresRecurrenceConfiguration
         model.RequireGloamingCapability(Capability);
         var row = model.Entity<RecurringIntentRecord>();
         row.HasAnnotation(Capability, true);
-        row.ToTable(
-            table,
-            schema,
-            mapping =>
-            {
-                mapping.HasCheckConstraint("ck_recurrence_state", "state IN (1, 2, 3)");
-                mapping.HasCheckConstraint("ck_recurrence_revision", "revision > 0");
-            }
-        );
+        row.ToTable(table, schema, mapping =>
+        {
+            mapping.HasCheckConstraint("ck_recurrence_state", "state IN (1, 2, 3)");
+            mapping.HasCheckConstraint("ck_recurrence_revision", "revision > 0");
+        });
         row.HasKey(value => new
         {
             value.ScopeKey,

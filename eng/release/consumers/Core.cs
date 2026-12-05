@@ -22,14 +22,11 @@ Expect<TenantRequiredException>(() => TenantContext.Tenantless().RequireTenant()
 Expect<ArgumentException>(() => new ActorId(" "));
 Expect<ArgumentException>(() => new TenantId(" "));
 Check(new TenantId("A") != new TenantId("a"), "Keys compare ordinally.");
-Parallel.For(
-    0,
-    100,
-    _ =>
-        Check(
-            actors.Current.Actor == system && tenants.Current.Tenant!.Value == " Tenant:A ",
-            "Concurrent immutable reads."
-        )
+Parallel.For(0, 100, _ =>
+    Check(
+        actors.Current.Actor == system && tenants.Current.Tenant!.Value == " Tenant:A ",
+        "Concurrent immutable reads."
+    )
 );
 using var independent = new TenantContextAccessor();
 independent.Initialize(TenantContext.ForTenant(new TenantId("other")));

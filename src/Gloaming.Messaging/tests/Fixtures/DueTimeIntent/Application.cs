@@ -14,8 +14,7 @@ public static class Application
 {
     public static async Task<int> Main(string[] args)
     {
-        string connection =
-            Environment.GetEnvironmentVariable("DUE_INTENT_CONNECTION")
+        string connection = Environment.GetEnvironmentVariable("DUE_INTENT_CONNECTION")
             ?? throw new InvalidOperationException("A disposable connection is required.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = deadline.Token;

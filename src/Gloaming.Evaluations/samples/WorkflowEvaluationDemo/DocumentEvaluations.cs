@@ -30,34 +30,25 @@ public static class DocumentEvaluations
                     ["whitespace"]
                 ),
             ],
-            [
-                new(
-                    "title-contract",
-                    "v1",
-                    ["ExactTitle", "TitleLength"],
-                    (observation, _, _) =>
-                    {
-                        var valid = observation.Actual == observation.Expected;
-                        return new(
-                            new EvaluationResult(
-                                new BooleanMetric("ExactTitle", valid)
-                                {
-                                    Interpretation = new(
-                                        valid
-                                            ? EvaluationRating.Good
-                                            : EvaluationRating.Unacceptable,
-                                        !valid
-                                    ),
-                                },
-                                new NumericMetric("TitleLength", observation.Actual.Title.Length)
-                                {
-                                    Interpretation = new(EvaluationRating.Good, false),
-                                }
-                            )
-                        );
-                    }
-                ),
-            ]
+            [new("title-contract", "v1", ["ExactTitle", "TitleLength"], (observation, _, _) =>
+                {
+                    var valid = observation.Actual == observation.Expected;
+                    return new(
+                        new EvaluationResult(
+                            new BooleanMetric("ExactTitle", valid)
+                            {
+                                Interpretation = new(
+                                    valid ? EvaluationRating.Good : EvaluationRating.Unacceptable,
+                                    !valid
+                                ),
+                            },
+                            new NumericMetric("TitleLength", observation.Actual.Title.Length)
+                            {
+                                Interpretation = new(EvaluationRating.Good, false),
+                            }
+                        )
+                    );
+                })]
         );
 
     public static EvaluationTarget<DocumentInput, DocumentOutcome>[] Targets() =>
@@ -83,18 +74,14 @@ public static class DocumentEvaluations
                     ["model"] = "scripted-local-v1",
                 }
             ),
-            new(
-                "recorded",
-                "recording-v1",
-                EvaluationExecutionKind.Recorded,
-                (input, _, _) =>
-                    new(
-                        new DocumentOutcome(
-                            input.Title.Contains("Annual", StringComparison.Ordinal)
-                                ? "Annual planning"
-                                : "Meeting notes"
-                        )
+            new("recorded", "recording-v1", EvaluationExecutionKind.Recorded, (input, _, _) =>
+                new(
+                    new DocumentOutcome(
+                        input.Title.Contains("Annual", StringComparison.Ordinal)
+                            ? "Annual planning"
+                            : "Meeting notes"
                     )
+                )
             ),
         ];
 

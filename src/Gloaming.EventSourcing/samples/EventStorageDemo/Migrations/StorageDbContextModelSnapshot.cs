@@ -23,112 +23,93 @@ namespace Gloaming.Samples.EventStorageDemo.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.EventStorageDemo.EventStreamRecord",
-                b =>
+            modelBuilder.Entity("Gloaming.Samples.EventStorageDemo.EventStreamRecord", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+                b.Property<Guid>("ConcurrencyStamp")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uuid")
+                    .HasColumnName("concurrency_stamp");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("description");
+
+                b.Property<string>("StreamType")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("stream_type");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("bigint")
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.ToTable("streams", "journal", t =>
                 {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                    t.HasCheckConstraint("positive_stream_version", "version >= 1");
+                });
+            });
 
-                    b.Property<Guid>("ConcurrencyStamp")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uuid")
-                        .HasColumnName("concurrency_stamp");
+            modelBuilder.Entity("Gloaming.Samples.EventStorageDemo.StoredEventRecord", b =>
+            {
+                b.Property<Guid>("EventId").HasColumnType("uuid").HasColumnName("event_id");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
+                b.Property<string>("EventName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("event_name");
 
-                    b.Property<string>("Description")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("description");
+                b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
 
-                    b.Property<string>("StreamType")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("stream_type");
+                b.Property<DateTimeOffset>("RecordedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recorded_at");
 
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
+                b.Property<int>("SchemaVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("schema_version");
 
-                    b.Property<long>("Version")
-                        .IsConcurrencyToken()
-                        .HasColumnType("bigint")
-                        .HasColumnName("version");
+                b.Property<Guid>("StreamId").HasColumnType("uuid").HasColumnName("stream_id");
 
-                    b.HasKey("Id");
+                b.Property<long>("StreamVersion")
+                    .HasColumnType("bigint")
+                    .HasColumnName("stream_version");
 
-                    b.ToTable(
-                        "streams",
-                        "journal",
-                        t =>
-                        {
-                            t.HasCheckConstraint("positive_stream_version", "version >= 1");
-                        }
-                    );
-                }
-            );
+                b.HasKey("EventId");
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.EventStorageDemo.StoredEventRecord",
-                b =>
+                b.HasIndex("StreamId", "StreamVersion").IsUnique();
+
+                b.ToTable("facts", "journal", t =>
                 {
-                    b.Property<Guid>("EventId").HasColumnType("uuid").HasColumnName("event_id");
+                    t.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
 
-                    b.Property<string>("EventName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("event_name");
+                    t.HasCheckConstraint("positive_event_version", "stream_version >= 1");
+                });
+            });
 
-                    b.Property<JsonElement>("Payload")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("payload");
-
-                    b.Property<DateTimeOffset>("RecordedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("recorded_at");
-
-                    b.Property<int>("SchemaVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("schema_version");
-
-                    b.Property<Guid>("StreamId").HasColumnType("uuid").HasColumnName("stream_id");
-
-                    b.Property<long>("StreamVersion")
-                        .HasColumnType("bigint")
-                        .HasColumnName("stream_version");
-
-                    b.HasKey("EventId");
-
-                    b.HasIndex("StreamId", "StreamVersion").IsUnique();
-
-                    b.ToTable(
-                        "facts",
-                        "journal",
-                        t =>
-                        {
-                            t.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
-
-                            t.HasCheckConstraint("positive_event_version", "stream_version >= 1");
-                        }
-                    );
-                }
-            );
-
-            modelBuilder.Entity(
-                "Gloaming.Samples.EventStorageDemo.StoredEventRecord",
-                b =>
-                {
-                    b.HasOne("Gloaming.Samples.EventStorageDemo.EventStreamRecord", null)
-                        .WithMany()
-                        .HasForeignKey("StreamId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                }
-            );
+            modelBuilder.Entity("Gloaming.Samples.EventStorageDemo.StoredEventRecord", b =>
+            {
+                b.HasOne("Gloaming.Samples.EventStorageDemo.EventStreamRecord", null)
+                    .WithMany()
+                    .HasForeignKey("StreamId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
 #pragma warning restore 612, 618
         }
     }

@@ -9,8 +9,7 @@ using Npgsql;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
-string supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+string supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("GLOAMING_PACKAGE_TEST_CONNECTION_STRING is required.");
 string name = "gloaming_timers_" + Guid.NewGuid().ToString("N");
 string role = "gloaming_timer_worker_" + Guid.NewGuid().ToString("N");

@@ -62,16 +62,13 @@ public sealed class WorkflowBuilder<TStart, TState>
 
         replies.Add(
             continuationName,
-            new(
-                messageName,
-                schemaVersion,
-                (context, state, payload) =>
-                    handler(
-                        context,
-                        state,
-                        payload.Deserialize<TReply>(json)
-                            ?? throw new JsonException("Reply must not be null.")
-                    )
+            new(messageName, schemaVersion, (context, state, payload) =>
+                handler(
+                    context,
+                    state,
+                    payload.Deserialize<TReply>(json)
+                        ?? throw new JsonException("Reply must not be null.")
+                )
             )
         );
         return this;
@@ -89,9 +86,8 @@ public sealed class WorkflowBuilder<TStart, TState>
 
         signals.Add(
             continuationName,
-            new(
-                typeof(TSignal),
-                (context, state, signal) => handler(context, state, (TSignal)signal)
+            new(typeof(TSignal), (context, state, signal) =>
+                handler(context, state, (TSignal)signal)
             )
         );
         return this;

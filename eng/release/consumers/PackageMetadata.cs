@@ -57,8 +57,7 @@ using var binary = File.OpenRead(args[0]);
 using var pe = new PEReader(binary);
 var codeView = pe.ReadDebugDirectory()
     .Single(item => item.Type == DebugDirectoryEntryType.CodeView);
-var identity =
-    reader.DebugMetadataHeader
+var identity = reader.DebugMetadataHeader
     ?? throw new InvalidOperationException("Missing portable PDB identity.");
 if (pe.ReadCodeViewDebugDirectoryData(codeView).Guid != new Guid(identity.Id.AsSpan()[..16]))
     throw new InvalidOperationException("Symbols must match the packaged assembly.");

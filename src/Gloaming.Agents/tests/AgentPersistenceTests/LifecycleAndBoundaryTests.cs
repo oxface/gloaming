@@ -27,11 +27,9 @@ public sealed partial class PersistenceTests
         var transcript = typeof(EfConversationTranscript<>)
             .Assembly.GetReferencedAssemblies()
             .Select(x => x.Name!);
-        Assert.DoesNotContain(
-            transcript,
-            x =>
-                x.StartsWith("Microsoft.Agents", StringComparison.Ordinal)
-                || x.StartsWith("Npgsql", StringComparison.Ordinal)
+        Assert.DoesNotContain(transcript, x =>
+            x.StartsWith("Microsoft.Agents", StringComparison.Ordinal)
+            || x.StartsWith("Npgsql", StringComparison.Ordinal)
         );
         Assert.DoesNotContain(
             typeof(EfChatHistoryProvider<>).Assembly.GetReferencedAssemblies(),
@@ -282,13 +280,11 @@ public sealed partial class PersistenceTests
                 new(true, "left-only"),
                 cancellationToken: Token
             );
-            Assert.Contains(
-                resumed.OfType<WorkflowOutputEvent>(),
-                x => Equals(x.Data, "left:left-only")
+            Assert.Contains(resumed.OfType<WorkflowOutputEvent>(), x =>
+                Equals(x.Data, "left:left-only")
             );
-            Assert.DoesNotContain(
-                resumed.OfType<WorkflowOutputEvent>(),
-                x => x.Data?.ToString()?.StartsWith("right:", StringComparison.Ordinal) == true
+            Assert.DoesNotContain(resumed.OfType<WorkflowOutputEvent>(), x =>
+                x.Data?.ToString()?.StartsWith("right:", StringComparison.Ordinal) == true
             );
             checkpoint = resumed
                 .OfType<SuperStepCompletedEvent>()
@@ -320,9 +316,8 @@ public sealed partial class PersistenceTests
             Token
         );
         Assert.Contains(observed.OfType<RequestInfoEvent>(), x => x.Request.RequestId == rightId);
-        Assert.Contains(
-            result.OfType<WorkflowOutputEvent>(),
-            x => Equals(x.Data, "right:right-only")
+        Assert.Contains(result.OfType<WorkflowOutputEvent>(), x =>
+            Equals(x.Data, "right:right-only")
         );
         await next.CommitAsync(Token);
     }

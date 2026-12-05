@@ -57,28 +57,24 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             expected = (Guid[])(await command.ExecuteScalarAsync(Token))!;
         }
 
-        var first = await StoreAsync(
-            connection,
-            store => store.ListAsync("exports", new(PageSize: 2, FailureCode: "review"), Token)
+        var first = await StoreAsync(connection, store =>
+            store.ListAsync("exports", new(PageSize: 2, FailureCode: "review"), Token)
         );
         Assert.Equal(expected.Take(2), first.Items.Select(row => row.MessageId));
         Assert.NotNull(first.NextCursor);
-        var second = await StoreAsync(
-            connection,
-            store =>
-                store.ListAsync(
-                    "exports",
-                    new(PageSize: 3, FailureCode: "review", After: first.NextCursor),
-                    Token
-                )
+        var second = await StoreAsync(connection, store =>
+            store.ListAsync(
+                "exports",
+                new(PageSize: 3, FailureCode: "review", After: first.NextCursor),
+                Token
+            )
         );
         Assert.Equal(expected.Skip(2), second.Items.Select(row => row.MessageId));
         Assert.Null(second.NextCursor);
         Assert.Empty(
             (
-                await StoreAsync(
-                    connection,
-                    store => store.ListAsync("exports", new(FailureCode: "Review"), Token)
+                await StoreAsync(connection, store =>
+                    store.ListAsync("exports", new(FailureCode: "Review"), Token)
                 )
             ).Items
         );
@@ -88,15 +84,13 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             ).Items
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            StoreAsync(
-                connection,
-                store => store.ListAsync("other-route", new(After: first.NextCursor), Token)
+            StoreAsync(connection, store =>
+                store.ListAsync("other-route", new(After: first.NextCursor), Token)
             )
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            StoreAsync(
-                connection,
-                store => store.ListAsync("exports", new(After: first.NextCursor), Token)
+            StoreAsync(connection, store =>
+                store.ListAsync("exports", new(After: first.NextCursor), Token)
             )
         );
         var item = (
@@ -127,21 +121,18 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         foreach (var row in second.Items)
             Assert.Equal(
                 OutboxRetryResult.Retried,
-                await StoreAsync(
-                    connection,
-                    store => store.RetryAsync("exports", row.MessageId, row.Revision, Token)
+                await StoreAsync(connection, store =>
+                    store.RetryAsync("exports", row.MessageId, row.Revision, Token)
                 )
             );
         Assert.Empty(
             (
-                await StoreAsync(
-                    connection,
-                    store =>
-                        store.ListAsync(
-                            "exports",
-                            new(FailureCode: "review", After: first.NextCursor),
-                            Token
-                        )
+                await StoreAsync(connection, store =>
+                    store.ListAsync(
+                        "exports",
+                        new(FailureCode: "review", After: first.NextCursor),
+                        Token
+                    )
                 )
             ).Items
         );
@@ -149,9 +140,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             await StoreAsync(connection, store => store.GetAsync("exports", other.MessageId, Token))
         );
         Assert.Null(
-            await StoreAsync(
-                connection,
-                store => store.GetAsync("exports", second.Items[0].MessageId, Token)
+            await StoreAsync(connection, store =>
+                store.GetAsync("exports", second.Items[0].MessageId, Token)
             )
         );
     }
@@ -168,9 +158,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     )
     {
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            StoreAsync(
-                "Host=unavailable;Database=unused;Username=unused",
-                store => store.ListAsync("exports", new(size, code, cursor), Token)
+            StoreAsync("Host=unavailable;Database=unused;Username=unused", store =>
+                store.ListAsync("exports", new(size, code, cursor), Token)
             )
         );
     }
@@ -212,9 +201,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var message = await EnqueueAsync(connection);
         await FailAsync(connection, Stop);
         var stopped = (
-            await StoreAsync(
-                connection,
-                store => store.GetAsync("exports", message.MessageId, Token)
+            await StoreAsync(connection, store =>
+                store.GetAsync("exports", message.MessageId, Token)
             )
         )!;
         await using var owner = new NpgsqlConnection(connection);
@@ -232,13 +220,11 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         {
             ApplicationName = "competing-operators",
         }.ConnectionString;
-        var first = StoreAsync(
-            operatorConnection,
-            store => store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
+        var first = StoreAsync(operatorConnection, store =>
+            store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
         );
-        var second = StoreAsync(
-            operatorConnection,
-            store => store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
+        var second = StoreAsync(operatorConnection, store =>
+            store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
         );
         try
         {
@@ -248,9 +234,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(
                 stopped,
-                await StoreAsync(
-                    connection,
-                    store => store.GetAsync("exports", message.MessageId, Token)
+                await StoreAsync(connection, store =>
+                    store.GetAsync("exports", message.MessageId, Token)
                 )
             );
             await transaction.CommitAsync(Token);
@@ -266,9 +251,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await FailAsync(connection, Stop);
         Assert.Equal(
             OutboxRetryResult.NotApplied,
-            await StoreAsync(
-                connection,
-                store => store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
+            await StoreAsync(connection, store =>
+                store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
             )
         );
         var again = await ReadAsync(connection, message.MessageId);
@@ -292,9 +276,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             OutboxRetryResult.NotApplied,
-            await StoreAsync(
-                connection,
-                store => store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
+            await StoreAsync(connection, store =>
+                store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
             )
         );
         var row = await ReadAsync(connection, message.MessageId);
@@ -326,9 +309,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             (await StoreAsync(readOnly, store => store.ListAsync("exports", new(), Token))).Items
         );
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
-            StoreAsync(
-                readOnly,
-                store => store.RetryAsync("exports", message.MessageId, item.Revision, Token)
+            StoreAsync(readOnly, store =>
+                store.RetryAsync("exports", message.MessageId, item.Revision, Token)
             )
         );
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
@@ -358,9 +340,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             OutboxRetryResult.Retried,
-            await StoreAsync(
-                authorized,
-                store => store.RetryAsync("exports", message.MessageId, item.Revision, Token)
+            await StoreAsync(authorized, store =>
+                store.RetryAsync("exports", message.MessageId, item.Revision, Token)
             )
         );
         await using var operatorConnection = new NpgsqlConnection(authorized);

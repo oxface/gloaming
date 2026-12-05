@@ -25,8 +25,7 @@ public sealed class EfOutbox<TDbContext> : IOutbox<TDbContext>
     public void Enqueue(OutgoingMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        var transaction =
-            database.Database.CurrentTransaction
+        var transaction = database.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
                 "Enqueue requires the caller's explicit native EF transaction."
             );

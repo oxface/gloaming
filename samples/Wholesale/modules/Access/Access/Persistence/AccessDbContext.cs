@@ -52,13 +52,11 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             .OnDelete(DeleteBehavior.Restrict);
 
         var organization = modelBuilder.Entity<OrganizationRow>();
-        organization.ToTable(
-            "organizations",
-            table =>
-                table.HasCheckConstraint(
-                    "ck_organizations_slug",
-                    "slug ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'"
-                )
+        organization.ToTable("organizations", table =>
+            table.HasCheckConstraint(
+                "ck_organizations_slug",
+                "slug ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'"
+            )
         );
         organization.HasKey(row => row.Id);
         organization
@@ -70,14 +68,11 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
         organization.HasIndex(row => row.Slug).IsUnique();
 
         var membership = modelBuilder.Entity<MembershipRow>();
-        membership.ToTable(
-            "memberships",
-            table =>
-            {
-                table.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
-                table.HasCheckConstraint("ck_memberships_revision", "revision >= 1");
-            }
-        );
+        membership.ToTable("memberships", table =>
+        {
+            table.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
+            table.HasCheckConstraint("ck_memberships_revision", "revision >= 1");
+        });
         membership.HasKey(row => row.Id);
         membership.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         membership

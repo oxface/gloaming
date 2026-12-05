@@ -34,17 +34,15 @@ public sealed class ModulePersistenceTests
                 .Select(entity => entity.ClrType)
                 .OrderBy(type => type.Name)
         );
-        Assert.All(
-            context.Model.GetEntityTypes(),
-            entity => Assert.Equal(module, entity.GetSchema())
+        Assert.All(context.Model.GetEntityTypes(), entity =>
+            Assert.Equal(module, entity.GetSchema())
         );
         foreach (Type ownedType in ownedTypes)
         {
             var owned = context.Model.FindEntityType(ownedType)!;
             Assert.True(owned.FindProperty("OrganizationKey")!.IsConcurrencyToken);
-            Assert.Contains(
-                owned.GetDeclaredQueryFilters(),
-                filter => filter.Key == "OrganizationScope"
+            Assert.Contains(owned.GetDeclaredQueryFilters(), filter =>
+                filter.Key == "OrganizationScope"
             );
         }
         if (module == "inventory")
@@ -97,9 +95,8 @@ public sealed class ModulePersistenceTests
                         break;
                     case CreateTableOperation table:
                         Assert.Equal(module, table.Schema);
-                        Assert.All(
-                            table.ForeignKeys,
-                            foreign => CustomerAddressConstraint(foreign, module)
+                        Assert.All(table.ForeignKeys, foreign =>
+                            CustomerAddressConstraint(foreign, module)
                         );
                         break;
                     case CreateIndexOperation index:

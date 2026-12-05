@@ -13,8 +13,7 @@ internal static class DemoDatabasePasswords
             if (configuration[$"RuntimePasswords:{name}"] is not { } password)
                 continue;
 
-            string connection =
-                configuration.GetConnectionString(name)
+            string connection = configuration.GetConnectionString(name)
                 ?? throw new InvalidOperationException(
                     $"Configure ConnectionStrings:{name} with its runtime password."
                 );

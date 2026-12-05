@@ -67,83 +67,64 @@ public static class FeedConsumer
     public static ProjectionGeneration<Views> Ledger(
         string generation = "v1",
         string definition = "ledger-v1"
-    ) =>
-        new(
-            "ledger",
-            generation,
-            definition,
-            async (database, selected, page, token) =>
+    ) => new("ledger", generation, definition, async (database, selected, page, token) =>
+        {
+            foreach (var item in page.Events.Where(x => x.Source == "ledger"))
             {
-                foreach (var item in page.Events.Where(x => x.Source == "ledger"))
+                Require(item, "ledger.adjusted");
+                Guid id = item.StreamKey[0].GetGuid();
+                var row = database
+                    .Set<LedgerView>()
+                    .Local.SingleOrDefault(x => x.Generation == selected && x.Id == id)
+                    ?? await database
+                        .Set<LedgerView>()
+                        .SingleOrDefaultAsync(x => x.Generation == selected && x.Id == id, token);
+                if (row is null)
                 {
-                    Require(item, "ledger.adjusted");
-                    Guid id = item.StreamKey[0].GetGuid();
-                    var row =
-                        database
-                            .Set<LedgerView>()
-                            .Local.SingleOrDefault(x => x.Generation == selected && x.Id == id)
-                        ?? await database
-                            .Set<LedgerView>()
-                            .SingleOrDefaultAsync(
-                                x => x.Generation == selected && x.Id == id,
-                                token
-                            );
-                    if (row is null)
-                    {
-                        row = new() { Generation = selected, Id = id };
-                        database.Add(row);
-                    }
-
-                    row.Amount += item
-                        .Envelope.GetProperty("payload")
-                        .GetProperty("amount")
-                        .GetInt32();
+                    row = new() { Generation = selected, Id = id };
+                    database.Add(row);
                 }
+
+                row.Amount += item.Envelope.GetProperty("payload").GetProperty("amount").GetInt32();
             }
-        );
+        });
 
     public static ProjectionGeneration<Views> Reviews(string generation = "v1") =>
-        new(
-            "reviews",
-            generation,
-            "review-count-v1",
-            async (database, selected, page, token) =>
+        new("reviews", generation, "review-count-v1", async (database, selected, page, token) =>
+        {
+            foreach (var item in page.Events.Where(x => x.Source == "reviews"))
             {
-                foreach (var item in page.Events.Where(x => x.Source == "reviews"))
+                Require(item, "review.contributed");
+                string tenant = item.StreamKey[0].GetString()!;
+                string review = item.StreamKey[1].GetString()!;
+                var row = database
+                    .Set<ReviewView>()
+                    .Local.SingleOrDefault(x =>
+                        x.Generation == selected && x.Tenant == tenant && x.Review == review
+                    )
+                    ?? await database
+                        .Set<ReviewView>()
+                        .SingleOrDefaultAsync(
+                            x =>
+                                x.Generation == selected
+                                && x.Tenant == tenant
+                                && x.Review == review,
+                            token
+                        );
+                if (row is null)
                 {
-                    Require(item, "review.contributed");
-                    string tenant = item.StreamKey[0].GetString()!;
-                    string review = item.StreamKey[1].GetString()!;
-                    var row =
-                        database
-                            .Set<ReviewView>()
-                            .Local.SingleOrDefault(x =>
-                                x.Generation == selected && x.Tenant == tenant && x.Review == review
-                            )
-                        ?? await database
-                            .Set<ReviewView>()
-                            .SingleOrDefaultAsync(
-                                x =>
-                                    x.Generation == selected
-                                    && x.Tenant == tenant
-                                    && x.Review == review,
-                                token
-                            );
-                    if (row is null)
+                    row = new()
                     {
-                        row = new()
-                        {
-                            Generation = selected,
-                            Tenant = tenant,
-                            Review = review,
-                        };
-                        database.Add(row);
-                    }
-
-                    row.Amount++;
+                        Generation = selected,
+                        Tenant = tenant,
+                        Review = review,
+                    };
+                    database.Add(row);
                 }
+
+                row.Amount++;
             }
-        );
+        });
 
     private static void Require(FeedEvent item, string name)
     {

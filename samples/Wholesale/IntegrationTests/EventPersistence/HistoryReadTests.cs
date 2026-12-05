@@ -82,12 +82,10 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
         );
         Assert.Contains(Alpha, versionQuery.Values);
         Assert.Contains(FixtureHistories.StreamId, versionQuery.Values);
-        var timeQuery = Assert.Single(
-            observation.Commands,
-            command =>
-                command.Sql.Contains("max(", StringComparison.Ordinal)
-                && command.Values.Contains(Alpha)
-                && command.Values.Contains(FixtureHistories.OpenedAt.AddSeconds(5))
+        var timeQuery = Assert.Single(observation.Commands, command =>
+            command.Sql.Contains("max(", StringComparison.Ordinal)
+            && command.Values.Contains(Alpha)
+            && command.Values.Contains(FixtureHistories.OpenedAt.AddSeconds(5))
         );
         Assert.Contains("recorded_at <=", timeQuery.Sql, StringComparison.Ordinal);
         Assert.Contains("stream_version <=", timeQuery.Sql, StringComparison.Ordinal);

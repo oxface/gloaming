@@ -135,8 +135,7 @@ internal static class Personnel
             if (retained.FormatVersion != 1)
                 throw new InvalidDataException("Deploy a compatible reschedule result reader.");
 
-            var replay =
-                JsonSerializer.Deserialize<Replacement>(retained.Payload, CommandJson)
+            var replay = JsonSerializer.Deserialize<Replacement>(retained.Payload, CommandJson)
                 ?? throw new InvalidDataException("A reschedule result is required.");
             if (replay.Occurrence == Guid.Empty || !Enum.IsDefined(replay.Previous))
                 throw new InvalidDataException("Invalid retained reschedule result.");
@@ -182,8 +181,7 @@ internal static class Personnel
         CancellationToken token
     )
     {
-        var row =
-            await LockAsync(database, scope, id, token)
+        var row = await LockAsync(database, scope, id, token)
             ?? throw new InvalidOperationException("Admit an existing case.");
         if (row.Status != CaseStatus.Active)
             throw new InvalidOperationException(
@@ -215,8 +213,7 @@ internal static class Personnel
         if (status is not (CaseStatus.Completed or CaseStatus.Cancelled))
             throw new ArgumentOutOfRangeException(nameof(status));
 
-        var row =
-            await LockAsync(database, scope, id, token)
+        var row = await LockAsync(database, scope, id, token)
             ?? throw new InvalidOperationException("Admit an existing case.");
         var result = await NativeDueIntents.SuppressAsync(
             database,

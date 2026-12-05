@@ -26,56 +26,49 @@ partial class AddStockPositionCurrent
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Inventory.StockPositions.EventStream",
-            b =>
+        modelBuilder.Entity("Gloaming.Samples.Wholesale.Inventory.StockPositions.EventStream", b =>
+        {
+            b.Property<string>("OrganizationKey")
+                .IsConcurrencyToken()
+                .HasMaxLength(256)
+                .HasColumnType("character varying(256)")
+                .HasColumnName("organization_key");
+
+            b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+            b.Property<DateTimeOffset>("CreatedAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("created_at");
+
+            b.Property<string>("StreamType")
+                .IsRequired()
+                .HasMaxLength(100)
+                .HasColumnType("character varying(100)")
+                .HasColumnName("stream_type");
+
+            b.Property<DateTimeOffset>("UpdatedAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("updated_at");
+
+            b.Property<long>("Version")
+                .IsConcurrencyToken()
+                .HasColumnType("bigint")
+                .HasColumnName("version");
+
+            b.HasKey("OrganizationKey", "Id");
+
+            b.ToTable("event_streams", "inventory", t =>
             {
-                b.Property<string>("OrganizationKey")
-                    .IsConcurrencyToken()
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)")
-                    .HasColumnName("organization_key");
+                t.HasCheckConstraint("positive_stream_version", "version >= 1");
+            });
 
-                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
-
-                b.Property<DateTimeOffset>("CreatedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("created_at");
-
-                b.Property<string>("StreamType")
-                    .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("stream_type");
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("updated_at");
-
-                b.Property<long>("Version")
-                    .IsConcurrencyToken()
-                    .HasColumnType("bigint")
-                    .HasColumnName("version");
-
-                b.HasKey("OrganizationKey", "Id");
-
-                b.ToTable(
-                    "event_streams",
-                    "inventory",
-                    t =>
-                    {
-                        t.HasCheckConstraint("positive_stream_version", "version >= 1");
-                    }
-                );
-
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-            }
-        );
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+        });
 
         modelBuilder.Entity(
             "Gloaming.Samples.Wholesale.Inventory.StockPositions.StockPositionCurrentRow",
@@ -102,14 +95,10 @@ partial class AddStockPositionCurrent
 
                 b.HasKey("OrganizationKey", "StreamId");
 
-                b.ToTable(
-                    "stock_position_current",
-                    "inventory",
-                    t =>
-                    {
-                        t.HasCheckConstraint("ck_stock_position_current_version", "version > 0");
-                    }
-                );
+                b.ToTable("stock_position_current", "inventory", t =>
+                {
+                    t.HasCheckConstraint("ck_stock_position_current_version", "version > 0");
+                });
 
                 b.HasAnnotation(
                         "Gloaming:TenantContextMember",
@@ -120,101 +109,91 @@ partial class AddStockPositionCurrent
             }
         );
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent",
-            b =>
+        modelBuilder.Entity("Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent", b =>
+        {
+            b.Property<string>("OrganizationKey")
+                .IsConcurrencyToken()
+                .HasMaxLength(256)
+                .HasColumnType("character varying(256)")
+                .HasColumnName("organization_key");
+
+            b.Property<Guid>("EventId").HasColumnType("uuid").HasColumnName("event_id");
+
+            b.Property<string>("EventName")
+                .IsRequired()
+                .HasMaxLength(200)
+                .HasColumnType("character varying(200)")
+                .HasColumnName("event_name");
+
+            b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
+
+            b.Property<DateTimeOffset>("RecordedAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("recorded_at");
+
+            b.Property<int>("SchemaVersion")
+                .HasColumnType("integer")
+                .HasColumnName("schema_version");
+
+            b.Property<Guid>("StreamId").HasColumnType("uuid").HasColumnName("stream_id");
+
+            b.Property<long>("StreamVersion")
+                .HasColumnType("bigint")
+                .HasColumnName("stream_version");
+
+            b.HasKey("OrganizationKey", "EventId");
+
+            b.HasIndex("OrganizationKey", "StreamId", "StreamVersion").IsUnique();
+
+            b.ToTable("events", "inventory", t =>
             {
-                b.Property<string>("OrganizationKey")
-                    .IsConcurrencyToken()
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)")
-                    .HasColumnName("organization_key");
+                t.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
 
-                b.Property<Guid>("EventId").HasColumnType("uuid").HasColumnName("event_id");
+                t.HasCheckConstraint("positive_event_version", "stream_version >= 1");
+            });
 
-                b.Property<string>("EventName")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("event_name");
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+        });
 
-                b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
+        modelBuilder.Entity("Gloaming.Samples.Wholesale.Inventory.StockRow", b =>
+        {
+            b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
 
-                b.Property<DateTimeOffset>("RecordedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("recorded_at");
+            b.Property<int>("AvailableQuantity")
+                .HasColumnType("integer")
+                .HasColumnName("available_quantity");
 
-                b.Property<int>("SchemaVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("schema_version");
+            b.Property<string>("OrganizationKey")
+                .IsConcurrencyToken()
+                .IsRequired()
+                .HasMaxLength(256)
+                .HasColumnType("character varying(256)")
+                .HasColumnName("organization_key");
 
-                b.Property<Guid>("StreamId").HasColumnType("uuid").HasColumnName("stream_id");
+            b.Property<string>("Sku")
+                .IsRequired()
+                .HasMaxLength(128)
+                .HasColumnType("character varying(128)")
+                .HasColumnName("sku");
 
-                b.Property<long>("StreamVersion")
-                    .HasColumnType("bigint")
-                    .HasColumnName("stream_version");
+            b.HasKey("Id");
 
-                b.HasKey("OrganizationKey", "EventId");
+            b.HasIndex("OrganizationKey", "Sku").IsUnique();
 
-                b.HasIndex("OrganizationKey", "StreamId", "StreamVersion").IsUnique();
+            b.ToTable("stock_availability", "inventory");
 
-                b.ToTable(
-                    "events",
-                    "inventory",
-                    t =>
-                    {
-                        t.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
-
-                        t.HasCheckConstraint("positive_event_version", "stream_version >= 1");
-                    }
-                );
-
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-            }
-        );
-
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Inventory.StockRow",
-            b =>
-            {
-                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
-
-                b.Property<int>("AvailableQuantity")
-                    .HasColumnType("integer")
-                    .HasColumnName("available_quantity");
-
-                b.Property<string>("OrganizationKey")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)")
-                    .HasColumnName("organization_key");
-
-                b.Property<string>("Sku")
-                    .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)")
-                    .HasColumnName("sku");
-
-                b.HasKey("Id");
-
-                b.HasIndex("OrganizationKey", "Sku").IsUnique();
-
-                b.ToTable("stock_availability", "inventory");
-
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-            }
-        );
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+        });
 
         modelBuilder.Entity(
             "Gloaming.Samples.Wholesale.Inventory.StockPositions.StockPositionCurrentRow",
@@ -228,17 +207,14 @@ partial class AddStockPositionCurrent
             }
         );
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent",
-            b =>
-            {
-                b.HasOne("Gloaming.Samples.Wholesale.Inventory.StockPositions.EventStream", null)
-                    .WithMany()
-                    .HasForeignKey("OrganizationKey", "StreamId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            }
-        );
+        modelBuilder.Entity("Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent", b =>
+        {
+            b.HasOne("Gloaming.Samples.Wholesale.Inventory.StockPositions.EventStream", null)
+                .WithMany()
+                .HasForeignKey("OrganizationKey", "StreamId")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+        });
 #pragma warning restore 612, 618
     }
 }

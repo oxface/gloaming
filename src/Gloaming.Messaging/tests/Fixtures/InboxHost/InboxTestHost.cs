@@ -33,18 +33,11 @@ public static class InboxTestHost
                     RenderOperatorAuthenticationHandler
                 >(RenderOperatorAuthenticationHandler.SchemeName, _ => { });
             builder.Services.AddAuthorization(options =>
-                options.AddPolicy(
-                    RenderOperatorAuthenticationHandler.Permission,
-                    policy =>
-                        policy
-                            .AddAuthenticationSchemes(
-                                RenderOperatorAuthenticationHandler.SchemeName
-                            )
-                            .RequireAuthenticatedUser()
-                            .RequireClaim(
-                                "permission",
-                                RenderOperatorAuthenticationHandler.Permission
-                            )
+                options.AddPolicy(RenderOperatorAuthenticationHandler.Permission, policy =>
+                    policy
+                        .AddAuthenticationSchemes(RenderOperatorAuthenticationHandler.SchemeName)
+                        .RequireAuthenticatedUser()
+                        .RequireClaim("permission", RenderOperatorAuthenticationHandler.Permission)
                 )
             );
             builder.Services.AddPostgresInboxDeadLetters<RenderDbContext>();

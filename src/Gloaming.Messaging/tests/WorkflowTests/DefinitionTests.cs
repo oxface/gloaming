@@ -27,24 +27,17 @@ public sealed class DefinitionTests
     public void ReplyAndSignalNamesShareOneNamespace()
     {
         var builder = Builder()
-            .OnReply<Reply>(
-                "ready",
-                "resource.ready",
-                1,
-                (context, state, reply) => WorkflowTurn<State>.Complete(state)
+            .OnReply<Reply>("ready", "resource.ready", 1, (context, state, reply) =>
+                WorkflowTurn<State>.Complete(state)
             );
         Assert.Throws<InvalidOperationException>(() =>
-            builder.OnSignal<Input>(
-                "ready",
-                (context, state, input) => WorkflowTurn<State>.Complete(state)
+            builder.OnSignal<Input>("ready", (context, state, input) =>
+                WorkflowTurn<State>.Complete(state)
             )
         );
         Assert.Throws<InvalidOperationException>(() =>
-            builder.OnReply<Reply>(
-                "ready",
-                "other",
-                2,
-                (context, state, reply) => WorkflowTurn<State>.Complete(state)
+            builder.OnReply<Reply>("ready", "other", 2, (context, state, reply) =>
+                WorkflowTurn<State>.Complete(state)
             )
         );
     }
@@ -59,11 +52,8 @@ public sealed class DefinitionTests
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             Builder()
-                .OnReply<Reply>(
-                    "ready",
-                    "ready",
-                    version,
-                    (context, state, reply) => WorkflowTurn<State>.Complete(state)
+                .OnReply<Reply>("ready", "ready", version, (context, state, reply) =>
+                    WorkflowTurn<State>.Complete(state)
                 )
         );
     }
@@ -75,9 +65,8 @@ public sealed class DefinitionTests
     {
         Assert.Throws<ArgumentException>(() =>
             Builder()
-                .OnSignal<Input>(
-                    name,
-                    (context, state, input) => WorkflowTurn<State>.Complete(state)
+                .OnSignal<Input>(name, (context, state, input) =>
+                    WorkflowTurn<State>.Complete(state)
                 )
         );
         Assert.Throws<ArgumentException>(() =>

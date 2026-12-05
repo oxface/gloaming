@@ -4,14 +4,11 @@ using Gloaming.Samples.Messaging.Worker.Transport;
 if (args.Length > 1 || args.Length == 1 && args[0] != "--schema-compatibility")
     throw new ArgumentException("Use --schema-compatibility or the default journey.");
 
-string sender =
-    Environment.GetEnvironmentVariable("MESSAGING_DEMO_SENDER_CONNECTION_STRING")
+string sender = Environment.GetEnvironmentVariable("MESSAGING_DEMO_SENDER_CONNECTION_STRING")
     ?? throw new InvalidOperationException("Set MESSAGING_DEMO_SENDER_CONNECTION_STRING.");
-string receiver =
-    Environment.GetEnvironmentVariable("MESSAGING_DEMO_RECEIVER_CONNECTION_STRING")
+string receiver = Environment.GetEnvironmentVariable("MESSAGING_DEMO_RECEIVER_CONNECTION_STRING")
     ?? throw new InvalidOperationException("Set MESSAGING_DEMO_RECEIVER_CONNECTION_STRING.");
-string broker =
-    Environment.GetEnvironmentVariable("MESSAGING_DEMO_RABBITMQ")
+string broker = Environment.GetEnvironmentVariable("MESSAGING_DEMO_RABBITMQ")
     ?? throw new InvalidOperationException("Set MESSAGING_DEMO_RABBITMQ.");
 if (args.Length == 1)
     await SchemaCompatibilityJourney.RunAsync(

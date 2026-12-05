@@ -262,8 +262,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
                 "Workflow writes require an explicit native EF transaction, not an ambient transaction."
             );
 
-        var transaction =
-            database.Database.CurrentTransaction
+        var transaction = database.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
                 "Workflow writes require an explicit native EF transaction."
             );
@@ -304,8 +303,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         CancellationToken cancellationToken
     )
     {
-        var row =
-            await Query(key).SingleOrDefaultAsync(cancellationToken)
+        var row = await Query(key).SingleOrDefaultAsync(cancellationToken)
             ?? throw new InvalidDataException("No workflow exists for this admitted key.");
         ValidateLoaded(row);
         return row;

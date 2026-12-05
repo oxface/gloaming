@@ -400,16 +400,14 @@ public sealed class AssemblyDependencyTests
     public void OptionalRabbitMqLifecycleReferencesOnlyNativeCodeAndDoesNotLeakIntoModules()
     {
         var integration = typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly;
-        Assert.All(
-            integration.GetReferencedAssemblies(),
-            reference =>
-                Assert.True(
-                    reference.Name!.StartsWith("System.", StringComparison.Ordinal)
-                        || reference.Name
-                            is "RabbitMQ.Client"
-                                or "Microsoft.Extensions.Logging.Abstractions",
-                    reference.FullName
-                )
+        Assert.All(integration.GetReferencedAssemblies(), reference =>
+            Assert.True(
+                reference.Name!.StartsWith("System.", StringComparison.Ordinal)
+                    || reference.Name
+                        is "RabbitMQ.Client"
+                            or "Microsoft.Extensions.Logging.Abstractions",
+                reference.FullName
+            )
         );
         foreach (
             var module in new[]
@@ -421,9 +419,8 @@ public sealed class AssemblyDependencyTests
                 typeof(Samples.Wholesale.Inventory.InventoryDbContext).Assembly,
             }
         )
-            Assert.DoesNotContain(
-                module.GetReferencedAssemblies(),
-                reference => reference.Name == integration.GetName().Name
+            Assert.DoesNotContain(module.GetReferencedAssemblies(), reference =>
+                reference.Name == integration.GetName().Name
             );
     }
 
@@ -457,15 +454,13 @@ public sealed class AssemblyDependencyTests
                 typeof(Samples.Messaging.Rendering.RenderDbContext).Assembly,
             }
         )
-            Assert.DoesNotContain(
-                module.GetReferencedAssemblies(),
-                reference =>
-                    reference.Name == "Gloaming.Messaging.EntityFrameworkCore.Hosting"
-                    || reference.Name!.StartsWith(
-                        "Microsoft.Extensions.Hosting",
-                        StringComparison.Ordinal
-                    )
-                    || reference.Name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
+            Assert.DoesNotContain(module.GetReferencedAssemblies(), reference =>
+                reference.Name == "Gloaming.Messaging.EntityFrameworkCore.Hosting"
+                || reference.Name!.StartsWith(
+                    "Microsoft.Extensions.Hosting",
+                    StringComparison.Ordinal
+                )
+                || reference.Name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
             );
 
         // Check the producer's complete runtime graph: an indirect module dependency

@@ -8,8 +8,7 @@ public static class Application
 {
     public static async Task Main(string[] args)
     {
-        string connection =
-            Environment.GetEnvironmentVariable("CONTRIBUTION_CONNECTION")
+        string connection = Environment.GetEnvironmentVariable("CONTRIBUTION_CONNECTION")
             ?? throw new InvalidOperationException("Select a disposable contribution database.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = deadline.Token;

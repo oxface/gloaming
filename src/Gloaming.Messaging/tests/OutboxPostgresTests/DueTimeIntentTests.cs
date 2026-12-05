@@ -35,21 +35,11 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
             "00-11111111111111111111111111111111-2222222222222222-01",
             "vendor=value"
         );
-        await WriteAsync(
-            connection,
-            database =>
-            {
-                NativeDueIntents.Stage(
-                    database,
-                    Scope,
-                    Guid.NewGuid(),
-                    Guid.NewGuid(),
-                    Due,
-                    message
-                );
-                return Task.FromResult(true);
-            }
-        );
+        await WriteAsync(connection, database =>
+        {
+            NativeDueIntents.Stage(database, Scope, Guid.NewGuid(), Guid.NewGuid(), Due, message);
+            return Task.FromResult(true);
+        });
         Assert.Equal(delivery, Assert.Single(await ReleaseAsync(connection, Due)));
         var published = await DispatchAsync(connection);
         Assert.Equal(delivery, published.MessageId);
@@ -91,34 +81,22 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
             await Assert.ThrowsAsync<IOException>(() => transaction.CommitAsync(Token));
         }
 
-        var replay = await WriteAsync(
-            connection,
-            database =>
-                Personnel.ReplaceOnceAsync(
-                    database,
-                    Scope,
-                    action,
-                    id,
-                    "new-hr",
-                    Due.AddDays(7),
-                    Token
-                )
+        var replay = await WriteAsync(connection, database =>
+            Personnel.ReplaceOnceAsync(database, Scope, action, id, "new-hr", Due.AddDays(7), Token)
         );
         Assert.Equal(original, replay);
         await Assert.ThrowsAsync<Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.CommandReceiptConflictException>(
             () =>
-                WriteAsync(
-                    connection,
-                    database =>
-                        Personnel.ReplaceOnceAsync(
-                            database,
-                            Scope,
-                            action,
-                            id,
-                            "new-hr",
-                            Due.AddDays(8),
-                            Token
-                        )
+                WriteAsync(connection, database =>
+                    Personnel.ReplaceOnceAsync(
+                        database,
+                        Scope,
+                        action,
+                        id,
+                        "new-hr",
+                        Due.AddDays(8),
+                        Token
+                    )
                 )
         );
         await using (var read = PersonnelContext(connection))
@@ -221,9 +199,8 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
         Guid old = await OpenAsync(connection, id);
-        var replacement = await WriteAsync(
-            connection,
-            database => Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(7), Token)
+        var replacement = await WriteAsync(connection, database =>
+            Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(7), Token)
         );
         Assert.Equal(Suppression.Suppressed, replacement.Previous);
         var stale = Payloads.Create(Scope, Personnel.Route, id, old, 1);
@@ -250,9 +227,8 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         await ReleaseAsync(connection, Due);
         Assert.Equal(
             Suppression.AlreadyReleased,
-            await WriteAsync(
-                connection,
-                database => Personnel.FinishAsync(database, Scope, id, (CaseStatus)status, Token)
+            await WriteAsync(connection, database =>
+                Personnel.FinishAsync(database, Scope, id, (CaseStatus)status, Token)
             )
         );
         var delivered = await DispatchAsync(connection);
@@ -270,9 +246,8 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         await ReleaseAsync(connection, Due);
         var message = await DispatchAsync(connection);
         Assert.Equal(Acceptance.Accepted, await AcceptAsync(connection, message, Due));
-        await WriteAsync(
-            connection,
-            database => Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
+        await WriteAsync(connection, database =>
+            Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
         );
         Assert.Equal(Acceptance.Stale, await AcceptAsync(connection, message, Due));
         await using var read = PersonnelContext(connection);
@@ -290,10 +265,8 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         Assert.Equal(
             Suppression.AlreadyReleased,
             (
-                await WriteAsync(
-                    connection,
-                    database =>
-                        Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(1), Token)
+                await WriteAsync(connection, database =>
+                    Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(1), Token)
                 )
             ).Previous
         );
@@ -435,12 +408,8 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         DateTimeOffset? due = null,
         int version = 1
     ) =>
-        WriteAsync(
-            connection,
-            database =>
-                Task.FromResult(
-                    Personnel.Open(database, scope, id, "assigned-hr", due ?? Due, version)
-                )
+        WriteAsync(connection, database =>
+            Task.FromResult(Personnel.Open(database, scope, id, "assigned-hr", due ?? Due, version))
         );
 
     private static Task<Guid[]> ReleaseAsync(
@@ -449,9 +418,8 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         int maximum = 1,
         string scope = Scope
     ) =>
-        WriteAsync(
-            connection,
-            database => NativeDueIntents.ReleaseAsync(database, scope, now, maximum, Token)
+        WriteAsync(connection, database =>
+            NativeDueIntents.ReleaseAsync(database, scope, now, maximum, Token)
         );
 
     private static Task<Acceptance> AcceptAsync(
@@ -460,9 +428,8 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         DateTimeOffset now,
         string scope = Scope
     ) =>
-        WriteAsync(
-            connection,
-            database => Personnel.AcceptAsync(database, scope, message, now, Token)
+        WriteAsync(connection, database =>
+            Personnel.AcceptAsync(database, scope, message, now, Token)
         );
 
     private static async Task<OutgoingMessage> DispatchAsync(string connection)

@@ -6,8 +6,7 @@ using Npgsql;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
-var supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+var supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("A disposable PostgreSQL server is required.");
 
 string name = "gloaming_event_storage_" + Guid.NewGuid().ToString("N");
@@ -70,8 +69,7 @@ try
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var store = new CounterStore(database);
-        var counter =
-            await store.GetForWritingAsync(id, 2, token)
+        var counter = await store.GetForWritingAsync(id, 2, token)
             ?? throw new InvalidOperationException("Load the committed counter.");
         counter.Increase(7);
         await store.AppendAsync(counter, token);
@@ -105,8 +103,7 @@ try
             token
         );
         var staleStore = new CounterStore(staleDatabase);
-        var staleCounter =
-            await staleStore.GetForWritingAsync(id, 2, token)
+        var staleCounter = await staleStore.GetForWritingAsync(id, 2, token)
             ?? throw new InvalidOperationException("Capture the pre-repair writer.");
         staleCounter.Increase(1);
 
@@ -263,8 +260,7 @@ try
     {
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var store = new CounterStore(database);
-        var counter =
-            await store.GetForWritingAsync(id, 2, token)
+        var counter = await store.GetForWritingAsync(id, 2, token)
             ?? throw new InvalidOperationException("Reload the repaired counter.");
         counter.Increase(2);
         await store.AppendAsync(counter, token);

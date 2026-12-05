@@ -9,13 +9,11 @@ internal static class NativeAuthentication
 
     internal static void Configure(IServiceCollection services, IConfiguration configuration)
     {
-        string authority =
-            configuration["Oidc:Authority"]
+        string authority = configuration["Oidc:Authority"]
             ?? throw new InvalidOperationException(
                 "Configure Oidc:Authority for the HTTP identity demo."
             );
-        string clientId =
-            configuration["Oidc:ClientId"]
+        string clientId = configuration["Oidc:ClientId"]
             ?? throw new InvalidOperationException(
                 "Configure Oidc:ClientId for the HTTP identity demo."
             );
@@ -33,23 +31,20 @@ internal static class NativeAuthentication
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.LoginPath = "/login";
             })
-            .AddOpenIdConnect(
-                OidcScheme,
-                options =>
-                {
-                    options.Authority = authority;
-                    options.ClientId = clientId;
-                    options.ClientSecret = configuration["Oidc:ClientSecret"];
-                    options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-                    options.ResponseType = "code";
-                    options.UsePkce = true;
-                    options.MapInboundClaims = false;
-                    // Keep the validated issuer; native defaults otherwise delete this claim.
-                    options.ClaimActions.Remove("iss");
-                    options.CallbackPath = "/signin-oidc";
-                    options.SaveTokens = false;
-                    options.TokenValidationParameters.NameClaimType = "sub";
-                }
-            );
+            .AddOpenIdConnect(OidcScheme, options =>
+            {
+                options.Authority = authority;
+                options.ClientId = clientId;
+                options.ClientSecret = configuration["Oidc:ClientSecret"];
+                options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+                options.ResponseType = "code";
+                options.UsePkce = true;
+                options.MapInboundClaims = false;
+                // Keep the validated issuer; native defaults otherwise delete this claim.
+                options.ClaimActions.Remove("iss");
+                options.CallbackPath = "/signin-oidc";
+                options.SaveTokens = false;
+                options.TokenValidationParameters.NameClaimType = "sub";
+            });
     }
 }

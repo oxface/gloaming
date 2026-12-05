@@ -5,8 +5,7 @@ using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-string connection =
-    Environment.GetEnvironmentVariable("WHOLESALE_DEMO_CONNECTION_STRING")
+string connection = Environment.GetEnvironmentVariable("WHOLESALE_DEMO_CONNECTION_STRING")
     ?? throw new InvalidOperationException(
         "Set WHOLESALE_DEMO_CONNECTION_STRING to a disposable database."
     );

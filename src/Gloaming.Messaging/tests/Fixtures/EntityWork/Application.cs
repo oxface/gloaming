@@ -15,17 +15,13 @@ public static class Application
             throw new PlatformNotSupportedException("The process fixture uses Linux SIGTERM.");
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        using var termination = PosixSignalRegistration.Create(
-            PosixSignal.SIGTERM,
-            signal =>
-            {
-                signal.Cancel = true;
-                deadline.Cancel();
-            }
-        );
+        using var termination = PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
+        {
+            signal.Cancel = true;
+            deadline.Cancel();
+        });
         var token = deadline.Token;
-        string connection =
-            Environment.GetEnvironmentVariable("ENTITY_WORK_CONNECTION")
+        string connection = Environment.GetEnvironmentVariable("ENTITY_WORK_CONNECTION")
             ?? throw new InvalidOperationException("Select a disposable entity-work database.");
         string module = args[0];
         string scope = args[1];

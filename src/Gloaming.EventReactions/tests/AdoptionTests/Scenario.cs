@@ -24,30 +24,24 @@ internal sealed class Scenario : IAsyncDisposable
         var services = new ServiceCollection();
         if (IsDirect)
         {
-            services.AddDirectOrdersModule(
-                connection,
-                events =>
-                {
-                    events.MaxReactionInvocations = ceiling;
-                    if (asyncOnly)
-                        events.AddReaction<OrderSubmitted, AsyncOnlyObserver<OrderSubmitted>>();
-                }
-            );
+            services.AddDirectOrdersModule(connection, events =>
+            {
+                events.MaxReactionInvocations = ceiling;
+                if (asyncOnly)
+                    events.AddReaction<OrderSubmitted, AsyncOnlyObserver<OrderSubmitted>>();
+            });
             services.ConfigureDbContext<DirectOrdersContext>(
                 (_, options) => options.AddInterceptors(interceptors)
             );
         }
         else
         {
-            services.AddMappedQuotesModule(
-                connection,
-                events =>
-                {
-                    events.MaxReactionInvocations = ceiling;
-                    if (asyncOnly)
-                        events.AddReaction<QuoteAccepted, AsyncOnlyObserver<QuoteAccepted>>();
-                }
-            );
+            services.AddMappedQuotesModule(connection, events =>
+            {
+                events.MaxReactionInvocations = ceiling;
+                if (asyncOnly)
+                    events.AddReaction<QuoteAccepted, AsyncOnlyObserver<QuoteAccepted>>();
+            });
             services.ConfigureDbContext<MappedQuotesContext>(
                 (_, options) => options.AddInterceptors(interceptors)
             );

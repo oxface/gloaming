@@ -97,10 +97,8 @@ public sealed class RelationalMappingTests
                     row.ToView("document_view", "inline_consumer");
                     break;
                 case ModelChange.Split:
-                    row.SplitToTable(
-                        "document_details",
-                        "inline_consumer",
-                        table => table.Property(x => x.Marker)
+                    row.SplitToTable("document_details", "inline_consumer", table =>
+                        table.Property(x => x.Marker)
                     );
                     break;
                 case ModelChange.SharedTable:

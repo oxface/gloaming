@@ -7,8 +7,7 @@ using Npgsql;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
-var supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+var supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException("A disposable PostgreSQL server is required.");
 
 string name = "gloaming_reactions_" + Guid.NewGuid().ToString("N");

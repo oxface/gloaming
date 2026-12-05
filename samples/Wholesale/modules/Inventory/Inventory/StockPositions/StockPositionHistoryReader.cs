@@ -64,16 +64,15 @@ internal sealed class StockPositionHistoryReader(InventoryDbContext database)
         {
             if (boundary < stream.CreatedAt)
                 return null;
-            target =
-                await database
-                    .Events.AsNoTracking()
-                    .Where(row =>
-                        row.StreamId == id
-                        && row.StreamVersion <= stream.Version
-                        && row.RecordedAt <= boundary
-                    )
-                    .Select(row => (long?)row.StreamVersion)
-                    .MaxAsync(cancellationToken)
+            target = await database
+                .Events.AsNoTracking()
+                .Where(row =>
+                    row.StreamId == id
+                    && row.StreamVersion <= stream.Version
+                    && row.RecordedAt <= boundary
+                )
+                .Select(row => (long?)row.StreamVersion)
+                .MaxAsync(cancellationToken)
                 ?? 0;
             if (target == 0)
                 throw new InvalidDataException("The stock position creation event is missing.");

@@ -12,16 +12,13 @@ internal static class StockIssueRequestMapping
         Expression<Func<string>> organization
     )
     {
-        request.ToTable(
-            "stock_issue_requests",
-            table =>
-            {
-                table.HasCheckConstraint(
-                    "valid_request",
-                    "\"Quantity\" > 0 AND \"ExpectedStockVersion\" >= 1 AND \"Version\" >= 1 AND \"Status\" BETWEEN 1 AND 4"
-                );
-            }
-        );
+        request.ToTable("stock_issue_requests", table =>
+        {
+            table.HasCheckConstraint(
+                "valid_request",
+                "\"Quantity\" > 0 AND \"ExpectedStockVersion\" >= 1 AND \"Version\" >= 1 AND \"Status\" BETWEEN 1 AND 4"
+            );
+        });
         request.HasKey(row => new { row.OrganizationKey, row.Id });
         request.Property(row => row.Id).ValueGeneratedNever();
         request.Property(row => row.CommandMessageId).ValueGeneratedNever();

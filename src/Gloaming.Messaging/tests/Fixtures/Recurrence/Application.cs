@@ -11,8 +11,7 @@ public static class Application
 {
     public static async Task Main(string[] args)
     {
-        string connection =
-            Environment.GetEnvironmentVariable("RECURRENCE_CONNECTION")
+        string connection = Environment.GetEnvironmentVariable("RECURRENCE_CONNECTION")
             ?? throw new InvalidOperationException("Select a disposable recurrence database.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = deadline.Token;

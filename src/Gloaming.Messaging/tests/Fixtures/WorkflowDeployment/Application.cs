@@ -28,11 +28,10 @@ public static class Application
         var token = deadline.Token;
         try
         {
-            var connection =
-                Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_CONNECTION")
+            var connection = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_CONNECTION")
                 ?? throw new InvalidOperationException("Set WORKFLOW_DEPLOYMENT_CONNECTION.");
-            var mode =
-                Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_MODE") ?? "compatible";
+            var mode = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_MODE")
+                ?? "compatible";
             var services = new ServiceCollection();
             services.AddDbContext<DeploymentDatabase>(options => options.UseNpgsql(connection));
             services.AddPostgresOutbox<DeploymentDatabase>();
@@ -103,11 +102,10 @@ public static class Application
             switch (action)
             {
                 case "start":
-                    var input =
-                        JsonSerializer.Deserialize<ExportInput>(
-                            await File.ReadAllTextAsync(args[2], token),
-                            Json
-                        ) ?? throw new JsonException("Input must not be null.");
+                    var input = JsonSerializer.Deserialize<ExportInput>(
+                        await File.ReadAllTextAsync(args[2], token),
+                        Json
+                    ) ?? throw new JsonException("Input must not be null.");
                     Print(await workflow.StartAsync(key, input, token));
                     break;
                 case "receive":
@@ -199,14 +197,11 @@ public static class Application
                 }
             )
             .OnReply<PreparedReply>(continuation, "export.prepared", replySchema, Prepared)
-            .OnSignal<ApproveExport>(
-                "approve",
-                (_, state, _) =>
-                {
-                    Console.WriteLine("METHOD approve");
-                    return WorkflowTurn<ExportState>.Complete(state with { Phase = "ready" });
-                }
-            )
+            .OnSignal<ApproveExport>("approve", (_, state, _) =>
+            {
+                Console.WriteLine("METHOD approve");
+                return WorkflowTurn<ExportState>.Complete(state with { Phase = "ready" });
+            })
             .Build();
     }
 

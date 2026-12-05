@@ -61,8 +61,7 @@ internal sealed class ChildHost : IAsyncDisposable
 
         start.Environment["Logging__LogLevel__Microsoft.EntityFrameworkCore"] = "Warning";
         start.Environment["Logging__Console__FormatterOptions__ColorBehavior"] = "Disabled";
-        process =
-            Process.Start(start)
+        process = Process.Start(start)
             ?? throw new InvalidOperationException("Child host did not start.");
         drains =
         [

@@ -10,14 +10,13 @@ public static class RetainedHistoryJourney
 {
     public static async Task RunAsync(string connection, CancellationToken token = default)
     {
-        var fixture =
-            JsonSerializer.Deserialize<Fixture>(
-                await File.ReadAllTextAsync(
-                    Path.Combine(AppContext.BaseDirectory, "RetainedNativeHistory.json"),
-                    token
-                ),
-                JsonSerializerOptions.Web
-            ) ?? throw new InvalidOperationException("Missing retained history fixture.");
+        var fixture = JsonSerializer.Deserialize<Fixture>(
+            await File.ReadAllTextAsync(
+                Path.Combine(AppContext.BaseDirectory, "RetainedNativeHistory.json"),
+                token
+            ),
+            JsonSerializerOptions.Web
+        ) ?? throw new InvalidOperationException("Missing retained history fixture.");
         Require(
             fixture.ProducerPackageVersion == "1.0.0-local.1793799717115.g3b793e78"
                 && fixture.ProducerMafVersion == "1.26.0.0",

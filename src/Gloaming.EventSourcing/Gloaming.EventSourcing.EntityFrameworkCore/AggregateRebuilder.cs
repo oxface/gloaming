@@ -64,8 +64,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var transaction =
-            database.Database.CurrentTransaction
+        var transaction = database.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
                 "Rebuilding requires an explicit native transaction."
             );

@@ -52,13 +52,11 @@ public sealed partial class CompositionTests
 
         var outcomes = await Task.WhenAll(first, second);
         Assert.Single(outcomes.OfType<MembershipChangeResult.Changed>());
-        Assert.All(
-            outcomes,
-            outcome =>
-                Assert.True(
-                    outcome is MembershipChangeResult.Changed or MembershipChangeResult.Conflict
-                        || (opposing && outcome is MembershipChangeResult.AlreadyInRequestedState)
-                )
+        Assert.All(outcomes, outcome =>
+            Assert.True(
+                outcome is MembershipChangeResult.Changed or MembershipChangeResult.Conflict
+                    || (opposing && outcome is MembershipChangeResult.AlreadyInRequestedState)
+            )
         );
         Assert.Equal(2, (await StoredMembershipAsync(app)).Status);
         Assert.Equal(2, (await StoredMembershipAsync(app)).Revision);

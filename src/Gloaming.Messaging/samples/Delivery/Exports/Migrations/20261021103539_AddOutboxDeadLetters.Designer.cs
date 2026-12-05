@@ -27,175 +27,161 @@ partial class AddOutboxDeadLetters
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-        modelBuilder.Entity(
-            "Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord",
-            b =>
+        modelBuilder.Entity("Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord", b =>
+        {
+            b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
+
+            b.Property<long>("Attempts").HasColumnType("bigint").HasColumnName("attempts");
+
+            b.Property<DateTimeOffset>("AvailableAt")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("available_at")
+                .HasDefaultValueSql("clock_timestamp()");
+
+            b.Property<string>("CausationId").HasColumnType("text").HasColumnName("causation_id");
+
+            b.Property<string>("CorrelationId")
+                .HasColumnType("text")
+                .HasColumnName("correlation_id");
+
+            b.Property<DateTimeOffset?>("DeadLetteredAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("dead_lettered_at");
+
+            b.Property<DateTimeOffset?>("DispatchedAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("dispatched_at");
+
+            b.Property<long>("FailureCount")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("bigint")
+                .HasDefaultValue(0L)
+                .HasColumnName("failure_count");
+
+            b.Property<long>("FailuresSinceRedrive")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("bigint")
+                .HasDefaultValue(0L)
+                .HasColumnName("failures_since_redrive");
+
+            b.Property<DateTimeOffset?>("LastFailedAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("last_failed_at");
+
+            b.Property<string>("LastFailureCode")
+                .HasMaxLength(128)
+                .HasColumnType("character varying(128)")
+                .HasColumnName("last_failure_code");
+
+            b.Property<DateTimeOffset?>("LastRedrivenAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("last_redriven_at");
+
+            b.Property<Guid?>("LeaseToken").HasColumnType("uuid").HasColumnName("lease_token");
+
+            b.Property<DateTimeOffset?>("LeaseUntil")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("lease_until");
+
+            b.Property<string>("MessageName")
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("message_name");
+
+            b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
+
+            b.Property<DateTimeOffset>("QueuedAt")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("queued_at")
+                .HasDefaultValueSql("clock_timestamp()");
+
+            b.Property<long>("RedriveCount")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("bigint")
+                .HasDefaultValue(0L)
+                .HasColumnName("redrive_count");
+
+            b.Property<long>("Revision")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("bigint")
+                .HasDefaultValue(0L)
+                .HasColumnName("revision");
+
+            b.Property<string>("RouteKey")
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("destination");
+
+            b.Property<int>("SchemaVersion")
+                .HasColumnType("integer")
+                .HasColumnName("schema_version");
+
+            b.Property<string>("TenantKey").HasColumnType("text").HasColumnName("owner_key");
+
+            b.Property<string>("TraceParent").HasColumnType("text").HasColumnName("trace_parent");
+
+            b.Property<string>("TraceState").HasColumnType("text").HasColumnName("trace_state");
+
+            b.HasKey("MessageId");
+
+            b.HasIndex("AvailableAt", "LeaseUntil", "MessageId")
+                .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NULL");
+
+            b.HasIndex("RouteKey", "DeadLetteredAt", "MessageId")
+                .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NOT NULL");
+
+            b.ToTable("outgoing_work", "exports", t =>
             {
-                b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
+                t.HasCheckConstraint("ck_outbox_attempts", "attempts >= 0");
 
-                b.Property<long>("Attempts").HasColumnType("bigint").HasColumnName("attempts");
-
-                b.Property<DateTimeOffset>("AvailableAt")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("available_at")
-                    .HasDefaultValueSql("clock_timestamp()");
-
-                b.Property<string>("CausationId")
-                    .HasColumnType("text")
-                    .HasColumnName("causation_id");
-
-                b.Property<string>("CorrelationId")
-                    .HasColumnType("text")
-                    .HasColumnName("correlation_id");
-
-                b.Property<DateTimeOffset?>("DeadLetteredAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("dead_lettered_at");
-
-                b.Property<DateTimeOffset?>("DispatchedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("dispatched_at");
-
-                b.Property<long>("FailureCount")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint")
-                    .HasDefaultValue(0L)
-                    .HasColumnName("failure_count");
-
-                b.Property<long>("FailuresSinceRedrive")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint")
-                    .HasDefaultValue(0L)
-                    .HasColumnName("failures_since_redrive");
-
-                b.Property<DateTimeOffset?>("LastFailedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("last_failed_at");
-
-                b.Property<string>("LastFailureCode")
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)")
-                    .HasColumnName("last_failure_code");
-
-                b.Property<DateTimeOffset?>("LastRedrivenAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("last_redriven_at");
-
-                b.Property<Guid?>("LeaseToken").HasColumnType("uuid").HasColumnName("lease_token");
-
-                b.Property<DateTimeOffset?>("LeaseUntil")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("lease_until");
-
-                b.Property<string>("MessageName")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("message_name");
-
-                b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
-
-                b.Property<DateTimeOffset>("QueuedAt")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("queued_at")
-                    .HasDefaultValueSql("clock_timestamp()");
-
-                b.Property<long>("RedriveCount")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint")
-                    .HasDefaultValue(0L)
-                    .HasColumnName("redrive_count");
-
-                b.Property<long>("Revision")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint")
-                    .HasDefaultValue(0L)
-                    .HasColumnName("revision");
-
-                b.Property<string>("RouteKey")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("destination");
-
-                b.Property<int>("SchemaVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("schema_version");
-
-                b.Property<string>("TenantKey").HasColumnType("text").HasColumnName("owner_key");
-
-                b.Property<string>("TraceParent")
-                    .HasColumnType("text")
-                    .HasColumnName("trace_parent");
-
-                b.Property<string>("TraceState").HasColumnType("text").HasColumnName("trace_state");
-
-                b.HasKey("MessageId");
-
-                b.HasIndex("AvailableAt", "LeaseUntil", "MessageId")
-                    .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NULL");
-
-                b.HasIndex("RouteKey", "DeadLetteredAt", "MessageId")
-                    .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NOT NULL");
-
-                b.ToTable(
-                    "outgoing_work",
-                    "exports",
-                    t =>
-                    {
-                        t.HasCheckConstraint("ck_outbox_attempts", "attempts >= 0");
-
-                        t.HasCheckConstraint(
-                            "ck_outbox_failure_metadata",
-                            "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
-                        );
-
-                        t.HasCheckConstraint(
-                            "ck_outbox_lease",
-                            "(lease_token IS NULL) = (lease_until IS NULL)"
-                        );
-
-                        t.HasCheckConstraint(
-                            "ck_outbox_recovery_counts",
-                            "revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND failure_count <= attempts AND redrive_count >= 0"
-                        );
-
-                        t.HasCheckConstraint(
-                            "ck_outbox_recovery_state",
-                            "(dispatched_at IS NULL OR dead_lettered_at IS NULL) AND ((dispatched_at IS NULL AND dead_lettered_at IS NULL) OR lease_token IS NULL)"
-                        );
-
-                        t.HasCheckConstraint(
-                            "ck_outbox_redrive_metadata",
-                            "(redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL)"
-                        );
-
-                        t.HasCheckConstraint("ck_outbox_schema", "schema_version > 0");
-                    }
+                t.HasCheckConstraint(
+                    "ck_outbox_failure_metadata",
+                    "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
                 );
 
-                b.HasAnnotation("Gloaming:Outbox", true)
-                    .HasAnnotation("Gloaming:OutboxProvider", "Postgres");
-            }
-        );
+                t.HasCheckConstraint(
+                    "ck_outbox_lease",
+                    "(lease_token IS NULL) = (lease_until IS NULL)"
+                );
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.Messaging.Exports.ExportRequest",
-            b =>
-            {
-                b.Property<Guid>("Id").HasColumnType("uuid");
+                t.HasCheckConstraint(
+                    "ck_outbox_recovery_counts",
+                    "revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND failure_count <= attempts AND redrive_count >= 0"
+                );
 
-                b.Property<int>("Pages").HasColumnType("integer");
+                t.HasCheckConstraint(
+                    "ck_outbox_recovery_state",
+                    "(dispatched_at IS NULL OR dead_lettered_at IS NULL) AND ((dispatched_at IS NULL AND dead_lettered_at IS NULL) OR lease_token IS NULL)"
+                );
 
-                b.Property<bool>("Submitted").HasColumnType("boolean");
+                t.HasCheckConstraint(
+                    "ck_outbox_redrive_metadata",
+                    "(redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL)"
+                );
 
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+                t.HasCheckConstraint("ck_outbox_schema", "schema_version > 0");
+            });
 
-                b.HasKey("Id");
+            b.HasAnnotation("Gloaming:Outbox", true)
+                .HasAnnotation("Gloaming:OutboxProvider", "Postgres");
+        });
 
-                b.ToTable("requests", "exports");
-            }
-        );
+        modelBuilder.Entity("Gloaming.Samples.Messaging.Exports.ExportRequest", b =>
+        {
+            b.Property<Guid>("Id").HasColumnType("uuid");
+
+            b.Property<int>("Pages").HasColumnType("integer");
+
+            b.Property<bool>("Submitted").HasColumnType("boolean");
+
+            b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+
+            b.HasKey("Id");
+
+            b.ToTable("requests", "exports");
+        });
 #pragma warning restore 612, 618
     }
 }

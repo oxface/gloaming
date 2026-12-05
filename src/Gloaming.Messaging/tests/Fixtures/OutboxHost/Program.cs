@@ -8,8 +8,9 @@ if (args.Contains("--cleanup", StringComparer.Ordinal))
     if (args.Length != 1)
         throw new ArgumentException("Use --cleanup as a separate finite maintenance role.");
 
-    string maintenance =
-        Environment.GetEnvironmentVariable("OUTBOX_DEMO_MAINTENANCE_CONNECTION_STRING")
+    string maintenance = Environment.GetEnvironmentVariable(
+        "OUTBOX_DEMO_MAINTENANCE_CONNECTION_STRING"
+    )
         ?? throw new InvalidOperationException(
             "Set OUTBOX_DEMO_MAINTENANCE_CONNECTION_STRING for cleanup."
         );
@@ -45,8 +46,7 @@ if (args.Contains("--cleanup", StringComparer.Ordinal))
     return;
 }
 
-string connection =
-    Environment.GetEnvironmentVariable("OUTBOX_DEMO_CONNECTION_STRING")
+string connection = Environment.GetEnvironmentVariable("OUTBOX_DEMO_CONNECTION_STRING")
     ?? throw new InvalidOperationException(
         "Set OUTBOX_DEMO_CONNECTION_STRING to a disposable PostgreSQL database."
     );
@@ -90,8 +90,7 @@ if (args.Contains("--serve", StringComparer.Ordinal))
 if (worker)
     throw new ArgumentException("Use --serve --worker to host dispatch.");
 
-string receiver =
-    Environment.GetEnvironmentVariable("OUTBOX_DEMO_RECEIVER")
+string receiver = Environment.GetEnvironmentVariable("OUTBOX_DEMO_RECEIVER")
     ?? throw new InvalidOperationException(
         "Set OUTBOX_DEMO_RECEIVER to the consumer's HTTP command intake endpoint."
     );

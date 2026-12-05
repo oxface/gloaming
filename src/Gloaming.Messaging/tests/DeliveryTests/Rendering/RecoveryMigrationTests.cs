@@ -77,10 +77,8 @@ public sealed class RecoveryMigrationTests(PostgreSqlFixture postgres)
                     "SELECT indexdef AS \"Value\" FROM pg_indexes WHERE schemaname = 'rendering' AND tablename = 'incoming_work'"
                 )
                 .ToArrayAsync(token);
-            Assert.Contains(
-                indexes,
-                definition =>
-                    definition.Contains("quarantined_at IS NOT NULL", StringComparison.Ordinal)
+            Assert.Contains(indexes, definition =>
+                definition.Contains("quarantined_at IS NOT NULL", StringComparison.Ordinal)
             );
         }
 
@@ -144,27 +142,24 @@ public sealed class RecoveryMigrationTests(PostgreSqlFixture postgres)
         Assert.False(database.Database.HasPendingModelChanges());
         var rows = await database.Set<InboxMessageRecord>().ToArrayAsync(token);
         Assert.Equal(2, rows.Length);
-        Assert.All(
-            rows,
-            row =>
-            {
-                Assert.Equal(0, row.Revision);
-                Assert.Equal(0, row.FailureCount);
-                Assert.Equal(0, row.FailuresSinceRedrive);
-                Assert.Equal(0, row.RedriveCount);
-                Assert.Null(row.DeadLetteredAt);
-                Assert.Null(row.LastFailedAt);
-                Assert.Null(row.LastFailureCode);
-                Assert.Null(row.LastRedrivenAt);
-                Assert.Equal("exports.render", row.MessageName);
-                Assert.True(
-                    JsonElement.DeepEquals(
-                        JsonSerializer.Deserialize<JsonElement>(payload),
-                        row.Payload
-                    )
-                );
-            }
-        );
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(0, row.Revision);
+            Assert.Equal(0, row.FailureCount);
+            Assert.Equal(0, row.FailuresSinceRedrive);
+            Assert.Equal(0, row.RedriveCount);
+            Assert.Null(row.DeadLetteredAt);
+            Assert.Null(row.LastFailedAt);
+            Assert.Null(row.LastFailureCode);
+            Assert.Null(row.LastRedrivenAt);
+            Assert.Equal("exports.render", row.MessageName);
+            Assert.True(
+                JsonElement.DeepEquals(
+                    JsonSerializer.Deserialize<JsonElement>(payload),
+                    row.Payload
+                )
+            );
+        });
         Assert.Null(rows.Single(row => row.MessageId == pending).ProcessedAt);
         Assert.Equal(
             DateTimeOffset.Parse(

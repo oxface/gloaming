@@ -151,13 +151,12 @@ static class KafkaAdapter
             System.Data.IsolationLevel.ReadCommitted,
             token
         );
-        var headers =
-            record
-                .Message.Headers?.Select(header => new RetainedHeader(
-                    header.Key,
-                    header.GetValueBytes() is { } bytes ? Convert.ToBase64String(bytes) : null
-                ))
-                .ToArray()
+        var headers = record
+            .Message.Headers?.Select(header => new RetainedHeader(
+                header.Key,
+                header.GetValueBytes() is { } bytes ? Convert.ToBase64String(bytes) : null
+            ))
+            .ToArray()
             ?? [];
         var key = new object[]
         {

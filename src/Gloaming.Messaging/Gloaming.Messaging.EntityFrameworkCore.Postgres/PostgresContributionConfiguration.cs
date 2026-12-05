@@ -28,19 +28,15 @@ public static class PostgresContributionConfiguration
         model.RequireGloamingCapability(Capability);
         var set = model.Entity<ContributionSetRecord>();
         set.HasAnnotation(Capability, true);
-        set.ToTable(
-            setsTable,
-            schema,
-            mapping =>
-            {
-                mapping.HasCheckConstraint("ck_contribution_set_state", "state IN (1,2,3)");
-                mapping.HasCheckConstraint("ck_contribution_set_revision", "revision > 0");
-                mapping.HasCheckConstraint(
-                    "ck_contribution_set_timeout",
-                    "(due_at IS NULL AND timeout_signal IS NULL AND timeout_outcome IS NULL) OR (due_at IS NOT NULL AND timeout_signal IS NOT NULL AND timeout_outcome IS NOT NULL)"
-                );
-            }
-        );
+        set.ToTable(setsTable, schema, mapping =>
+        {
+            mapping.HasCheckConstraint("ck_contribution_set_state", "state IN (1,2,3)");
+            mapping.HasCheckConstraint("ck_contribution_set_revision", "revision > 0");
+            mapping.HasCheckConstraint(
+                "ck_contribution_set_timeout",
+                "(due_at IS NULL AND timeout_signal IS NULL AND timeout_outcome IS NULL) OR (due_at IS NOT NULL AND timeout_signal IS NOT NULL AND timeout_outcome IS NOT NULL)"
+            );
+        });
         set.HasKey(value => new
         {
             value.ScopeKey,
@@ -75,10 +71,8 @@ public static class PostgresContributionConfiguration
 
         var contribution = model.Entity<ContributionRecord>();
         contribution.HasAnnotation(Capability, true);
-        contribution.ToTable(
-            contributionsTable,
-            schema,
-            mapping => mapping.HasCheckConstraint("ck_contribution_schema", "schema_version > 0")
+        contribution.ToTable(contributionsTable, schema, mapping =>
+            mapping.HasCheckConstraint("ck_contribution_schema", "schema_version > 0")
         );
         contribution.HasKey(value => new
         {

@@ -380,8 +380,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             )
                 throw new InvalidDataException("The v1 fixture cannot interpret this envelope.");
 
-            var command =
-                message.Payload.Deserialize<LegacyCommand>()
+            var command = message.Payload.Deserialize<LegacyCommand>()
                 ?? throw new InvalidDataException("A render command is required.");
             if (command.ExportRequestId == Guid.Empty || command.Pages <= 0)
                 throw new InvalidDataException(

@@ -171,8 +171,7 @@ internal static class Payloads
 #if !EARLIER_BUILD
     private static DuePayload ReadV2(OutgoingMessage message)
     {
-        var value =
-            message.Payload.Deserialize<DuePayloadV2>(Json)
+        var value = message.Payload.Deserialize<DuePayloadV2>(Json)
             ?? throw new InvalidDataException("A due occurrence requires a payload.");
         return new(value.SourceId, value.OccurrenceId);
     }

@@ -6,19 +6,15 @@ var suite = new EvaluationSuite<int, int>(
     "dataset-v1",
     [new("two", () => 2, 4)],
     [
-        new(
-            "equal",
-            "v1",
-            ["Equal"],
-            (observation, _, _) =>
-                new(
-                    new EvaluationResult(
-                        new BooleanMetric("Equal", observation.Actual == observation.Expected)
-                        {
-                            Interpretation = new(EvaluationRating.Good, false),
-                        }
-                    )
+        new("equal", "v1", ["Equal"], (observation, _, _) =>
+            new(
+                new EvaluationResult(
+                    new BooleanMetric("Equal", observation.Actual == observation.Expected)
+                    {
+                        Interpretation = new(EvaluationRating.Good, false),
+                    }
                 )
+            )
         ),
     ]
 );

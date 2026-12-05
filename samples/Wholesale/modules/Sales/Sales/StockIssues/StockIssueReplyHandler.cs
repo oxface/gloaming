@@ -21,10 +21,9 @@ internal sealed class StockIssueReplyHandler(
         actor.Initialize(new ActorContext(Actor.System(new ActorId("sales.stock-issue-worker"))));
 
         Guid requestId = Guid.Parse(message.CorrelationId!);
-        var progress =
-            await database
-                .Set<StockIssueRequestRow>()
-                .SingleOrDefaultAsync(row => row.Id == requestId, cancellationToken)
+        var progress = await database
+            .Set<StockIssueRequestRow>()
+            .SingleOrDefaultAsync(row => row.Id == requestId, cancellationToken)
             ?? throw new InvalidDataException(
                 "The stock reply does not identify an admitted Sales request."
             );

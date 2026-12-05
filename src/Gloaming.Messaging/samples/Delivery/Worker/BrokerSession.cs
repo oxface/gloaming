@@ -33,11 +33,9 @@ internal sealed class BrokerSession(RabbitMqSession session, IChannel channel, s
         CancellationToken cancellation
     )
     {
-        string queue =
-            configuration["RabbitMQ:Queue"]
+        string queue = configuration["RabbitMQ:Queue"]
             ?? throw new InvalidOperationException("Configure RabbitMQ:Queue.");
-        string address =
-            configuration["RabbitMQ:Uri"]
+        string address = configuration["RabbitMQ:Uri"]
             ?? throw new InvalidOperationException("Configure RabbitMQ:Uri.");
         var session = await RabbitMqSession.OpenAsync(
             factory =>

@@ -82,18 +82,11 @@ public static class OutboxTestHost
                     ExportOperatorAuthenticationHandler
                 >(ExportOperatorAuthenticationHandler.SchemeName, _ => { });
             builder.Services.AddAuthorization(options =>
-                options.AddPolicy(
-                    ExportOperatorAuthenticationHandler.Permission,
-                    policy =>
-                        policy
-                            .AddAuthenticationSchemes(
-                                ExportOperatorAuthenticationHandler.SchemeName
-                            )
-                            .RequireAuthenticatedUser()
-                            .RequireClaim(
-                                "permission",
-                                ExportOperatorAuthenticationHandler.Permission
-                            )
+                options.AddPolicy(ExportOperatorAuthenticationHandler.Permission, policy =>
+                    policy
+                        .AddAuthenticationSchemes(ExportOperatorAuthenticationHandler.SchemeName)
+                        .RequireAuthenticatedUser()
+                        .RequireClaim("permission", ExportOperatorAuthenticationHandler.Permission)
                 )
             );
             builder.Services.AddPostgresOutboxDeadLetters<ExportDbContext>();

@@ -12,14 +12,11 @@ internal static class DraftOrderMapping
     )
     {
         var root = model.Entity<DraftOrderRow>();
-        root.ToTable(
-            "draft_orders",
-            table =>
-            {
-                table.HasCheckConstraint("ck_draft_order_version", "version > 0");
-                table.HasCheckConstraint("ck_draft_order_limit", "total_limit > 0");
-            }
-        );
+        root.ToTable("draft_orders", table =>
+        {
+            table.HasCheckConstraint("ck_draft_order_version", "version > 0");
+            table.HasCheckConstraint("ck_draft_order_limit", "total_limit > 0");
+        });
         root.HasKey(row => new { row.OrganizationKey, row.Id }).HasName("pk_draft_orders");
         root.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         root.Property(row => row.OrganizationKey)
@@ -50,14 +47,11 @@ internal static class DraftOrderMapping
         );
 
         var child = model.Entity<DraftOrderLineRow>();
-        child.ToTable(
-            "draft_order_lines",
-            table =>
-            {
-                table.HasCheckConstraint("ck_draft_line_quantity", "quantity > 0");
-                table.HasCheckConstraint("ck_draft_line_price", "unit_price >= 0");
-            }
-        );
+        child.ToTable("draft_order_lines", table =>
+        {
+            table.HasCheckConstraint("ck_draft_line_quantity", "quantity > 0");
+            table.HasCheckConstraint("ck_draft_line_price", "unit_price >= 0");
+        });
         child
             .HasKey(row => new
             {

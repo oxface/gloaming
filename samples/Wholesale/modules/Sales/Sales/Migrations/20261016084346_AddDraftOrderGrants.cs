@@ -31,17 +31,14 @@ public partial class AddDraftOrderGrants : Migration
             },
             constraints: table =>
             {
-                table.PrimaryKey(
-                    "PK_draft_order_grants",
-                    x => new
-                    {
-                        x.organization_key,
-                        x.order_id,
-                        x.subject_kind,
-                        x.subject_key,
-                        x.permission,
-                    }
-                );
+                table.PrimaryKey("PK_draft_order_grants", x => new
+                {
+                    x.organization_key,
+                    x.order_id,
+                    x.subject_kind,
+                    x.subject_key,
+                    x.permission,
+                });
                 table.CheckConstraint("ck_draft_grant_key", "subject_key ~ '[^[:space:]]'");
                 table.CheckConstraint("ck_draft_grant_permission", "permission IN (1, 2)");
                 table.CheckConstraint("ck_draft_grant_subject", "subject_kind IN (2, 3)");

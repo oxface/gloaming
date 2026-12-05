@@ -16,8 +16,7 @@ public static class Application
 {
     public static async Task<int> Main(string[] args)
     {
-        string connection =
-            Environment.GetEnvironmentVariable("RECEIPT_DEPLOYMENT_CONNECTION")
+        string connection = Environment.GetEnvironmentVariable("RECEIPT_DEPLOYMENT_CONNECTION")
             ?? throw new InvalidOperationException("A disposable connection is required.");
         var services = new ServiceCollection();
         services.AddPostgresCommandReceipts<DeploymentDatabase>();
@@ -105,8 +104,9 @@ public static class Application
             if (Environment.GetEnvironmentVariable("RECEIPT_DEPLOYMENT_PAUSE") == "before")
             {
                 Console.WriteLine("BEFORE_COMMIT");
-                string release =
-                    Environment.GetEnvironmentVariable("RECEIPT_DEPLOYMENT_RELEASE_FILE")
+                string release = Environment.GetEnvironmentVariable(
+                    "RECEIPT_DEPLOYMENT_RELEASE_FILE"
+                )
                     ?? throw new InvalidOperationException(
                         "The crash barrier needs a release signal."
                     );

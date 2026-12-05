@@ -177,9 +177,8 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         Assert.Equal(2, completed.Attempts);
         Assert.Equal(0, completed.FailureCount);
         Assert.True(JsonElement.DeepEquals(original.Payload, completed.Payload));
-        Assert.All(
-            receiver.Messages,
-            received => Assert.Equal(original.MessageId, received.MessageId)
+        Assert.All(receiver.Messages, received =>
+            Assert.Equal(original.MessageId, received.MessageId)
         );
     }
 
@@ -233,14 +232,11 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         Assert.Equal(0, completed.RedriveCount);
         Assert.Null(completed.LeaseToken);
         Assert.Equal(2, receiver.Messages.Count);
-        Assert.All(
-            receiver.Messages,
-            received =>
-            {
-                Assert.Equal(original.MessageId, received.MessageId);
-                Assert.True(JsonElement.DeepEquals(original.Payload, received.Payload));
-            }
-        );
+        Assert.All(receiver.Messages, received =>
+        {
+            Assert.Equal(original.MessageId, received.MessageId);
+            Assert.True(JsonElement.DeepEquals(original.Payload, received.Payload));
+        });
     }
 
     private static ChildHost Worker(
@@ -340,23 +336,20 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             var app = builder.Build();
             Receiver? receiver = null;
-            app.MapPost(
-                "/commands",
-                async (HttpContext context) =>
-                {
-                    using var payload = await JsonDocument.ParseAsync(
-                        context.Request.Body,
-                        cancellationToken: context.RequestAborted
-                    );
-                    receiver!.Messages.Enqueue(
-                        (
-                            Guid.Parse(context.Request.Headers["X-Message-Id"].ToString()),
-                            payload.RootElement.Clone()
-                        )
-                    );
-                    context.Response.StatusCode = receiver.StatusCode;
-                }
-            );
+            app.MapPost("/commands", async (HttpContext context) =>
+            {
+                using var payload = await JsonDocument.ParseAsync(
+                    context.Request.Body,
+                    cancellationToken: context.RequestAborted
+                );
+                receiver!.Messages.Enqueue(
+                    (
+                        Guid.Parse(context.Request.Headers["X-Message-Id"].ToString()),
+                        payload.RootElement.Clone()
+                    )
+                );
+                context.Response.StatusCode = receiver.StatusCode;
+            });
             await app.StartAsync(Token);
             receiver = new(app, new Uri(app.Urls.Single() + "/commands"));
             return receiver;

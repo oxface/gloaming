@@ -11,8 +11,7 @@ public static class Application
 {
     public static async Task Main(string[] args)
     {
-        string connection =
-            Environment.GetEnvironmentVariable("FEED_CONNECTION")
+        string connection = Environment.GetEnvironmentVariable("FEED_CONNECTION")
             ?? throw new InvalidOperationException("Select a disposable proof database.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         string phase = args[0];

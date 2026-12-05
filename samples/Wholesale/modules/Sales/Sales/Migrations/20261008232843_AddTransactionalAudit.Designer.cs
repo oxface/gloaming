@@ -27,189 +27,163 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Sales.AddressRow",
-                b =>
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.AddressRow", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+                b.Property<string>("AddressLine")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)")
+                    .HasColumnName("address_line");
+
+                b.Property<Guid>("CustomerId").HasColumnType("uuid").HasColumnName("customer_id");
+
+                b.Property<string>("OrganizationKey")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("organization_key");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OrganizationKey", "CustomerId").IsUnique();
+
+                b.ToTable("customer_addresses", "sales");
+
+                b.HasAnnotation(
+                        "Gloaming:TenantContextMember",
+                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                    )
+                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+            });
+
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.CustomerRow", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("code");
+
+                b.Property<string>("DisplayName")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("display_name");
+
+                b.Property<string>("OrganizationKey")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("organization_key");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("bigint")
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OrganizationKey", "Code").IsUnique();
+
+                b.ToTable("customer_profiles", "sales", t =>
                 {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                    t.HasCheckConstraint("positive_version", "version >= 1");
+                });
 
-                    b.Property<string>("AddressLine")
-                        .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)")
-                        .HasColumnName("address_line");
+                b.HasAnnotation(
+                        "Gloaming:TenantContextMember",
+                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                    )
+                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+            });
 
-                    b.Property<Guid>("CustomerId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("customer_id");
+            modelBuilder.Entity("Gloaming.Auditing.EntityFrameworkCore.AuditRecord", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
 
-                    b.Property<string>("OrganizationKey")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("organization_key");
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("action");
 
-                    b.HasKey("Id");
+                b.Property<string>("ActorKey").HasColumnType("text").HasColumnName("actor_key");
 
-                    b.HasIndex("OrganizationKey", "CustomerId").IsUnique();
+                b.Property<int>("ActorKind").HasColumnType("integer").HasColumnName("actor_kind");
+                b.Property<JsonElement>("Details").HasColumnType("jsonb").HasColumnName("details");
 
-                    b.ToTable("customer_addresses", "sales");
+                b.Property<string>("InitiatorKey")
+                    .HasColumnType("text")
+                    .HasColumnName("initiator_key");
 
-                    b.HasAnnotation(
-                            "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                        )
-                        .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                        .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-                }
-            );
+                b.Property<int?>("InitiatorKind")
+                    .HasColumnType("integer")
+                    .HasColumnName("initiator_kind");
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Sales.CustomerRow",
-                b =>
-                {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("occurred_at");
 
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("code");
+                b.Property<string>("Outcome")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("outcome");
 
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("display_name");
+                b.Property<string>("ReasonCode").HasColumnType("text").HasColumnName("reason_code");
 
-                    b.Property<string>("OrganizationKey")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("organization_key");
+                b.Property<int>("SchemaVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("schema_version");
 
-                    b.Property<long>("Version")
-                        .IsConcurrencyToken()
-                        .HasColumnType("bigint")
-                        .HasColumnName("version");
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("source");
 
-                    b.HasKey("Id");
+                b.Property<string>("SubjectKey").HasColumnType("text").HasColumnName("subject_key");
 
-                    b.HasIndex("OrganizationKey", "Code").IsUnique();
+                b.Property<string>("SubjectType")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("subject_type");
 
-                    b.ToTable(
-                        "customer_profiles",
-                        "sales",
-                        t =>
-                        {
-                            t.HasCheckConstraint("positive_version", "version >= 1");
-                        }
-                    );
+                b.Property<string>("TenantKey")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("tenant_key");
+                b.HasKey("Id");
 
-                    b.HasAnnotation(
-                            "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                        )
-                        .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                        .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-                }
-            );
+                b.HasIndex("TenantKey", "SubjectType", "SubjectKey", "OccurredAt", "Id")
+                    .HasDatabaseName("ix_audit_subject_timeline");
 
-            modelBuilder.Entity(
-                "Gloaming.Auditing.EntityFrameworkCore.AuditRecord",
-                b =>
-                {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                b.ToTable("audit_entries", "sales");
 
-                    b.Property<string>("Action")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("action");
+                b.HasAnnotation(
+                        "Gloaming:TenantContextMember",
+                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                    )
+                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
+                    .HasAnnotation("Gloaming:Audit", true);
+            });
 
-                    b.Property<string>("ActorKey").HasColumnType("text").HasColumnName("actor_key");
-
-                    b.Property<int>("ActorKind")
-                        .HasColumnType("integer")
-                        .HasColumnName("actor_kind");
-                    b.Property<JsonElement>("Details")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("details");
-
-                    b.Property<string>("InitiatorKey")
-                        .HasColumnType("text")
-                        .HasColumnName("initiator_key");
-
-                    b.Property<int?>("InitiatorKind")
-                        .HasColumnType("integer")
-                        .HasColumnName("initiator_kind");
-
-                    b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("occurred_at");
-
-                    b.Property<string>("Outcome")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("outcome");
-
-                    b.Property<string>("ReasonCode")
-                        .HasColumnType("text")
-                        .HasColumnName("reason_code");
-
-                    b.Property<int>("SchemaVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("schema_version");
-
-                    b.Property<string>("Source")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("source");
-
-                    b.Property<string>("SubjectKey")
-                        .HasColumnType("text")
-                        .HasColumnName("subject_key");
-
-                    b.Property<string>("SubjectType")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("subject_type");
-
-                    b.Property<string>("TenantKey")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("tenant_key");
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantKey", "SubjectType", "SubjectKey", "OccurredAt", "Id")
-                        .HasDatabaseName("ix_audit_subject_timeline");
-
-                    b.ToTable("audit_entries", "sales");
-
-                    b.HasAnnotation(
-                            "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                        )
-                        .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                        .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
-                        .HasAnnotation("Gloaming:Audit", true);
-                }
-            );
-
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Sales.AddressRow",
-                b =>
-                {
-                    b.HasOne("Gloaming.Samples.Wholesale.Sales.CustomerRow", null)
-                        .WithMany()
-                        .HasForeignKey("OrganizationKey", "CustomerId")
-                        .HasPrincipalKey("OrganizationKey", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                }
-            );
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.AddressRow", b =>
+            {
+                b.HasOne("Gloaming.Samples.Wholesale.Sales.CustomerRow", null)
+                    .WithMany()
+                    .HasForeignKey("OrganizationKey", "CustomerId")
+                    .HasPrincipalKey("OrganizationKey", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
 #pragma warning restore 612, 618
         }
     }

@@ -52,9 +52,8 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
-        Assert.DoesNotContain(
-            services,
-            descriptor => descriptor.ServiceType == typeof(IHostedService)
+        Assert.DoesNotContain(services, descriptor =>
+            descriptor.ServiceType == typeof(IHostedService)
         );
         services.AddOutboxWorker<OutboxConsumer>(
             new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))

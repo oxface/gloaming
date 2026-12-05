@@ -12,13 +12,11 @@ internal static class InlineStateMetadata
         Type rowType
     )
     {
-        var stream =
-            model.FindEntityType(streamType)
+        var stream = model.FindEntityType(streamType)
             ?? throw new InvalidOperationException(
                 "Map the stream before configuring inline state."
             );
-        var row =
-            model.FindEntityType(rowType)
+        var row = model.FindEntityType(rowType)
             ?? throw new InvalidOperationException("Map the inline row before configuring it.");
         if (
             stream.BaseType is not null
@@ -30,8 +28,8 @@ internal static class InlineStateMetadata
         )
             throw new InvalidOperationException("Use ordinary independent inline row types.");
         var key = stream.FindPrimaryKey();
-        var streamForeignKey =
-            row.GetForeignKeys().SingleOrDefault(foreign => foreign.PrincipalKey == key)
+        var streamForeignKey = row.GetForeignKeys()
+            .SingleOrDefault(foreign => foreign.PrincipalKey == key)
             ?? throw new InvalidOperationException(
                 "Inline state must reference the complete stream primary key."
             );

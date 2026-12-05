@@ -27,93 +27,83 @@ partial class AddCompensatingReservationOrders
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Sales.AddressRow",
-            b =>
+        modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.AddressRow", b =>
+        {
+            b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+            b.Property<string>("AddressLine")
+                .IsRequired()
+                .HasMaxLength(512)
+                .HasColumnType("character varying(512)")
+                .HasColumnName("address_line");
+
+            b.Property<Guid>("CustomerId").HasColumnType("uuid").HasColumnName("customer_id");
+
+            b.Property<string>("OrganizationKey")
+                .IsConcurrencyToken()
+                .IsRequired()
+                .HasMaxLength(256)
+                .HasColumnType("character varying(256)")
+                .HasColumnName("organization_key");
+
+            b.HasKey("Id");
+
+            b.HasIndex("OrganizationKey", "CustomerId").IsUnique();
+
+            b.ToTable("customer_addresses", "sales");
+
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+        });
+
+        modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.CustomerRow", b =>
+        {
+            b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+            b.Property<string>("Code")
+                .IsRequired()
+                .HasMaxLength(128)
+                .HasColumnType("character varying(128)")
+                .HasColumnName("code");
+
+            b.Property<string>("DisplayName")
+                .IsRequired()
+                .HasMaxLength(256)
+                .HasColumnType("character varying(256)")
+                .HasColumnName("display_name");
+
+            b.Property<string>("OrganizationKey")
+                .IsConcurrencyToken()
+                .IsRequired()
+                .HasMaxLength(256)
+                .HasColumnType("character varying(256)")
+                .HasColumnName("organization_key");
+
+            b.Property<long>("Version")
+                .IsConcurrencyToken()
+                .HasColumnType("bigint")
+                .HasColumnName("version");
+
+            b.HasKey("Id");
+
+            b.HasIndex("OrganizationKey", "Code").IsUnique();
+
+            b.ToTable("customer_profiles", "sales", t =>
             {
-                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                t.HasCheckConstraint("positive_version", "version >= 1");
+            });
 
-                b.Property<string>("AddressLine")
-                    .IsRequired()
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)")
-                    .HasColumnName("address_line");
-
-                b.Property<Guid>("CustomerId").HasColumnType("uuid").HasColumnName("customer_id");
-
-                b.Property<string>("OrganizationKey")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)")
-                    .HasColumnName("organization_key");
-
-                b.HasKey("Id");
-
-                b.HasIndex("OrganizationKey", "CustomerId").IsUnique();
-
-                b.ToTable("customer_addresses", "sales");
-
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-            }
-        );
-
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Sales.CustomerRow",
-            b =>
-            {
-                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
-
-                b.Property<string>("Code")
-                    .IsRequired()
-                    .HasMaxLength(128)
-                    .HasColumnType("character varying(128)")
-                    .HasColumnName("code");
-
-                b.Property<string>("DisplayName")
-                    .IsRequired()
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)")
-                    .HasColumnName("display_name");
-
-                b.Property<string>("OrganizationKey")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)")
-                    .HasColumnName("organization_key");
-
-                b.Property<long>("Version")
-                    .IsConcurrencyToken()
-                    .HasColumnType("bigint")
-                    .HasColumnName("version");
-
-                b.HasKey("Id");
-
-                b.HasIndex("OrganizationKey", "Code").IsUnique();
-
-                b.ToTable(
-                    "customer_profiles",
-                    "sales",
-                    t =>
-                    {
-                        t.HasCheckConstraint("positive_version", "version >= 1");
-                    }
-                );
-
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-            }
-        );
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+        });
 
         modelBuilder.Entity(
             "Gloaming.Samples.Wholesale.Sales.StockIssues.StockIssueRequestRow",
@@ -159,17 +149,13 @@ partial class AddCompensatingReservationOrders
 
                 b.HasIndex("OrganizationKey", "Status", "ReplyDeadline");
 
-                b.ToTable(
-                    "stock_issue_requests",
-                    "sales",
-                    t =>
-                    {
-                        t.HasCheckConstraint(
-                            "valid_request",
-                            "\"Quantity\" > 0 AND \"ExpectedStockVersion\" >= 1 AND \"Version\" >= 1 AND \"Status\" BETWEEN 1 AND 4"
-                        );
-                    }
-                );
+                b.ToTable("stock_issue_requests", "sales", t =>
+                {
+                    t.HasCheckConstraint(
+                        "valid_request",
+                        "\"Quantity\" > 0 AND \"ExpectedStockVersion\" >= 1 AND \"Version\" >= 1 AND \"Status\" BETWEEN 1 AND 4"
+                    );
+                });
 
                 b.HasAnnotation(
                         "Gloaming:TenantContextMember",
@@ -180,264 +166,228 @@ partial class AddCompensatingReservationOrders
             }
         );
 
-        modelBuilder.Entity(
-            "Gloaming.Auditing.EntityFrameworkCore.AuditRecord",
-            b =>
+        modelBuilder.Entity("Gloaming.Auditing.EntityFrameworkCore.AuditRecord", b =>
+        {
+            b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+
+            b.Property<string>("Action").IsRequired().HasColumnType("text").HasColumnName("action");
+
+            b.Property<string>("ActorKey").HasColumnType("text").HasColumnName("actor_key");
+
+            b.Property<int>("ActorKind").HasColumnType("integer").HasColumnName("actor_kind");
+
+            b.Property<JsonElement>("Details").HasColumnType("jsonb").HasColumnName("details");
+
+            b.Property<string>("InitiatorKey").HasColumnType("text").HasColumnName("initiator_key");
+
+            b.Property<int?>("InitiatorKind")
+                .HasColumnType("integer")
+                .HasColumnName("initiator_kind");
+
+            b.Property<DateTimeOffset>("OccurredAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("occurred_at");
+
+            b.Property<string>("Outcome")
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("outcome");
+
+            b.Property<string>("ReasonCode").HasColumnType("text").HasColumnName("reason_code");
+
+            b.Property<int>("SchemaVersion")
+                .HasColumnType("integer")
+                .HasColumnName("schema_version");
+
+            b.Property<string>("Source").IsRequired().HasColumnType("text").HasColumnName("source");
+
+            b.Property<string>("SubjectKey").HasColumnType("text").HasColumnName("subject_key");
+
+            b.Property<string>("SubjectType")
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("subject_type");
+
+            b.Property<string>("TenantKey")
+                .IsConcurrencyToken()
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("tenant_key");
+
+            b.HasKey("Id");
+
+            b.HasIndex("TenantKey", "SubjectType", "SubjectKey", "OccurredAt", "Id")
+                .HasDatabaseName("ix_audit_subject_timeline");
+
+            b.ToTable("audit_entries", "sales");
+
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
+                .HasAnnotation("Gloaming:Audit", true);
+        });
+
+        modelBuilder.Entity("Gloaming.Messaging.EntityFrameworkCore.InboxMessageRecord", b =>
+        {
+            b.Property<string>("SubscriptionKey")
+                .HasColumnType("text")
+                .HasColumnName("subscription_key");
+
+            b.Property<string>("ProducerKey").HasColumnType("text").HasColumnName("producer_key");
+
+            b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
+
+            b.Property<DateTimeOffset>("AvailableAt")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("available_at")
+                .HasDefaultValueSql("clock_timestamp()");
+
+            b.Property<string>("CausationId").HasColumnType("text").HasColumnName("causation_id");
+
+            b.Property<string>("CorrelationId")
+                .HasColumnType("text")
+                .HasColumnName("correlation_id");
+
+            b.Property<string>("MessageName")
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("message_name");
+
+            b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
+
+            b.Property<DateTimeOffset?>("ProcessedAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("processed_at");
+
+            b.Property<DateTimeOffset>("ReceivedAt")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("received_at")
+                .HasDefaultValueSql("clock_timestamp()");
+
+            b.Property<int>("SchemaVersion")
+                .HasColumnType("integer")
+                .HasColumnName("schema_version");
+
+            b.Property<string>("TenantKey")
+                .IsConcurrencyToken()
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("tenant_key");
+
+            b.Property<string>("TraceParent").HasColumnType("text").HasColumnName("trace_parent");
+
+            b.Property<string>("TraceState").HasColumnType("text").HasColumnName("trace_state");
+
+            b.HasKey("SubscriptionKey", "ProducerKey", "MessageId");
+
+            b.HasIndex("SubscriptionKey", "AvailableAt", "ReceivedAt")
+                .HasFilter("processed_at IS NULL");
+
+            b.ToTable("inbox_messages", "sales", t =>
             {
-                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                t.HasCheckConstraint("ck_inbox_schema", "schema_version > 0");
+            });
 
-                b.Property<string>("Action")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("action");
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
+                .HasAnnotation("Gloaming:Inbox", true)
+                .HasAnnotation("Gloaming:InboxProvider", "Postgres");
+        });
 
-                b.Property<string>("ActorKey").HasColumnType("text").HasColumnName("actor_key");
+        modelBuilder.Entity("Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord", b =>
+        {
+            b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
 
-                b.Property<int>("ActorKind").HasColumnType("integer").HasColumnName("actor_kind");
+            b.Property<long>("Attempts").HasColumnType("bigint").HasColumnName("attempts");
 
-                b.Property<JsonElement>("Details").HasColumnType("jsonb").HasColumnName("details");
+            b.Property<DateTimeOffset>("AvailableAt")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("available_at")
+                .HasDefaultValueSql("clock_timestamp()");
 
-                b.Property<string>("InitiatorKey")
-                    .HasColumnType("text")
-                    .HasColumnName("initiator_key");
+            b.Property<string>("CausationId").HasColumnType("text").HasColumnName("causation_id");
 
-                b.Property<int?>("InitiatorKind")
-                    .HasColumnType("integer")
-                    .HasColumnName("initiator_kind");
+            b.Property<string>("CorrelationId")
+                .HasColumnType("text")
+                .HasColumnName("correlation_id");
 
-                b.Property<DateTimeOffset>("OccurredAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("occurred_at");
+            b.Property<DateTimeOffset?>("DispatchedAt")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("dispatched_at");
 
-                b.Property<string>("Outcome")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("outcome");
+            b.Property<Guid?>("LeaseToken").HasColumnType("uuid").HasColumnName("lease_token");
 
-                b.Property<string>("ReasonCode").HasColumnType("text").HasColumnName("reason_code");
+            b.Property<DateTimeOffset?>("LeaseUntil")
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("lease_until");
 
-                b.Property<int>("SchemaVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("schema_version");
+            b.Property<string>("MessageName")
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("message_name");
 
-                b.Property<string>("Source")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("source");
+            b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
 
-                b.Property<string>("SubjectKey").HasColumnType("text").HasColumnName("subject_key");
+            b.Property<DateTimeOffset>("QueuedAt")
+                .ValueGeneratedOnAdd()
+                .HasColumnType("timestamp with time zone")
+                .HasColumnName("queued_at")
+                .HasDefaultValueSql("clock_timestamp()");
 
-                b.Property<string>("SubjectType")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("subject_type");
+            b.Property<string>("RouteKey")
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("destination");
 
-                b.Property<string>("TenantKey")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("tenant_key");
+            b.Property<int>("SchemaVersion")
+                .HasColumnType("integer")
+                .HasColumnName("schema_version");
 
-                b.HasKey("Id");
+            b.Property<string>("TenantKey")
+                .IsConcurrencyToken()
+                .IsRequired()
+                .HasColumnType("text")
+                .HasColumnName("owner_key");
 
-                b.HasIndex("TenantKey", "SubjectType", "SubjectKey", "OccurredAt", "Id")
-                    .HasDatabaseName("ix_audit_subject_timeline");
+            b.Property<string>("TraceParent").HasColumnType("text").HasColumnName("trace_parent");
 
-                b.ToTable("audit_entries", "sales");
+            b.Property<string>("TraceState").HasColumnType("text").HasColumnName("trace_state");
 
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
-                    .HasAnnotation("Gloaming:Audit", true);
-            }
-        );
+            b.HasKey("MessageId");
 
-        modelBuilder.Entity(
-            "Gloaming.Messaging.EntityFrameworkCore.InboxMessageRecord",
-            b =>
+            b.HasIndex("AvailableAt", "LeaseUntil", "MessageId").HasFilter("dispatched_at IS NULL");
+
+            b.ToTable("outbox_messages", "sales", t =>
             {
-                b.Property<string>("SubscriptionKey")
-                    .HasColumnType("text")
-                    .HasColumnName("subscription_key");
+                t.HasCheckConstraint("ck_outbox_attempts", "attempts >= 0");
 
-                b.Property<string>("ProducerKey")
-                    .HasColumnType("text")
-                    .HasColumnName("producer_key");
-
-                b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
-
-                b.Property<DateTimeOffset>("AvailableAt")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("available_at")
-                    .HasDefaultValueSql("clock_timestamp()");
-
-                b.Property<string>("CausationId")
-                    .HasColumnType("text")
-                    .HasColumnName("causation_id");
-
-                b.Property<string>("CorrelationId")
-                    .HasColumnType("text")
-                    .HasColumnName("correlation_id");
-
-                b.Property<string>("MessageName")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("message_name");
-
-                b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
-
-                b.Property<DateTimeOffset?>("ProcessedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("processed_at");
-
-                b.Property<DateTimeOffset>("ReceivedAt")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("received_at")
-                    .HasDefaultValueSql("clock_timestamp()");
-
-                b.Property<int>("SchemaVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("schema_version");
-
-                b.Property<string>("TenantKey")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("tenant_key");
-
-                b.Property<string>("TraceParent")
-                    .HasColumnType("text")
-                    .HasColumnName("trace_parent");
-
-                b.Property<string>("TraceState").HasColumnType("text").HasColumnName("trace_state");
-
-                b.HasKey("SubscriptionKey", "ProducerKey", "MessageId");
-
-                b.HasIndex("SubscriptionKey", "AvailableAt", "ReceivedAt")
-                    .HasFilter("processed_at IS NULL");
-
-                b.ToTable(
-                    "inbox_messages",
-                    "sales",
-                    t =>
-                    {
-                        t.HasCheckConstraint("ck_inbox_schema", "schema_version > 0");
-                    }
+                t.HasCheckConstraint(
+                    "ck_outbox_lease",
+                    "(lease_token IS NULL) = (lease_until IS NULL)"
                 );
 
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
-                    .HasAnnotation("Gloaming:Inbox", true)
-                    .HasAnnotation("Gloaming:InboxProvider", "Postgres");
-            }
-        );
+                t.HasCheckConstraint("ck_outbox_schema", "schema_version > 0");
+            });
 
-        modelBuilder.Entity(
-            "Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord",
-            b =>
-            {
-                b.Property<Guid>("MessageId").HasColumnType("uuid").HasColumnName("message_id");
-
-                b.Property<long>("Attempts").HasColumnType("bigint").HasColumnName("attempts");
-
-                b.Property<DateTimeOffset>("AvailableAt")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("available_at")
-                    .HasDefaultValueSql("clock_timestamp()");
-
-                b.Property<string>("CausationId")
-                    .HasColumnType("text")
-                    .HasColumnName("causation_id");
-
-                b.Property<string>("CorrelationId")
-                    .HasColumnType("text")
-                    .HasColumnName("correlation_id");
-
-                b.Property<DateTimeOffset?>("DispatchedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("dispatched_at");
-
-                b.Property<Guid?>("LeaseToken").HasColumnType("uuid").HasColumnName("lease_token");
-
-                b.Property<DateTimeOffset?>("LeaseUntil")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("lease_until");
-
-                b.Property<string>("MessageName")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("message_name");
-
-                b.Property<JsonElement>("Payload").HasColumnType("jsonb").HasColumnName("payload");
-
-                b.Property<DateTimeOffset>("QueuedAt")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("queued_at")
-                    .HasDefaultValueSql("clock_timestamp()");
-
-                b.Property<string>("RouteKey")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("destination");
-
-                b.Property<int>("SchemaVersion")
-                    .HasColumnType("integer")
-                    .HasColumnName("schema_version");
-
-                b.Property<string>("TenantKey")
-                    .IsConcurrencyToken()
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("owner_key");
-
-                b.Property<string>("TraceParent")
-                    .HasColumnType("text")
-                    .HasColumnName("trace_parent");
-
-                b.Property<string>("TraceState").HasColumnType("text").HasColumnName("trace_state");
-
-                b.HasKey("MessageId");
-
-                b.HasIndex("AvailableAt", "LeaseUntil", "MessageId")
-                    .HasFilter("dispatched_at IS NULL");
-
-                b.ToTable(
-                    "outbox_messages",
-                    "sales",
-                    t =>
-                    {
-                        t.HasCheckConstraint("ck_outbox_attempts", "attempts >= 0");
-
-                        t.HasCheckConstraint(
-                            "ck_outbox_lease",
-                            "(lease_token IS NULL) = (lease_until IS NULL)"
-                        );
-
-                        t.HasCheckConstraint("ck_outbox_schema", "schema_version > 0");
-                    }
-                );
-
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
-                    .HasAnnotation("Gloaming:Outbox", true)
-                    .HasAnnotation("Gloaming:OutboxProvider", "Postgres");
-            }
-        );
+            b.HasAnnotation(
+                    "Gloaming:TenantContextMember",
+                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                )
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey")
+                .HasAnnotation("Gloaming:Outbox", true)
+                .HasAnnotation("Gloaming:OutboxProvider", "Postgres");
+        });
 
         modelBuilder.Entity(
             "Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord",
@@ -478,18 +428,15 @@ partial class AddCompensatingReservationOrders
             }
         );
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Sales.AddressRow",
-            b =>
-            {
-                b.HasOne("Gloaming.Samples.Wholesale.Sales.CustomerRow", null)
-                    .WithMany()
-                    .HasForeignKey("OrganizationKey", "CustomerId")
-                    .HasPrincipalKey("OrganizationKey", "Id")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            }
-        );
+        modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.AddressRow", b =>
+        {
+            b.HasOne("Gloaming.Samples.Wholesale.Sales.CustomerRow", null)
+                .WithMany()
+                .HasForeignKey("OrganizationKey", "CustomerId")
+                .HasPrincipalKey("OrganizationKey", "Id")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+        });
 #pragma warning restore 612, 618
     }
 }

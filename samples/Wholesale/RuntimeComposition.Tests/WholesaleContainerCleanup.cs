@@ -163,8 +163,8 @@ internal static class WholesaleContainerCleanup
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
 
-        using var process =
-            Process.Start(start) ?? throw new InvalidOperationException("Podman did not start.");
+        using var process = Process.Start(start)
+            ?? throw new InvalidOperationException("Podman did not start.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         var output = process.StandardOutput.ReadToEndAsync(deadline.Token);

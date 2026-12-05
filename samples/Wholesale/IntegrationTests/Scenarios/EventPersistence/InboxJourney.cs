@@ -101,8 +101,7 @@ public static class InboxJourney
             ),
             cancellationToken
         );
-        var delivery =
-            await channel.BasicGetAsync(queue, autoAck: false, cancellationToken)
+        var delivery = await channel.BasicGetAsync(queue, autoAck: false, cancellationToken)
             ?? throw new InvalidOperationException("The confirmed command was not available.");
         var intake = await new InventoryRabbitMqReceiver(
             channel,

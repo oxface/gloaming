@@ -60,14 +60,10 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 
                     b.HasKey("OrganizationKey", "Id");
 
-                    b.ToTable(
-                        "event_streams",
-                        "inventory",
-                        t =>
-                        {
-                            t.HasCheckConstraint("positive_stream_version", "version >= 1");
-                        }
-                    );
+                    b.ToTable("event_streams", "inventory", t =>
+                    {
+                        t.HasCheckConstraint("positive_stream_version", "version >= 1");
+                    });
 
                     b.HasAnnotation(
                             "Gloaming:TenantContextMember",
@@ -118,16 +114,12 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 
                     b.HasIndex("OrganizationKey", "StreamId", "StreamVersion").IsUnique();
 
-                    b.ToTable(
-                        "events",
-                        "inventory",
-                        t =>
-                        {
-                            t.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
+                    b.ToTable("events", "inventory", t =>
+                    {
+                        t.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
 
-                            t.HasCheckConstraint("positive_event_version", "stream_version >= 1");
-                        }
-                    );
+                        t.HasCheckConstraint("positive_event_version", "stream_version >= 1");
+                    });
 
                     b.HasAnnotation(
                             "Gloaming:TenantContextMember",
@@ -138,43 +130,40 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                 }
             );
 
-            modelBuilder.Entity(
-                "Gloaming.Samples.Wholesale.Inventory.StockRow",
-                b =>
-                {
-                    b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Inventory.StockRow", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
 
-                    b.Property<int>("AvailableQuantity")
-                        .HasColumnType("integer")
-                        .HasColumnName("available_quantity");
+                b.Property<int>("AvailableQuantity")
+                    .HasColumnType("integer")
+                    .HasColumnName("available_quantity");
 
-                    b.Property<string>("OrganizationKey")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("organization_key");
+                b.Property<string>("OrganizationKey")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("organization_key");
 
-                    b.Property<string>("Sku")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("sku");
+                b.Property<string>("Sku")
+                    .IsRequired()
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("sku");
 
-                    b.HasKey("Id");
+                b.HasKey("Id");
 
-                    b.HasIndex("OrganizationKey", "Sku").IsUnique();
+                b.HasIndex("OrganizationKey", "Sku").IsUnique();
 
-                    b.ToTable("stock_availability", "inventory");
+                b.ToTable("stock_availability", "inventory");
 
-                    b.HasAnnotation(
-                            "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
-                        )
-                        .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                        .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-                }
-            );
+                b.HasAnnotation(
+                        "Gloaming:TenantContextMember",
+                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                    )
+                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
+            });
 
             modelBuilder.Entity(
                 "Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent",

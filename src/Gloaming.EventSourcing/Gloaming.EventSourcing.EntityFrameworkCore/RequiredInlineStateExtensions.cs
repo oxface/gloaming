@@ -23,14 +23,11 @@ public static class RequiredInlineStateExtensions
         ArgumentNullException.ThrowIfNull(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamType);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(streamType.Length, 100);
-        var stream =
-            model.Model.FindEntityType(typeof(TStream))
+        var stream = model.Model.FindEntityType(typeof(TStream))
             ?? throw new InvalidOperationException("Map the stream first.");
-        var events =
-            model.Model.FindEntityType(typeof(TStoredEvent))
+        var events = model.Model.FindEntityType(typeof(TStoredEvent))
             ?? throw new InvalidOperationException("Map the event envelope first.");
-        var state =
-            model.Model.FindEntityType(typeof(TState))
+        var state = model.Model.FindEntityType(typeof(TState))
             ?? throw new InvalidOperationException("Map the inline row first.");
         _ = InlineStateMetadata.StreamForeignKey(model.Model, typeof(TStream), typeof(TState));
         if (

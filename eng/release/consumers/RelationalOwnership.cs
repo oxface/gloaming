@@ -1,8 +1,7 @@
 using Npgsql;
 using RelationalOwnershipConsumer;
 
-var supplied =
-    Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
+var supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException(
         "Configure the disposable package-proof PostgreSQL server."
     );

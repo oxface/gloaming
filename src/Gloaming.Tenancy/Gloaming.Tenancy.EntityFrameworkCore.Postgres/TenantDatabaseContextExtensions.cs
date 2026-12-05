@@ -33,8 +33,7 @@ public static class TenantDatabaseContextExtensions
             );
 
         string key = tenancy.Current.RequireTenant().Value;
-        var transaction =
-            database.Database.CurrentTransaction
+        var transaction = database.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
                 "Begin the owning native transaction before tenant setup."
             );

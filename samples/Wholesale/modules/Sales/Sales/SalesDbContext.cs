@@ -66,9 +66,8 @@ public sealed class SalesDbContext(
             "OrganizationScope"
         );
         var customer = modelBuilder.Entity<CustomerRow>();
-        customer.ToTable(
-            "customer_profiles",
-            table => table.HasCheckConstraint("positive_version", "version >= 1")
+        customer.ToTable("customer_profiles", table =>
+            table.HasCheckConstraint("positive_version", "version >= 1")
         );
         customer.HasKey(row => row.Id);
         customer.HasAlternateKey(row => new { row.OrganizationKey, row.Id });

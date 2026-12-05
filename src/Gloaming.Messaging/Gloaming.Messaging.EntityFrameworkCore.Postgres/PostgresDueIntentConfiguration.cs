@@ -26,15 +26,11 @@ public static class PostgresDueIntentConfiguration
         model.RequireGloamingCapability(Capability);
         var row = model.Entity<DueIntentRecord>();
         row.HasAnnotation(Capability, true);
-        row.ToTable(
-            table,
-            schema,
-            mapping =>
-            {
-                mapping.HasCheckConstraint("ck_due_intent_state", "state IN (1, 2, 3)");
-                mapping.HasCheckConstraint("ck_due_intent_schema", "schema_version > 0");
-            }
-        );
+        row.ToTable(table, schema, mapping =>
+        {
+            mapping.HasCheckConstraint("ck_due_intent_state", "state IN (1, 2, 3)");
+            mapping.HasCheckConstraint("ck_due_intent_schema", "schema_version > 0");
+        });
         row.HasKey(value => new
         {
             value.ScopeKey,

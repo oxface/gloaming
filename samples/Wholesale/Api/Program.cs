@@ -19,18 +19,15 @@ if (initializeRlsDemo)
 
 if (initializeSalesRls)
 {
-    string owner =
-        builder.Configuration.GetConnectionString("SalesMigrations")
+    string owner = builder.Configuration.GetConnectionString("SalesMigrations")
         ?? throw new InvalidOperationException(
             "Configure ConnectionStrings:SalesMigrations for finite Sales setup."
         );
-    string runtime =
-        builder.Configuration.GetConnectionString("Sales")
+    string runtime = builder.Configuration.GetConnectionString("Sales")
         ?? throw new InvalidOperationException(
             "Configure ConnectionStrings:Sales for Sales HTTP RLS."
         );
-    string access =
-        builder.Configuration.GetConnectionString("Access")
+    string access = builder.Configuration.GetConnectionString("Access")
         ?? throw new InvalidOperationException("Configure the separate Access runtime connection.");
     await SalesHttpRowSecurity.InstallAsync(owner, runtime, CancellationToken.None);
     await SalesHttpRowSecurity.VerifyRuntimeAsync(runtime, access, CancellationToken.None);
@@ -40,8 +37,7 @@ if (initializeSalesRls)
 
 if (initializeAccess || initializeDemo)
 {
-    string connection =
-        builder.Configuration.GetConnectionString("Access")
+    string connection = builder.Configuration.GetConnectionString("Access")
         ?? throw new InvalidOperationException(
             "Configure ConnectionStrings:Access for the HTTP sample."
         );
