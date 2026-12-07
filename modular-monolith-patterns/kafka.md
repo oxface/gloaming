@@ -109,14 +109,11 @@ PostgreSQL effects.
 
 ## Verification and limits
 
-From the Gloaming repository root, with the pinned SDK, Node and a Docker-compatible engine:
-
-```sh
-npm ci --prefix eng/release --ignore-scripts
-npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0
-```
-
-Pack candidates with the native SDK as described in the [package guide](https://github.com/oxface/gloaming/blob/main/eng/release/README.md).
+The Gloaming repository proves this recipe with packed candidates; its
+[package guide](https://github.com/oxface/gloaming/blob/main/eng/release/README.md#native-kafka-package-profile)
+gives the setup and command, for example
+`npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0` from the repository root
+with the pinned SDK, Node and a Docker-compatible engine.
 The [runner](https://github.com/oxface/gloaming/blob/main/eng/release/verify-kafka.ts) consumes the selected package folder/version and restores an external
 consumer through source mapping into a fresh cache, verifies its exact four-package Gloaming
 closure and zero ProjectReferences, then uses Testcontainers to provision an isolated broker and

@@ -89,6 +89,15 @@ require native fixture and provider verification even where Gloaming implementat
 is unchanged. Preserve original fixtures; regenerate them only for a separately reviewed new
 application contract, never to conceal an incompatible reader.
 
+Upgrading from that snapshot also changes behavior. Messages and contribution values deeper
+than 64 JSON containers are rejected before durable staging
+([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite or schema migration is
+supplied. Evaluation gates reject a missing native StringMetric value even when its
+interpretation reports success. MAF 1.28.0 obsoletes
+`WorkflowTelemetryOptions.EnableSensitiveData`, so consumers that use it with warnings as
+errors must review that native diagnostic. Update exact package versions, feed configuration,
+locks, adoption metadata and documentation together.
+
 Library proofs cover their documented mechanisms. Final application acceptance includes the
 consumer's own model/migration comparison, restricted-role enforcement, payload readers,
 native recovery, audit/delivery/inference behavior and affected user journeys against the

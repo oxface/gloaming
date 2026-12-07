@@ -5,13 +5,7 @@ with native Confluent.Kafka. It is test-owned application guidance, independent 
 or a new library package. The [public recipe](../../../../modular-monolith-patterns/kafka.md)
 describes the composition, policies and supported limits.
 
-Run from the repository root:
-
-```sh
-npm ci --prefix eng/release --ignore-scripts
-npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0
-```
-
+Run it with the [Kafka package profile](../../README.md#native-kafka-package-profile) command.
 The TypeScript [runner](../../verify-kafka.ts) requires the pinned SDK, Node and a
 Docker-compatible socket and the [native-packed candidates](../../README.md#prepare-package-candidates). It copies this consumer outside the
 checkout, generates exact PackageReferences and source mapping, restores a fresh cache

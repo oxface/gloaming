@@ -12,7 +12,8 @@ repository root.
 Library and application scenarios run through their native test projects. The C#
 consumers under `eng/release/consumers/` verify the package boundary by building
 outside the checkout against exact NuGet references. The TypeScript commands
-handle isolated consumer restore and verification. Native release workflows own packing and publication. See the
+handle isolated consumer restore and verification. See the
 [test map](../tests/README.md) and [development guide](../docs/development.md).
 
-[Release operations](../docs/releases.md) describes the separate NuGet/npm pipelines.
+One [release workflow](../.github/workflows/release.yml) packs and publishes both the NuGet
+packages and the npm skill package; [release operations](../docs/releases.md) describes it.

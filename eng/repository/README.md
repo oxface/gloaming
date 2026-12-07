@@ -163,7 +163,8 @@ after scope; `Repository integrity` only checks the outcomes. The fast baseline'
 project list lives in `package.json`. Keep it service-free; the full native sweep, broader
 Wholesale system and browser tests run through [Full validation (nightly and manual)](../../.github/workflows/extended-validation.yml),
 which shares the repository and Wholesale runtime jobs with required CI but never reports the
-required check name. Exact-artifact release proofs remain in the release workflows.
+required check name. The package consumer and Kafka proofs run on the release PR against
+the packed archives, not in extended validation.
 See the [development guide](../../docs/development.md#build) for dispatch and
 the [test guide](../../tests/README.md) for evidence locations.
 
