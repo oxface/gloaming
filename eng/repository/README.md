@@ -57,6 +57,10 @@ dependency above a consumer's central pin. The AI Evaluation packages also updat
 in a group declared before the broader Microsoft.Extensions servicing rule. These groups cover
 minor and patch updates; major updates retain individual review.
 
+One npm update entry covers the root Nx manifest, both tool packages and the published skill
+package. Nx packages update together; other minor and patch updates share one PR, and
+`@types/node` stays on the supported Node 24 line.
+
 Dependabot ignores CSharpier. A formatter version bump reformats sources, which selects
 affected native tests, so upgrade it deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
