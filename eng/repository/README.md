@@ -11,7 +11,8 @@ npm --prefix eng/repository run check
 
 `check` verifies TypeScript types, tooling formatting, reference/CI-selection regression cases and
 local references. Repository integrity includes it in repository validation, including for
-documentation-only PRs. The pre-commit hook selects it for documentation, project and tooling inputs.
+documentation-only PRs. The pre-commit hook runs it for staged documentation, project, workflow and
+tooling inputs.
 Release workflow regression cases also require Bash and coreutils, provided by CI's Ubuntu
 runners. They execute the workflow's release selection and announcement shell against local
 inputs and stub GitHub commands; they do not publish packages or execute GitHub's expression engine.
@@ -24,9 +25,20 @@ After installing the repository tooling, install or refresh the Git hooks from t
 npm exec --offline --prefix eng/repository -- lefthook install
 ```
 
-The pre-commit hook runs the lightweight repository checks above and CSharpier for relevant
-files. Commit-message validation runs separately through commitlint. These checks require the
-pinned Node/SDK and restored tools, with no database or broker needed.
+The pre-commit hook runs [`check-staged.ts`](check-staged.ts). It copies the staged index
+into a temporary directory with `git checkout-index` and checks that snapshot, so partially
+staged files are judged by their staged content and unstaged edits are ignored:
+
+- CSharpier checks the snapshot when a staged path is C#, MSBuild, XML or formatter
+  configuration.
+- `npm --prefix eng/repository run check` runs in the snapshot when a staged path is under
+  `eng/repository` or `.github`, a root manifest, Markdown, a project file or `.gitignore`,
+  or when the commit deletes a file. The snapshot links the installed `node_modules`.
+
+The checks run without the hook's `GIT_*` variables and never change files, the index or Git
+configuration. The temporary directory is removed afterwards. Commit-message validation runs
+separately through commitlint. These checks require the pinned Node/SDK and restored tools,
+with no database or broker needed.
 
 Native tests, full-solution style/analyzer verification and package adoption run in the selected
 PR workflows. Run relevant checks before review using the

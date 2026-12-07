@@ -8,7 +8,11 @@ import { test } from "node:test";
 
 // Every test file that creates a temporary Git repository, including this one, must
 // import ./git-fixture.ts.
-const fixtureTests = ["references.test.ts", "release-version-only.test.ts"];
+const fixtureTests = [
+  "check-staged.test.ts",
+  "references.test.ts",
+  "release-version-only.test.ts",
+];
 
 test("Git fixture tests leave the repository that runs a hook untouched", () => {
   const sentinel = mkdtempSync(join(tmpdir(), "gloaming-hook-sentinel-"));

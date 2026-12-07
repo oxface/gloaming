@@ -19,8 +19,13 @@ dotnet tool restore
 npm ci --ignore-scripts
 npm ci --prefix eng/repository
 npm ci --prefix eng/release
+npm ci --prefix modular-monolith-patterns
 dotnet restore Gloaming.slnx
+npm exec --offline --prefix eng/repository -- lefthook install
 ~~~
+
+The last command installs the Git hooks that check staged changes before each commit; see
+[local commit checks](../eng/repository/README.md#local-commit-checks).
 
 Run the day-to-day commands from the repository root.
 
