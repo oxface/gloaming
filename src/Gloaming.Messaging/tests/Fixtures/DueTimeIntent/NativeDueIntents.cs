@@ -12,7 +12,6 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 [assembly: InternalsVisibleTo("OutboxPostgresTests")]
 
-
 #if EARLIER_BUILD
 namespace Gloaming.Messaging.DueTimeProof.Earlier;
 
