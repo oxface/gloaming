@@ -1,15 +1,12 @@
+# Hooks check the staged snapshot in scratch storage. They never change files, the index or Git config.
 lefthook: ./eng/repository/node_modules/.bin/lefthook
 
 pre-commit:
   jobs:
-    - name: repository-references
-      glob: "*.{md,csproj,props,targets,slnx,ts,json,yml,yaml}"
-      run: npm --prefix eng/repository run check
-    - name: csharpier
-      glob: "*.{cs,csx,config,csproj,props,targets,slnx,xml}"
-      run: dotnet csharpier check . --include-generated
+    - name: staged-checks
+      run: node eng/repository/check-staged.ts
 
 commit-msg:
   jobs:
     - name: commitlint
-      run: npm run lint:commits -- --edit {1}
+      run: ./eng/repository/node_modules/.bin/commitlint --config eng/repository/commitlint.config.mjs --edit {1}
