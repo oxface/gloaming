@@ -29,7 +29,7 @@
     "check:nx": "node --test eng/repository/nx-selection.proof.ts"
   },
   "devDependencies": {
-    "@nx/dotnet": "24.0.7",
-    "nx": "24.0.7"
+    "@nx/dotnet": "24.1.0",
+    "nx": "24.1.0"
   }
 }
