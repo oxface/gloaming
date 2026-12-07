@@ -17,6 +17,10 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # Formatter upgrades are made deliberately with the reformat in the same PR: a version
+    # bump reformats sources and triggers affected native tests.
+    ignore:
+      - dependency-name: csharpier
     groups:
       agent-framework:
         patterns:

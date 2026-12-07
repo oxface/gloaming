@@ -135,6 +135,32 @@ test("skill source has its packed consumer proof without forcing unrelated nativ
   assert.equal(extended.jobs.checks?.with?.verify_skill, undefined);
 });
 
+test("every repository check verifies C# formatting once from the root", () => {
+  const steps = sharedChecks.jobs.checks!.steps as {
+    if?: string;
+    uses?: string;
+    run?: string;
+  }[];
+  const formatting = steps.filter((step) => step.run?.includes("csharpier"));
+  assert.deepEqual(
+    formatting.map((step) => step.run),
+    ["dotnet csharpier check . --include-generated"],
+  );
+  for (const step of [
+    steps.find((step) => step.uses?.startsWith("actions/setup-dotnet@")),
+    steps.find((step) => step.run === "dotnet tool restore"),
+    formatting[0],
+  ]) {
+    assert(step);
+    assert.equal(step.if, undefined);
+  }
+  const release = JSON.parse(read("eng/release/package.json")) as {
+    scripts: Record<string, string>;
+  };
+  for (const script of Object.values(release.scripts))
+    assert.doesNotMatch(script, /csharpier/);
+});
+
 test("package inputs select smoke packing and only host-sensitive paths select runtime", () => {
   for (const path of [
     "src/Gloaming.Messaging/README.md",

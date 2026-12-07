@@ -173,8 +173,9 @@ dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
 
 [Repository tooling](../eng/README.md) checks public Markdown and literal
 project/source links. Ignored local notes do not participate in published documentation.
-The [release-tool checks](../eng/release/README.md#full-package-adoption-proof) also format-check
-the retained package-consumer C# sources. The [native proxy suite](../eng/release/tests/KafkaProxy.Tests.csproj)
+CSharpier checks all C# from the root, including the retained package-consumer sources, and
+runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
+CSharpier, so a version bump lands with its reformat in one PR. The [native proxy suite](../eng/release/tests/KafkaProxy.Tests.csproj)
 exercises socket lifecycles as part of the ordinary Nx tests.
 
 The [CI workflow](../.github/workflows/ci.yml) reports the comparison range and selected checks.
