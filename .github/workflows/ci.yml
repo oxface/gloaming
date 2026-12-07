@@ -169,7 +169,7 @@ jobs:
 
   checks:
     needs: changes
-    name: Required repository checks
+    name: Repository checks
     uses: ./.github/workflows/repository-checks.yml
     with:
       base: ${{ needs.changes.outputs.base }}
@@ -187,7 +187,7 @@ jobs:
   runtime:
     needs: changes
     if: needs.changes.outputs.runtime == 'true'
-    name: Required Wholesale validation
+    name: Wholesale validation
     uses: ./.github/workflows/wholesale-runtime.yml
     with:
       mode: ${{ needs.changes.outputs.runtime_mode }}

@@ -61,11 +61,11 @@ The same-repository Release Please PR into `main` is the exception: it selects t
 and Wholesale runtime/browser suites and the NuGet package consumer and Kafka proofs before
 merge. Merging it publishes without running them again. See [release operations](releases.md).
 
-[Full validation (nightly and manual)](../.github/workflows/extended-validation.yml) runs all
+[Extended validation](../.github/workflows/extended-validation.yml) runs all
 ordinary native projects and the full Wholesale system and browser suite nightly on `main`.
 To run it on demand, open that workflow in **Actions** and select **Run workflow**. It also offers a `performance`
 option for all performance targets or just Events, Messaging, or Wholesale. Package
-adoption, including Kafka, is a release PR check, not part of the nightly sweep.
+adoption, including Kafka, is a release PR check, not part of extended validation.
 The [test guide](../tests/README.md#run-one-suite) shows the individual suite
 commands, execution order and report locations.
 

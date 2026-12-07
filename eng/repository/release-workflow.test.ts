@@ -88,10 +88,21 @@ test("merging the release PR tags drafts and publishes from main without another
     "select",
     "nuget",
     "npm",
-    "publish_nuget",
-    "publish_npm",
+    "publish-nuget",
+    "publish-npm",
     "announce",
   ]);
+  assert.deepEqual(
+    ["nuget", "npm", "publish-nuget", "publish-npm"].map(
+      (id) => release.jobs[id]?.name,
+    ),
+    [
+      "NuGet packages",
+      "npm skill package",
+      "Publish to NuGet",
+      "Publish to npm",
+    ],
+  );
   for (const job of Object.values(release.jobs)) {
     assert.doesNotMatch(
       JSON.stringify(job),
@@ -137,8 +148,8 @@ test("package preparation and registry publication use separate jobs and the sam
   assert.doesNotMatch(packed, /GloamingReadmeRef/);
 
   for (const [publisher, preparation, environment] of [
-    ["publish_nuget", "nuget", "nuget"],
-    ["publish_npm", "npm", "npm"],
+    ["publish-nuget", "nuget", "nuget"],
+    ["publish-npm", "npm", "npm"],
   ] as const) {
     const job = release.jobs[publisher]!;
     assert.deepEqual(job.needs, ["select", preparation]);
@@ -165,9 +176,9 @@ test("package preparation and registry publication use separate jobs and the sam
     assert.equal(download?.with?.["digest-mismatch"], "error");
     assert.doesNotMatch(JSON.stringify(job), /secrets\.|NODE_AUTH_TOKEN/);
   }
-  const push = release.jobs.publish_nuget!.steps!.at(-1)?.run ?? "";
+  const push = release.jobs["publish-nuget"]!.steps!.at(-1)?.run ?? "";
   assert.match(push, /dotnet nuget push .* --skip-duplicate$/);
-  const publish = release.jobs.publish_npm!.steps!.at(-1)?.run ?? "";
+  const publish = release.jobs["publish-npm"]!.steps!.at(-1)?.run ?? "";
   assert.match(publish, /--ignore-scripts/);
 
   for (const workflow of [release, nuget])
@@ -274,7 +285,7 @@ test("release selection accepts only created or requested tags on main", (contex
 
 test("only drafts whose registry upload succeeded become public releases", (context) => {
   const announce = release.jobs.announce!;
-  assert.deepEqual(announce.needs, ["select", "publish_nuget", "publish_npm"]);
+  assert.deepEqual(announce.needs, ["select", "publish-nuget", "publish-npm"]);
   assert.match(announce.if ?? "", /!cancelled\(\)/);
   assert.deepEqual(announce.permissions, { contents: "write" });
   const script = announce.steps?.[0]?.run;
