@@ -3,6 +3,9 @@
   "separate-pull-requests": false,
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": false,
+  "draft": true,
+  "force-tag-creation": true,
+  "pull-request-header": "Merging this PR publishes the release. Its full validation runs on this PR; after the merge, the Release workflow tags the merge commit, publishes each component from that tag and then publishes its draft GitHub Release.",
   "packages": {
     ".": {
       "release-type": "go",

@@ -61,7 +61,7 @@ selects the jobs, and the repository checks use Nx to select affected native sui
 including provider tests and Wholesale integration. `Repository integrity` checks the job
 results. [Extended validation](../.github/workflows/extended-validation.yml) runs the full
 native and Wholesale system/browser suites nightly or on demand. Package adoption runs
-against [release candidates](../.github/workflows/release.yml), not during extended validation.
+on the [release PR](../.github/workflows/nuget-packages.yml), not during extended validation.
 The [development guide](../docs/development.md) documents native local/container prerequisites.
 
 ## Test boundaries
@@ -130,9 +130,8 @@ Available diagnostics are uploaded even when execution or verification fails.
 Package verifiers print their scratch evidence paths. Generated consumers, logs and diagnostic
 summary.json stay there; candidate archives remain in the explicitly selected folder.
 
-In [Validate pull requests and main](../.github/workflows/ci.yml),
-[Full validation (nightly and manual)](../.github/workflows/extended-validation.yml), and
-[Qualify and publish releases](../.github/workflows/qualify-release.yml),
+In [Validate pull requests and main](../.github/workflows/ci.yml) and
+[Full validation (nightly and manual)](../.github/workflows/extended-validation.yml),
 proof jobs write their results on the runner. `actions/upload-artifact` archives those files for download from the
 workflow run's **Artifacts** section for seven days.
 
@@ -140,7 +139,7 @@ workflow run's **Artifacts** section for seven days.
 | --- | --- | --- |
 | Build and repository checks | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
 | Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, browser startup milestones, AppHost diagnostics and Playwright traces. |
-| Pack and test NuGet candidates | `nuget-proof-<attempt>` | Package and Kafka diagnostics for the release candidate. |
+| Verify package consumers | `nuget-proof-<attempt>` | Package and Kafka diagnostics for the release PR. |
 | Manual Extended validation with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
 
 ## Repository tooling

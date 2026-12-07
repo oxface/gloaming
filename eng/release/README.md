@@ -15,7 +15,8 @@ npm ci --prefix eng/release --ignore-scripts
 
 Native `IsPackable` settings select the libraries. The committed `VersionPrefix` in
 [src/Directory.Build.props](../../src/Directory.Build.props) supplies the package version.
-CI also sets `GloamingReadmeRef` to its source SHA so packaged links identify that revision.
+Packaged README links resolve against the version's release tag, `gloaming-v<VersionPrefix>`;
+set `GloamingReadmeRef` to override that Git ref.
 The README rendering target stays repository-only; it is not shipped as consumer build tooling.
 
 The folder contains ordinary `.nupkg` and `.snupkg` files. Use a new or empty candidate folder
@@ -81,9 +82,9 @@ dotnet tool restore
 npm --prefix eng/release run check
 ```
 
-This checks types, formatting and the package-isolation helper regressions. The main CI
-workflow packs candidates once and hands that artifact to both selected consumer jobs.
-The [reusable NuGet packing workflow](../../.github/workflows/release.yml) runs both proofs against
-its own native-packed archives before an isolated publisher executes `dotnet nuget push`. See
+This checks types, formatting and the package-isolation helper regressions. The
+[reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml) packs candidates once
+and, on the release PR, runs both proofs against those archives. After the release PR merges,
+the release workflow packs the tag again and an isolated publisher executes `dotnet nuget push`. See
 [release operations](../../docs/releases.md)
 for Release Please, registry identities, npm publication and ordinary retry behavior.

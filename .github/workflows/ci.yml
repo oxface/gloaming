@@ -28,6 +28,7 @@ jobs:
       runtime: ${{ steps.plan.outputs.runtime }}
       runtime_mode: ${{ steps.plan.outputs.runtime_mode }}
       packages: ${{ steps.plan.outputs.packages }}
+      package_proofs: ${{ steps.plan.outputs.package_proofs }}
       native_mode: ${{ steps.plan.outputs.native_mode }}
     steps:
       - name: Check out filters and push history
@@ -98,14 +99,14 @@ jobs:
           CI_PR_HEAD: ${{ github.event.pull_request.head.ref }}
           CI_PR_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          native_mode=off runtime_mode=off
+          native_mode=off runtime_mode=off package_proofs=false
           reason='Changed paths and affected projects'
           if [[ -z "$CI_BASE" ]]; then CI_PACKAGES=true; fi
           if [[ "$CI_RUNTIME" == true ]]; then runtime_mode=smoke; fi
           if [[ "$GITHUB_EVENT_NAME" == pull_request && "$CI_PR_BASE" == main &&
                 "$CI_PR_HEAD" == release-please--branches--main && "$CI_PR_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
-            reason='Release PR: full validation'
-            native_mode=full runtime_mode=full CI_RUNTIME=true
+            reason='Release PR: full validation and package proofs'
+            native_mode=full runtime_mode=full CI_RUNTIME=true CI_PACKAGES=true package_proofs=true
           elif [[ -z "$CI_BASE" ]]; then
             reason='No usable comparison base; using the fast baseline'
             native_mode=fast
@@ -118,13 +119,14 @@ jobs:
             reason='Shared or unmapped inputs; using the fast baseline'
             native_mode=fast
           fi
-          printf 'packages=%s\nnative_mode=%s\nruntime=%s\nruntime_mode=%s\n' \
-            "$CI_PACKAGES" "$native_mode" "$CI_RUNTIME" "$runtime_mode" >> "$GITHUB_OUTPUT"
+          printf 'packages=%s\npackage_proofs=%s\nnative_mode=%s\nruntime=%s\nruntime_mode=%s\n' \
+            "$CI_PACKAGES" "$package_proofs" "$native_mode" "$CI_RUNTIME" "$runtime_mode" >> "$GITHUB_OUTPUT"
           {
             printf '## CI scope\n\nBase `%s` · Head `%s`\n\n%s\n\n' "${CI_BASE:-unavailable}" "$GITHUB_SHA" "$reason"
             printf '| Check | Selected |\n| --- | --- |\n'
             printf '| Repository checks | always |\n'
-            printf '| Package smoke | %s |\n' "$CI_PACKAGES"
+            printf '| NuGet packages | %s |\n' "$CI_PACKAGES"
+            printf '| Package consumer proofs | %s |\n' "$package_proofs"
             printf '| Native tests | %s |\n' "$native_mode"
             printf '| Wholesale runtime | %s |\n' "$runtime_mode"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -164,7 +166,7 @@ jobs:
             fi
           }
           require_result 'Repository checks' true "$CHECKS_RESULT"
-          require_result 'Package smoke' "$PACK_SELECTED" "$PACK_RESULT"
+          require_result 'NuGet packages' "$PACK_SELECTED" "$PACK_RESULT"
           require_result 'Wholesale runtime' "$RUNTIME_SELECTED" "$RUNTIME_RESULT"
 
   checks:
@@ -179,24 +181,10 @@ jobs:
   pack:
     needs: changes
     if: needs.changes.outputs.packages == 'true'
-    name: Package smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Pack with the .NET SDK
-        run: dotnet pack @eng/release/pack.rsp --output "$RUNNER_TEMP/packages" -p:GloamingReadmeRef="$GITHUB_SHA"
-      - name: Require packages and symbols
-        run: |
-          compgen -G "$RUNNER_TEMP/packages/*.nupkg" > /dev/null
-          compgen -G "$RUNNER_TEMP/packages/*.snupkg" > /dev/null
+    name: NuGet packages
+    uses: ./.github/workflows/nuget-packages.yml
+    with:
+      verify: ${{ needs.changes.outputs.package_proofs == 'true' }}
 
   runtime:
     needs: changes

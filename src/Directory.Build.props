@@ -23,6 +23,9 @@
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Packaged README links resolve against this version's release tag. -->
+    <GloamingReadmeRef Condition="'$(GloamingReadmeRef)' == ''"
+      >gloaming-v$(VersionPrefix)</GloamingReadmeRef>
     <PackageReadmeSource
       Condition="'$(PackageReadmeSource)' == '' and Exists('$(MSBuildProjectDirectory)/README.md')"
       >$(MSBuildProjectDirectory)/README.md</PackageReadmeSource>

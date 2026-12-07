@@ -24,7 +24,8 @@ if (process.env.GITHUB_ACTIONS === "true") {
     execFileSync("git", args, { encoding: "utf8" }).trim();
   assert.equal(
     git("rev-parse", "HEAD"),
-    process.env.GITHUB_SHA,
+    // A release recovery run packs its tagged commit rather than the dispatching commit.
+    process.env.GLOAMING_RELEASE_SHA || process.env.GITHUB_SHA,
     "Check out the exact candidate before packing.",
   );
   assert.equal(
