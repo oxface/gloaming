@@ -10,7 +10,7 @@ import {
 } from "node:path";
 
 type Reference = { target: string; line: number; markdown: boolean };
-export type ReferenceIssue = {
+type ReferenceIssue = {
   file: string;
   line: number;
   target: string;

@@ -31,6 +31,7 @@ jobs:
       contents: read
     outputs:
       artifact-id: ${{ steps.packages.outputs.artifact-id }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,13 +40,17 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Require the committed release version
-        if: inputs.version != ''
+      - name: Read the committed package version
+        id: version
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
         run: |
           version=$(dotnet msbuild src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj -getProperty:Version -nologo)
-          test "$version" = "$EXPECTED_VERSION"
+          if [[ -n "$EXPECTED_VERSION" && "$version" != "$EXPECTED_VERSION" ]]; then
+            printf '::error::Committed version %s does not match the release version %s.\n' "$version" "$EXPECTED_VERSION"
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Pack with the .NET SDK
         run: dotnet pack @eng/release/pack.rsp --output "$RUNNER_TEMP/packages"
       - name: Require packages and symbols
@@ -95,19 +100,14 @@ jobs:
           artifact-ids: ${{ needs.pack.outputs.artifact-id }}
           digest-mismatch: error
           path: ${{ runner.temp }}/packages
-      - name: Select the committed package version
-        id: version
-        run: |
-          version=$(dotnet msbuild src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj -getProperty:Version -nologo)
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - run: npm ci --prefix eng/release --omit=dev --ignore-scripts
       - name: Exercise package-only consumers
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.pack.outputs.version }}
         run: npm run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/package-proof"
       - name: Exercise native Kafka recovery with the same packages
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.pack.outputs.version }}
         run: npm run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/kafka-proof"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

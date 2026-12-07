@@ -19,12 +19,9 @@ jobs:
   runtime:
     name: Wholesale runtime
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.performance && inputs.performance != 'off' && 45 || (inputs.mode == 'full' && 25 || 15) }}
+    timeout-minutes: ${{ inputs.performance != 'off' && 45 || (inputs.mode == 'full' && 25 || 15) }}
     env:
       NX_DAEMON: 'false'
-    defaults:
-      run:
-        working-directory: ${{ github.workspace }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,7 +80,7 @@ jobs:
                 --report-xunit-trx --report-xunit-markdown
                 --report-xunit-trx-filename=wholesale-system.trx)
           case "$RUNTIME_MODE" in
-            smoke) command=(npm test -- -p RuntimeComposition.Tests '--filter-class=*.RuntimeTests') ;;
+            smoke) command=(npm run test:system:smoke --) ;;
             full) command=(npm run test:system --) ;;
             *) echo '::error::Unexpected Wholesale runtime selection'; exit 1 ;;
           esac
@@ -109,7 +106,7 @@ jobs:
           retention-days: 7
       - name: Run selected performance suites
         id: performance
-        if: inputs.performance && inputs.performance != 'off'
+        if: inputs.performance != 'off'
         env:
           PERFORMANCE_SUITE: ${{ inputs.performance }}
         run: |

@@ -13,6 +13,7 @@
     "test:inbox-outbox": "npm test -- -p InboxPostgresTests,OutboxPostgresTests",
     "test:application": "npm test -- -p Wholesale.IntegrationTests",
     "test:system": "npm test -- -p RuntimeComposition.Tests --filter-class=\"*RuntimeTests\"",
+    "test:system:smoke": "npm test -- -p RuntimeComposition.Tests --filter-class=\"*.RuntimeTests\"",
     "test:browser": "npm test -- -p RuntimeComposition.Tests --filter-class=\"*BrowserTests\"",
     "test:architecture": "npm test -- -p ArchitectureTests",
     "test:fast": "npm test -- -p ActorIdentityTests,ActorIdentityAspNetCoreTests,ContextCompositionTests,EventSerializationTests,MessagingTests,TenantTests,TenancyAspNetCoreTests,WorkflowTests",

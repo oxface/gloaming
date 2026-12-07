@@ -14,10 +14,6 @@ on:
         description: Validate the release tooling without publishing
         type: boolean
         default: false
-      verify_skill:
-        description: Run skill checks here unless the caller requires the packed release proof
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -93,7 +89,6 @@ jobs:
         run: npm --prefix eng/repository run check
 
       - name: Verify the packaged modular monolith skill and installer
-        if: inputs.verify_skill
         run: |
           npm ci --prefix modular-monolith-patterns --ignore-scripts
           npm --prefix modular-monolith-patterns run check

@@ -4,25 +4,6 @@
   "targets": {
     "check": {
       "cache": false
-    },
-    "verify": {
-      "cache": false
-    },
-    "verify:kafka": {
-      "cache": false,
-      "inputs": [
-        "projectFiles",
-        "{workspaceRoot}/modular-monolith-patterns/kafka.md",
-        {
-          "input": "projectFiles",
-          "projects": "Gloaming.Messaging.EntityFrameworkCore.Postgres"
-        },
-        {
-          "input": "projectFiles",
-          "projects": "Gloaming.Messaging.EntityFrameworkCore.Postgres",
-          "dependencies": true
-        }
-      ]
     }
   }
 }

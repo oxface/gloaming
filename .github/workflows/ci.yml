@@ -89,8 +89,7 @@ jobs:
         id: plan
         env:
           CI_BASE: ${{ steps.range.outputs.base }}
-          CI_SHARED: ${{ steps.filter.outputs.shared }}
-          CI_UNMAPPED: ${{ steps.filter.outputs.unmapped }}
+          CI_BASELINE: ${{ steps.filter.outputs.baseline }}
           CI_REPOSITORY_DOTNET: ${{ steps.filter.outputs.repository_dotnet || 'false' }}
           CI_PACKAGES: ${{ steps.filter.outputs.packages || 'false' }}
           CI_RUNTIME: ${{ steps.filter.outputs.runtime || 'false' }}
@@ -101,22 +100,21 @@ jobs:
         run: |
           native_mode=off runtime_mode=off package_proofs=false
           reason='Changed paths and affected projects'
-          if [[ -z "$CI_BASE" ]]; then CI_PACKAGES=true; fi
           if [[ "$CI_RUNTIME" == true ]]; then runtime_mode=smoke; fi
           if [[ "$GITHUB_EVENT_NAME" == pull_request && "$CI_PR_BASE" == main &&
                 "$CI_PR_HEAD" == release-please--branches--main && "$CI_PR_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
             reason='Release PR: full validation and package proofs'
             native_mode=full runtime_mode=full CI_RUNTIME=true CI_PACKAGES=true package_proofs=true
           elif [[ -z "$CI_BASE" ]]; then
-            reason='No usable comparison base; using the fast baseline'
-            native_mode=fast
+            reason='No usable comparison base; using the fast baseline and package smoke'
+            native_mode=fast CI_PACKAGES=true
           elif [[ "$CI_RELEASE_VERSION_ONLY" == true ]]; then
             reason='Verified release version changes; using the fast baseline'
             native_mode=fast
           elif [[ "$CI_REPOSITORY_DOTNET" == true ]]; then
             native_mode=affected
-          elif [[ "$CI_SHARED" == true || "$CI_UNMAPPED" == true ]]; then
-            reason='Shared or unmapped inputs; using the fast baseline'
+          elif [[ "$CI_BASELINE" == true ]]; then
+            reason='Inputs outside mapped source roots; using the fast baseline'
             native_mode=fast
           fi
           printf 'packages=%s\npackage_proofs=%s\nnative_mode=%s\nruntime=%s\nruntime_mode=%s\n' \

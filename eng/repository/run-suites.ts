@@ -23,8 +23,9 @@ if (
   !isAbsolute(directory) &&
   !explicitProjects
 ) {
-  // Nx 24.0.6 cannot use project globs with minimatch 11 (nrwl/nx#37727).
-  // Use the inferred project roots to pass exact project names to Nx.
+  // Match inferred project roots so a capability directory, including a project's own
+  // root, selects exact project names, and a directory without such projects fails
+  // instead of running nothing.
   const { graph } = JSON.parse(
     execFileSync(process.execPath, [nx, "graph", "--print"], {
       cwd: root,
