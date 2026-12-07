@@ -57,6 +57,10 @@ dependency above a consumer's central pin. The AI Evaluation packages also updat
 in a group declared before the broader Microsoft.Extensions servicing rule. These groups cover
 minor and patch updates; major updates retain individual review.
 
+Dependabot ignores CSharpier. A formatter version bump reformats sources, which selects
+affected native tests, so upgrade it deliberately with the reformat in the same PR. CI checks
+C# formatting once, from the repository root, on every run.
+
 Library project declarations describe the packages their code uses. Review a bot-added
 PackageReference against that contract rather than widening architecture assertions to accept
 it automatically. Restore, architecture tests and package-only consumers verify the resulting

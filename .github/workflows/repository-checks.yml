@@ -39,10 +39,16 @@ jobs:
           persist-credentials: false
 
       - name: Set up .NET
-        if: inputs.native_mode != 'off' || inputs.release_tools
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+
+      # C# formatting is checked once, from the root, on every run.
+      - name: Restore the pinned formatter
+        run: dotnet tool restore
+
+      - name: Verify C# formatting
+        run: dotnet csharpier check . --include-generated
 
       - name: Restore active projects
         if: inputs.native_mode != 'off'
@@ -92,19 +98,11 @@ jobs:
           npm ci --prefix modular-monolith-patterns --ignore-scripts
           npm --prefix modular-monolith-patterns run check
 
-      - name: Restore active formatter
-        if: inputs.native_mode != 'off' || inputs.release_tools
-        run: dotnet tool restore
-
       - name: Verify release tooling
         if: inputs.release_tools
         run: |
           npm ci --prefix eng/release --ignore-scripts
           npm --prefix eng/release run check
-
-      - name: Verify root formatting
-        if: inputs.native_mode != 'off'
-        run: dotnet csharpier check . --include-generated
 
       - name: Check pull-request commits
         if: github.event_name == 'pull_request'

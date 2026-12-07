@@ -78,11 +78,12 @@ These boundaries complement the [source/provider/deployment suites](../../tests/
 ## Tooling and CI
 
 ```sh
-dotnet tool restore
 npm --prefix eng/release run check
 ```
 
-This checks types, formatting and the package-isolation helper regressions. The
+This checks types, Prettier formatting and the package-isolation helper regressions. The
+retained consumer C# sources are format-checked by the root CSharpier check with the rest of
+the repository. The
 [reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml) packs candidates once
 and, on the release PR, runs both proofs against those archives. After the release PR merges,
 the release workflow packs the tag again and an isolated publisher executes `dotnet nuget push`. See
