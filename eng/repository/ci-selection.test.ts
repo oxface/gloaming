@@ -44,81 +44,6 @@ test("the browser command writes evidence to the directory retained after a fail
   assert.match(browser.run ?? "", /--show-live-output/);
 });
 
-test("release consumers and native publishers use separate jobs and the same-run artifact", () => {
-  type Job = {
-    environment?: string;
-    permissions: Record<string, string>;
-    outputs?: Record<string, string>;
-    steps: { run?: string; uses?: string; with?: Record<string, unknown> }[];
-  };
-  for (const [file, environment] of [
-    ["release.yml", "nuget"],
-    ["release-skills.yml", "npm"],
-  ] as const) {
-    const workflow = load(read(`.github/workflows/${file}`)) as {
-      on: Record<string, { inputs: Record<string, unknown> }>;
-      jobs: Record<string, Job>;
-    };
-    assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
-    assert.deepEqual(Object.keys(workflow.on.workflow_call!.inputs), [
-      "version",
-    ]);
-    assert.deepEqual(Object.keys(workflow.jobs), ["prepare"]);
-    const { prepare } = workflow.jobs;
-    const release = load(read(".github/workflows/qualify-release.yml")) as {
-      jobs: Record<string, Job>;
-    };
-    const publish = release.jobs[`publish_${environment}`];
-    assert(prepare && publish);
-    assert.equal(prepare.permissions.contents, "read");
-    assert.equal(prepare.permissions["id-token"], undefined);
-    assert.equal(prepare.environment, undefined);
-
-    assert.equal(publish.environment, environment);
-    assert.equal(publish.permissions.contents, "read");
-    assert.equal(publish.permissions["id-token"], "write");
-
-    assert(
-      !publish.steps.some((step) =>
-        /npm (?:ci|install)|dotnet (?:run|build|pack)|run check/.test(
-          step.run ?? "",
-        ),
-      ),
-    );
-    const download = publish.steps.find((step) =>
-      step.uses?.startsWith("actions/download-artifact@"),
-    );
-    assert.equal(
-      download?.with?.["artifact-ids"],
-      "${{ needs." + environment + ".outputs.artifact_id }}",
-    );
-    assert.equal(download?.with?.["digest-mismatch"], "error");
-    assert.equal(download?.with?.["run-id"], undefined);
-    for (const job of [prepare, publish])
-      for (const step of job.steps ?? [])
-        if (step.uses) assert.match(step.uses, /@[0-9a-f]{40}$/);
-  }
-  const nuget = load(read(".github/workflows/release.yml")) as {
-    jobs: Record<string, Job>;
-  };
-  const commands = nuget.jobs
-    .prepare!.steps.map((step) => step.run ?? "")
-    .join("\n");
-  const pack =
-    'dotnet pack @eng/release/pack.rsp --output "$RUNNER_TEMP/packages" -p:GloamingReadmeRef="$GITHUB_SHA"';
-  assert(commands.includes(pack));
-  assert(read(".github/workflows/ci.yml").includes(pack));
-  assert(
-    commands.includes(
-      'run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$VERSION"',
-    ),
-  );
-  assert(
-    commands.includes(
-      'run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$VERSION"',
-    ),
-  );
-});
 const filters = load(read(".github/ci-paths.yml")) as Record<string, string[]>;
 type ValidationWorkflow = {
   on: Record<string, unknown>;
@@ -356,6 +281,7 @@ test("required CI selects full validation for release PRs and keeps other checks
   const head = "a".repeat(40);
   const empty = {
     packages: "false",
+    package_proofs: "false",
     native_mode: "off",
     runtime: "false",
     runtime_mode: "off",
@@ -369,21 +295,20 @@ test("required CI selects full validation for release PRs and keeps other checks
   };
   const cases: [NodeJS.ProcessEnv, typeof empty, string][] = [
     [{}, empty, "Changed paths and affected projects"],
-    [
+    ...[
       { ...releasePr, CI_PACKAGES: "true", CI_RELEASE_VERSION_ONLY: "true" },
+      releasePr,
+    ].map((overrides): (typeof cases)[number] => [
+      overrides,
       {
         packages: "true",
+        package_proofs: "true",
         native_mode: "full",
         runtime: "true",
         runtime_mode: "full",
       },
-      "Release PR: full validation",
-    ],
-    [
-      releasePr,
-      { ...empty, native_mode: "full", runtime: "true", runtime_mode: "full" },
-      "Release PR: full validation",
-    ],
+      "Release PR: full validation and package proofs",
+    ]),
     ...[
       { CI_PR_REPOSITORY: "contributor/gloaming" },
       { CI_PR_BASE: "maintenance" },

@@ -1,83 +1,258 @@
-name: 'Reusable: Pack and test NuGet packages'
+name: Release
 
+# Release Please keeps the rolling release PR current. Merging that PR is the publication
+# decision: its full validation already ran on the PR head, so this workflow only tags,
+# packs the tagged source and publishes it. Registry trusted publishing binds to this file.
 on:
-  workflow_call:
+  push:
+    branches: [main]
+  workflow_dispatch:
     inputs:
-      version:
+      tag:
+        description: Recovery only. Publish an existing release tag (gloaming-vX.Y.Z or modular-monolith-patterns-vX.Y.Z).
         type: string
         required: true
-    outputs:
-      artifact_id:
-        value: ${{ jobs.prepare.outputs.artifact-id }}
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  prepare:
-    name: Pack and test NuGet candidates
-    if: github.repository == 'oxface/gloaming' && github.ref == 'refs/heads/main'
+  release-please:
+    name: Update the release PR and tag merged releases
+    if: github.event_name == 'push' && github.repository == 'oxface/gloaming' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      nuget_tag: ${{ steps.release.outputs.release_created == 'true' && steps.release.outputs.tag_name || '' }}
+      npm_tag: ${{ steps.release.outputs['modular-monolith-patterns--release_created'] == 'true' && steps.release.outputs['modular-monolith-patterns--tag_name'] || '' }}
+    steps:
+      - name: Run Release Please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # A separate job keeps the created tags when failed jobs are rerun: Release Please
+  # reports a release only on the run that creates it.
+  select:
+    name: Select the releases to publish
+    needs: release-please
+    if: >-
+      ${{ !cancelled() && github.repository == 'oxface/gloaming' && github.ref == 'refs/heads/main' &&
+          ((github.event_name == 'workflow_dispatch' && needs.release-please.result == 'skipped') ||
+           (needs.release-please.result == 'success' &&
+            (needs.release-please.outputs.nuget_tag != '' || needs.release-please.outputs.npm_tag != ''))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      artifact-id: ${{ steps.packages.outputs.artifact-id }}
-    env:
-      GLOAMING_PACKAGE_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres;Pooling=false
-    services:
-      postgres:
-        image: postgres:18.6
+      nuget_tag: ${{ steps.select.outputs.nuget_tag }}
+      nuget_version: ${{ steps.select.outputs.nuget_version }}
+      nuget_sha: ${{ steps.select.outputs.nuget_sha }}
+      npm_tag: ${{ steps.select.outputs.npm_tag }}
+      npm_version: ${{ steps.select.outputs.npm_version }}
+      npm_sha: ${{ steps.select.outputs.npm_sha }}
+    steps:
+      - name: Require tags of commits on main
+        id: select
         env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          NUGET_CREATED_TAG: ${{ needs.release-please.outputs.nuget_tag }}
+          NPM_CREATED_TAG: ${{ needs.release-please.outputs.npm_tag }}
+        run: |
+          set -euo pipefail
+          nuget="$NUGET_CREATED_TAG" npm="$NPM_CREATED_TAG"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            nuget='' npm=''
+            case "$REQUESTED_TAG" in
+              gloaming-v*) nuget="$REQUESTED_TAG" ;;
+              modular-monolith-patterns-v*) npm="$REQUESTED_TAG" ;;
+              *) printf '::error::%s is not a Gloaming release tag.\n' "$REQUESTED_TAG"; exit 1 ;;
+            esac
+          fi
+
+          select_tag() {
+            local name="$1" tag="$2" version sha status
+            [[ -n "$tag" ]] || return 0
+            version="${tag##*-v}"
+            if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              printf '::error::%s does not name a stable version.\n' "$tag"
+              return 1
+            fi
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq 'select(.object.type == "commit") | .object.sha')
+            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              printf '::error::%s is not a lightweight tag of a commit.\n' "$tag"
+              return 1
+            fi
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$sha" --jq .status)
+            if [[ "$status" != identical && "$status" != behind ]]; then
+              printf '::error::%s does not point to a commit on main.\n' "$tag"
+              return 1
+            fi
+            printf '%s_tag=%s\n%s_version=%s\n%s_sha=%s\n' \
+              "$name" "$tag" "$name" "$version" "$name" "$sha" >> "$GITHUB_OUTPUT"
+            printf -- '- %s at `%s`\n' "$tag" "$sha" >> "$GITHUB_STEP_SUMMARY"
+          }
+          select_tag nuget "$nuget"
+          select_tag npm "$npm"
+
+  nuget:
+    name: NuGet packages
+    needs: select
+    if: needs.select.outputs.nuget_tag != ''
+    uses: ./.github/workflows/nuget-packages.yml
+    with:
+      ref: ${{ needs.select.outputs.nuget_sha }}
+      version: ${{ needs.select.outputs.nuget_version }}
+
+  npm:
+    name: Pack the npm skill
+    needs: select
+    if: needs.select.outputs.npm_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      artifact_id: ${{ steps.packages.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.select.outputs.npm_sha }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Select the committed release version
-        id: version
+      - name: Require the committed release version
         env:
-          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ needs.select.outputs.npm_version }}
         run: |
-          version=$(dotnet msbuild src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj -getProperty:Version -nologo)
+          version=$(node -p "require('./modular-monolith-patterns/package.json').version")
           test "$version" = "$EXPECTED_VERSION"
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
-      - run: npm ci --prefix eng/release --omit=dev --ignore-scripts
-      - name: Pack with the .NET SDK
-        run: dotnet pack @eng/release/pack.rsp --output "$RUNNER_TEMP/packages" -p:GloamingReadmeRef="$GITHUB_SHA"
-      - name: Exercise package-only consumers
+      - run: npm ci --prefix modular-monolith-patterns --ignore-scripts
+      - name: Pack once and test the same distribution
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: npm run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/package-proof"
-      - name: Exercise native Kafka recovery with the same packages
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: npm run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/kafka-proof"
+          GLOAMING_RELEASE_SHA: ${{ needs.select.outputs.npm_sha }}
+        run: npm --prefix modular-monolith-patterns run pack:check -- "$RUNNER_TEMP/packages"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: packages
         with:
-          name: nuget-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/packages
+          name: npm-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/packages/*.tgz
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
+
+  publish_nuget:
+    name: Publish to NuGet
+    needs: [select, nuget]
+    if: needs.nuget.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: nuget-proof-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/package-proof/*.log
-            ${{ runner.temp }}/package-proof/summary.json
-            ${{ runner.temp }}/kafka-proof/*.log
-            ${{ runner.temp }}/kafka-proof/*.json
-          if-no-files-found: ignore
-          retention-days: 7
+          persist-credentials: false
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.nuget.outputs.artifact_id }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/packages
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push the packages and adjacent symbols
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+
+  publish_npm:
+    name: Publish to npm
+    needs: [select, npm]
+    if: needs.npm.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .node-version
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.npm.outputs.artifact_id }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/packages
+      - name: Publish the prepared tarball with trusted publishing
+        env:
+          VERSION: ${{ needs.select.outputs.npm_version }}
+        run: |
+          published=$(npm view "@oxface/modular-monolith-patterns@$VERSION" version 2>/dev/null || true)
+          if [[ "$published" == "$VERSION" ]]; then
+            printf '::notice::@oxface/modular-monolith-patterns@%s is already published.\n' "$VERSION"
+            exit 0
+          fi
+          npm publish "$RUNNER_TEMP"/packages/*.tgz --access public --provenance --ignore-scripts --registry https://registry.npmjs.org
+
+  announce:
+    name: Publish the GitHub releases
+    needs: [select, publish_nuget, publish_npm]
+    if: ${{ !cancelled() && needs.select.result == 'success' && (needs.select.outputs.nuget_tag != '' || needs.select.outputs.npm_tag != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NUGET_TAG: ${{ needs.select.outputs.nuget_tag }}
+      NUGET_RESULT: ${{ needs.publish_nuget.result }}
+      NPM_TAG: ${{ needs.select.outputs.npm_tag }}
+      NPM_RESULT: ${{ needs.publish_npm.result }}
+    steps:
+      - name: Publish each draft whose registry upload succeeded
+        run: |
+          set -uo pipefail
+          failed=0
+          announce() {
+            local tag="$1" result="$2" latest="$3"
+            [[ -n "$tag" ]] || return 0
+            if [[ "$result" != success ]]; then
+              printf '::error::%s stays a draft: its registry upload was %s.\n' "$tag" "$result"
+              failed=1
+              return 0
+            fi
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest" || failed=1
+          }
+          announce "$NPM_TAG" "$NPM_RESULT" false
+          announce "$NUGET_TAG" "$NUGET_RESULT" true
+          exit "$failed"

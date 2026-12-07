@@ -156,7 +156,9 @@ function readmeFor(project: string): string {
   return existsSync(local) ? local : join(dirname(project), "../README.md");
 }
 
-const readmeRef = run("git", ["rev-parse", "HEAD"]).trim();
+const revision = run("git", ["rev-parse", "HEAD"]).trim();
+// Packaged README links resolve against the release tag of the packed version.
+const readmeRef = `gloaming-v${values.version}`;
 
 function renderReadme(file: string): string {
   return readFileSync(file, "utf8").replace(
@@ -252,7 +254,6 @@ try {
     resolve(root, values.feed),
     values.version,
   );
-  const revision = readmeRef;
   const { version, feed, env: consumerEnv } = proof;
   const unzip = join(scratch, "unzip.proj");
   writeFileSync(

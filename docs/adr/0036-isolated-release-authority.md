@@ -1,6 +1,7 @@
 # 0036: Isolate release authority from consumer execution
 
-Date: 2026-11-28. Status: implemented for owner review.
+Date: 2026-11-28. Status: implemented; release gating amended by
+[0038](0038-publish-on-release-merge.md).
 
 A workflow step is not a credential boundary. Product consumer code or its transitive
 dependencies can request an OIDC token whenever its job has that authority, even if an API
@@ -11,12 +12,11 @@ Preparation jobs are read-only and receive no publishing environment or OIDC
 permission. Native publishing jobs depend on successful preparation, download its artifact,
 and use only the SDK/registry tools. NuGet receives its short-lived key immediately before
 push; npm publishes the prepared tarball with lifecycle scripts disabled. Squash-merging the
-green Release Please PR is the maintainer's publication authorization. The exact merge must
-pass qualification and the tag preflight before the publishers can run. Keep deployment
-ref restrictions on the preflight and publisher environments without a second per-release
-review; see [release operations](../releases.md) for the branch policies.
+green Release Please PR is the maintainer's publication authorization; its full validation
+runs on the PR. Keep deployment ref restrictions on the publisher environments without a
+second per-release review; see [release operations](../releases.md) for the branch policies.
 
-Package consumer proofs execute against the prepared archives before publication. Immediate
+Package consumer proofs execute against archives packed on the release PR before merge. Immediate
 hosted smoke checks are not a release gate because registry validation and propagation are
 asynchronous. A successful upload can precede public availability.
 

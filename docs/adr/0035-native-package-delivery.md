@@ -2,8 +2,9 @@
 
 Date: 2026-11-28. Status: native packaging and same-run artifact handoff retained.
 
-The original Release Please tag and release ownership described below was superseded. See
-[release operations](../releases.md) for the current qualify-before-publish flow.
+Release Please again owns tags and draft releases; see
+[publish on release PR merge](0038-publish-on-release-merge.md) and
+[release operations](../releases.md) for the current flow.
 
 Use native .NET/npm packaging and registry commands, Release Please's release lifecycle,
 and GitHub Actions job dependencies/artifacts. The native project/package metadata owns
