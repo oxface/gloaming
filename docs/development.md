@@ -70,10 +70,8 @@ The [test guide](../tests/README.md#run-one-suite) shows the individual suite
 commands, execution order and report locations.
 
 The full native sweep needs a container engine and the Wholesale browser prerequisites
-below. Package-candidate verification has its own
-[PostgreSQL connection](../eng/release/README.md#full-package-adoption-proof).
-The [package guide](../eng/release/README.md) shows how to pack candidates and pass their
-folder/version explicitly to either proof.
+below. Package proofs have their own prerequisites; see
+[package candidates and proofs](#package-candidates-and-proofs).
 
 When the pinned SDK is unavailable from your OS package feed, Microsoft's
 [SDK installer](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script)
@@ -105,21 +103,6 @@ Use the [test map](../tests/README.md) to find family suites and their provider 
 If a constrained environment requires serial builds, build separately with -m:1, then run
 tests with --no-build. MSBuild arguments are not test-runner arguments.
 
-## Native Kafka package proof
-
-The separate [Kafka recipe](../modular-monolith-patterns/kafka.md) uses the pinned SDK and
-Node with Testcontainers. First pack candidates using the native SDK as described in the
-[package guide](../eng/release/README.md#prepare-package-candidates). The proof builds an
-external consumer from that folder with a fresh cache, then runs disposable Kafka/PostgreSQL.
-
-~~~bash
-npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0
-~~~
-
-Use the Docker-compatible socket for your engine. The [Kafka consumer guide](../eng/release/consumers/Kafka/README.md)
-includes the rootless Podman invocation, retained evidence and resource ownership. Native provider/process, ordinary
-package and this Kafka package profile protect different integration obligations.
-
 ## Run the reference application
 
 The [sample guide](../samples/Wholesale/README.md), [API setup](../samples/Wholesale/Api/README.md)
@@ -149,31 +132,36 @@ path, and append `--results-directory="$WHOLESALE_RUNTIME_RESULTS" --report-xuni
 --report-xunit-markdown` after `--` on either suite command. This retains AppHost state and
 recent logs alongside the Playwright traces and native test reports.
 
-## Prepare package candidates
+## Package candidates and proofs
 
-~~~bash
-dotnet pack @eng/release/pack.rsp --output .artifacts/packages
-~~~
-
-The native SDK selects library projects through IsPackable. Use the candidate folder and
-committed version with the [package proofs](../eng/release/README.md#full-package-adoption-proof).
-Applications consume published packages from NuGet.org; no custom local-feed service is needed.
+The [package guide](../eng/release/README.md) is the reference for packing candidates with the
+native SDK and running the package-only and
+[Kafka](../eng/release/README.md#native-kafka-package-profile) adoption proofs against that
+folder and its committed version. The package-only proof needs a disposable PostgreSQL server;
+the Kafka proof uses Testcontainers with a Docker-compatible engine, and the
+[Kafka consumer guide](../eng/release/consumers/Kafka/README.md) covers rootless Podman.
+Native provider/process, package-only and Kafka package profiles protect different integration
+obligations. The [Kafka recipe](../modular-monolith-patterns/kafka.md) describes the
+application pattern. Applications consume published packages from NuGet.org; no custom
+local-feed service is needed.
 
 For a new consuming application, start with
 [modular monolith patterns](../modular-monolith-patterns/README.md).
 
 ## Repository checks
 
+The [repository tooling](../eng/repository/README.md) and
+[package tooling](../eng/release/README.md#tooling-and-ci) checks verify tooling, CI selection
+and public Markdown and literal project/source links; `npm run verify` runs both with the native
+suites. Ignored local notes do not participate in published documentation. The native .NET
+checks run from the root:
+
 ~~~bash
-npm --prefix eng/repository run check
-npm --prefix eng/release run check
 dotnet csharpier check . --include-generated
 dotnet format style Gloaming.slnx --verify-no-changes --no-restore
 dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
 ~~~
 
-[Repository tooling](../eng/README.md) checks public Markdown and literal
-project/source links. Ignored local notes do not participate in published documentation.
 CSharpier checks all C# from the root, including the retained package-consumer sources, and
 runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
 CSharpier, so a version bump lands with its reformat in one PR. The [native proxy suite](../eng/release/tests/KafkaProxy.Tests.csproj)

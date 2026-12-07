@@ -83,11 +83,9 @@ Test the configured Gloaming or application behavior when it depends on a framew
 Architecture checks enforce the module and package dependency boundaries. Use executable
 adoption tests to verify a fixture's behavior.
 
-Pack candidates with the native SDK, then run `npm run verify:packages -- --feed DIRECTORY
---version VERSION` and `npm run verify:kafka -- --feed DIRECTORY --version VERSION` against
-that same folder. The first needs a disposable provisioning PostgreSQL connection; Kafka
-needs a Docker-compatible engine. The [package proof guide](../eng/release/README.md) gives
-complete commands and supported limits.
+The [package proof guide](../eng/release/README.md) packs candidates with the native SDK and
+runs the package-only and Kafka proofs against that same folder. The first needs a disposable
+provisioning PostgreSQL connection; Kafka needs a Docker-compatible engine.
 The [native proxy tests](../eng/release/tests/KafkaProxy.Tests.csproj)
 exercise the same proxy source over loopback sockets in the ordinary suite. The [recipe](../modular-monolith-patterns/kafka.md) documents
 the transport behavior and limits.
