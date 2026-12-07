@@ -14,8 +14,8 @@
     "check": "npm run typecheck && npm run format:check && npm test && npm run references"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@types/node": "24.19.4",
     "@types/picomatch": "4.0.3",
     "js-yaml": "5.5.0",
