@@ -63,7 +63,15 @@ updates:
         group-by: dependency-name
 
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /
+      - /eng/repository
+      - /eng/release
+      - /modular-monolith-patterns
+    # Node 24 is the supported runtime; its type definitions stay on the same major.
+    ignore:
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
     schedule:
       interval: weekly
       day: monday
@@ -80,48 +88,8 @@ updates:
       # Nx and its first-party plugins must stay on the same release.
       nx:
         patterns: ["nx", "@nx/*"]
-
-  - package-ecosystem: npm
-    directory: /eng/repository
-    ignore:
-      - dependency-name: "@types/node"
-        versions: [">=25.0.0"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
-      timezone: Etc/UTC
-    cooldown:
-      default-days: 7
-      semver-major-days: 30
-    open-pull-requests-limit: 3
-    commit-message:
-      prefix: chore
-      include: scope
-    groups:
-      repository-tools:
-        patterns: ["*"]
-        update-types: [minor, patch]
-
-  - package-ecosystem: npm
-    directory: /eng/release
-    ignore:
-      - dependency-name: "@types/node"
-        versions: [">=25.0.0"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "09:00"
-      timezone: Etc/UTC
-    cooldown:
-      default-days: 7
-      semver-major-days: 30
-    open-pull-requests-limit: 3
-    commit-message:
-      prefix: chore
-      include: scope
-    groups:
-      release-tools:
+      # Minor and patch tool updates for every manifest arrive in one PR; majors stay individual.
+      tools:
         patterns: ["*"]
         update-types: [minor, patch]
 
