@@ -42,6 +42,22 @@ test("the browser command writes evidence to the directory retained after a fail
     evidence.with.path,
   );
   assert.match(browser.run ?? "", /--show-live-output/);
+  const system = job.steps.find((step) =>
+    step.name.startsWith("Test runtime setup"),
+  );
+  const scripts = (
+    JSON.parse(read("package.json")) as { scripts: Record<string, string> }
+  ).scripts;
+  for (const [mode, script] of [
+    ["smoke", "test:system:smoke"],
+    ["full", "test:system"],
+  ] as const) {
+    assert.match(
+      system?.run ?? "",
+      new RegExp(`${mode}\\) command=\\(npm run ${script} --\\)`),
+    );
+    assert(scripts[script], script);
+  }
 });
 
 const filters = load(read(".github/ci-paths.yml")) as Record<string, string[]>;
@@ -88,35 +104,44 @@ function matches(lane: string, path: string): boolean {
   );
 }
 
-test("shared build and unknown inputs remain visible to the fast baseline", () => {
+test("non-Markdown inputs outside mapped source roots select at least the fast baseline", () => {
   assert.deepEqual(Object.keys(filters).sort(), [
+    "baseline",
     "packages",
     "release_version",
     "repository_dotnet",
     "runtime",
-    "shared",
-    "unmapped",
   ]);
   for (const path of [
     "nx.json",
     "package-lock.json",
     "Directory.Packages.props",
+    ".github/workflows/ci.yml",
+    ".config/dotnet-tools.json",
+    "eng/repository/run-suites.ts",
     "future/build-input.json",
-    "tests/future/input.json",
   ])
-    assert(matches("shared", path) || matches("unmapped", path), path);
-  assert(!matches("shared", "README.md"));
-  assert(!matches("unmapped", "README.md"));
+    assert(matches("baseline", path), path);
+  // Build and project files inside the .NET roots select affected tests instead.
+  for (const path of [
+    "src/Directory.Build.props",
+    "samples/Wholesale/Directory.Build.props",
+    "tests/future/input.json",
+    "eng/release/tests/KafkaProxy.Tests.csproj",
+    "eng/release/Directory.Build.props",
+  ])
+    assert(matches("repository_dotnet", path), path);
+  for (const path of ["README.md", "eng/repository/README.md", "src/README.md"])
+    assert(!matches("baseline", path), path);
 });
 
 test("skill source has its packed consumer proof without forcing unrelated native suites", () => {
   for (const path of [
     "modular-monolith-patterns/src/cli.ts",
-    "modular-monolith-patterns/eng/release.ts",
+    "modular-monolith-patterns/eng/bundle.ts",
     "modular-monolith-patterns/package-lock.json",
   ]) {
-    assert(!matches("unmapped", path));
-    assert(!matches("shared", path));
+    assert(!matches("baseline", path));
     assert(!matches("repository_dotnet", path));
   }
   const proof = sharedChecks.jobs.checks!.steps.find((step) =>
@@ -126,13 +151,7 @@ test("skill source has its packed consumer proof without forcing unrelated nativ
     proof,
     "Repository integrity must include the packed skill consumer proof.",
   );
-  const call = sharedChecks.on.workflow_call as {
-    inputs: Record<string, { default?: boolean }>;
-  };
-  assert.equal(proof.if, "inputs.verify_skill");
-  assert.equal(call.inputs.verify_skill?.default, true);
-  assert.equal(jobs.checks?.with?.verify_skill, undefined);
-  assert.equal(extended.jobs.checks?.with?.verify_skill, undefined);
+  assert.equal(proof.if, undefined);
 });
 
 test("every repository check verifies C# formatting once from the root", () => {
@@ -194,8 +213,7 @@ test("package inputs select smoke packing and only host-sensitive paths select r
   assert(matches("repository_dotnet", proxy));
   assert(matches("packages", proxy));
   assert(matches("repository_dotnet", proxyTest));
-  assert(!matches("shared", proxyTest));
-  assert(!matches("unmapped", proxyTest));
+  assert(!matches("baseline", proxyTest));
   assert(!matches("packages", proxyTest));
 });
 
@@ -346,7 +364,7 @@ test("required CI selects full validation for release PRs and keeps other checks
       "Changed paths and affected projects",
     ]),
     [
-      { CI_SHARED: "true", CI_REPOSITORY_DOTNET: "true", CI_RUNTIME: "true" },
+      { CI_BASELINE: "true", CI_REPOSITORY_DOTNET: "true", CI_RUNTIME: "true" },
       {
         ...empty,
         native_mode: "affected",
@@ -360,8 +378,7 @@ test("required CI selects full validation for release PRs and keeps other checks
       { ...baseline, packages: "true" },
       "No usable comparison base",
     ],
-    [{ CI_SHARED: "true" }, baseline, "Shared or unmapped inputs"],
-    [{ CI_UNMAPPED: "true" }, baseline, "Shared or unmapped inputs"],
+    [{ CI_BASELINE: "true" }, baseline, "Inputs outside mapped source roots"],
     [
       {
         CI_REPOSITORY_DOTNET: "true",
@@ -394,8 +411,7 @@ test("required CI selects full validation for release PRs and keeps other checks
         env: {
           ...process.env,
           CI_BASE: base,
-          CI_SHARED: "false",
-          CI_UNMAPPED: "false",
+          CI_BASELINE: "false",
           CI_REPOSITORY_DOTNET: "false",
           CI_PACKAGES: "false",
           CI_RUNTIME: "false",

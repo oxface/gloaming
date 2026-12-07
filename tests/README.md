@@ -18,6 +18,7 @@ discovers the cases, applies any class filters, and runs the test fixtures.
 | Inbox and outbox integration | `npm run test:inbox-outbox` | xUnit and Testcontainers run the persistence cases against disposable PostgreSQL. |
 | Wholesale application and provider integration | `npm run test:application` | xUnit runs the application's scenarios. Provider cases use PostgreSQL and RabbitMQ fixtures. |
 | Wholesale system | `npm run test:system` | xUnit uses Aspire Testing to start the Wholesale AppHost and check setup, runtime roles and database outage behavior. |
+| Wholesale host smoke | `npm run test:system:smoke` | Runs only the `RuntimeTests` class of the system suite; CI uses it for host-sensitive changes. |
 | Wholesale browser end to end | `npm run test:browser` | Chromium covers real Keycloak sign-in, tenant selection and a protected write with PostgreSQL row security, plus rejection of an unmapped identity. The explicit load test runs through the performance target. |
 | Architecture | `npm run test:architecture` | xUnit checks module and package boundaries, schemas and adoption structure. |
 

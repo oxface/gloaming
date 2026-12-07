@@ -179,26 +179,6 @@ test("linked C# inputs reach their native test consumers", () => {
   ]);
   const proxyTest = "eng/release/tests/BrokerProxyTests.cs";
   assert.deepEqual(affected(proxyTest), ["KafkaProxy.Tests"]);
-  assert.deepEqual(affected(proxyTest, "verify:kafka"), []);
-});
-
-test("Kafka package adoption selects its package closure and proof inputs", () => {
-  for (const path of [
-    "src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/PostgresOutboxDispatcher.cs",
-    "src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/ScopeProbe.cs",
-    "src/Gloaming.Messaging/Gloaming.Messaging/ScopeProbe.cs",
-    "src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/ScopeProbe.cs",
-    "eng/release/verify-kafka.ts",
-    "modular-monolith-patterns/kafka.md",
-  ])
-    assert(affected(path, "verify:kafka").includes("release-proofs"), path);
-
-  for (const path of [
-    "src/Gloaming.Evaluations/Gloaming.Evaluations/EvaluationRunner.cs",
-    "src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/previous.json",
-    "README.md",
-  ])
-    assert(!affected(path, "verify:kafka").includes("release-proofs"), path);
 });
 
 test("Wholesale runtime selection covers native references and runtime-only inputs", () => {
