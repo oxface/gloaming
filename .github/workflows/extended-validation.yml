@@ -1,4 +1,4 @@
-name: Full validation (nightly and manual)
+name: Extended validation
 
 on:
   schedule:
@@ -16,14 +16,14 @@ permissions:
 
 jobs:
   checks:
-    name: Extended repository sweep
+    name: Repository checks
     uses: ./.github/workflows/repository-checks.yml
     with:
       native_mode: full
       release_tools: true
 
   runtime:
-    name: Extended Wholesale sweep
+    name: Wholesale validation
     uses: ./.github/workflows/wholesale-runtime.yml
     with:
       mode: full

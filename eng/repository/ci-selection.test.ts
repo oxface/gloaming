@@ -62,6 +62,7 @@ test("the browser command writes evidence to the directory retained after a fail
 
 const filters = load(read(".github/ci-paths.yml")) as Record<string, string[]>;
 type ValidationWorkflow = {
+  name: string;
   on: Record<string, unknown>;
   permissions: Record<string, string>;
   concurrency?: unknown;
@@ -488,7 +489,7 @@ test("build, native tests and package smoke do not wait on runtime proofs", () =
   assert.deepEqual(Object.keys(events).sort(), ["pull_request", "push"]);
 });
 
-test("nightly and manual sweeps use only read-only validation jobs, not the required gate", () => {
+test("extended validation uses only read-only validation jobs, not the required gate", () => {
   assert.deepEqual(extended.on, {
     schedule: [{ cron: "23 3 * * *" }],
     workflow_dispatch: {
@@ -503,6 +504,12 @@ test("nightly and manual sweeps use only read-only validation jobs, not the requ
     },
   });
   assert.equal(extended.concurrency, undefined);
+  assert.equal(extended.name, "Extended validation");
+  for (const workflow of [extended, { jobs }])
+    assert.deepEqual(
+      [workflow.jobs.checks?.name, workflow.jobs.runtime?.name],
+      ["Repository checks", "Wholesale validation"],
+    );
   assert.deepEqual(Object.keys(extended.jobs).sort(), ["checks", "runtime"]);
   for (const [id, file, workflow] of [
     ["checks", "repository-checks.yml", sharedChecks],

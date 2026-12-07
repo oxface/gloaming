@@ -118,7 +118,7 @@ jobs:
       version: ${{ needs.select.outputs.nuget_version }}
 
   npm:
-    name: Pack the npm skill
+    name: npm skill package
     needs: select
     if: needs.select.outputs.npm_tag != ''
     runs-on: ubuntu-latest
@@ -155,7 +155,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  publish_nuget:
+  publish-nuget:
     name: Publish to NuGet
     needs: [select, nuget]
     if: needs.nuget.result == 'success'
@@ -188,7 +188,7 @@ jobs:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
 
-  publish_npm:
+  publish-npm:
     name: Publish to npm
     needs: [select, npm]
     if: needs.npm.result == 'success'
@@ -226,7 +226,7 @@ jobs:
 
   announce:
     name: Publish the GitHub releases
-    needs: [select, publish_nuget, publish_npm]
+    needs: [select, publish-nuget, publish-npm]
     if: ${{ !cancelled() && needs.select.result == 'success' && (needs.select.outputs.nuget_tag != '' || needs.select.outputs.npm_tag != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -235,9 +235,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       NUGET_TAG: ${{ needs.select.outputs.nuget_tag }}
-      NUGET_RESULT: ${{ needs.publish_nuget.result }}
+      NUGET_RESULT: ${{ needs.publish-nuget.result }}
       NPM_TAG: ${{ needs.select.outputs.npm_tag }}
-      NPM_RESULT: ${{ needs.publish_npm.result }}
+      NPM_RESULT: ${{ needs.publish-npm.result }}
     steps:
       - name: Publish each draft whose registry upload succeeded
         run: |

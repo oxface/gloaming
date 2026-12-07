@@ -130,7 +130,7 @@ Package verifiers print their scratch evidence paths. Generated consumers, logs 
 summary.json stay there; candidate archives remain in the explicitly selected folder.
 
 In [Validate pull requests and main](../.github/workflows/ci.yml) and
-[Full validation (nightly and manual)](../.github/workflows/extended-validation.yml),
+[Extended validation](../.github/workflows/extended-validation.yml),
 proof jobs write their results on the runner. `actions/upload-artifact` archives those files for download from the
 workflow run's **Artifacts** section for seven days.
 
