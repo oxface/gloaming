@@ -20,8 +20,7 @@ explicit-ID Contract. Existing drafts keep their IDs and codes.
 **Line maximum.** A draft holds at most 1,000 lines; this is Sales sample policy, not a Gloaming
 limit. A create, or a `/lines` batch whose resulting draft would exceed it, returns a `400`
 validation problem with an `errors.lines` entry before any draft, line or create-key change. Sales
-applies the same maximum to trusted in-process callers. Drafts already stored above it remain
-readable and submittable; edits must bring them within the maximum.
+applies the same maximum to trusted in-process callers.
 
 Generate and save an `operationId` before sending, and reuse it with the same input after an
 uncertain response. The key is scoped to the creating application user and admitted Organization;
