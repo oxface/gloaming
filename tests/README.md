@@ -6,40 +6,24 @@ in [`tests/Support`](Support/). Wholesale owns its application and runtime suite
 The solution includes every native test project. Fixture hosts are executable consumers for
 process tests; retained-data compatibility uses literal stored payloads and rows.
 
-Project names select the suite:
+## Suites
 
-| Suffix | Suite | Contents |
-| --- | --- | --- |
-| `.Tests` | Fast | Unit and in-process integration, including disposable PostgreSQL containers; no child processes. |
-| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races or runs longer than about 90 seconds. |
-| `.SystemTests` | Wholesale system | Aspire, real OIDC and browser end to end; run explicitly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites; manual only, not test-runner projects. |
+A test project's name selects its suite. Nx selects the projects by name pattern, builds
+their dependencies and runs each with xUnit on Microsoft Testing Platform.
 
-## Run one suite
+| Suffix | Suite | Contents | Command | Runs in CI |
+| --- | --- | --- | --- | --- |
+| `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Affected on every ready PR and `main` push; all on the release PR and nightly. |
+| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
+| `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:wholesale` | Release PR and nightly. |
+| `.PerformanceTests` | Performance | BenchmarkDotNet suites, plus the Wholesale load test; reports only, no threshold. | `npm run perf` | Manual nightly run. |
 
-Use the smallest suite that covers the change. Nx selects the .NET project and
-orders its build and test tasks. xUnit on Microsoft Testing Platform then
-discovers the cases, applies any class filters, and runs the test fixtures.
-
-| Suite | Command | Execution after Nx selects the project |
-| --- | --- | --- |
-| Messaging contracts | `npm run test:messaging` | xUnit calls the library in-process. |
-| Inbox and outbox integration | `npm run test:inbox-outbox` | xUnit and Testcontainers run the persistence cases against disposable PostgreSQL. |
-| Wholesale application and provider integration | `npm run test:application` | xUnit runs the application's scenarios. Provider cases use PostgreSQL and RabbitMQ fixtures. |
-| Wholesale system | `npm run test:system` | xUnit uses Aspire Testing to start the Wholesale AppHost and check setup, runtime roles and database outage behavior. |
-| Wholesale host smoke | `npm run test:system:smoke` | Runs only the `RuntimeTests` class of the system suite; CI uses it for host-sensitive changes. |
-| Wholesale browser end to end | `npm run test:browser` | Chromium covers real Keycloak sign-in, tenant selection and a protected write with PostgreSQL row security, plus rejection of an unmapped identity. The explicit load test runs through the performance target. |
-| Architecture | `npm run test:architecture` | xUnit checks module and package boundaries, schemas and adoption structure. |
-
-Use `npm run nx -- show projects -t test-dotnet` to discover more project names
-and append `-- --list-tests` to a suite command to preview the xUnit selection. Browser discovery also
-lists the explicit load case, which xUnit skips during ordinary test execution.
-Run `npm test` from a capability folder to select that folder's projects.
-
-```sh
-cd src/Gloaming.Messaging
-npm test
-```
+The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
+packed archives on the release PR and nightly. `npm run test:affected` runs the Fast and
+Library tests affected by your working-tree changes, as CI does for a PR. Run one project
+with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
+preview its xUnit cases. Browser discovery also lists the explicit load case, which xUnit
+skips during ordinary test execution.
 
 The coordinator suite uses native EF/Npgsql model-only probes without opening a database.
 Core identity, codec, history and reaction suites also need no running infrastructure. Provider,
@@ -68,13 +52,11 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition and sample schema/migration policy. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
-In [required CI](../.github/workflows/ci.yml), the [path map](../.github/ci-paths.yml)
-selects the jobs, and the repository checks use Nx to select affected native suites,
-including provider tests and Wholesale integration. `Repository integrity` checks the job
-results. [Extended validation](../.github/workflows/extended-validation.yml) runs the full
-native and Wholesale system/browser suites nightly or on demand. Package adoption runs
-on the [release PR](../.github/workflows/nuget-packages.yml), not during extended validation.
-The [development guide](../docs/development.md) documents native local/container prerequisites.
+[Validate pull requests and main](../.github/workflows/ci.yml) runs the affected Fast and
+Library suites; the [full validation](../.github/workflows/full-validation.yml) on the
+release PR and in [nightly validation](../.github/workflows/nightly.yml) runs every suite
+plus PackageSmoke. The [development guide](../docs/development.md) documents native
+local/container prerequisites.
 
 ## Test boundaries
 
@@ -100,8 +82,8 @@ provisioning PostgreSQL connection. The [Kafka recipe](../modular-monolith-patte
 
 ## Opt-in performance baselines
 
-The root `perf` script asks Nx to run the selected `performance` targets
-serially with fresh measurements. Each target invokes its native runner.
+The root `perf` script asks Nx to run every `performance` target serially with fresh
+measurements; `perf:events`, `perf:messaging` and `perf:wholesale` run one.
 
 | Suite | Command | Execution after Nx selects the target |
 | --- | --- | --- |
@@ -116,37 +98,23 @@ append `--results-directory=<absolute-path> --report-xunit-trx --report-xunit-ma
 to save the console run's results. For Wholesale runtime diagnostics, set
 `WHOLESALE_RUNTIME_RESULTS` to the same absolute path before running the tests.
 
-| Performance suite | Local reports and where the runner shows them |
+Each performance suite writes to its own directory under `.artifacts/performance/`, and a new
+run replaces that suite's earlier reports. The live k6 dashboard is optional and the HTML
+export works in headless runs.
+
+| Performance suite | Local reports |
 | --- | --- |
-| Event codec | `event-codec/results/`. BenchmarkDotNet prints the HTML, full JSON, Markdown and CSV paths under `Export`. |
-| Messaging PostgreSQL | `messaging-postgres/results/`. Uses the same BenchmarkDotNet exporters and console output. |
-| Wholesale HTTP load | `wholesale/`. Contains `measured.html` from the k6 dashboard exporter, `summary.json` from the workload's `handleSummary`, xUnit TRX and Markdown, and AppHost diagnostics. |
+| Event codec | `event-codec/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
+| Messaging PostgreSQL | `messaging-postgres/results/`: the same BenchmarkDotNet exporters. |
+| Wholesale HTTP load | `wholesale/`: k6 `measured.html` and `summary.json`, xUnit TRX and Markdown, and AppHost diagnostics. |
 
-By default, each performance invocation creates a new directory under
-`.artifacts/performance/<run-id>/`. Nx passes that directory to every selected
-target. Each target prints its suite directory when it exits, and the root
-command prints the shared directory when it finishes. The live k6 dashboard is
-optional and the HTML export works in headless runs.
+CI jobs upload their reports from the run's **Artifacts** section for seven days.
 
-Manual **Extended validation** verifies the selected suites in that invocation's directory before
-upload. It requires benchmark HTML and JSON with measurements, and Wholesale
-k6 HTML, HTTP metrics JSON, and xUnit TRX. After verification,
-`manifest.json` records the run ID, checkout revision, and verified report paths.
-Available diagnostics are uploaded even when execution or verification fails.
-
-Package verifiers print their scratch evidence paths. Generated consumers, logs and diagnostic
-summary.json stay there; candidate archives remain in the explicitly selected folder.
-
-In [Validate pull requests and main](../.github/workflows/ci.yml) and
-[Extended validation](../.github/workflows/extended-validation.yml),
-proof jobs write their results on the runner. `actions/upload-artifact` archives those files for download from the
-workflow run's **Artifacts** section for seven days.
-
-| CI check | Uploaded artifact | Contents |
+| CI job | Uploaded artifact | Contents |
 | --- | --- | --- |
-| Build and repository checks | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
-| Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, browser startup milestones, AppHost diagnostics and Playwright traces. |
-| Manual Extended validation with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
+| Affected or full Fast and Library tests | `test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
+| Wholesale system tests | `wholesale-runtime-diagnostics-<attempt>` | TRX, test log, browser startup milestones, AppHost diagnostics and Playwright traces. |
+| Manual nightly run with a `performance` selection | `performance-reports-<attempt>` | `.artifacts/performance/` from the selected suites. |
 
 ## Repository tooling
 

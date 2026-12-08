@@ -1,0 +1,22 @@
+name: Nightly validation
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      performance:
+        description: Performance suites to run and upload after full validation
+        type: choice
+        options: ['off', all, events, messaging, wholesale]
+        default: 'off'
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    name: Full validation
+    uses: ./.github/workflows/full-validation.yml
+    with:
+      performance: ${{ inputs.performance || 'off' }}

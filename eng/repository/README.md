@@ -9,13 +9,16 @@ npm ci --prefix eng/repository --ignore-scripts
 npm --prefix eng/repository run check
 ```
 
-`check` verifies TypeScript types, tooling formatting, reference/CI-selection regression cases and
-local references. Repository integrity includes it in repository validation, including for
-documentation-only PRs. The pre-commit hook runs it for staged documentation, project, workflow and
-tooling inputs.
-Release workflow regression cases also require Bash and coreutils, provided by CI's Ubuntu
-runners. They execute the workflow's release selection and announcement shell against local
-inputs and stub GitHub commands; they do not publish packages or execute GitHub's expression engine.
+`check` verifies TypeScript types, tooling formatting, local references, that every
+third-party action in a workflow is pinned to a full commit SHA, and the release workflow's
+tag selection. It also checks that every test project in `Gloaming.slnx` is an Nx project
+with a `test` target that matches exactly one suite name pattern; that case needs the root
+Nx install (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
+the pre-commit snapshot. `Repository integrity` includes the check, including for
+documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
+workflow and tooling inputs. The tag-selection case runs the workflow's shell with Bash and
+coreutils against stub GitHub commands; it does not publish or execute GitHub's expression
+engine.
 
 ## Local commit checks
 
@@ -40,8 +43,8 @@ configuration. The temporary directory is removed afterwards. Commit-message val
 separately through commitlint. These checks require the pinned Node/SDK and restored tools,
 with no database or broker needed.
 
-Native tests, full-solution style/analyzer verification and package adoption run in the selected
-PR workflows. Run relevant checks before review using the
+Native tests, full-solution style/analyzer verification and package adoption run in CI.
+Run relevant checks before review using the
 [development commands](../../docs/development.md#repository-checks) and
 [test map](../../tests/README.md); committing does not execute those suites.
 
@@ -62,7 +65,7 @@ published skill package. Nx packages update together; other minor and patch upda
 `@types/node` stays on the supported Node 24 line.
 
 Dependabot ignores CSharpier. A formatter version bump reformats sources, which selects
-affected native tests, so upgrade it deliberately with the reformat in the same PR. CI checks
+affected tests, so upgrade it deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
 
 Library project declarations describe the packages their code uses. Review a bot-added
@@ -106,81 +109,53 @@ optional scope and nonempty subject. Subject capitalization is unrestricted, so 
 `@commitlint/config-conventional` remain enabled. CI and the commit hook use the same
 configuration; dependency bots receive no validation bypass.
 
-## Nx task graph and CI selection
+## Nx task graph and test selection
 
 The root [Nx configuration](../../nx.json) pins the first-party `@nx/dotnet` plugin
 through the root [manifest](../../package.json) and lockfile. MSBuild infers project
-references, build dependencies and native `test-dotnet` targets. The native test target
-name keeps .NET CI separate from npm packages' own `test` scripts. The [repository tooling](project.json)
-also exposes Nx targets.
-The shared [suite entry points](../../docs/development.md#build) use the same
-targets locally and in CI. From a capability directory, `npm test` and
-`npm run perf` derive their scope from Nx project roots.
+references, build dependencies and each test project's `test` target. The
+[repository tooling](project.json) exposes only its `check` script to Nx, so no npm `test`
+script joins the .NET suites.
 
 Install and restore before using the inferred graph:
 
 ```bash
 npm ci --ignore-scripts
 dotnet restore Gloaming.slnx
-npm run nx -- show projects
+npm run nx -- show projects -t test
 npm run graph
 npm run test:affected -- --base=origin/main
-npm test -- -p InboxPostgres.IntegrationTests
 npm run nx -- run repository-tools:check
 ```
 
-Local affected commands include staged and unstaged changes when `--head` is omitted.
-CI supplies explicit comparison SHAs.
+Suites are selected by project name: Fast `*.Tests`, Library `*.IntegrationTests` and
+Wholesale `*.SystemTests` (see the [test guide](../../tests/README.md#suites)). Nx selects
+affected work by task: a test runs when one of its inputs, or an input of a task it depends
+on, changed. Local affected commands include staged and unstaged changes when `--head` is
+omitted; CI supplies explicit comparison SHAs. Preview a change with
+`npm run nx -- show projects --affected -t test --files=<path>`; without `-t`, Nx reports
+projects that own or depend on the file rather than affected tasks.
 
-The ordinary test commands exclude `Wholesale.SystemTests`, which needs Aspire,
-certificate trust and browser setup, and `Architecture.Tests`, which the build and repository job
-runs for relevant .NET changes. Wholesale integration and native provider/process
-tests remain ordinary inferred tasks and require a Docker-compatible runtime. Nx runs up
-to two tasks concurrently by default. CI runs up to three ordinary test projects at a time.
-Restore is explicit; inferred builds run without restore and Nx orders their project
-dependencies. Tests always execute freshly (`cache: false`);
-inferred build outputs may be reused from the local `.nx` cache. Nx Cloud connections are
-disabled. No remote cache or distributed execution is configured.
+Test inputs are deliberately narrow:
 
-The pinned plugin includes linked C# inputs but omits linked `None` items, including
-retained JSON payloads used by deployment and codec consumers. `retainedFixtures` therefore
-adds the repository's `Fixtures`/`fixtures` trees and project declarations (also linked as
-`None` by architecture tests) as conservative inputs to every native project. A fixture edit can select unrelated tests. This intentionally trades precision
-for coverage without maintaining fixture-to-family closures. A deleted fixture path is
-also covered by these patterns. New external inputs outside those trees need declared
-Nx inputs; custom targets reading files outside their project need their own inputs.
-The [main workflow](../../.github/workflows/ci.yml) shares one Git comparison range between
-Nx and path filters. PRs compare their base SHA with the checked-out merge SHA. Pushes to
-`main` compare against the last successful push run of this workflow so a failed or canceled
-run does not drop pending changes from scope. With no usable base, CI runs the fast native
-baseline and package smoke. A scoped .NET source or test change still runs Nx affected
-tests, even if accompanied by a tooling change. The scope summary records the comparison
-range and selected checks or fallback reason.
+- `default` is the project's own files plus the files `@nx/dotnet` reports from MSBuild
+  evaluation: imported props/targets, central package versions, `global.json`,
+  `.editorconfig` and linked `Compile` items such as `tests/Support/PostgreSqlFixture.cs`.
+  Changes to referenced projects reach their consumers through the build graph.
+- [`src/Version.props`](../../src/Version.props) is excluded, so the version-only commit
+  after a release merge selects no tests.
+- The plugin does not report linked `None` items outside a project. Projects that read such
+  files declare them in their `project.json`: retained Agents fixtures, the EventCodecDemo
+  payloads used by Wholesale integration, the project declarations Architecture.Tests reads
+  and the Wholesale AppHost inputs of the system tests. A new linked file outside the project
+  root needs the same declaration.
 
-The [path filters](../../.github/ci-paths.yml) select work without loading Nx. Build and
-repository checks, package smoke, and the selected Wholesale host checks start independently
-after scope; `Repository integrity` only checks the outcomes. The fast baseline's explicit
-project list lives in `package.json`. Keep it service-free; the full native sweep, broader
-Wholesale system and browser tests run nightly and on demand through
-[Extended validation](../../.github/workflows/extended-validation.yml),
-which shares the repository and Wholesale runtime jobs with required CI but never reports the
-required check name. The [PackageSmoke consumer](../../tests/PackageSmoke/README.md) runs on
-the release PR against the packed archives, not in extended validation.
-See the [development guide](../../docs/development.md#build) for dispatch and
-the [test guide](../../tests/README.md) for evidence locations.
+Tests always execute freshly (`cache: false`); inferred build outputs may be reused from
+the local `.nx` cache. Nx runs up to two tasks concurrently by default; CI runs three.
+Nx Cloud connections are disabled and no remote cache or distributed execution is configured.
 
-Central package version changes select the fast baseline and package smoke. Use manual
-extended validation for dependency or build changes that warrant exercising providers
-before merge. Packaged README changes select package smoke without claiming adoption
-evidence.
-
-`npm --prefix eng/repository run check` verifies environment scopes, the scope summary, gate
-handling of check results and local references. After installing root Nx and restoring the solution,
-`npm run check:nx` verifies that Nx discovers every declared native test project and that
-each is in `Gloaming.slnx`. It exercises affected selection for a leaf library, downstream
-application consumers, shared C# fixtures, retained/deleted JSON fixture paths and central
-build inputs. It checks the native references of the Wholesale runtime project and its
-runtime-only inputs. It also checks that provider test targets disable caching.
-These graph proofs do not execute providers or GitHub's expression engine. New ordinary
-test projects do not require a family lane entry. A topology change can require the manual
-full sweep when the current graph cannot identify a removed dependency's former consumers.
+[Validate pull requests and main](../../.github/workflows/ci.yml) compares a PR with its base
+SHA and a `main` push with the last successful `main` push of that workflow, so a failed or
+cancelled run does not drop pending changes. Without a usable base it runs every Fast and
+Library test. See the [development guide](../../docs/development.md#build) for the workflows
+and the [test guide](../../tests/README.md#reports) for report locations.

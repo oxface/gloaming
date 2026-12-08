@@ -2,7 +2,7 @@
   "targets": {
     "performance": {
       "cache": false,
-      "command": "node eng/repository/run-performance.ts messaging-postgres --artifacts run --project src/Gloaming.Messaging/benchmarks/Messaging.Postgres.PerformanceTests --configuration Release -- --filter \"*\""
+      "command": "dotnet run --project src/Gloaming.Messaging/benchmarks/Messaging.Postgres.PerformanceTests --configuration Release -- --filter \"*\" --artifacts .artifacts/performance/messaging-postgres"
     }
   }
 }

@@ -22,8 +22,7 @@
               "--show-stderr",
               "Failed"
             ]
-          },
-          "targetName": "test-dotnet"
+          }
         }
       }
     }
@@ -31,13 +30,6 @@
   "parallel": 2,
   "namedInputs": {
     "projectFiles": ["{projectRoot}/**/*"],
-    "default": ["projectFiles", "retainedFixtures"],
-    "retainedFixtures": [
-      "{workspaceRoot}/src/**/Fixtures/**/*",
-      "{workspaceRoot}/src/**/fixtures/**/*",
-      "{workspaceRoot}/samples/**/Fixtures/**/*",
-      "{workspaceRoot}/samples/**/fixtures/**/*",
-      "{workspaceRoot}/**/*.csproj"
-    ]
+    "default": ["projectFiles", "!{workspaceRoot}/src/Version.props"]
   }
 }

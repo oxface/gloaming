@@ -129,8 +129,7 @@ orders, totals and count. k6 offers four requests per second to each page for
 npm run perf:wholesale
 ```
 
-The printed `wholesale` directory under `.artifacts/performance/<run-id>/`
-contains native `measured.html`, `summary.json`, workload
+`.artifacts/performance/wholesale/` then contains native `measured.html`, `summary.json`, workload
 metadata and AppHost diagnostics. k6 correctness thresholds and its exit code
 determine the result. Latencies are reported for comparison. The session fixture
 uses a separate temporary directory that is removed after the run.
