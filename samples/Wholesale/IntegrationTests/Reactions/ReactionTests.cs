@@ -200,7 +200,10 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         Assert.IsType<DraftOrderChangeResult.Changed>(
             await Commands(scope).SubmitAsync(new(First, 1), Token)
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
+        var failure = await Assert.ThrowsAsync<OrderAllowanceUnavailableException>(() =>
+            database.SaveChangesAsync(Token)
+        );
+        Assert.Equal("EUR", failure.Currency);
         Assert.Equal(0, Events(scope).PendingCount);
         await transaction.RollbackAsync(CancellationToken.None);
         await using var read = DomainEventComposition.CreateScope(provider);
