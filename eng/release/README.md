@@ -13,7 +13,7 @@ dotnet pack @eng/release/pack.rsp --output .artifacts/packages
 ```
 
 Native `IsPackable` settings select the libraries. The committed `VersionPrefix` in
-[src/Directory.Build.props](../../src/Directory.Build.props) supplies the package version.
+[src/Version.props](../../src/Version.props), imported by the library build properties, supplies the package version.
 Packaged README links resolve against the version's release tag, `gloaming-v<VersionPrefix>`;
 set `GloamingReadmeRef` to override that Git ref.
 The README rendering target stays repository-only; it is not shipped as consumer build tooling.
