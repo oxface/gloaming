@@ -1,0 +1,68 @@
+# 0039: Test suites and CI layers
+
+Date: 2026-12-08. Status: Accepted.
+
+CI had grown layers by appending: a path map and scope job choosing among `off`, `fast`,
+`affected` and `full` native modes, smoke and full Wholesale modes, package proof modes, a
+script that classified release diffs as version-only, a hard-coded fast project list, Nx
+selection proofs, performance report verifiers and tests of the workflow shell itself. Each
+mode needed its own regression cases, and contributors had to learn which mode a change
+selected.
+
+## Decision
+
+A test project's name selects its suite:
+
+| Suffix | Suite | Contents | Runs |
+| --- | --- | --- | --- |
+| `.Tests` | Fast | Unit, application and in-process integration; at most one shared PostgreSQL container per project. | Affected on every ready PR and `main` push; all on the release PR and nightly. |
+| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races, deployment compatibility or anything slow. | Same as Fast. |
+| `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
+| `.PerformanceTests` | Performance | BenchmarkDotNet suites and the Wholesale load test; reports only, no threshold. | Manual nightly run. |
+
+The [PackageSmoke consumer](../../tests/PackageSmoke/README.md) packs and restores every
+library from a fresh cache on the release PR and nightly. npm scripts call Nx directly with
+these name patterns. One repository test checks that every test project in the solution is an
+Nx project with a `test` target in exactly one suite.
+
+There are four workflows:
+
+- [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and `main` pushes: repository checks
+  (formatting, style and analyzers, warnings-as-errors build, tooling checks including action
+  SHA pins and local references, the skill package check and commitlint) and
+  `nx affected -t test` for the Fast and Library suites. A PR compares with its base, a
+  `main` push with the last successful `main` push; without a usable base every Fast and
+  Library test runs. The same-repository Release Please PR runs the full validation instead
+  of the affected tests. The required `Repository integrity` job passes only when the checks
+  and the selected test job passed. Drafts allocate no runners and never report that name.
+- [`full-validation.yml`](../../.github/workflows/full-validation.yml), reusable: all Fast and
+  Library tests, the Wholesale suite, and pack plus PackageSmoke. An input adds performance
+  suites and uploads their reports.
+- [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual full validation;
+  a manual run can select performance suites.
+- [`release.yml`](../../.github/workflows/release.yml), unchanged; see
+  [publish on release PR merge](0038-publish-on-release-merge.md).
+
+Configuration replaces scripts. Nx's task-level affected selection uses each test target's
+inputs: the project's files, the build files MSBuild evaluation reports and dependencies'
+inputs. Projects that read linked files outside their root declare them in `project.json`.
+[`src/Version.props`](../../src/Version.props) holds the package version and is excluded from
+test inputs, so the version-only commit after a release merge selects no tests. Filtered
+Wholesale runs use the test runner's `--minimum-expected-tests 1` rather than report
+verifiers.
+
+## Removed
+
+The path map, scope job and selection modes; the release version-only classifier; the fast
+project list; Nx selection proofs, replaced by the suite membership test; performance run
+wrappers and report verifiers; host-smoke and separate system/browser runs; package smoke on
+ordinary PRs; and workflow-shell regression tests other than release tag selection.
+
+## Consequences
+
+Selection is what `nx affected` reports, so a change to shared build inputs runs every Fast
+and Library test, and ordinary PRs no longer run Wholesale or package checks. Breakage there
+surfaces on the release PR or nightly; maintainers can dispatch the nightly workflow before
+merging a risky change. A test placed in the wrong suite runs at the wrong time, so suite
+names are reviewed like code. Coverage can grow again by adding projects to a suite rather
+than adding modes.

@@ -9,7 +9,8 @@ process tests; retained-data compatibility uses literal stored payloads and rows
 ## Suites
 
 A test project's name selects its suite. Nx selects the projects by name pattern, builds
-their dependencies and runs each with xUnit on Microsoft Testing Platform.
+their dependencies and runs each with xUnit on Microsoft Testing Platform. See
+[test suites and CI layers](../docs/adr/0039-test-suites-and-ci-layers.md) for the decision.
 
 | Suffix | Suite | Contents | Command | Runs in CI |
 | --- | --- | --- | --- | --- |
