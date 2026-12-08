@@ -230,13 +230,10 @@ branch and does not release resources it did not create.
 ## Native Kafka recipe
 
 The [Kafka application recipe](../../../modular-monolith-patterns/kafka.md) composes existing
-inbox/outbox interfaces with native Confluent clients. Its separate
-[package-only provider/process proof](../../../eng/release/consumers/Kafka/README.md) covers
-sequential commit-before-offset intake, native acknowledgement loss, process death, local
-rollback, poison disposition, live group ownership loss and broker restart. It adds no Kafka
+inbox/outbox interfaces with native Confluent clients for sequential commit-before-offset
+intake. It is an untested example: the repository does not compile or run it. It adds no Kafka
 package or reusable mechanism. Producer trust, source retention, migrations, quarantine,
-replay and host lifecycle remain consumer-owned. The single-node classic-group topology
-does not certify parallel intake, HA, managed-service security or throughput.
+replay, host lifecycle and the Kafka composition's own tests remain consumer-owned.
 
 ## Deferred capabilities
 

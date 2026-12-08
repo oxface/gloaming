@@ -19,7 +19,7 @@ suites afterwards and there is no per-release deployment approval.
    **Approve workflows to run** on the PR. Approve only when you intend to release: for the
    same-repository Release Please PR into `main`, **Repository integrity** requires the full
    ordinary .NET suite, the Wholesale system/browser suite, the packed npm skill check and the
-   NuGet package consumer and Kafka proofs. Wait for it to pass on the current PR head.
+   NuGet package consumer proofs. Wait for it to pass on the current PR head.
 3. Before squash-merging, confirm the successful run validated the current `main` and the
    current PR head. Inspect the validation checkout's merge commit and compare its first
    parent to current `main` and second parent to the PR head. The live PR base shown by
@@ -65,8 +65,8 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 ## Package proofs
 
 The [NuGet package workflow](../.github/workflows/nuget-packages.yml) packs the libraries and
-symbols once. On the release PR it also exercises package-only consumers and Kafka recovery
-against those archives. Ordinary PRs that touch package inputs only pack them. The
+symbols once. On the release PR it also exercises package-only consumers against those
+archives. Ordinary PRs that touch package inputs only pack them. The
 [package guide](../eng/release/README.md) covers local proofs. For npm, the release job packs
 the skill from its tag and runs the installer suite against the tarball it hands to the
 publisher. Release runs retain the package artifacts for 30 days.

@@ -106,7 +106,7 @@ test("merging the release PR tags drafts and publishes from main without another
   for (const job of Object.values(release.jobs)) {
     assert.doesNotMatch(
       JSON.stringify(job),
-      /repository-checks|wholesale-runtime|verify:packages|verify:kafka/,
+      /repository-checks|wholesale-runtime|verify:packages/,
     );
   }
   assert.match(

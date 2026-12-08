@@ -58,14 +58,14 @@ mixed changes still use normal affected selection. CI uses the verifier from the
 comparison base, and cannot narrow the checks if that base has no verifier. The required
 `Repository integrity` job checks the results of these jobs; it does not run the suites itself.
 The same-repository Release Please PR into `main` is the exception: it selects the full native
-and Wholesale runtime/browser suites and the NuGet package consumer and Kafka proofs before
+and Wholesale runtime/browser suites and the NuGet package consumer proofs before
 merge. Merging it publishes without running them again. See [release operations](releases.md).
 
 [Extended validation](../.github/workflows/extended-validation.yml) runs all
 ordinary native projects and the full Wholesale system and browser suite nightly on `main`.
 To run it on demand, open that workflow in **Actions** and select **Run workflow**. It also offers a `performance`
 option for all performance targets or just Events, Messaging, or Wholesale. Package
-adoption, including Kafka, is a release PR check, not part of extended validation.
+adoption is a release PR check, not part of extended validation.
 The [test guide](../tests/README.md#run-one-suite) shows the individual suite
 commands, execution order and report locations.
 
@@ -135,14 +135,9 @@ recent logs alongside the Playwright traces and native test reports.
 ## Package candidates and proofs
 
 The [package guide](../eng/release/README.md) is the reference for packing candidates with the
-native SDK and running the package-only and
-[Kafka](../eng/release/README.md#native-kafka-package-profile) adoption proofs against that
-folder and its committed version. The package-only proof needs a disposable PostgreSQL server;
-the Kafka proof uses Testcontainers with a Docker-compatible engine, and the
-[Kafka consumer guide](../eng/release/consumers/Kafka/README.md) covers rootless Podman.
-Native provider/process, package-only and Kafka package profiles protect different integration
-obligations. The [Kafka recipe](../modular-monolith-patterns/kafka.md) describes the
-application pattern. Applications consume published packages from NuGet.org; no custom
+native SDK and running the package-only adoption proof against that folder and its committed
+version. The proof needs a disposable PostgreSQL server. Native provider/process and
+package-only profiles protect different integration obligations. Applications consume published packages from NuGet.org; no custom
 local-feed service is needed.
 
 For a new consuming application, start with
@@ -164,8 +159,7 @@ dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
 
 CSharpier checks all C# from the root, including the retained package-consumer sources, and
 runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
-CSharpier, so a version bump lands with its reformat in one PR. The [native proxy suite](../eng/release/tests/KafkaProxy.Tests.csproj)
-exercises socket lifecycles as part of the ordinary Nx tests.
+CSharpier, so a version bump lands with its reformat in one PR.
 
 The [CI workflow](../.github/workflows/ci.yml) reports the comparison range and selected checks.
 Inspect Nx's MSBuild graph and verify affected selection locally with the following commands.

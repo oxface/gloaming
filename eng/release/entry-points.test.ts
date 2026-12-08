@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import test from "node:test";
 
 // A nested npm invocation previously consumed --version itself and returned success
-// without running either proof. Exercise the public entry point, including that flag.
-for (const script of ["verify:packages", "verify:kafka"]) {
+// without running the proof. Exercise the public entry point, including that flag.
+for (const script of ["verify:packages"]) {
   test(`${script} forwards version and other arguments to the proof runner`, () => {
     const result = spawnSync(
       process.platform === "win32" ? "npm.cmd" : "npm",

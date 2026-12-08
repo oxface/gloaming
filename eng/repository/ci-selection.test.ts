@@ -128,7 +128,6 @@ test("non-Markdown inputs outside mapped source roots select at least the fast b
     "src/Directory.Build.props",
     "samples/Wholesale/Directory.Build.props",
     "tests/future/input.json",
-    "eng/release/tests/KafkaProxy.Tests.csproj",
     "eng/release/Directory.Build.props",
   ])
     assert(matches("repository_dotnet", path), path);
@@ -189,8 +188,6 @@ test("package inputs select smoke packing and only host-sensitive paths select r
     "src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/ReviewedAgentJourney.cs",
     "src/Gloaming.Agents/tests/Fixtures/RetainedHistory/RetainedNativeHistory.json",
     "eng/release/verify.ts",
-    "modular-monolith-patterns/kafka.md",
-    "eng/release/verify-kafka.ts",
     "src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/PostgresInbox.cs",
     "Directory.Packages.props",
   ])
@@ -209,13 +206,6 @@ test("package inputs select smoke packing and only host-sensitive paths select r
     "package-lock.json",
   ])
     assert(!matches("runtime", path), path);
-  const proxy = "eng/release/consumers/Kafka/BrokerProxy.cs";
-  const proxyTest = "eng/release/tests/BrokerProxyTests.cs";
-  assert(matches("repository_dotnet", proxy));
-  assert(matches("packages", proxy));
-  assert(matches("repository_dotnet", proxyTest));
-  assert(!matches("baseline", proxyTest));
-  assert(!matches("packages", proxyTest));
 });
 
 function assertClosure(scope: string, start: string): void {
@@ -247,7 +237,7 @@ function assertClosure(scope: string, start: string): void {
   }
 }
 
-test("package smoke covers the libraries consumed by Kafka", () => {
+test("package smoke covers the PostgreSQL messaging closure", () => {
   assertClosure(
     "packages",
     "src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj",
