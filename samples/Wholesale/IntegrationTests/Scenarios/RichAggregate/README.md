@@ -19,19 +19,11 @@ Requires the pinned .NET 10 SDK and a **fresh disposable PostgreSQL database**:
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-The executable applies existing module migrations plus Sales's forward draft migration,
-seeds one customer/catalog entry, creates a draft and changes its lines. Fixed demonstration
-identities make this finite setup unsuitable for rerunning against an existing database.
-Tests use Testcontainers PostgreSQL 18.6; rootless Podman uses the socket environment in
-[development commands](../../../../../docs/development.md).
-
-Expected output:
-
-```text
-Draft v2: 2 relational lines, total=45.00 EUR; limit=100.00 EUR.
-Added, changed and removed children; rejected total=105.00 EUR without changing state.
-Joined current customer name without changing the draft or reserving catalog stock.
-```
+The [rich-aggregate tests](../../DraftOrders/) apply module migrations to disposable PostgreSQL,
+seed a customer and catalog entry, and call the [draft journey](DraftOrderJourney.cs).
+They check relational line changes, reject a draft total above its limit without mutation,
+and join the current customer name without reserving stock. See the
+[development commands](../../../../../docs/development.md) for the local container setup.
 
 The host explicitly configures SalesDbContext, trusted actor/tenant scopes, an IStockCatalog
 implementation, AddDraftOrderCommands() and AddDraftOrderQueries().

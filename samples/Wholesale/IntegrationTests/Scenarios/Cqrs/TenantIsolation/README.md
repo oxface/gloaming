@@ -1,47 +1,17 @@
 # Opt-in PostgreSQL tenant isolation
 
-Run the existing CQRS executable with `--tenant-isolation` to exercise actual PostgreSQL
-RLS under a separate restricted runtime login. This mode prepares a **fresh disposable
-database**, seeds two Organizations and installs policies. It is finite proof setup, not
-an idempotent deployment initializer. Ordinary CQRS, HTTP, AppHost and worker startup do
-not install or use these policies/credentials.
-
-## Run
-
-Provision two new logins and a new database through an administrative PostgreSQL 18 connection.
-For example, execute these statements with `psql` using local disposable credentials:
-
-```sql
-CREATE ROLE wholesale_rls_owner LOGIN PASSWORD 'owner-local'
-    NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
-CREATE ROLE wholesale_rls_runtime LOGIN PASSWORD 'runtime-local'
-    NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
-CREATE DATABASE wholesale_rls_demo OWNER wholesale_rls_owner;
-REVOKE ALL ON DATABASE wholesale_rls_demo FROM PUBLIC;
-GRANT CONNECT ON DATABASE wholesale_rls_demo TO wholesale_rls_runtime;
-```
-
-Run from the repository root using the pinned .NET SDK:
-
-```bash
-WHOLESALE_MIGRATION_CONNECTION_STRING='Host=localhost;Database=wholesale_rls_demo;Username=wholesale_rls_owner;Password=owner-local;Pooling=false' \
-WHOLESALE_RUNTIME_CONNECTION_STRING='Host=localhost;Database=wholesale_rls_demo;Username=wholesale_rls_runtime;Password=runtime-local;Pooling=true;Maximum Pool Size=1' \
-  dotnet run --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj -- --tenant-isolation
-```
-
-Expected output:
-
-```text
-wholesale-alpha: database rows=1, Alpha's permitted drafts=1.
-wholesale-beta: database rows=1, Alpha's permitted drafts=0.
-```
+The [`TenantIsolationTests`](../../../Queries/TenantIsolationTests.cs) exercise PostgreSQL RLS
+under a separate restricted runtime login. Their Testcontainers fixture prepares a fresh
+disposable database, seeds two Organizations and installs policies. This is finite proof
+setup, not an idempotent deployment initializer. See the [Wholesale integration test
+instructions](../../../README.md) for local prerequisites.
 
 The migration owner applies existing **Sales** migrations and finite rows before policies
-are enabled; it then installs RLS and grants the runtime's table privileges. Both connections
+are enabled; it then installs RLS and grants the runtime role's table privileges. Both connections
 must target that same fresh database. The runtime connection is separately authenticated,
 not an administrator temporarily using SET ROLE. Setup rejects unsafe role attributes and
-runtime role memberships. The executable verifies the actual runtime/session user, schema
-privilege, table ownership/RLS flags and empty tenant baseline before its operations.
+runtime role memberships. The tests verify the actual runtime/session user, schema
+privilege, table ownership/RLS flags and empty tenant baseline before protected operations.
 This is a bounded setup assertion, not continuous policy/role-drift attestation.
 
 ## Exact policy and privileges
@@ -116,7 +86,7 @@ decide which drafts the actor can read/edit **within** that Organization. Native
 read other same-tenant drafts without Sales grants, and direct writes can bypass business
 decisions/versioning/audit; the policy does not reproduce the Sales Contract.
 
-The executable supports draft reads; proofs also commit an existing-draft line edit.
+The proof supports draft reads and commits an existing-draft line edit.
 Creation requires creator-grant insertion/Inventory access, and submission needs allowances
 and its required reactions. Those flows are not adopted with these credentials. Workers
 need separate intake/claim/handler/completion designs: business setup cannot cover SQL that

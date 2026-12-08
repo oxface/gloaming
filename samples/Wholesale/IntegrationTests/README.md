@@ -23,10 +23,10 @@ retain ordinary xUnit parallelism.
 | `Reservations/Local` | Broker-free public intake, separate transactions, observation and the three real process-death handoff cuts; native Sales signal receipts and repeated operator decisions. Worker child processes explicitly select `Transport=local`. |
 | `Scenarios` | Finite fixture/journey helpers retained for active module proofs. They call live module Contracts; no copied product implementation. |
 
-`TestEntryPoint` selects only the two historical child scenarios (`--scenario history` and
-`--scenario schema-evolution`) before delegating ordinary execution to the installed xUnit/MTP
-runner. This preserves the original actual process assertions without shipping another product
-console. Their database comes from `WHOLESALE_SCENARIO_CONNECTION`; they have a 60-second deadline.
+`TestEntryPoint` dispatches the test-owned child scenarios `history`, `schema-evolution`,
+`receipt-before-commit` and `receipt-after-commit` through `--scenario`. Ordinary execution
+uses the installed xUnit/MTP runner. The parent tests supply the child's disposable database
+via `WHOLESALE_SCENARIO_CONNECTION`; each child has a 60-second deadline.
 Normal tests never route to these branches accidentally. Canonical product commands have separate
 real-process coverage in `ProductOperationsTests`, and regeneration launches the real Worker.
 

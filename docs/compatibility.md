@@ -20,8 +20,8 @@ remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 | .NET SDK / target | SDK 10.0.404 with patch roll-forward / net10.0 |
 | MAF AI, Abstractions and Workflows | 1.28.0 |
 | EF Core and Relational | 10.0.15 |
-| Npgsql EF / Npgsql | 10.0.3 |
-| Microsoft AI Evaluation / Reporting | 10.11.0 |
+| Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
+| Microsoft AI Evaluation / Reporting | See the `Microsoft.Extensions.AI.Evaluation` and `Microsoft.Extensions.AI.Evaluation.Reporting` pins at the release tag |
 | PostgreSQL provider proofs | 18.6 |
 
 The [central pins](../Directory.Packages.props) and [SDK selection](../global.json) define
