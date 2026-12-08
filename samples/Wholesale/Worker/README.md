@@ -53,6 +53,8 @@ Receipt and issue inputs use `id`, `expectedVersion` and `receipts`/`issues`, ea
 `quantity`; receipt entries may include `deliveryReference`. These are the existing module
 Contract shapes. Read uses `--Operation read --Id ...`.
 
+An operator issue commits stock facts only. It is not a Sales workflow request, so it stages no
+stock-issue reply; only an admitted workflow command receives one.
 
 Writes output JSON with `committed`, `outcome` and the native result. Exit 0 acknowledges commit;
 exit 2 reports a rejected business change or missing read target. Provider/commit failure can

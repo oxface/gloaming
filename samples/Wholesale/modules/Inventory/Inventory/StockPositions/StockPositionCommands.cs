@@ -1,16 +1,12 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
-using Gloaming.Samples.Wholesale.Inventory.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.Inventory.StockPositions;
 
-internal sealed class StockPositionCommands(
-    IEventStore<StockPositionAggregate> store,
-    IOutbox<InventoryDbContext> outbox,
-    StockIssueMessages messages
-) : IStockPositionCommands
+// Direct commands stage business facts only. Workflow replies belong to the admitted command.
+internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> store)
+    : IStockPositionCommands
 {
     public async Task<StockPositionChangeResult> OpenAsync(
         OpenStockPosition request,
@@ -85,8 +81,6 @@ internal sealed class StockPositionCommands(
                     requested
                 );
             var recordedAt = (await store.AppendAsync(aggregate, cancellationToken)).RecordedAt;
-            // Accepted facts and this explicitly selected integration contract share the caller's transaction.
-            outbox.Enqueue(messages.StockIssueRecorded(aggregate, requested, recordedAt));
             return new StockPositionChangeResult.Changed(
                 aggregate.State!.ToHistory(aggregate.Id, aggregate.Version, recordedAt)
             );

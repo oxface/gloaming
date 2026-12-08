@@ -63,12 +63,16 @@ with current writes, live history, inline reads and repair without rewriting sto
 The `--scenario schema-evolution` child remains a bounded process proof. Alias/schema mappings
 and receipt evolution belong to Inventory; Gloaming supplies explicit codec/upcaster composition.
 
-## Transactional stock-issue notification
+## Transactional stock-issue reply
 
-[Outbox proofs](../../EventPersistence/AppendTests.Outbox.cs) check that accepted event/state,
-explicit audit and notification commit together, failures roll them back, and business rejection
-emits nothing. [Outbox dispatch tests](../../EventPersistence/OutboxDispatchTests.cs) exercise
-native claims and broker delivery. [Gloaming messaging](../../../../../src/Gloaming.Messaging/README.md)
+Only an admitted stock-issue command receives a reply. A direct or operator issue is not a
+workflow request: it commits stock facts and stages no outgoing message.
+[Outbox proofs](../../EventPersistence/AppendTests.Outbox.cs) check that direct issues and
+rejections stage nothing, failures roll back events and state, and outbox rows keep the trusted
+ownership policy. [Inbox tests](../../EventPersistence/InboxDispatchTests.cs) check that the
+accepted command's facts, audit and reply commit together.
+[Outbox dispatch tests](../../EventPersistence/OutboxDispatchTests.cs) exercise native claims and
+broker delivery of that reply. [Gloaming messaging](../../../../../src/Gloaming.Messaging/README.md)
 records the protocol and its delivery limits.
 
 ## Durable stock-issue command intake
