@@ -169,7 +169,9 @@ internal sealed class PostgresInboxStorage
         internal IncomingMessage Decode(LockedDelivery locked)
         {
             using var payload = JsonDocument.Parse(Json);
-            return new IncomingMessage(
+            // Admission budgets applied at intake; rows retained before a budget change stay
+            // processable. Reader depth still applies.
+            return IncomingMessage.Retained(
                 locked.MessageId,
                 locked.ProducerKey,
                 MessageName,

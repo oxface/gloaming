@@ -10,7 +10,7 @@ public sealed class OutgoingMessage
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
     /// <param name="messageName">Stable wire-contract alias, independent of CLR type names and routing.</param>
     /// <param name="schemaVersion">Positive version of the named wire contract.</param>
-    /// <param name="payload">Already serialized, non-null JSON with at most 64 nested containers; serialization policy belongs to the consumer.</param>
+    /// <param name="payload">Already serialized, non-null JSON with at most 64 nested containers and 1 MiB of canonical PostgreSQL jsonb text; serialization policy belongs to the consumer.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata. This neither admits a tenant nor grants authority.</param>
     /// <param name="correlationId">Optional conversation identity; does not deduplicate delivery.</param>
     /// <param name="causationId">Optional identity of the immediate cause of this message.</param>
@@ -27,6 +27,33 @@ public sealed class OutgoingMessage
         string? causationId = null,
         string? traceParent = null,
         string? traceState = null
+    )
+        : this(
+            messageId,
+            routeKey,
+            messageName,
+            schemaVersion,
+            payload,
+            tenantKey,
+            correlationId,
+            causationId,
+            traceParent,
+            traceState,
+            retained: false
+        ) { }
+
+    private OutgoingMessage(
+        Guid messageId,
+        string routeKey,
+        string messageName,
+        int schemaVersion,
+        JsonElement payload,
+        string? tenantKey,
+        string? correlationId,
+        string? causationId,
+        string? traceParent,
+        string? traceState,
+        bool retained
     )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
@@ -50,13 +77,41 @@ public sealed class OutgoingMessage
         MessageName = messageName;
         SchemaVersion = schemaVersion;
         // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = MessagePayload.Clone(payload);
+        Payload = retained ? MessagePayload.Clone(payload) : MessagePayload.Admit(payload);
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
         TraceParent = traceParent;
         TraceState = traceState;
     }
+
+    // Rematerializes a claimed outbox row. Its payload passed admission when it was staged;
+    // rows retained before a budget change must still dispatch rather than block the claim.
+    internal static OutgoingMessage Retained(
+        Guid messageId,
+        string routeKey,
+        string messageName,
+        int schemaVersion,
+        JsonElement payload,
+        string? tenantKey,
+        string? correlationId,
+        string? causationId,
+        string? traceParent,
+        string? traceState
+    ) =>
+        new(
+            messageId,
+            routeKey,
+            messageName,
+            schemaVersion,
+            payload,
+            tenantKey,
+            correlationId,
+            causationId,
+            traceParent,
+            traceState,
+            retained: true
+        );
 
     /// <summary>Serializes a typed payload using explicit consumer options and returns a non-generic envelope.</summary>
     /// <typeparam name="TPayload">The producer's wire payload type; it does not propagate into storage or dispatch.</typeparam>
