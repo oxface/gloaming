@@ -75,6 +75,29 @@ public sealed class RegistrationTests
     }
 
     [Fact]
+    public void UnkeyedContextRegistrationCanCoexistWithAKeyedDispatcher()
+    {
+        var services = new ServiceCollection();
+        var keyed = new EventReactionDispatcher<FirstModule>(new(), new());
+        services.AddKeyedSingleton("manual", keyed);
+
+        services.AddEventReactions<FirstContext, FirstModule>(_ => { });
+
+        using var provider = services.BuildServiceProvider();
+        using var operation = provider.CreateScope();
+        Assert.Same(
+            keyed,
+            operation.ServiceProvider.GetRequiredKeyedService<EventReactionDispatcher<FirstModule>>(
+                "manual"
+            )
+        );
+        Assert.NotSame(
+            keyed,
+            operation.ServiceProvider.GetRequiredService<EventReactionDispatcher<FirstModule>>()
+        );
+    }
+
+    [Fact]
     public async Task RegisteredSinksAndHandlerInstancesAreModuleQualifiedAndOperationScoped()
     {
         var services = new ServiceCollection();
