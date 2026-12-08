@@ -155,7 +155,36 @@ internal sealed class PostgresInboxStorage
         );
     }
 
-    internal async Task<IncomingMessage> ReadLockedAsync(
+    internal sealed record RetainedEnvelope(
+        string MessageName,
+        int SchemaVersion,
+        string Json,
+        string? TenantKey,
+        string? CorrelationId,
+        string? CausationId,
+        string? TraceParent,
+        string? TraceState
+    )
+    {
+        internal IncomingMessage Decode(LockedDelivery locked)
+        {
+            using var payload = JsonDocument.Parse(Json);
+            return new IncomingMessage(
+                locked.MessageId,
+                locked.ProducerKey,
+                MessageName,
+                SchemaVersion,
+                payload.RootElement,
+                TenantKey,
+                CorrelationId,
+                CausationId,
+                TraceParent,
+                TraceState
+            );
+        }
+    }
+
+    internal async Task<RetainedEnvelope> ReadLockedAsync(
         IDbContextTransaction transaction,
         string subscriptionKey,
         LockedDelivery locked,
@@ -177,13 +206,10 @@ internal sealed class PostgresInboxStorage
                 "The locked inbox delivery disappeared before its envelope was read."
             );
 
-        using var payload = JsonDocument.Parse(reader.GetString(2));
-        return new IncomingMessage(
-            locked.MessageId,
-            locked.ProducerKey,
+        return new RetainedEnvelope(
             reader.GetString(0),
             reader.GetInt32(1),
-            payload.RootElement,
+            reader.GetString(2),
             reader.IsDBNull(3) ? null : reader.GetString(3),
             reader.IsDBNull(4) ? null : reader.GetString(4),
             reader.IsDBNull(5) ? null : reader.GetString(5),

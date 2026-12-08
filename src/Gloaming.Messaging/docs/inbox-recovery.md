@@ -37,8 +37,10 @@ The processor locks the delivery identity before it reads the retained envelope.
 envelope cannot be materialized, for example a payload deeper than the reader accepts or a
 value that the current IncomingMessage validation rejects, no delivery exists for the policy to
 classify. The processor then records a delayed retry with RetryDelay and the technical code
-`materialization-failed`, commits it and rethrows the read failure. Later deliveries in the
-subscription remain eligible; repair or remove the retained row through native operations.
+`materialization-failed`, commits it and rethrows the decoding or validation failure. Later
+deliveries in the subscription remain eligible; repair or remove the retained row through native
+operations. A database error while reading the envelope is not a decoding failure: it does not
+charge a delivery or enter accounting. The optional worker retries that poll in a fresh scope.
 
 ## What commits after a failure
 
