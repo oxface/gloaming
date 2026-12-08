@@ -109,6 +109,37 @@ progress changes. This intentionally refuses runtime/evaluator/rules upgrades, i
 serialization differences. Pin deployment inputs and explicitly replace a generation after review.
 There is no automatic "compatible" upgrade or silent recomputation of committed UTC occurrences.
 
+### Runtime and Cronos upgrades
+
+The retained runtime is `RuntimeInformation.FrameworkDescription`, which includes the .NET
+patch number (for example `.NET 10.0.1`). The retained evaluator is the loaded Cronos assembly's
+full informational version. Every definition records both, including `Every` intervals that
+never call Cronos. Any .NET servicing patch, including one selected by SDK/runtime roll-forward
+or a new host image, and any Gloaming release that changes Cronos therefore makes `PlanAsync`
+throw InvalidOperationException for every existing generation, before progress changes. In a
+rolling deployment, patched and unpatched planners each refuse generations registered by the
+other. Existing generations cannot continue planning across such a change; retained definitions
+are compared ordinally and are never rewritten.
+
+Treat a runtime or Cronos change as a calendar deployment:
+
+1. Pin the runtime (host image, runtime roll-forward policy) and the Gloaming package version,
+   so the change is deliberate rather than picked up by a rebuild.
+2. Before rollout, verify each affected definition: review the .NET and Cronos changes for
+   calendar or time-zone behavior, and compare occurrences that the current and new builds
+   compute for the same definitions and observation range.
+3. Pause planners, then upgrade all of them together; do not run mixed versions against the
+   same generations.
+4. For each active generation, stop it (repeat `StopAsync` until MoreWork is false), switch the
+   consumer's relevance row to a new complete generation key and register it with the verified
+   inputs, in the consumer's own transactions. Choose the new anchor and missed policy so the new
+   generation does not repeat occurrences the old one already released.
+5. Resume planning on the new generations. Released finite work of the old generation is
+   unaffected; receivers check current generation relevance as for any replacement.
+
+New generations derive new occurrence and delivery identities. Plan rollback the same way: a
+downgraded planner also refuses generations registered by the newer build.
+
 The serialized-zone hash is a conservative mismatch check, **not** a portable complete semantic
 fingerprint or a restorable frozen rules snapshot. The consumer verifies/pins the actual time-zone
 data source loaded by its host and passes its immutable artifact identity as `rulesVersion`.
