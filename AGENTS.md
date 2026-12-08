@@ -13,9 +13,9 @@ stage only task-owned changes when delivering an authorized pull request.
   definitions; implementation decisions belong in design documents and ADRs.
 - Deliver one reviewable capability with executable consumer usage and relevant proofs.
   Public library interfaces and implementations receive line-by-line maintainer review in the PR.
-- Keep business rules and module Contracts in their consuming application. Preserve owned
-  literal payload and stored-row fixtures and migrations; explain compatibility repairs with their
-  owning capability. Before 1.0, compiled earlier deployments are not required.
+- Keep business rules and module Contracts in their consuming application. Before 1.0,
+  Gloaming-owned stored formats may change without retained-data compatibility; do not add
+  fixtures or repairs for data written by earlier Gloaming versions. Consumers own their migrations.
 - Record settled architecture choices in docs/adr/. Proposed interfaces remain proposals
   until reviewed.
 - For application initialization, new modules or durable handoff, start with the

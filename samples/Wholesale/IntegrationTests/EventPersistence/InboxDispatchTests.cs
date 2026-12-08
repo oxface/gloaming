@@ -10,8 +10,6 @@ using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OpenTelemetry;
@@ -28,111 +26,6 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     private const string Alpha = "wholesale-alpha";
     private const string Beta = "wholesale-beta";
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
-
-    [Fact]
-    public async Task ForwardMigrationsPreserveStockStateAndLegacyPendingMessages()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = Provider(connection);
-        await using (var setup = Scope(provider, Alpha))
-            await setup
-                .ServiceProvider.GetRequiredService<InventoryDbContext>()
-                .GetService<IMigrator>()
-                .MigrateAsync("20261008213945_AddDurableInboxAndMessageMetadata", Token);
-
-        Guid stock = await SeedAsync(provider, Alpha);
-        // Run the real admitted stock decision, but capture its reply envelope for native
-        // insertion into the old schema. Today's EF outbox and audit models need newer tables.
-        var captured = new HistoricalOutbox();
-        var legacyServices = DemoComposition.CreateServices(connection);
-        legacyServices.AddStockIssueInbox();
-        legacyServices.AddSingleton<IOutbox<InventoryDbContext>>(captured);
-        legacyServices.AddSingleton<IAudit<InventoryDbContext>>(new HistoricalAudit());
-        await using (var legacyProvider = legacyServices.BuildServiceProvider())
-        await using (var admitted = legacyProvider.CreateAsyncScope())
-        {
-            var database = admitted.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await admitted
-                .ServiceProvider.GetRequiredKeyedService<IInboxHandler<InventoryDbContext>>(
-                    StockIssueMessageAdmission.Subscription
-                )
-                .HandleAsync(Message(stock, 2, 1), Token);
-            var reply = Assert.Single(captured.Messages);
-            await database.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO inventory.outbox_messages (message_id, destination, message_name, schema_version, payload,
-                    owner_key, correlation_id, causation_id, attempts)
-                VALUES ({reply.MessageId}, {reply.RouteKey}, {reply.MessageName}, {reply.SchemaVersion},
-                    CAST({reply.Payload.GetRawText()} AS jsonb), {reply.TenantKey}, {reply.CorrelationId}, {reply.CausationId}, 0)
-                """,
-                Token
-            );
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        var request = Message(stock, 3, 2);
-        await using (var historical = Scope(provider, Alpha))
-        {
-            var database = historical.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            await database.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO inventory.inbox_messages (subscription_key, producer_key, message_id, message_name, schema_version, payload,
-                    tenant_key, correlation_id, causation_id)
-                VALUES ({StockIssueMessageAdmission.Subscription}, {request.ProducerKey}, {request.MessageId},
-                    {request.MessageName}, {request.SchemaVersion}, CAST({request.Payload.GetRawText()} AS jsonb),
-                    {request.TenantKey}, {request.CorrelationId}, {request.CausationId})
-                """,
-                Token
-            );
-        }
-
-        await using var upgraded = Scope(provider, Alpha);
-        var current = upgraded.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        await current.Database.MigrateAsync(Token);
-        Assert.Equal(
-            current.Database.GetMigrations(),
-            await current.Database.GetAppliedMigrationsAsync(Token)
-        );
-        Assert.False(current.Database.HasPendingModelChanges());
-        Assert.Empty(await current.Set<AuditRecord>().ToArrayAsync(Token));
-        Assert.Equal(
-            3L,
-            await current
-                .Database.SqlQueryRaw<long>("SELECT count(*) AS \"Value\" FROM inventory.events")
-                .SingleAsync(Token)
-        );
-        Assert.Single(await current.Set<OutboxMessageRecord>().AsNoTracking().ToArrayAsync(Token));
-        var retained = await current.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(Token);
-        Assert.Equal(request.MessageId, retained.MessageId);
-        Assert.Null(retained.ProcessedAt);
-        Assert.Null(retained.TraceParent);
-        Assert.Null(retained.TraceState);
-        var legacyOutgoing = await current
-            .Set<OutboxMessageRecord>()
-            .AsNoTracking()
-            .SingleAsync(Token);
-        Assert.Null(legacyOutgoing.TraceParent);
-        Assert.Null(legacyOutgoing.TraceState);
-        var before = await upgraded
-            .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-            .ReadCurrentAsync(stock, Token);
-        Assert.Equal(3, before!.Version);
-        Assert.Equal(4m, before.OnHand);
-
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        var after = await upgraded
-            .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-            .ReadCurrentAsync(stock, Token);
-        Assert.Equal(4, after!.Version);
-        Assert.Equal(2m, after.OnHand);
-        Assert.Single(await current.Set<AuditRecord>().ToArrayAsync(Token));
-        Assert.Equal(2, await current.Set<OutboxMessageRecord>().CountAsync(Token));
-        Assert.NotNull(
-            (await current.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(Token)).ProcessedAt
-        );
-    }
 
     [Fact]
     public async Task AdmittedIssueLinksRetainedContextAndExplicitReplyCaptureUsesProcessingActivity()
@@ -469,18 +362,6 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         var database = read.ServiceProvider.GetRequiredService<InventoryDbContext>();
         Assert.Single(await database.Set<AuditRecord>().ToArrayAsync(Token));
         Assert.NotNull((await database.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
-    }
-
-    private sealed class HistoricalOutbox : IOutbox<InventoryDbContext>
-    {
-        internal List<OutgoingMessage> Messages { get; } = [];
-
-        public void Enqueue(OutgoingMessage message) => Messages.Add(message);
-    }
-
-    private sealed class HistoricalAudit : IAudit<InventoryDbContext>
-    {
-        public void Stage(AuditEntry entry) { }
     }
 
     private async Task<string> DatabaseAsync()

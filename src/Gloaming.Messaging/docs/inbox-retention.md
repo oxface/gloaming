@@ -111,9 +111,9 @@ RLS, uses metadata-only credentials and demonstrates that an unrelated EF filter
 maintenance authority. The library installs no policies, roles, bypass or grant reconciler.
 
 Apply forward Rendering, Inventory and Sales receipt-generation migrations before the binary.
-They backfill nonnull `receipt_id` with `gen_random_uuid()` and enforce nonempty UUIDs while
-preserving existing keys, envelopes and recovery state. This backfills existing rows and takes
-native migration locks; no online rollout is certified. Rendering alone opts into a partial
+They add nonnull `receipt_id` with a `gen_random_uuid()` default and enforce nonempty UUIDs.
+Before 1.0 no retained-data upgrade is guaranteed ([compatibility](../../../docs/compatibility.md)); migrations take native
+locks and no online rollout is certified. Rendering alone opts into a partial
 `(subscription_key, producer_key, processed_at, message_id)` processed-row index. Other contexts
 choose their own index when adopting cleanup.
 

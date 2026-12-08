@@ -18,8 +18,9 @@ was actually executed and its limits. Tests for native providers, package smoke 
 process recovery protect different boundaries; test presence or a matching count proves
 no execution.
 
-Preserve owned payloads, schemas and migrations where a supported compatibility guarantee
-depends on them. Moving or removing projects must account for linked inputs, suite names,
+Before 1.0, Gloaming-owned stored formats may change without retained-data compatibility;
+do not add tests or repairs for data written by earlier Gloaming versions. Consumers own their
+migrations. Moving or removing projects must account for linked inputs, suite names,
 documentation and unique proof obligations. Assess required gaps before declaring a
 capability complete; successful substeps do not close its remaining adoption or deployment work.
 

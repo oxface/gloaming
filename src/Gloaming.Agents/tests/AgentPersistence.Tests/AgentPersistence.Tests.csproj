@@ -15,14 +15,5 @@
       Link="ReviewedAgentJourney.cs"
     />
     <Using Include="Xunit" />
-    <Compile
-      Include="../Fixtures/RetainedHistory/RetainedHistoryJourney.cs"
-      Link="RetainedHistoryJourney.cs"
-    />
-    <None
-      Include="../Fixtures/RetainedHistory/RetainedNativeHistory.json"
-      Link="RetainedNativeHistory.json"
-      CopyToOutputDirectory="PreserveNewest"
-    />
   </ItemGroup>
 </Project>

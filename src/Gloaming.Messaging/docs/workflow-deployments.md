@@ -6,11 +6,13 @@ keep version 1 while changing logging, optional state or implementation details 
 the meaning of retained progress. A version change rejects old instances; it does not migrate,
 route between definitions or replay Start.
 
-The [independent executable consumer](../tests/Fixtures/WorkflowDeployment/README.md) proves
-literal rows retained by an earlier deployment (a waiting instance whose delayed reply is then
-admitted) continuing under current code. It also proves a retained `AwaitingInput` instance
-resuming its stored signal. It uses ordinary native transactions and existing inbox/outbox
-composition.
+The [independent executable consumer](../tests/Fixtures/WorkflowDeployment/README.md) runs each
+command in a fresh process over the same stored rows: a waiting instance whose delayed reply is
+then admitted, an `AwaitingInput` instance resuming its stored signal, deliberately incompatible
+candidates and a turn killed before commit. The current library writes those rows; before 1.0,
+Gloaming does not certify reading workflow rows written by earlier Gloaming versions (see
+[package compatibility](../../../docs/compatibility.md)). It uses ordinary native transactions and
+existing inbox/outbox composition.
 
 ## Compatibility obligations
 
@@ -60,18 +62,17 @@ or disposable database with literal historical inputs and JSON.
    back; an acknowledged commit may have survived an unavailable response. Operator signals need
    an explicit read-before-retry decision because no signal receipt is supplied.
 
-This rollout does not require a migration engine. The proof adds one optional annotation that
-retained rows lack; an earlier reader would need to ignore unknown fields, and an earlier write
-can drop that annotation.
-That is acceptable only because the consumer declares it optional and non-authoritative. It does
-not establish arbitrary rollback compatibility. Invalid original business input is an operator
+This rollout does not require a migration engine. A release that adds an optional state
+annotation leaves it absent from retained rows; an earlier reader would need to ignore unknown
+fields, and an earlier write can drop that annotation. That is acceptable only when the consumer
+declares it optional and non-authoritative. It does not establish arbitrary rollback compatibility. Invalid original business input is an operator
 case; reinstalling compatible code cannot invent its missing value.
 
 ## Keeping compatibility versus draining
 
 | Choice | Useful when | Consumer obligations and limits |
 | --- | --- | --- |
-| Keep the compatible definition in the new release | Long-lived waits, delayed replies and operator pauses must continue | Retain old state decoding, bindings/wire contracts and business meaning; test retained instances. This is the selected executable journey. |
+| Keep the compatible definition in the new release | Long-lived waits, delayed replies and operator pauses must continue | Retain old state decoding, bindings/wire contracts and business meaning; test retained instances. The executable consumer exercises this choice. |
 | Drain before removing incompatible behavior | Work is bounded and admission can actually pause | Stop new starts/signals and relevant producers; keep old processing/transport alive until active workflows, required operations and incoming replies settle. Handle paused/failed workflows explicitly; missing replies are not failures. Prove queue/in-flight drain in the real transport topology. |
 | Explicit consumer migration | A real business change cannot retain compatibility or drain | Separately design state/ledger/input/wire transformations, concurrency/admission, transactional audit, repeatability and rollback. No such migration is implemented or implied by this proof. |
 

@@ -122,8 +122,8 @@ Attempts counts committed claims, while FailureCount counts committed publisher-
 observations. Crash/cancellation, expired claims and acceptance followed by completion failure
 need not consume that budget. Receiver deduplication remains necessary.
 
-Tests add real HTTP budget, authorization, identity-preserving retry, response-loss and
-legacy-schema upgrade evidence. The separate
+Tests add real HTTP budget, authorization, identity-preserving retry and response-loss
+evidence. The separate
 [process proofs](../../Delivery.IntegrationTests/Processes/OutboxRecoveryProcessTests.cs) launch this built
 host, kill it during accounting, restart it and exercise operator retry after restart. They
 also prove HTTP acceptance followed by a completion SQL fault stops the host after one send;

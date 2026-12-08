@@ -12,37 +12,6 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     private static Dictionary<string, string> EnvironmentFor(string connection) =>
         new() { ["RECEIPT_DEPLOYMENT_CONNECTION"] = connection };
 
-    [Fact]
-    public async Task RetainedV1ReceiptRowReplaysAndChangedInputConflictsWithoutExecuting()
-    {
-        string connection = await SetupAsync();
-        // Literal row retained by the first receipt implementation: V1 input comparison and result.
-        await SqlAsync(
-            connection,
-            """
-            INSERT INTO deployment.logical_actions
-                (scope_key, operation, operation_id, format_version, input, result)
-            VALUES ('admitted-tenant', 'publish', '7e1a0000-0000-0000-0000-000000000001', 1,
-                '{"Label":"original"}', '{"label":"original"}')
-            """
-        );
-        Guid id = Guid.Parse("7e1a0000-0000-0000-0000-000000000001");
-        string replay = await RunAsync(connection, id, "original");
-        Assert.Contains("REPLAY", replay, StringComparison.Ordinal);
-        Assert.Contains("original", replay, StringComparison.Ordinal);
-        Assert.DoesNotContain("EXECUTE", replay, StringComparison.Ordinal);
-        Assert.Contains(
-            "INPUT_CONFLICT",
-            await RunAsync(connection, id, "changed", expectedExit: 11),
-            StringComparison.Ordinal
-        );
-        Assert.Equal(0, await ReceiptTests.CountAsync(connection, "deployment.effects", Token));
-        Assert.Equal(
-            1,
-            await ReceiptTests.CountAsync(connection, "deployment.logical_actions", Token)
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -111,14 +80,6 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         await using var setup = new ChildHost(Host, EnvironmentFor(connection), "setup");
         Assert.Equal(0, await setup.WaitForExitAsync(Token));
         return connection;
-    }
-
-    private static async Task SqlAsync(string connection, string sql)
-    {
-        await using var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, session);
-        await command.ExecuteNonQueryAsync(Token);
     }
 
     private static async Task<string> RunAsync(

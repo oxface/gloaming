@@ -140,8 +140,9 @@ admission or an RLS claim. SELECT covers retained payloads/templates; authorize 
 Deploy consumer-owned tables/grants and compatible readers before selected writers. Retain set,
 contribution and finite identity evidence for the module lifetime; removal ends duplicate/content/
 generation protection and can permit old work again. No automatic pruning or expiry of evidence
-is supplied. This is one initial provided format; later schema/protocol changes need owned literal
-fixtures and actual old/new binary rollout proofs. Existing finite/outbox consumers remain independent.
+is supplied. This is one provided format. Before 1.0, a release may change its schema/protocol
+without reading contribution rows stored by an earlier Gloaming version. Existing finite/outbox
+consumers remain independent.
 
 The [native consumers](../tests/Fixtures/Contributions/README.md) demonstrate all-chunk import
 readiness and a two-of-three offer indication whose budget policy can still reject technically

@@ -54,8 +54,9 @@ the documents supply the workflow and completion checks.
 - [Wholesale](samples/Wholesale/README.md): Access, Sales and Inventory compose the cross-family reference application, with consumer-owned business policy and real runtime/browser proofs.
 
 Fault injection and process hosts belong to tests, including
-[Messaging fixtures](src/Gloaming.Messaging/tests/Fixtures/README.md). Retained historic payloads
-and stored rows are literal test data, not values manufactured by the current serializer.
+[Messaging fixtures](src/Gloaming.Messaging/tests/Fixtures/README.md). Before 1.0, Gloaming does
+not guarantee reading data stored by earlier Gloaming versions; see
+[package compatibility](docs/compatibility.md).
 
 ## Develop
 

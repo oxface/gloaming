@@ -6,17 +6,17 @@ using WorkflowHost = Gloaming.Samples.WorkflowDeploymentDemo.Application;
 
 namespace Gloaming.Samples.WorkflowDeploymentDemo.Tests;
 
-// Literal rows retained by the first deployment must be continued by current code.
+// Each command runs in a fresh consumer process over the same stored workflow rows.
 public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     private const string Key = "84179010-ce2a-4085-87f5-806c71b14a65";
 
     [Fact]
-    public async Task CurrentCodeContinuesRetainedInputStateAndDelayedReplyWithoutReplayingStart()
+    public async Task FreshProcessesContinueStoredInputStateAndDelayedReplyWithoutReplayingStart()
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup("awaiting-reply-v1", token);
+        var connection = await Setup(token);
         var before = await Capture(connection, token);
         using (var input = JsonDocument.Parse(File.ReadAllText(Fixture("input-v1.json"))))
             Assert.True(
@@ -35,7 +35,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
             .GetProperty("payload");
         Assert.True(JsonElement.DeepEquals(literalReply.RootElement, retainedReply));
 
-        // Even an equal start in the replacement must not run Start code again.
+        // Even an equal start in a later process must not run Start code again.
         var repeated = await Run(connection, "start", token, Key, Fixture("input-v1.json"));
         Assert.DoesNotContain("METHOD start", repeated, StringComparison.Ordinal);
         Assert.Equal(admitted, await Capture(connection, token));
@@ -45,7 +45,6 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         var paused = await Capture(connection, token);
         Assert.Equal(2, paused.Version);
         Assert.Equal("awaiting-approval", paused.State.GetProperty("phase").GetString());
-        Assert.Equal("current", paused.State.GetProperty("reviewedByBuild").GetString());
         Assert.Equal(admitted.InitialInput, paused.InitialInput);
         Assert.Equal(admitted.Outbox, paused.Outbox);
         Assert.Equal(admitted.InboxEnvelope, paused.InboxEnvelope);
@@ -70,7 +69,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup("awaiting-reply-v1", token);
+        var connection = await Setup(token);
         await Receive(connection, "reply-v1", token);
         var original = await Capture(connection, token);
         // A same-version read cannot discover missing method bindings or changed wire contracts.
@@ -104,7 +103,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup("awaiting-reply-v1", token);
+        var connection = await Setup(token);
         await Receive(connection, "reply-v1", token);
         var original = await Capture(connection, token);
         var environment = EnvironmentFor(connection);
@@ -127,34 +126,11 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     }
 
     [Fact]
-    public async Task RetainedPausedInstanceResumesItsStoredSignalUnderCurrentCode()
+    public async Task MissingRequiredReplyFieldIsRejectedWithoutInventingAnOutcome()
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup("awaiting-approval-v1", token);
-        var retained = await Capture(connection, token);
-        Assert.Equal("awaiting-approval", retained.State.GetProperty("phase").GetString());
-        Assert.False(retained.State.TryGetProperty("reviewedByBuild", out _));
-        await Run(connection, "read", token, Key);
-        Assert.Equal(retained, await Capture(connection, token));
-        await Run(connection, "drain", token, expectedExit: 12);
-        var resumed = await Run(connection, "signal", token, Key);
-        Assert.Contains("METHOD approve", resumed, StringComparison.Ordinal);
-        Assert.DoesNotContain("METHOD start", resumed, StringComparison.Ordinal);
-        Assert.DoesNotContain("METHOD prepared", resumed, StringComparison.Ordinal);
-        var completed = await Capture(connection, token);
-        Assert.Equal(3, completed.Version);
-        Assert.Equal("ready", completed.State.GetProperty("phase").GetString());
-        Assert.Equal(retained.InitialInput, completed.InitialInput);
-        Assert.Equal(retained.Outbox, completed.Outbox);
-    }
-
-    [Fact]
-    public async Task MissingRequiredHistoricalReplyFieldIsRejectedWithoutInventingAnOutcome()
-    {
-        using var deadline = Deadline();
-        var token = deadline.Token;
-        var connection = await Setup("awaiting-reply-v1", token);
+        var connection = await Setup(token);
         await Receive(connection, "reply-missing-required-v1", token);
         var original = await Capture(connection, token);
         var failed = await Run(connection, "process", token, expectedExit: 10);
@@ -181,17 +157,12 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         return deadline;
     }
 
-    private async Task<string> Setup(string retainedRows, CancellationToken token)
+    private async Task<string> Setup(CancellationToken token)
     {
         var connection = await postgres.CreateDatabaseAsync(token);
         await Run(connection, "setup", token);
-        await using var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(token);
-        await using var command = new NpgsqlCommand(
-            await File.ReadAllTextAsync(Fixture(retainedRows + ".sql"), token),
-            session
-        );
-        await command.ExecuteNonQueryAsync(token);
+        var started = await Run(connection, "start", token, Key, Fixture("input-v1.json"));
+        Assert.Contains("METHOD start", started, StringComparison.Ordinal);
         return connection;
     }
 

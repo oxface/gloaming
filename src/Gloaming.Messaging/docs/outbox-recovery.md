@@ -193,9 +193,8 @@ on either stopped or completed work. The candidate index excludes dead letters; 
 guards reject assigned recovery values and all later edits/deletes. Native/bulk writes are
 privileged and remain outside those guards.
 
-Consumer-owned forward Exports/Inventory/Sales migrations preserve legacy pending, leased
-and completed rows. New fields start at zero/null; historical Attempts do not reconstruct
-failures. Inbox retains its existing physical quarantined_at column; outbox uses the new
+New recovery fields start at zero/null. Before 1.0 no retained-data upgrade is guaranteed
+([compatibility](../../../docs/compatibility.md)). Inbox retains its existing physical quarantined_at column; outbox uses the new
 dead_lettered_at name. Apply migrations and reviewed restricted grants before deploying.
 Stop old dispatchers before using dead letters: they ignore the exclusion predicate.
 Mixed versions or rollback to binaries that ignore it are unsupported. Workers perform no DDL.

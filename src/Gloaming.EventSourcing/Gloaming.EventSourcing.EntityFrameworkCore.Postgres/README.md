@@ -59,8 +59,8 @@ only selected output/pointer SELECT. This first source protocol provides no RLS 
 Retain source facts, feed copies, feed identity and source bindings for feed lifetime. No online
 source-set expansion, prefix trimming, automatic expiry or feed removal is supported. Changed
 bindings/key encodings or PostgreSQL major upgrades require a reviewed compatibility migration or
-a new feed identity and controlled bootstrap. Keep owned migrations and retained payload fixtures;
-the initial protocol is not evidence of two released library versions.
+a new feed identity and controlled bootstrap. Keep owned migrations. Before 1.0, a release may
+change the feed's stored format without reading feed rows stored by an earlier Gloaming version.
 
 ## Explicit reads and turns
 

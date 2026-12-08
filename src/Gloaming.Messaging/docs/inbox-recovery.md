@@ -176,8 +176,8 @@ and one conditional retry. It provides no payload editor, discard or mark-proces
 ## Schema and rollout
 
 Processed-receipt retention requires immutable nonnull UUID `receipt_id` with native
-`gen_random_uuid()` default and a nonempty constraint. Rendering, Inventory and Sales forward
-migrations backfill historical receipts without changing keys/envelopes/recovery state.
+`gen_random_uuid()` default and a nonempty constraint, as the sample Rendering, Inventory and
+Sales migrations add it. Before 1.0 no retained-data upgrade is guaranteed; see [compatibility](../../../docs/compatibility.md).
 Column-restricted inspection/retry roles must add receipt_id SELECT. Existing full inbox
 SELECT already covers it; no new INSERT, UPDATE or DELETE authority is implied. Upgrade
 all intake/operator binaries and request bodies before enabling cleanup. Old revision-only
@@ -192,11 +192,9 @@ migrations add a partial index on `(subscription_key, producer_key, quarantined_
 where `processed_at IS NULL AND quarantined_at IS NOT NULL`. Tracked-save validation rejects all recovery edits; native/bulk writes
 remain privileged and outside that guard.
 
-Historical pending/completed rows retain identity/content/status and start with zero *known*
-failures. Apply consumer-owned migrations before deploying the current binary. Stop processors that ignore dead-letter state
+Apply consumer-owned migrations before deploying the current binary. Stop processors that ignore dead-letter state
 before relying on dead-letter state: their SQL ignores it. Mixed processor versions and rollback to
-binaries ignoring dead-letter state are unsupported. Existing failure-accounting storage remains compatible;
-the unreleased CLR/registration rename requires updating callers and provides no old-name aliases.
+binaries ignoring dead-letter state are unsupported. The unreleased CLR/registration rename requires updating callers and provides no old-name aliases.
 
 Restricted processors need SELECT plus UPDATE of `processed_at`, `available_at`, `revision`,
 `failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code`, `quarantined_at`.

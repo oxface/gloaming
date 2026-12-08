@@ -24,8 +24,8 @@ operational decisions remain consumer-owned.
 ## Verify the contract
 
 Provide independent expected outcomes and relevant failure proofs: native rollback and
-concurrency, uncertain completion, process recovery and retained-data compatibility where
-the capability claims them. A new package joins the package smoke consumer automatically;
+concurrency, uncertain completion and process recovery where the capability claims them.
+Before 1.0, do not add proofs for data stored by earlier Gloaming versions. A new package joins the package smoke consumer automatically;
 add executable adoption in the owning suite or Wholesale when the capability needs it. Actual
 provider tests establish provider support; an abstraction alone does not.
 

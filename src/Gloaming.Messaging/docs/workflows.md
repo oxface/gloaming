@@ -176,8 +176,8 @@ compatible definitions before changing it.
 
 The [deployment guide](workflow-deployments.md) covers keeping a compatible definition, draining,
 retained completed rows, delayed replies and practical recovery. Its executable consumer continues
-literal retained rows across actual process replacement; equal version numbers alone do not
-certify compatible bindings, JSON or business behavior.
+stored rows across actual process replacement; equal version numbers alone do not certify
+compatible bindings, JSON or business behavior.
 
 ## Errors and limits
 
@@ -212,4 +212,4 @@ separate consumer decisions and proofs before runtime expansion.
 - [Sales bindings](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/ReservationWorkflow.cs) reserve two stock lines and compensate explicitly after refusal.
 - [Sales application](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationOrders.cs) owns start/read/operator save/commit; its [reply handler](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationReplyHandler.cs) retains admission.
 - [Workspace consumer](../tests/WorkflowPostgres.Tests/WorkspaceConsumer.cs) owns a different schema, JSON, contracts and business branches.
-- [Native protocol tests](../tests/WorkflowPostgres.Tests) and [retained-row deployments](../tests/WorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.
+- [Native protocol tests](../tests/WorkflowPostgres.Tests) and [process deployments](../tests/WorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.

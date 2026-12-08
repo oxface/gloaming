@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.WorkflowDeploymentDemo;
 
-// Separate assemblies let the proof actually retire the earlier process before starting current code.
+// Each invocation is a separate finite process, so the proof can kill a turn and continue it later.
 public static class Application
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -43,7 +43,6 @@ public static class Application
             var workflow = scope.ServiceProvider.GetRequiredService<
                 IWorkflow<ExportInput, ExportState>
             >();
-            Console.WriteLine("BUILD current");
             var action = args[0];
             if (action == "setup")
             {
@@ -202,8 +201,6 @@ public static class Application
         if (!reply.Succeeded)
             return WorkflowTurn<ExportState>.Complete(state with { Phase = "refused" });
 
-        // A compatible additive field: omitted by the earlier writer, optional for its reader.
-        state = state with { ReviewedByBuild = "current" };
         return WorkflowTurn<ExportState>.WaitForInput(
             state with
             {
@@ -230,10 +227,7 @@ internal sealed record ExportState(
     [property: JsonRequired] Guid ExportId,
     [property: JsonRequired] string Format,
     [property: JsonRequired] string Phase
-)
-{
-    public string? ReviewedByBuild { get; init; }
-}
+);
 
 internal sealed class ExportReplies(IWorkflow<ExportInput, ExportState> workflow)
     : IInboxHandler<DeploymentDatabase>
