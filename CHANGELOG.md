@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/oxface/gloaming/compare/gloaming-v0.2.0...gloaming-v0.3.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **messaging:** message payloads whose canonical PostgreSQL jsonb text exceeds 1 MiB (1,048,576 bytes) are rejected with JsonException at envelope construction. The limit is a fixed internal constant. Retained rows are not rewritten: find them with octet_length(payload::text) > 1048576 (queries per table in the PostgreSQL messaging README) and drain, dead-letter, cancel or delete them. Over-budget retained due intents and contribution envelopes throw on release or completion until removed.
+
+### Bug Fixes
+
+* **messaging:** bound canonical message payload size at admission ([a866ffb](https://github.com/oxface/gloaming/commit/a866ffbab4adddce3b8e2db7952aae0121539d8f))
+* **samples:** bound Wholesale draft orders to 1,000 lines ([aa7f243](https://github.com/oxface/gloaming/commit/aa7f243534ba5f7e3080e9192c0cd1484edcdaf9))
+* **samples:** reject inadmissible Delivery broker work without requeue ([57b2152](https://github.com/oxface/gloaming/commit/57b21521685e4bc2554079e3590da3ed13985e5b))
+* **samples:** return 409 when a Wholesale draft currency has no allowance ([a7e006d](https://github.com/oxface/gloaming/commit/a7e006d9514571ea187a2c545b0d9ccfc01f3182))
+* **samples:** stage Wholesale stock-issue replies only for admitted commands ([1d1bc67](https://github.com/oxface/gloaming/commit/1d1bc67a57a9b5ae0bb8b0b012ea5b205e305a4a))
+
 ## [0.2.0](https://github.com/oxface/gloaming/compare/gloaming-v0.1.2...gloaming-v0.2.0) (2026-12-08)
 
 
