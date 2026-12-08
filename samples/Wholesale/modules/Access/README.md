@@ -11,8 +11,8 @@ and tenancy libraries have no dependency on Access.
 ReactivateAsync. The caller establishes trusted human actor and selected Organization
 context; the implementation rechecks the caller's current Active membership and
 `CanAdministerMemberships` grant on every call. The narrow persisted grant applies only
-to this Access capability. It does not define any Sales, Inventory or private Personnel
-permission, and this capability adds no general role editor or grant-management API.
+to this Access capability, not to permissions in other modules. It adds no general role
+editor or grant-management API.
 
 The owner selected these sample policies:
 
@@ -74,9 +74,9 @@ global; any future audit query must explicitly select Organization and enforce v
 Existing Gloaming audit storage/staging is installed through explicit mapping and both native
 save validations. MembershipAudit selects a V1 payload with stable user, prior/new status
 and revision. The envelope records administrator, admitted Organization, membership ID and
-time, with no private Personnel content or invented initiator. No-op, conflict and denied
-actions create no accepted-change audit. The library cannot infer an omitted business audit
-or prevent privileged SQL; a deferred database test oracle independently checks this journey.
+time, with no invented initiator. No-op, conflict and denied actions create no
+accepted-change audit. The library cannot infer an omitted business audit or prevent
+privileged SQL; a deferred database test oracle independently checks this journey.
 
 Failed saves/cancellation/known rollback leave neither transition nor accepted audit. Dispose
 the failed scope and make a fresh decision. No external publication, automatic retries,
