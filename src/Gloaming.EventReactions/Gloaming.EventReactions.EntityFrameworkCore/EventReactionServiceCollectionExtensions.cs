@@ -28,6 +28,13 @@ public static class EventReactionServiceCollectionExtensions
                 $"Register event reactions only once for {typeof(TContext).Name}; combine its reactions and sources in that registration."
             );
 
+        if (
+            services.Any(service => service.ServiceType == typeof(EventReactionDispatcher<TModule>))
+        )
+            throw new InvalidOperationException(
+                $"Use a distinct event-reaction tag for each context; {typeof(TModule).Name} is already registered."
+            );
+
         var registration = new EventReactionRegistration<TContext, TModule>(services);
         configure(registration);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(registration.MaxReactionInvocations);

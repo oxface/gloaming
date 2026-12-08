@@ -58,6 +58,23 @@ public sealed class RegistrationTests
     }
 
     [Fact]
+    public void ReusingModuleTagForAnotherContextIsRejectedBeforeChangingServices()
+    {
+        var services = new ServiceCollection();
+        services.AddEventReactions<FirstContext, FirstModule>(_ => { });
+        var snapshot = services.ToArray();
+        bool configured = false;
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            services.AddEventReactions<SecondContext, FirstModule>(_ => configured = true)
+        );
+
+        Assert.Contains(nameof(FirstModule), error.Message, StringComparison.Ordinal);
+        Assert.False(configured);
+        Assert.Equal(snapshot, services.ToArray());
+    }
+
+    [Fact]
     public async Task RegisteredSinksAndHandlerInstancesAreModuleQualifiedAndOperationScoped()
     {
         var services = new ServiceCollection();
