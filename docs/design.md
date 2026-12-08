@@ -124,5 +124,5 @@ application initialization and module tasks. They define a preferred consumer la
 adding a mandatory library runtime or configurable source generator.
 
 The [local package workflow](../eng/release/README.md) supports ordinary NuGet consumption
-during development. Package-only, provider, process and runtime tests verify different
+during development. Package smoke, provider, process and runtime tests verify different
 boundaries; see the owning test commands and contracts.

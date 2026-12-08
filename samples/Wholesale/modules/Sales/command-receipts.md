@@ -107,4 +107,4 @@ uses actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/A
 exercise create replay, rollback, admission, creator scoping, permission checks and 409 mapping.
 
 These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceiptTests/CommandReceiptTests.csproj)
-and package-only adopter protect the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).
+protects the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).

@@ -17,5 +17,4 @@ not every historical native message or arbitrary MAF format.
 Ordinary tests never regenerate this baseline. Preserve its bytes and review any additional
 writer format as a separately retained fixture. The original producer source, lock and logs
 are retained as local capture evidence; executing the reader requires only this committed
-fixture and the selected packages. See the [owning suite](../../AgentPersistenceTests/AgentPersistenceTests.csproj)
-and [package proof](../../../../../eng/release/README.md#native-agent-persistence).
+fixture and the selected packages. See the [owning suite](../../AgentPersistenceTests/AgentPersistenceTests.csproj).

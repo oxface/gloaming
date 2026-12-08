@@ -18,7 +18,6 @@ Restore the pinned tools and dependencies:
 dotnet tool restore
 npm ci --ignore-scripts
 npm ci --prefix eng/repository
-npm ci --prefix eng/release
 npm ci --prefix modular-monolith-patterns
 dotnet restore Gloaming.slnx
 npm exec --offline --prefix eng/repository -- lefthook install
@@ -53,12 +52,12 @@ native tests, package smoke, and a Wholesale host smoke as applicable. Non-Markd
 outside the mapped source roots, such as workflows, tool manifests and shared build files,
 use the fast baseline unless a scoped .NET change selects affected tests. A verified NuGet
 version bump with only release metadata changes also uses the fast baseline, plus
-package smoke and release-tool checks. Other edits to the shared build properties or
+package smoke. Other edits to the shared build properties or
 mixed changes still use normal affected selection. CI uses the verifier from the
 comparison base, and cannot narrow the checks if that base has no verifier. The required
 `Repository integrity` job checks the results of these jobs; it does not run the suites itself.
 The same-repository Release Please PR into `main` is the exception: it selects the full native
-and Wholesale runtime/browser suites and the NuGet package consumer proofs before
+and Wholesale runtime/browser suites and the PackageSmoke consumer before
 merge. Merging it publishes without running them again. See [release operations](releases.md).
 
 [Extended validation](../.github/workflows/extended-validation.yml) runs all
@@ -70,8 +69,8 @@ The [test guide](../tests/README.md#run-one-suite) shows the individual suite
 commands, execution order and report locations.
 
 The full native sweep needs a container engine and the Wholesale browser prerequisites
-below. Package proofs have their own prerequisites; see
-[package candidates and proofs](#package-candidates-and-proofs).
+below. The package smoke has its own prerequisites; see
+[package candidates and smoke](#package-candidates-and-smoke).
 
 When the pinned SDK is unavailable from your OS package feed, Microsoft's
 [SDK installer](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script)
@@ -132,22 +131,21 @@ path, and append `--results-directory="$WHOLESALE_RUNTIME_RESULTS" --report-xuni
 --report-xunit-markdown` after `--` on either suite command. This retains AppHost state and
 recent logs alongside the Playwright traces and native test reports.
 
-## Package candidates and proofs
+## Package candidates and smoke
 
-The [package guide](../eng/release/README.md) is the reference for packing candidates with the
-native SDK and running the package-only adoption proof against that folder and its committed
-version. The proof needs a disposable PostgreSQL server. Native provider/process and
-package-only profiles protect different integration obligations. Applications consume published packages from NuGet.org; no custom
-local-feed service is needed.
+The [package guide](../eng/release/README.md) packs candidates with the native SDK. The
+[PackageSmoke consumer](../tests/PackageSmoke/README.md) then restores every packed library
+from that folder at its committed version, builds with warnings as errors and runs one
+PostgreSQL round trip; it needs a disposable PostgreSQL server. Applications consume published
+packages from NuGet.org; no custom local-feed service is needed.
 
 For a new consuming application, start with
 [modular monolith patterns](../modular-monolith-patterns/README.md).
 
 ## Repository checks
 
-The [repository tooling](../eng/repository/README.md) and
-[package tooling](../eng/release/README.md#tooling-and-ci) checks verify tooling, CI selection
-and public Markdown and literal project/source links; `npm run verify` runs both with the native
+The [repository tooling](../eng/repository/README.md) checks verify tooling, CI selection
+and public Markdown and literal project/source links; `npm run verify` runs them with the native
 suites. Ignored local notes do not participate in published documentation. The native .NET
 checks run from the root:
 
@@ -157,7 +155,7 @@ dotnet format style Gloaming.slnx --verify-no-changes --no-restore
 dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
 ~~~
 
-CSharpier checks all C# from the root, including the retained package-consumer sources, and
+CSharpier checks all C# from the root, including the PackageSmoke consumer, and
 runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
 CSharpier, so a version bump lands with its reformat in one PR.
 

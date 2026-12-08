@@ -128,7 +128,6 @@ test("non-Markdown inputs outside mapped source roots select at least the fast b
     "src/Directory.Build.props",
     "samples/Wholesale/Directory.Build.props",
     "tests/future/input.json",
-    "eng/release/Directory.Build.props",
   ])
     assert(matches("repository_dotnet", path), path);
   for (const path of ["README.md", "eng/repository/README.md", "src/README.md"])
@@ -173,21 +172,13 @@ test("every repository check verifies C# formatting once from the root", () => {
     assert(step);
     assert.equal(step.if, undefined);
   }
-  const release = JSON.parse(read("eng/release/package.json")) as {
-    scripts: Record<string, string>;
-  };
-  for (const script of Object.values(release.scripts))
-    assert.doesNotMatch(script, /csharpier/);
 });
 
 test("package inputs select smoke packing and only host-sensitive paths select runtime", () => {
   for (const path of [
     "src/Gloaming.Messaging/README.md",
-    "src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/previous.json",
-    "src/Gloaming.Persistence/tests/Fixtures/RelationalOwnership/RelationalOwnershipJourney.cs",
-    "src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/ReviewedAgentJourney.cs",
-    "src/Gloaming.Agents/tests/Fixtures/RetainedHistory/RetainedNativeHistory.json",
-    "eng/release/verify.ts",
+    "tests/PackageSmoke/Program.cs",
+    "eng/release/pack.rsp",
     "src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/PostgresInbox.cs",
     "Directory.Packages.props",
   ])
@@ -522,7 +513,6 @@ test("extended validation uses only read-only validation jobs, not the required 
   assert.deepEqual(extended.permissions, { contents: "read" });
   assert.deepEqual(extended.jobs.checks?.with, {
     native_mode: "full",
-    release_tools: true,
   });
   assert.deepEqual(extended.jobs.runtime?.with, {
     mode: "full",
@@ -539,8 +529,6 @@ test("extended validation uses only read-only validation jobs, not the required 
   assert.deepEqual(jobs.checks?.with, {
     base: "${{ needs.changes.outputs.base }}",
     native_mode: "${{ needs.changes.outputs.native_mode }}",
-    release_tools:
-      "${{ needs.changes.outputs.packages == 'true' || needs.changes.outputs.native_mode == 'full' }}",
   });
 });
 

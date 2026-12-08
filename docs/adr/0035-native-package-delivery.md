@@ -23,3 +23,13 @@ content equivalence, publication is not atomic, and symbol/registry indexing may
 publication is immutable by name/version. Inspect actual failures and add handling when needed.
 These are repository delivery choices, not a new Gloaming runtime or consumer business policy.
 See [release operations](../releases.md) and [authority isolation](0036-isolated-release-authority.md).
+
+## Amendment 2026-12-08: one package smoke consumer
+
+The per-capability consumer profiles and the TypeScript verifier that copied them outside the
+checkout are removed. One [PackageSmoke consumer](../../tests/PackageSmoke/README.md) replaces
+them: it restores every shipped package from the packed folder into a fresh NuGet cache through
+source mapping, with no ProjectReferences, builds with warnings as errors and runs a DI
+composition plus one PostgreSQL round trip. It still takes a package directory and version.
+Per-package dependency-closure, README rendering, Source Link and symbol assertions are no
+longer automated; capability behavior is proved by the owning library suites and Wholesale.

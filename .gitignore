@@ -436,7 +436,7 @@ FodyWeavers.xsd
 # Aspire local state
 .aspire/
 
-# Repository release verification is source, not a build output directory.
+# Repository package tooling is source, not a build output directory.
 !eng/release/
 
 # Local research, plans, audit reports and working notes

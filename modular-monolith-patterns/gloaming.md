@@ -12,7 +12,7 @@ and public contract. Keep application project references inside the application;
 technical libraries as packages.
 
 For changes to Gloaming itself, use native SDK candidate packing and the
-[package-only proofs](https://github.com/oxface/gloaming/blob/main/eng/release/README.md).
+[package smoke consumer](https://github.com/oxface/gloaming/blob/main/tests/PackageSmoke/README.md).
 The first public release starts at 0.1.0; use an actually published version in an application.
 
 ### Distribution boundary

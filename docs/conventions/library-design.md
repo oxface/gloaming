@@ -25,9 +25,9 @@ operational decisions remain consumer-owned.
 
 Provide independent expected outcomes and relevant failure proofs: native rollback and
 concurrency, uncertain completion, process recovery and retained-data compatibility where
-the capability claims them. Include an independent adopter and package-only consumption
-when establishing a new package boundary. Actual provider tests establish provider support;
-an abstraction alone does not.
+the capability claims them. A new package joins the package smoke consumer automatically;
+add executable adoption in the owning suite or Wholesale when the capability needs it. Actual
+provider tests establish provider support; an abstraction alone does not.
 
 Account for credentials, schema rollout, old/new writers and readers, stored identities,
 retention and removal. Required gaps remain open until resolved or explicitly deferred.

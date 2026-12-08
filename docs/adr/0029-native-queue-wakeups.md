@@ -25,9 +25,8 @@ and notification-queue overhead remain; queue saturation can fail producer commi
 payload triggers support unchanged native writers, additive rollout and removal back to polling.
 Restricted grants and native cancellation/reset/reconnect behavior need actual execution.
 
-The [public recipe](../../modular-monolith-patterns/postgres-wakeups.md),
-[native fixture](../../src/Gloaming.Messaging/tests/Fixtures/Wakeups/README.md) and
-[independent package consumer](../../eng/release/consumers/Wakeups.cs) own the complete composition
-and supported limits. No automatic worker adoption, hosted scheduler, FIFO or external exactly-once
+The [public recipe](../../modular-monolith-patterns/postgres-wakeups.md) and
+[native fixture](../../src/Gloaming.Messaging/tests/Fixtures/Wakeups/README.md) own the complete
+composition and supported limits. No automatic worker adoption, hosted scheduler, FIFO or external exactly-once
 guarantee is selected. A future shared module needs repeated application obligations and its own
 depth/adoption proof; this decision does not preempt that evidence.

@@ -66,6 +66,5 @@ is retained. Database mappings, fixtures, schemas and migrations are unchanged.
 
 Executable hosts include [the worker example](../samples/Delivery/README.md) and
 [Wholesale](../../../samples/Wholesale/Worker/README.md). Provider/process tests exercise startup
-validation, fresh scopes, cancellation and fatal supervision. The package-only
-[hosting consumer](../../../eng/release/consumers/Hosting.cs) supplies callable roles without a
-database provider. Persistence-only adoption does not require Hosting abstractions.
+validation, fresh scopes, cancellation and fatal supervision. Persistence-only adoption does
+not require Hosting abstractions.

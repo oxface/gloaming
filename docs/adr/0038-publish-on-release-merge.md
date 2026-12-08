@@ -8,7 +8,7 @@ before any tag existed. When the second run failed, Release Please kept the merg
 same proofs on the PR.
 
 Run the full validation once, on the same-repository release PR: the ordinary native suite,
-the Wholesale system/browser suite, the packed npm skill check and the NuGet consumer proofs. Merging that green PR is the publication decision. One `release.yml` workflow runs
+the Wholesale system/browser suite, the packed npm skill check and the NuGet package smoke. Merging that green PR is the publication decision. One `release.yml` workflow runs
 Release Please on every `main` push. Release Please creates the tag immediately and a draft
 GitHub Release (`draft` with `force-tag-creation`). The same run packs each released component
 from its tag, publishes it with trusted publishing and then publishes the draft. A published

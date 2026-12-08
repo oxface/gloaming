@@ -15,6 +15,5 @@ loss, JSONB boundaries and native save forms. Undefined persisted business enum 
 the consumer read boundary. Payload/participant/threshold policies do not move into the library.
 
 Run `OutboxPostgresTests` from the root. The [public contract](../../../docs/contributions.md)
-defines complete native mapping/transaction/authority/retention obligations. The package-only
-adopter owns its own literal migration and grant proof; this fixture is not evidence of two
-released contribution library versions.
+defines complete native mapping/transaction/authority/retention obligations. This fixture is
+not evidence of two released contribution library versions.

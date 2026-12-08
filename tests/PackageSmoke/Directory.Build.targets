@@ -1,0 +1,2 @@
+<!-- Stops MSBuild's ancestor search: PackageSmoke builds like an external consumer. -->
+<Project />

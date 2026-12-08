@@ -15,7 +15,7 @@ remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 
 ## Dependency baseline
 
-| Dependency | Repository pin and package-proof baseline |
+| Dependency | Repository pin and package-smoke baseline |
 | --- | --- |
 | .NET SDK / target | SDK 10.0.404 with patch roll-forward / net10.0 |
 | MAF AI, Abstractions and Workflows | 1.28.0 |
@@ -27,13 +27,13 @@ remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 The [central pins](../Directory.Packages.props) and [SDK selection](../global.json) define
 the exact inputs. Support for other dependency/provider combinations requires their own
 proofs. A source pin or successful build alone does not certify native persisted data.
-The [package verifier](../eng/release/README.md) records the selected version, source revision,
-executed consumer profiles. Hosted acceptance is a separate verification.
+The [package smoke](../tests/PackageSmoke/README.md) restores the selected version of every
+package from the packed archives. Hosted acceptance is a separate verification.
 
 Sibling dependencies use the SDK's ordinary minimum-version metadata, without an artificial
-exact train or upper bound. Consumers pin selected roots and retain locks. The release proofs
-require every resolved Gloaming dependency to equal the reviewed package-train version;
-mixed trains are not certified by those results. Package SemVer is independent of MAF and
+exact train or upper bound. Consumers pin selected roots and retain locks. The package smoke
+restores every Gloaming package at the reviewed package-train version; mixed trains are not
+certified by that result. Package SemVer is independent of MAF and
 of application product versions. Dependency minima are resolution constraints, not a promise
 that arbitrary future versions or native formats are compatible.
 
@@ -41,15 +41,15 @@ that arbitrary future versions or native formats are compatible.
 
 | Obligation | Review and consumer responsibility |
 | --- | --- |
-| Public interfaces | Separately compiled consumers must build and execute against the selected archives. Record removed or breaking interfaces in the release's change notes. |
+| Public interfaces | The package smoke must restore, build and execute against the selected archives. Record removed or breaking interfaces in the release's change notes. |
 | Native checkpoints | Restore unchanged owned fixtures with the same graph/executor/agent/port identities, closed message types, state scopes/keys and serializer metadata. Native MAF version changes require restoration evidence. |
 | Stored payloads | Keep retained readers for application envelopes, visible transcript payloads, audit details and native messages. Gloaming does not choose business payload schemas or convert native formats. |
 | EF mappings | Review native final models and migration SQL, provider behavior, save enforcement, runtime grants and atomic rollback. Consumers retain and deploy their migrations. |
 
 Library assemblies retain `AssemblyVersion` **1.0.0.0** for this compatible package line.
 Package/File/Informational versions remain separate; informational metadata identifies the
-selected package version and full source revision. The package proof reads actual assembly
-metadata and matches portable symbols to each DLL. An assembly-identity change requires a
+selected package version and full source revision. The package smoke reads each restored
+assembly's identity. An assembly-identity change requires a
 separate compatibility decision; changing package versions must not accidentally change
 persisted CLR identities. This is not a custom assembly resolver or a promise that native
 MAF accepts every historical format. MAF's own assembly versions remain MAF-owned.

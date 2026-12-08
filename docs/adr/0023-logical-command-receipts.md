@@ -44,7 +44,7 @@ filters; database permissions/RLS still apply. Registered async saves use cancel
 the explicit synchronous guard retains its synchronous behavior. No public lifecycle hook or
 generic save-coordination mechanism is introduced.
 
-Independent native, deployment and package-only adopters exercise this boundary.
+Independent native and deployment adopters exercise this boundary.
 Unknown result formats must never cause re-execution. This does not supply HTTP response replay,
 safe pruning with permanent protection, cross-database atomicity or exactly-once external effects.
 See the [package contract](../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).

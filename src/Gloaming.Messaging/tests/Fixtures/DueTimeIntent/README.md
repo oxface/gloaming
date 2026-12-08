@@ -66,9 +66,8 @@ receipt, due-intent and outbox capabilities. The provided occurrence model and h
 belong to the library; source generation, relevance and notification policy remain here.
 
 These process/race tests create empty disposable databases using native EF schema scripts.
-The independent [package consumer](../../../../../eng/release/consumers/DueIntents.cs)
-separately exercises a populated consumer migration and restricted module grants. Neither
-certifies tenant RLS or two released scheduler library versions.
+They do not certify a populated consumer migration, restricted module grants, tenant RLS or
+two released scheduler library versions.
 Scopes are explicitly constrained in every lookup; this is query-isolation evidence, not an
 authorization system. Keep current source/generation decisions under the same native transaction.
 Discard a failed/cancelled context and reconcile from fresh state.
@@ -105,4 +104,4 @@ dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPos
 
 See the [finite library contract](../../../docs/due-intents.md) for complete setup, transaction,
 clock, failure, lifetime and deployment obligations. Consumer correctness remains distinct
-from the independent public-interface and package proofs.
+from the independent public-interface proofs.

@@ -20,7 +20,6 @@ jobs:
     uses: ./.github/workflows/repository-checks.yml
     with:
       native_mode: full
-      release_tools: true
 
   runtime:
     name: Wholesale validation

@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace RelationalOwnershipConsumer;
 
-// Linked into provider tests and copied outside the checkout for exact-package adoption.
+// Linked into the provider tests as an independent consumer journey.
 public static class RelationalOwnershipJourney
 {
     public static async Task RunAsync(

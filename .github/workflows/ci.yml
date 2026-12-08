@@ -174,7 +174,6 @@ jobs:
     with:
       base: ${{ needs.changes.outputs.base }}
       native_mode: ${{ needs.changes.outputs.native_mode }}
-      release_tools: ${{ needs.changes.outputs.packages == 'true' || needs.changes.outputs.native_mode == 'full' }}
 
   pack:
     needs: changes
