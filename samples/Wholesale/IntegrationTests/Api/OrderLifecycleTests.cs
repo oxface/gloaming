@@ -311,6 +311,103 @@ public sealed partial class CompositionTests
     }
 
     [Fact]
+    public async Task DraftLineMaximumRejectsCreateAndBatchEditsBeforeAnyChange()
+    {
+        await using var app = await StartAsync();
+        using var client = SecureClient(app);
+        var session = await IssueTokenAsync(app, client);
+        string connection = app.Configuration.GetConnectionString("Access")!;
+        const string drafts =
+            "SELECT count(*) FROM sales.draft_orders WHERE organization_key = 'wholesale-alpha'";
+        long before = await LocalWorkflowProof.CountAsync(connection, drafts, Token);
+        var oversized = NewDraftRequest() with
+        {
+            Lines =
+            [
+                .. Enumerable
+                    .Range(0, 1_001)
+                    .Select(_ => new DraftOrderLine(Guid.NewGuid(), "DEMO-NOTEBOOK", 1, 0)),
+            ],
+        };
+        using (
+            var request = ProductOrderRequest(
+                session,
+                HttpMethod.Post,
+                DraftCollection(),
+                oversized
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+            await AssertLineMaximumProblemAsync(response);
+
+        Assert.Equal(before, await LocalWorkflowProof.CountAsync(connection, drafts, Token));
+        Assert.Equal(
+            0L,
+            await LocalWorkflowProof.CountAsync(
+                connection,
+                $"SELECT count(*) FROM sales.command_receipts WHERE operation_id = '{oversized.OperationId:D}'",
+                Token
+            )
+        );
+
+        // The rejected create consumed nothing, so its key still creates a draft at the maximum.
+        var created = await CreateDraftAsync(
+            client,
+            session,
+            oversized with
+            {
+                Lines = oversized.Lines[..1_000],
+            }
+        );
+        Assert.Equal(1_000, created.Lines.Count);
+
+        string path = DraftCollection() + "/" + created.Id.ToString("D");
+        using (
+            var request = ProductOrderRequest(
+                session,
+                HttpMethod.Put,
+                path + "/lines",
+                new DraftLinesEdit(1, [oversized.Lines[1_000]], [], [])
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+            await AssertLineMaximumProblemAsync(response);
+
+        using (var read = Request(app, path, "https://identity.test"))
+        using (var response = await client.SendAsync(read, Token))
+        {
+            var unchanged = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
+            Assert.Equal(1, unchanged.Version);
+            Assert.Equal(1_000, unchanged.Lines.Count);
+        }
+
+        Assert.Equal(
+            1_000L,
+            await LocalWorkflowProof.CountAsync(
+                connection,
+                $"SELECT count(*) FROM sales.draft_order_lines WHERE order_id = '{created.Id:D}'",
+                Token
+            )
+        );
+
+        static async Task AssertLineMaximumProblemAsync(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(
+                "application/problem+json",
+                response.Content.Headers.ContentType?.MediaType
+            );
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+            Assert.Equal(
+                "A draft can contain at most 1000 lines.",
+                Assert
+                    .Single(problem.GetProperty("errors").GetProperty("lines").EnumerateArray())
+                    .GetString()
+            );
+        }
+    }
+
+    [Fact]
     public async Task DraftCreateRetryKeysBelongToTheAdmittedCreatorAndOrganization()
     {
         await using var app = await StartAsync();

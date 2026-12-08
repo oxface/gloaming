@@ -163,6 +163,49 @@ public sealed class DomainTests
         );
     }
 
+    [Fact]
+    public void CreateAndEditsAreBoundedByTheDraftLineMaximum()
+    {
+        var atLimit = DraftOrderAggregate.Create(
+            new(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "ORDER-1",
+                "EUR",
+                100,
+                Lines(DraftOrderAggregate.MaximumLines)
+            )
+        );
+        Assert.Equal(1_000, atLimit.Lines.Count);
+
+        var created = Assert.Throws<DraftLineLimitExceededException>(() =>
+            DraftOrderAggregate.Create(
+                new(Guid.NewGuid(), Guid.NewGuid(), "ORDER-2", "EUR", 100, Lines(1_001))
+            )
+        );
+        Assert.Equal((1_000, 1_001), (created.Maximum, created.Requested));
+
+        var edited = Assert.Throws<DraftLineLimitExceededException>(() =>
+            atLimit.ChangeLines([new DraftOrderLineChange.Add(Lines(1)[0])])
+        );
+        Assert.Equal(1_001, edited.Requested);
+        Assert.Equal(1, atLimit.Version);
+        Assert.Equal(1_000, atLimit.Lines.Count);
+
+        var replaced = atLimit.ChangeLines([
+            new DraftOrderLineChange.Remove(atLimit.Lines[0].Id),
+            new DraftOrderLineChange.Add(Lines(1)[0]),
+        ]);
+        Assert.Equal(1_000, replaced.Lines.Count);
+
+        static DraftOrderLine[] Lines(int count) =>
+            [
+                .. Enumerable
+                    .Range(0, count)
+                    .Select(_ => new DraftOrderLine(Guid.NewGuid(), "PRODUCT-1", 1, 0)),
+            ];
+    }
+
     private static DraftOrderAggregate Create() =>
         DraftOrderAggregate.Create(
             new(

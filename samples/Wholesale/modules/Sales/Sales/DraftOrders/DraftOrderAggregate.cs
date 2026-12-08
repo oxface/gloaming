@@ -33,6 +33,9 @@ internal sealed record OrderLine
 
 internal sealed class DraftOrderAggregate
 {
+    // Sample policy: bounds each draft's rows, reads and retained receipt input.
+    internal const int MaximumLines = 1_000;
+
     private DraftOrderAggregate(
         Guid id,
         Guid customerId,
@@ -93,6 +96,7 @@ internal sealed class DraftOrderAggregate
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Lines);
+        RequireLineCapacity(request.Lines.Count);
 
         return new(
             request.Id,
@@ -169,6 +173,8 @@ internal sealed class DraftOrderAggregate
             }
         }
 
+        RequireLineCapacity(candidate.Count);
+
         return new(Id, CustomerId, Code, checked(Version + 1), Limit, candidate.Values);
     }
 
@@ -180,6 +186,13 @@ internal sealed class DraftOrderAggregate
         long nextVersion = checked(Version + 1);
         var state = new DraftOrderAggregate(Id, CustomerId, Code, nextVersion, Limit, Lines, true);
         return (state, new DraftSubmitted(Id, CustomerId, nextVersion, Total));
+    }
+
+    // Loaded state is not rechecked, so an existing larger draft stays readable and submittable.
+    private static void RequireLineCapacity(int count)
+    {
+        if (count > MaximumLines)
+            throw new DraftLineLimitExceededException(MaximumLines, count);
     }
 
     internal DraftOrder ToView() =>
@@ -198,6 +211,13 @@ internal sealed class DraftOrderAggregate
 
 // Private accepted domain fact: neither an event-store record nor an integration contract.
 internal sealed record DraftSubmitted(Guid OrderId, Guid CustomerId, long Version, Money Total);
+
+internal sealed class DraftLineLimitExceededException(int maximum, int requested)
+    : Exception("A draft cannot contain more than its maximum number of lines.")
+{
+    internal int Maximum { get; } = maximum;
+    internal int Requested { get; } = requested;
+}
 
 internal sealed class OrderLimitExceededException(decimal limit, decimal requested)
     : Exception("The complete draft total exceeds its limit.")
