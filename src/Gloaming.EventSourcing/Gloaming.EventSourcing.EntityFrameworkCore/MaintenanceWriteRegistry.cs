@@ -13,7 +13,24 @@ internal static class MaintenanceWriteRegistry
 {
     private static readonly ConditionalWeakTable<DbContext, MaintenanceWrite> Writes = new();
 
-    internal static bool HasWrite(DbContext database) => Writes.TryGetValue(database, out _);
+    internal static bool HasWrite(DbContext database) => TryGetWrite(database, out _);
+
+    private static bool TryGetWrite(
+        DbContext database,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out MaintenanceWrite? repair
+    )
+    {
+        if (Writes.TryGetValue(database, out repair))
+        {
+            if (repair.ContextId == database.ContextId)
+                return true;
+
+            Writes.Remove(database);
+        }
+
+        repair = null;
+        return false;
+    }
 
     internal static void Record(
         DbContext database,
@@ -34,7 +51,7 @@ internal static class MaintenanceWriteRegistry
     )
     {
         if (
-            !Writes.TryGetValue(database, out var repair)
+            !TryGetWrite(database, out var repair)
             || !ReferenceEquals(repair.Transaction, transaction)
             || repair.Header.Entity is not IEventStreamRecord header
             || header.Id != id
@@ -56,7 +73,7 @@ internal static class MaintenanceWriteRegistry
         IDbContextTransaction transaction,
         DbUpdateConcurrencyException failure
     ) =>
-        Writes.TryGetValue(database, out var repair)
+        TryGetWrite(database, out var repair)
         && ReferenceEquals(repair.Transaction, transaction)
         && failure.Entries.Count > 0
         && failure.Entries.All(entry =>
@@ -105,7 +122,7 @@ internal static class MaintenanceWriteRegistry
         EntityEntry[] entries
     )
     {
-        if (!Writes.TryGetValue(database, out var repair))
+        if (!TryGetWrite(database, out var repair))
             return null;
 
         if (
@@ -176,6 +193,7 @@ internal static class MaintenanceWriteRegistry
         IDbContextTransaction transaction
     )
     {
+        internal DbContextId ContextId { get; } = header.Context.ContextId;
         internal EntityEntry Header { get; } = header;
         internal EntityEntry State { get; } = state;
         private PropertyValues HeaderValues { get; } = header.CurrentValues.Clone();
