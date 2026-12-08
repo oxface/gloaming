@@ -22,14 +22,21 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    private const string ValidV1 =
+        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3}";
+
     [Theory]
     [InlineData(
+        "exports",
         3,
         "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"PageCount\":3}"
     )]
-    [InlineData(2, "{}")]
-    [InlineData(2, "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3}")]
-    public async Task UnsupportedBrokerWorkIsNotAcknowledgedAndRemainsAvailableForRedelivery(
+    [InlineData("exports", 2, "{}")]
+    [InlineData("exports", 2, ValidV1)]
+    [InlineData("exports", 1, "{not json")]
+    [InlineData("billing", 1, ValidV1)]
+    public async Task PermanentlyInadmissibleBrokerWorkIsRejectedWithoutRequeueAndLaterWorkProceeds(
+        string producer,
         int schema,
         string json
     )
@@ -37,7 +44,16 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         string receiver = await ReceiverAsync();
         await using var connection = await ConnectAsync();
         await using var channel = await ChannelAsync(connection);
-        string queue = await QueueAsync(channel);
+        // The deployment, not the sample, owns this dead-letter route for rejected deliveries.
+        string deadLetters = await QueueAsync(channel);
+        string queue = await QueueAsync(
+            channel,
+            new Dictionary<string, object?>
+            {
+                ["x-dead-letter-exchange"] = "",
+                ["x-dead-letter-routing-key"] = deadLetters,
+            }
+        );
         string id = Guid.NewGuid().ToString();
         var properties = new BasicProperties
         {
@@ -46,12 +62,21 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Type = "exports.render",
             Headers = new Dictionary<string, object?>
             {
-                ["producer-module"] = "exports",
+                ["producer-module"] = producer,
                 ["schema-version"] = schema,
             },
         };
         byte[] body = System.Text.Encoding.UTF8.GetBytes(json);
         await channel.BasicPublishAsync("", queue, true, properties, body, Token);
+        var valid = OutgoingMessage.FromPayload(
+            Guid.NewGuid(),
+            "exports.render",
+            "exports.render",
+            1,
+            new RenderExportV1(Guid.NewGuid(), 3),
+            new JsonSerializerOptions()
+        );
+        await new RabbitMqExportPublisher(channel, queue).PublishAsync(valid, Token);
         var services = new ServiceCollection();
         InboxTestHost.Register(services, receiver);
         await using var provider = services.BuildServiceProvider();
@@ -59,28 +84,33 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             channel,
             provider.GetRequiredService<IServiceScopeFactory>()
         );
-        var delivery = await DeliveryAsync(channel, queue);
-        await Assert.ThrowsAsync<InvalidDataException>(() => intake.ReceiveAsync(delivery, Token));
+        var rejected = await DeliveryAsync(channel, queue);
+        Assert.Throws<InvalidDataException>(() => RabbitMqRenderReceiver.Parse(rejected));
+        Assert.Null(await intake.ReceiveAsync(rejected, Token));
         await using (var read = RenderDbContext.Create(receiver))
         {
             Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
             Assert.Empty(await read.Set<RenderJob>().ToArrayAsync(Token));
         }
 
+        // Later work is not blocked behind the rejected delivery.
+        var next = await DeliveryAsync(channel, queue);
+        Assert.Equal(valid.MessageId.ToString(), next.BasicProperties.MessageId);
+        Assert.Equal(InboxReceiveResult.Queued, await intake.ReceiveAsync(next, Token));
         await channel.CloseAsync(
             200,
-            "proof requeue rejected schema",
+            "proof no redelivery",
             abort: false,
             cancellationToken: Token
         );
         await using var recovered = await ChannelAsync(connection);
-        var repeated = await DeliveryAsync(recovered, queue);
-        Assert.True(repeated.Redelivered);
-        Assert.Equal(id, repeated.BasicProperties.MessageId);
-        Assert.Equal(body, repeated.Body.ToArray());
-        // The fixture now discards only its own rejected delivery after proving it was not acknowledged.
-        await recovered.BasicAckAsync(repeated.DeliveryTag, multiple: false, Token);
+        Assert.Null(await recovered.BasicGetAsync(queue, autoAck: false, Token));
+        var retained = await DeliveryAsync(recovered, deadLetters);
+        Assert.Equal(id, retained.BasicProperties.MessageId);
+        Assert.Equal(body, retained.Body.ToArray());
+        await recovered.BasicAckAsync(retained.DeliveryTag, multiple: false, Token);
         await recovered.QueueDeleteAsync(queue, ifUnused: false, ifEmpty: true, Token);
+        await recovered.QueueDeleteAsync(deadLetters, ifUnused: false, ifEmpty: true, Token);
     }
 
     [Fact]
@@ -434,7 +464,10 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Token
         );
 
-    private static async Task<string> QueueAsync(IChannel channel)
+    private static async Task<string> QueueAsync(
+        IChannel channel,
+        IDictionary<string, object?>? arguments = null
+    )
     {
         string queue = "exports.proof." + Guid.NewGuid().ToString("N");
         await channel.QueueDeclareAsync(
@@ -442,6 +475,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             durable: true,
             exclusive: false,
             autoDelete: false,
+            arguments: arguments,
             cancellationToken: Token
         );
         return queue;

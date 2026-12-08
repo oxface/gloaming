@@ -3,6 +3,7 @@ using Gloaming.Samples.Messaging.Worker.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Messaging.Worker;
 
@@ -31,16 +32,20 @@ internal sealed partial class RabbitMqIntakeWorker(
                     continue;
                 }
 
-                // The existing adapter commits retained intake before acknowledging this delivery.
+                // The adapter commits retained intake before acknowledging this delivery, or
+                // rejects permanently inadmissible work without requeue so later work proceeds.
                 var result = await receiver.ReceiveAsync(delivery, stoppingToken);
-                DeliveryAccepted(logger, delivery.BasicProperties.MessageId, result);
+                if (result is { } retained)
+                    DeliveryAccepted(logger, delivery.BasicProperties.MessageId, retained);
+                else
+                    DeliveryRejected(logger, Identity(delivery));
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
         catch (Exception failure)
         {
-            // Failed/malformed intake is not acknowledged or silently discarded. Closing this
-            // process's channel requeues it; a supervisor/operator owns transport restart policy.
+            // Storage and broker failures are not acknowledged or discarded. Closing this
+            // process's channel requeues the delivery; a supervisor owns restart policy.
             IntakeFailed(logger, failure);
             Environment.ExitCode = 1;
             lifetime.StopApplication();
@@ -56,6 +61,16 @@ internal sealed partial class RabbitMqIntakeWorker(
         string? messageId,
         InboxReceiveResult result
     );
+
+    // Telemetry carries only a parsed delivery identity, never headers, payload or failure text.
+    private static Guid? Identity(BasicGetResult delivery) =>
+        Guid.TryParse(delivery.BasicProperties.MessageId, out Guid id) ? id : null;
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Delivery {MessageId} rejected without requeue: permanent admission failure."
+    )]
+    private static partial void DeliveryRejected(ILogger logger, Guid? messageId);
 
     [LoggerMessage(
         Level = LogLevel.Error,
