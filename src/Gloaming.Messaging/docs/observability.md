@@ -69,8 +69,11 @@ and do not invoke publication policy; completion-stage requested cancellation re
 while preserving the typed fault for direct callers;
 see [outbox recovery](outbox-recovery.md). No new telemetry instrument or sensitive payload attribute is added.
 Each retry receives its own activity; an existing local ambient parent is preserved.
-NoWork polls and failures before selection do not create a message activity. Native DB
-instrumentation can independently cover claim/selection.
+NoWork polls and database faults before an envelope is read do not create a message activity.
+Native DB instrumentation can independently cover the selection and read. A retained envelope
+that was read but cannot be decoded or validated emits a failed attempt with the retained
+message ID only, without a retained trace link, correlation/causation tags or exception details
+in the callable log.
 
 Attributes are `messaging.message.id`, optional `gloaming.messaging.correlation_id` and
 `gloaming.messaging.causation_id`, `gloaming.messaging.result`, and `error.type` on failure.

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,7 +26,8 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
         storage.RequireFreshContext();
 
         var handler = services.GetRequiredKeyedService<IInboxHandler<TDbContext>>(subscriptionKey);
-        IncomingMessage? delivery = null;
+        Guid? selectedMessageId = null;
+        bool unreadableEnvelope = false;
         MessagingTelemetry.Attempt? attempt = null;
         try
         {
@@ -45,21 +47,32 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             // exclusion through failure accounting. Never schedule through a later transaction.
             const string savepoint = "gloaming_inbox_work";
             await transaction.CreateSavepointAsync(savepoint, cancellationToken);
+            // Provider failures are not evidence that the retained envelope is invalid.
+            var envelope = await storage.ReadLockedAsync(
+                transaction,
+                subscriptionKey,
+                locked,
+                cancellationToken
+            );
+            cancellationToken.ThrowIfCancellationRequested();
+            IncomingMessage delivery;
             try
             {
-                delivery = await storage.ReadLockedAsync(
-                    transaction,
-                    subscriptionKey,
-                    locked,
-                    cancellationToken
-                );
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
+                delivery = envelope.Decode(locked);
             }
             catch (Exception materializationFailure)
+                when (materializationFailure is JsonException or ArgumentException)
             {
+                unreadableEnvelope = true;
+                selectedMessageId = locked.MessageId;
+                attempt = new MessagingTelemetry.Attempt(
+                    "process",
+                    locked.MessageId,
+                    null,
+                    null,
+                    null,
+                    null
+                );
                 // No delivery exists for the failure policy to classify. Record a technical
                 // delayed retry so the unreadable row cannot stay first in its subscription.
                 try
@@ -91,6 +104,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 throw;
             }
 
+            selectedMessageId = delivery.MessageId;
             attempt = new MessagingTelemetry.Attempt(
                 "process",
                 delivery.MessageId,
@@ -182,11 +196,11 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             // Disposal rolls back pending local work. A commit response can still be ambiguous.
             throw;
         }
-        catch (Exception failure) when (delivery is not null)
+        catch (Exception failure) when (selectedMessageId is Guid messageId)
         {
             attempt?.Fail(failure);
             if (logger is not null)
-                AttemptFailed(logger, "process", delivery.MessageId, failure);
+                AttemptFailed(logger, "process", messageId, unreadableEnvelope ? null : failure);
 
             throw;
         }
@@ -204,6 +218,6 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
         ILogger logger,
         string operation,
         Guid messageId,
-        Exception failure
+        Exception? failure
     );
 }

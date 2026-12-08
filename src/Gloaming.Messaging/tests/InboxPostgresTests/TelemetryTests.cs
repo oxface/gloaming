@@ -170,6 +170,83 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnreadableEnvelopeEmitsFailedAttemptUsingOnlyRetainedIdentity(
+        bool accountingFails
+    )
+    {
+        string connection = await InboxProof.DatabaseAsync(postgres);
+        var logger = new ContextLogger<object>();
+        var services = InboxProof.Services(connection);
+        services.AddSingleton<ILoggerFactory>(new ProbeLoggerFactory(logger));
+        services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
+        await using var provider = services.BuildServiceProvider();
+        var unreadable = Message(json: "{\"value\":\"do-not-log-retained-payload\"}");
+        var later = Message();
+        await InboxProof.ReceiveAsync(provider, unreadable);
+        await InboxProof.ReceiveAsync(provider, later);
+        await InboxProof.SqlAsync(
+            connection,
+            $"UPDATE receiver.inbox SET correlation_id = '', available_at = clock_timestamp() - interval '1 minute' WHERE message_id = '{unreadable.MessageId}'"
+        );
+        if (accountingFails)
+            await InboxProof.SqlAsync(
+                connection,
+                "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
+            );
+
+        using var probe = new MessagingTelemetryProbe();
+        if (accountingFails)
+        {
+            var error = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+                InboxProof.ProcessAsync(provider)
+            );
+            Assert.IsType<Npgsql.PostgresException>(error.AccountingFailure);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => InboxProof.ProcessAsync(provider));
+        }
+
+        var failed = Assert.Single(probe.Spans);
+        Assert.Equal(ActivityStatusCode.Error, failed.Status);
+        Assert.Equal(unreadable.MessageId.ToString(), failed.GetTagItem("messaging.message.id"));
+        Assert.Equal("failed", failed.GetTagItem("gloaming.messaging.result"));
+        Assert.Null(failed.GetTagItem("gloaming.messaging.correlation_id"));
+        Assert.Null(failed.GetTagItem("gloaming.messaging.causation_id"));
+        Assert.Empty(failed.Links);
+        var logged = Assert.Single(logger.Errors);
+        Assert.Equal(failed.Context, logged.Context);
+        Assert.Null(logged.Failure);
+        var count = Assert.Single(probe.Metrics, m =>
+            m.Instrument == "gloaming.messaging.attempts"
+        );
+        Assert.Equal("process", count.Operation);
+        Assert.Equal("failed", count.Result);
+
+        if (!accountingFails)
+            Assert.Equal(InboxProcessingResult.Processed, await InboxProof.ProcessAsync(provider));
+
+        await using var read = InboxProof.Context(connection);
+        var rows = read.Set<InboxMessageRecord>();
+        Assert.Equal(
+            accountingFails ? 0 : 1,
+            (
+                await rows.SingleAsync(
+                    row => row.MessageId == unreadable.MessageId,
+                    InboxProof.Token
+                )
+            ).FailureCount
+        );
+        var laterRow = await rows.SingleAsync(
+            row => row.MessageId == later.MessageId,
+            InboxProof.Token
+        );
+        Assert.Equal(accountingFails, laterRow.ProcessedAt is null);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("malformed")]
     [InlineData("00-12345678901234567890123456789012-1234567890123456-00")]
