@@ -20,7 +20,7 @@
       "extra-files": [
         {
           "type": "generic",
-          "path": "src/Directory.Build.props"
+          "path": "src/Version.props"
         }
       ]
     },
