@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.2.0](https://github.com/oxface/gloaming/compare/gloaming-v0.1.2...gloaming-v0.2.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ci:** npm scripts test:fast, test:ordinary, test:system, test:system:smoke, test:browser, test:architecture, test:application, test:messaging, test:inbox-outbox and check:nx are removed. `npm test` now runs the Fast suite; use test:affected, test:integration and test:wholesale for the other suites. Running `npm test` or `npm run perf` from a capability directory no longer scopes to that directory, and performance reports go to fixed per-suite directories under .artifacts/performance. The Nx target test-dotnet is renamed to test, and the extended-validation.yml, repository-checks.yml and wholesale-runtime.yml workflows are replaced by full-validation.yml and nightly.yml.
+* **agents:** Checkpoint writes deeper than 64 containers now throw before saving. Reduce or externalize nested state; explicitly migrate retained over-depth checkpoints with their owning application serializer.
+
+### Bug Fixes
+
+* **agents:** reject checkpoints beyond retained reader depth ([7e66bf1](https://github.com/oxface/gloaming/commit/7e66bf1739ef20594a369fbf06ae454284b1ecf0))
+* **ci:** fail the required gate when a ready run is cancelled ([c2b7545](https://github.com/oxface/gloaming/commit/c2b7545be0a5c0065f782fa7cdf715ca5e708abc))
+* **ci:** narrow release-only checks and gate publishing ([80bcb41](https://github.com/oxface/gloaming/commit/80bcb41e154ba4f5bded28f7eefed48ca9fbb779))
+* **eventsourcing:** scope maintenance evidence to context pool leases ([738698e](https://github.com/oxface/gloaming/commit/738698eafc8d2af385c07275fd5ab8302bff7b98))
+* **hooks:** cover removed paths and isolate scratch commits ([6957379](https://github.com/oxface/gloaming/commit/6957379681fb5c745c5b5806c5b996e07a343066))
+* **hooks:** disable hooks for every scratch and fixture Git write ([bd12535](https://github.com/oxface/gloaming/commit/bd12535da87224f176d42a25e0f152b4a9402b7b))
+* **messaging:** account for unreadable retained inbox deliveries ([8d33e83](https://github.com/oxface/gloaming/commit/8d33e83106284cd3b28ead683ed9865c3a36f1d5))
+* **messaging:** isolate inbox provider faults from envelope failures ([5b918ef](https://github.com/oxface/gloaming/commit/5b918ef3efa064d27b33cd650627cfbb6256b9cc))
+* **reactions:** preserve separate keyed dispatcher registrations ([df7edde](https://github.com/oxface/gloaming/commit/df7edde9215c89081ae51c24503ea300d7882698))
+* **reactions:** reject module tags shared by multiple contexts ([016cc72](https://github.com/oxface/gloaming/commit/016cc72ca72be062b44ad40e3583af3a6c222510))
+* **release:** qualify exact artifacts before publishing ([f942938](https://github.com/oxface/gloaming/commit/f94293823a02944ef989dd35de4bb73eb2cbcdfb))
+* **release:** refresh proposals when release notes are unchanged ([32d8ff5](https://github.com/oxface/gloaming/commit/32d8ff5a2429ecc460737680d52a38aaaeec686a))
+* **repository:** isolate Git fixture tests from hook environments ([f47618c](https://github.com/oxface/gloaming/commit/f47618c6c3e8105f88885d7525f123e835870a2a))
+
+
+### Reverts
+
+* roll back unpublished 0.1.3 release metadata ([5adc0d5](https://github.com/oxface/gloaming/commit/5adc0d5fba761dac3806a5f49ebaa453bef965c1))
+
+
+### Code Refactoring
+
+* **ci:** select test suites by name with Nx affected ([5039d92](https://github.com/oxface/gloaming/commit/5039d92bc50468b3b113d81486d4febf2ee17fe2))
+
 ## [0.1.2](https://github.com/oxface/gloaming/compare/gloaming-v0.1.1...gloaming-v0.1.2) (2026-12-03)
 
 

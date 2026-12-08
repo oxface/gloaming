@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.3](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.2...modular-monolith-patterns-v0.1.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **hooks:** disable hooks for every scratch and fixture Git write ([bd12535](https://github.com/oxface/gloaming/commit/bd12535da87224f176d42a25e0f152b4a9402b7b))
+* **release:** qualify exact artifacts before publishing ([f942938](https://github.com/oxface/gloaming/commit/f94293823a02944ef989dd35de4bb73eb2cbcdfb))
+* **skill:** isolate install tests from hook Git environments ([f3a3f63](https://github.com/oxface/gloaming/commit/f3a3f633cdeef28bba61ab223618712aebc95bc1))
+
+
+### Reverts
+
+* roll back unpublished 0.1.3 release metadata ([5adc0d5](https://github.com/oxface/gloaming/commit/5adc0d5fba761dac3806a5f49ebaa453bef965c1))
+
 ## [0.1.2](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.1...modular-monolith-patterns-v0.1.2) (2026-12-03)
 
 
