@@ -68,11 +68,8 @@ so consumers still bound raw transport bodies and collection sizes.
 Transport adapters that parse a body into `IncomingMessage` see the same `JsonException` as
 for excess depth; classify it as an invalid envelope before acknowledging.
 
-PostgreSQL inbox processing and outbox dispatch rematerialize their own retained rows without
-reapplying the size budget, so rows stored before the budget still process and dispatch.
-Constructing an envelope for new outbox staging always applies it, including due-intent release
-and contribution completion. See the
-[PostgreSQL migration note](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#payload-budget-and-retained-rows).
+The budget applies wherever an envelope is constructed, including due-intent release,
+contribution completion and PostgreSQL inbox/outbox readback.
 
 ## Observability
 

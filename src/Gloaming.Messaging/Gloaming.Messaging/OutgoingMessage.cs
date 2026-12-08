@@ -28,33 +28,6 @@ public sealed class OutgoingMessage
         string? traceParent = null,
         string? traceState = null
     )
-        : this(
-            messageId,
-            routeKey,
-            messageName,
-            schemaVersion,
-            payload,
-            tenantKey,
-            correlationId,
-            causationId,
-            traceParent,
-            traceState,
-            retained: false
-        ) { }
-
-    private OutgoingMessage(
-        Guid messageId,
-        string routeKey,
-        string messageName,
-        int schemaVersion,
-        JsonElement payload,
-        string? tenantKey,
-        string? correlationId,
-        string? causationId,
-        string? traceParent,
-        string? traceState,
-        bool retained
-    )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
@@ -77,41 +50,13 @@ public sealed class OutgoingMessage
         MessageName = messageName;
         SchemaVersion = schemaVersion;
         // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = retained ? MessagePayload.Clone(payload) : MessagePayload.Admit(payload);
+        Payload = MessagePayload.Admit(payload);
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
         TraceParent = traceParent;
         TraceState = traceState;
     }
-
-    // Rematerializes a claimed outbox row. Its payload passed admission when it was staged;
-    // rows retained before a budget change must still dispatch rather than block the claim.
-    internal static OutgoingMessage Retained(
-        Guid messageId,
-        string routeKey,
-        string messageName,
-        int schemaVersion,
-        JsonElement payload,
-        string? tenantKey,
-        string? correlationId,
-        string? causationId,
-        string? traceParent,
-        string? traceState
-    ) =>
-        new(
-            messageId,
-            routeKey,
-            messageName,
-            schemaVersion,
-            payload,
-            tenantKey,
-            correlationId,
-            causationId,
-            traceParent,
-            traceState,
-            retained: true
-        );
 
     /// <summary>Serializes a typed payload using explicit consumer options and returns a non-generic envelope.</summary>
     /// <typeparam name="TPayload">The producer's wire payload type; it does not propagate into storage or dispatch.</typeparam>

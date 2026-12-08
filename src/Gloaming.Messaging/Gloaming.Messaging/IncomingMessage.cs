@@ -28,33 +28,6 @@ public sealed class IncomingMessage
         string? traceParent = null,
         string? traceState = null
     )
-        : this(
-            messageId,
-            producerKey,
-            messageName,
-            schemaVersion,
-            payload,
-            tenantKey,
-            correlationId,
-            causationId,
-            traceParent,
-            traceState,
-            retained: false
-        ) { }
-
-    private IncomingMessage(
-        Guid messageId,
-        string producerKey,
-        string messageName,
-        int schemaVersion,
-        JsonElement payload,
-        string? tenantKey,
-        string? correlationId,
-        string? causationId,
-        string? traceParent,
-        string? traceState,
-        bool retained
-    )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
@@ -76,41 +49,13 @@ public sealed class IncomingMessage
         ProducerKey = producerKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        Payload = retained ? MessagePayload.Clone(payload) : MessagePayload.Admit(payload);
+        Payload = MessagePayload.Admit(payload);
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
         TraceParent = traceParent;
         TraceState = traceState;
     }
-
-    // Rematerializes a retained inbox row. Its payload passed admission when it was received;
-    // rows retained before a budget change must still reach failure accounting or handling.
-    internal static IncomingMessage Retained(
-        Guid messageId,
-        string producerKey,
-        string messageName,
-        int schemaVersion,
-        JsonElement payload,
-        string? tenantKey,
-        string? correlationId,
-        string? causationId,
-        string? traceParent,
-        string? traceState
-    ) =>
-        new(
-            messageId,
-            producerKey,
-            messageName,
-            schemaVersion,
-            payload,
-            tenantKey,
-            correlationId,
-            causationId,
-            traceParent,
-            traceState,
-            retained: true
-        );
 
     /// <summary>Delivery identity within its producer namespace.</summary>
     public Guid MessageId { get; }

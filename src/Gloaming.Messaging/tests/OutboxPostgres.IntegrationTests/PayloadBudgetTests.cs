@@ -10,10 +10,6 @@ namespace Gloaming.Messaging.Tests;
 [Collection("Messaging PostgreSQL")]
 public sealed class PayloadBudgetTests(PostgreSqlFixture postgres)
 {
-    // The documented operator query for rows retained before admission had a size budget.
-    private const string OverBudget =
-        "SELECT message_id FROM messages.pending WHERE octet_length(payload::text) > 1048576";
-
     [Fact]
     public async Task CompactExponentsBeyondTheBudgetAreRejectedBeforeStaging()
     {
@@ -41,30 +37,6 @@ public sealed class PayloadBudgetTests(PostgreSqlFixture postgres)
         Assert.Equal(message.MessageId, delivered.MessageId);
         // Dispatch reads exactly the positional rendering that admission counted.
         Assert.Equal(1_048_024, delivered.Payload.GetRawText().Length);
-    }
-
-    [Fact]
-    public async Task RowsRetainedBeyondTheBudgetStillDispatchAndAreDiscoverable()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var message = await EnqueueAsync(connection);
-        // Simulate a row staged before the budget existed.
-        string payload = "[" + string.Join(",", Enumerable.Repeat("1e131000", 9)) + "]";
-        await SqlAsync(connection, $"UPDATE messages.pending SET payload = '{payload}'::jsonb");
-        await using (var database = new NpgsqlConnection(connection))
-        {
-            await database.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(OverBudget, database);
-            Assert.Equal(message.MessageId, await command.ExecuteScalarAsync(Token));
-        }
-
-        var publisher = new RecordingPublisher();
-        await using var dispatcher = Context(connection);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(dispatcher, publisher).DispatchNextAsync(Token)
-        );
-        Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
     }
 
     private static OutgoingMessage Exponents(int count)
