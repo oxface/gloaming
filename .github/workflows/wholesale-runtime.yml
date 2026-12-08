@@ -11,6 +11,9 @@ on:
         description: Performance suite to run after full runtime validation
         type: string
         default: 'off'
+    outputs:
+      runtime_proof:
+        value: ${{ jobs.runtime.outputs.runtime_proof }}
 
 permissions:
   contents: read
@@ -20,6 +23,8 @@ jobs:
     name: Wholesale runtime
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.performance != 'off' && 45 || (inputs.mode == 'full' && 25 || 15) }}
+    outputs:
+      runtime_proof: ${{ steps.proof.outputs.runtime_proof }}
     env:
       NX_DAEMON: 'false'
     steps:
@@ -38,6 +43,8 @@ jobs:
           package-manager-cache: false
       - name: Install pinned Nx
         run: npm ci --ignore-scripts
+      - name: Install locked report verifier dependencies
+        run: npm ci --prefix eng/repository --ignore-scripts
       - name: Install Aspire CLI matching the AppHost SDK
         env:
           DOTNET_NOLOGO: "true"
@@ -69,6 +76,7 @@ jobs:
         id: chromium
         run: pwsh samples/Wholesale/RuntimeComposition.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
       - name: Test runtime setup and database outage
+        id: system
         shell: bash
         env:
           WHOLESALE_RUNTIME_RESULTS: ${{ runner.temp }}/wholesale-runtime
@@ -86,6 +94,7 @@ jobs:
           esac
           timeout --signal=INT --kill-after=20s 10m "${command[@]}" "${args[@]}" 2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/system.log"
       - name: Test real OIDC browser journeys
+        id: browser
         if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         shell: bash
         env:
@@ -96,6 +105,24 @@ jobs:
             --show-live-output=on \
             --report-xunit-trx --report-xunit-markdown --report-xunit-trx-filename=wholesale-browser.trx \
             2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/browser.log"
+      - name: Require Wholesale reports for the selected suites
+        id: proof
+        env:
+          RUNTIME_MODE: ${{ inputs.mode }}
+          SYSTEM_OUTCOME: ${{ steps.system.outcome }}
+          BROWSER_OUTCOME: ${{ steps.browser.outcome }}
+          WHOLESALE_RUNTIME_RESULTS: ${{ runner.temp }}/wholesale-runtime
+        run: |
+          if [[ "$SYSTEM_OUTCOME" != success ]]; then
+            echo '::error::Wholesale system tests must execute successfully.'
+            exit 1
+          fi
+          case "$RUNTIME_MODE:$BROWSER_OUTCOME" in
+            smoke:skipped|full:success) ;;
+            *) echo '::error::Unexpected Wholesale browser execution status.'; exit 1 ;;
+          esac
+          node eng/repository/verify-test-reports.ts wholesale "$RUNTIME_MODE" "$WHOLESALE_RUNTIME_RESULTS"
+          printf 'runtime_proof=%s\n' "$RUNTIME_MODE" >> "$GITHUB_OUTPUT"
       - name: Retain Wholesale runtime evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

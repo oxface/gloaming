@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -129,6 +135,61 @@ test("merging the release PR tags drafts and publishes from main without another
 
 test("release proposals refresh their source even when the changelog is unchanged", () => {
   assert.equal(config["always-update"], true);
+});
+
+test("NuGet proof output requires both successful verifiers and both reports", (context) => {
+  const call = nuget.on.workflow_call as {
+    outputs: Record<string, { value: string }>;
+  };
+  assert.equal(
+    call.outputs.package_proofs?.value,
+    "${{ jobs.verify.outputs.package_proofs }}",
+  );
+  const verify = nuget.jobs.verify!;
+  assert.equal(
+    verify.outputs?.package_proofs,
+    "${{ steps.proof.outputs.package_proofs }}",
+  );
+  const step = verify.steps?.find((step) => step.id === "proof");
+  assert(step?.run);
+  assert.equal(step.env?.CONSUMER_OUTCOME, "${{ steps.consumers.outcome }}");
+  assert.equal(step.env?.KAFKA_OUTCOME, "${{ steps.kafka.outcome }}");
+  const scratch = mkdtempSync(join(tmpdir(), "nuget-proof-"));
+  context.after(() => rmSync(scratch, { recursive: true, force: true }));
+  for (const directory of ["package-proof", "kafka-proof"])
+    mkdirSync(join(scratch, directory));
+  const run = (env: Record<string, string> = {}) =>
+    bash(
+      step.run!,
+      {
+        RUNNER_TEMP: scratch,
+        CONSUMER_OUTCOME: "success",
+        KAFKA_OUTCOME: "success",
+        ...env,
+      },
+      scratch,
+    );
+  assert.equal(run().status, 1, "Both summaries missing");
+  writeFileSync(
+    join(scratch, "package-proof", "summary.json"),
+    '{"profiles":["example"]}',
+  );
+  assert.equal(run().status, 1, "Kafka summary missing");
+  writeFileSync(join(scratch, "kafka-proof", "summary.json"), "");
+  assert.equal(run().status, 1, "Kafka summary empty");
+  writeFileSync(
+    join(scratch, "kafka-proof", "summary.json"),
+    '{"cases":[{"result":"pass"}]}',
+  );
+  for (const key of ["CONSUMER_OUTCOME", "KAFKA_OUTCOME"])
+    for (const outcome of ["", "skipped", "failure", "cancelled"]) {
+      const rejected = run({ [key]: outcome });
+      assert.equal(rejected.status, 1);
+      assert.equal(rejected.output, "");
+    }
+  const passed = run();
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.equal(passed.output, "package_proofs=verified\n");
 });
 
 test("package preparation and registry publication use separate jobs and the same-run artifact", () => {

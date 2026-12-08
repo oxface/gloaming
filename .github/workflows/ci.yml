@@ -142,10 +142,16 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.changes.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
+          NATIVE_MODE: ${{ needs.changes.outputs.native_mode }}
+          NATIVE_PROOF: ${{ needs.checks.outputs.native_proof }}
           PACK_SELECTED: ${{ needs.changes.outputs.packages }}
           PACK_RESULT: ${{ needs.pack.result }}
+          PACKAGE_PROOFS_SELECTED: ${{ needs.changes.outputs.package_proofs }}
+          PACKAGE_PROOFS: ${{ needs.pack.outputs.package_proofs }}
           RUNTIME_SELECTED: ${{ needs.changes.outputs.runtime }}
           RUNTIME_RESULT: ${{ needs.runtime.result }}
+          RUNTIME_MODE: ${{ needs.changes.outputs.runtime_mode }}
+          RUNTIME_PROOF: ${{ needs.runtime.outputs.runtime_proof }}
         run: |
           if [[ "$SCOPE_RESULT" != success ]]; then
             printf '::error::CI scope was %s.\n' "$SCOPE_RESULT"
@@ -166,6 +172,33 @@ jobs:
           require_result 'Repository checks' true "$CHECKS_RESULT"
           require_result 'NuGet packages' "$PACK_SELECTED" "$PACK_RESULT"
           require_result 'Wholesale runtime' "$RUNTIME_SELECTED" "$RUNTIME_RESULT"
+
+          require_proof() {
+            if [[ "$2" != "$3" ]]; then
+              printf '::error::Missing or unexpected proof evidence for %s (expected %s).\n' "$1" "${3:-none}"
+              return 1
+            fi
+          }
+          case "$NATIVE_MODE" in
+            off) require_proof 'Native tests' "$NATIVE_PROOF" '' ;;
+            fast|affected|full) require_proof 'Native tests' "$NATIVE_PROOF" "$NATIVE_MODE" ;;
+            *) echo '::error::Missing or invalid selection for native tests.'; exit 1 ;;
+          esac
+          case "$PACKAGE_PROOFS_SELECTED" in
+            false) require_proof 'Package consumer and Kafka' "$PACKAGE_PROOFS" '' ;;
+            true)
+              if [[ "$PACK_SELECTED" != true ]]; then
+                echo '::error::Package consumer and Kafka proofs require packing.'
+                exit 1
+              fi
+              require_proof 'Package consumer and Kafka' "$PACKAGE_PROOFS" verified ;;
+            *) echo '::error::Missing or invalid selection for package consumer and Kafka proofs.'; exit 1 ;;
+          esac
+          case "$RUNTIME_SELECTED:$RUNTIME_MODE" in
+            false:off) require_proof 'Wholesale runtime' "$RUNTIME_PROOF" '' ;;
+            true:smoke|true:full) require_proof 'Wholesale runtime' "$RUNTIME_PROOF" "$RUNTIME_MODE" ;;
+            *) echo '::error::Missing or invalid mode for Wholesale runtime.'; exit 1 ;;
+          esac
 
   checks:
     needs: changes

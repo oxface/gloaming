@@ -159,7 +159,8 @@ range and selected checks or fallback reason.
 
 The [path filters](../../.github/ci-paths.yml) select work without loading Nx. Build and
 repository checks, package smoke, and the selected Wholesale host checks start independently
-after scope; `Repository integrity` only checks the outcomes. The fast baseline's explicit
+after scope. `Repository integrity` requires successful outcomes and proof outputs for selected
+lanes, not merely a successful reusable-workflow result. The fast baseline's explicit
 project list lives in `package.json`. Keep it service-free; the full native sweep, broader
 Wholesale system and browser tests run nightly and on demand through
 [Extended validation](../../.github/workflows/extended-validation.yml),
@@ -168,6 +169,17 @@ required check name. The package consumer and Kafka proofs run on the release PR
 the packed archives, not in extended validation.
 See the [development guide](../../docs/development.md#build) for dispatch and
 the [test guide](../../tests/README.md) for evidence locations.
+
+The owning native job records the Nx task graphs and reconciles passing TRX evidence for every
+selected project. Architecture is verified separately; only affected selection may have an
+empty ordinary graph. Wholesale verifies the case identities in the selected system and browser
+reports, not the mere presence of an archive. The package verifier requires both successful
+commands and their own nonempty summaries. Diagnostic uploads can still retain partial evidence
+from a failed run; they do not satisfy the gate. To replay the TRX checks with pinned Node and
+`npm ci --prefix eng/repository --ignore-scripts`, use `node eng/repository/verify-test-reports.ts`
+with `native <mode> <directory> <plan.json>` or `wholesale <smoke|full> <directory>`.
+For reports generated in a different checkout, set `GITHUB_WORKSPACE` to the original workspace
+path recorded in their test definitions.
 
 Central package version changes select the fast baseline and package smoke. Use manual
 extended validation for dependency or build changes that warrant exercising providers

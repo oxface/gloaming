@@ -18,6 +18,8 @@ on:
     outputs:
       artifact_id:
         value: ${{ jobs.pack.outputs.artifact-id }}
+      package_proofs:
+        value: ${{ jobs.verify.outputs.package_proofs }}
 
 permissions:
   contents: read
@@ -71,6 +73,8 @@ jobs:
     if: inputs.verify
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      package_proofs: ${{ steps.proof.outputs.package_proofs }}
     permissions:
       contents: read
     env:
@@ -110,14 +114,30 @@ jobs:
           path: ${{ runner.temp }}/packages
       - run: npm ci --prefix eng/release --omit=dev --ignore-scripts
       - name: Exercise package-only consumers
+        id: consumers
         env:
           VERSION: ${{ needs.pack.outputs.version }}
           GLOAMING_PACKAGE_TEST_RABBITMQ_URI: amqp://packageproof:packageproof@localhost:5672/
         run: npm run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/package-proof"
       - name: Exercise native Kafka recovery with the same packages
+        id: kafka
         env:
           VERSION: ${{ needs.pack.outputs.version }}
         run: npm run verify:kafka -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/kafka-proof"
+      - name: Require both package proof reports
+        id: proof
+        env:
+          CONSUMER_OUTCOME: ${{ steps.consumers.outcome }}
+          KAFKA_OUTCOME: ${{ steps.kafka.outcome }}
+        run: |
+          for check in "package-proof:$CONSUMER_OUTCOME" "kafka-proof:$KAFKA_OUTCOME"; do
+            directory=${check%:*}
+            if [[ "${check#*:}" != success || ! -s "$RUNNER_TEMP/$directory/summary.json" ]]; then
+              printf '::error::Missing successful execution evidence for %s.\n' "$directory"
+              exit 1
+            fi
+          done
+          printf 'package_proofs=verified\n' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

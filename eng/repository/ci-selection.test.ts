@@ -573,19 +573,54 @@ test("the merge gate validates each selected proof and the always-required check
     );
   }
 
+  const proof = jobs.repository?.steps[0];
+  for (const [workflow, job, output] of [
+    [sharedChecks, "checks", "native_proof"],
+    [sharedRuntime, "runtime", "runtime_proof"],
+  ] as const) {
+    const call = workflow.on.workflow_call as {
+      outputs?: Record<string, { value: string }>;
+    };
+    assert.equal(
+      call.outputs?.[output]?.value,
+      `\${{ jobs.${job}.outputs.${output} }}`,
+    );
+    assert.equal(
+      workflow.jobs[job]?.outputs?.[output],
+      `\${{ steps.proof.outputs.${output} }}`,
+    );
+    const check = workflow.jobs[job]?.steps.find(({ id }) => id === "proof");
+    assert.match(
+      check?.run ?? "",
+      /node eng\/repository\/verify-test-reports\.ts/,
+    );
+    assert(
+      Object.values(proof?.env ?? {}).includes(
+        `\${{ needs.${job}.outputs.${output} }}`,
+      ),
+    );
+  }
   const repository = jobs.repository!;
   assert.equal(repository.steps[0]?.id, "gate");
   assert.deepEqual(repository.steps[0]?.env, {
     SCOPE_RESULT: "${{ needs.changes.result }}",
     CHECKS_RESULT: "${{ needs.checks.result }}",
+    NATIVE_MODE: "${{ needs.changes.outputs.native_mode }}",
+    NATIVE_PROOF: "${{ needs.checks.outputs.native_proof }}",
     PACK_SELECTED: "${{ needs.changes.outputs.packages }}",
     PACK_RESULT: "${{ needs.pack.result }}",
+    PACKAGE_PROOFS_SELECTED: "${{ needs.changes.outputs.package_proofs }}",
+    PACKAGE_PROOFS: "${{ needs.pack.outputs.package_proofs }}",
     RUNTIME_SELECTED: "${{ needs.changes.outputs.runtime }}",
     RUNTIME_RESULT: "${{ needs.runtime.result }}",
+    RUNTIME_MODE: "${{ needs.changes.outputs.runtime_mode }}",
+    RUNTIME_PROOF: "${{ needs.runtime.outputs.runtime_proof }}",
   });
 });
 
-test("native execution dispatches only the selected suite and rejects unknown modes", () => {
+test("native execution dispatches only the selected suite and rejects unknown modes", (context) => {
+  const directory = mkdtempSync(resolve(tmpdir(), "gloaming-ci-native-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
   const script = sharedChecks.jobs.checks!.steps.find(
     ({ id }) => id === "native",
   )?.run;
@@ -603,7 +638,7 @@ test("native execution dispatches only the selected suite and rejects unknown mo
       {
         cwd: root,
         encoding: "utf8",
-        env: { ...process.env, NATIVE_MODE: mode },
+        env: { ...process.env, NATIVE_MODE: mode, RUNNER_TEMP: directory },
       },
     );
     assert.ifError(result.error);
@@ -620,8 +655,14 @@ test("Repository integrity fails on scope errors and unexpected proof statuses",
   const skipped = {
     SCOPE_RESULT: "success",
     CHECKS_RESULT: "success",
+    NATIVE_MODE: "off",
+    NATIVE_PROOF: "",
+    PACKAGE_PROOFS_SELECTED: "false",
+    PACKAGE_PROOFS: "",
     PACK_SELECTED: "false",
     PACK_RESULT: "skipped",
+    RUNTIME_MODE: "off",
+    RUNTIME_PROOF: "",
     RUNTIME_SELECTED: "false",
     RUNTIME_RESULT: "skipped",
   };
@@ -645,7 +686,13 @@ test("Repository integrity fails on scope errors and unexpected proof statuses",
   for (const proof of ["PACK", "RUNTIME"]) {
     const selected = `${proof}_SELECTED`;
     const status = `${proof}_RESULT`;
-    verify({ [selected]: "true", [status]: "success" });
+    verify({
+      [selected]: "true",
+      [status]: "success",
+      ...(proof === "RUNTIME"
+        ? { RUNTIME_MODE: "smoke", RUNTIME_PROOF: "smoke" }
+        : {}),
+    });
     for (const result of ["failure", "cancelled", "skipped"])
       verify(
         { [selected]: "true", [status]: result },
@@ -654,4 +701,31 @@ test("Repository integrity fails on scope errors and unexpected proof statuses",
     verify({ [status]: "success" }, "was success (expected skipped)");
     verify({ [selected]: "" }, "Missing or invalid selection");
   }
+  const release = {
+    NATIVE_MODE: "full",
+    NATIVE_PROOF: "full",
+    PACKAGE_PROOFS_SELECTED: "true",
+    PACKAGE_PROOFS: "verified",
+    PACK_SELECTED: "true",
+    PACK_RESULT: "success",
+    RUNTIME_MODE: "full",
+    RUNTIME_PROOF: "full",
+    RUNTIME_SELECTED: "true",
+    RUNTIME_RESULT: "success",
+  };
+  verify(release);
+  verify(
+    { PACKAGE_PROOFS_SELECTED: "true" },
+    "Package consumer and Kafka proofs require packing",
+  );
+  for (const evidence of ["NATIVE_PROOF", "PACKAGE_PROOFS", "RUNTIME_PROOF"])
+    for (const result of ["", "skipped", "failure", "cancelled"])
+      verify(
+        { ...release, [evidence]: result },
+        "Missing or unexpected proof evidence",
+      );
+  verify(
+    { ...release, RUNTIME_PROOF: "smoke" },
+    "Missing or unexpected proof evidence",
+  );
 });

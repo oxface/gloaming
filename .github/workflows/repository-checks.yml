@@ -14,6 +14,9 @@ on:
         description: Validate the release tooling without publishing
         type: boolean
         default: false
+    outputs:
+      native_proof:
+        value: ${{ jobs.checks.outputs.native_proof }}
 
 permissions:
   contents: read
@@ -23,6 +26,8 @@ jobs:
     name: Build and repository checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      native_proof: ${{ steps.proof.outputs.native_proof }}
     env:
       NX_DAEMON: 'false'
       NX_BASE: ${{ inputs.base }}
@@ -81,9 +86,14 @@ jobs:
 
       - name: Test architecture, module schemas and independent adoption
         if: inputs.native_mode != 'off'
-        run: >-
-          npm run test:architecture -- --excludeTaskDependencies --outputStyle=static
-          --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
+        id: architecture
+        run: |
+          reports="$RUNNER_TEMP/repository-tests/architecture"
+          mkdir -p "$reports"
+          args=(--excludeTaskDependencies)
+          npm run test:architecture -- "${args[@]}" --graph="$reports/plan.json"
+          npm run test:architecture -- "${args[@]}" --outputStyle=static \
+            --results-directory="$reports" --report-xunit-trx --report-xunit-markdown
 
       - name: Verify repository tooling and local references
         run: npm --prefix eng/repository run check
@@ -122,8 +132,32 @@ jobs:
             full) suite=test:ordinary ;;
             *) echo '::error::Unexpected native test selection'; exit 1 ;;
           esac
-          npm run "$suite" -- --excludeTaskDependencies --parallel=3 --outputStyle=static \
-            --results-directory="$RUNNER_TEMP/repository-tests" --report-xunit-trx --report-xunit-markdown
+          reports="$RUNNER_TEMP/repository-tests/native"
+          mkdir -p "$reports"
+          args=(--excludeTaskDependencies)
+          npm run "$suite" -- "${args[@]}" --graph="$reports/plan.json"
+          npm run "$suite" -- "${args[@]}" --parallel=3 --outputStyle=static \
+            --results-directory="$reports" --report-xunit-trx --report-xunit-markdown
+
+      - name: Require native reports for the selected suites
+        if: inputs.native_mode != 'off'
+        id: proof
+        env:
+          NATIVE_MODE: ${{ inputs.native_mode }}
+          ARCHITECTURE_OUTCOME: ${{ steps.architecture.outcome }}
+          NATIVE_OUTCOME: ${{ steps.native.outcome }}
+        run: |
+          if [[ "$ARCHITECTURE_OUTCOME" != success || "$NATIVE_OUTCOME" != success ]]; then
+            echo '::error::Selected architecture and native suites must execute successfully.'
+            exit 1
+          fi
+          for suite in architecture native; do
+            reports="$RUNNER_TEMP/repository-tests/$suite"
+            mode="$NATIVE_MODE"
+            if [[ "$suite" == architecture ]]; then mode=architecture; fi
+            node eng/repository/verify-test-reports.ts native "$mode" "$reports" "$reports/plan.json"
+          done
+          printf 'native_proof=%s\n' "$NATIVE_MODE" >> "$GITHUB_OUTPUT"
 
       - name: Retain native test reports
         if: ${{ !cancelled() && inputs.native_mode != 'off' }}
