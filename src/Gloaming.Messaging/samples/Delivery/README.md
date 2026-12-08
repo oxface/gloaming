@@ -62,6 +62,14 @@ owns its failure budget and classification; dispatch keeps indefinite publisher 
 Broker sessions disable automatic recovery and stop their host after terminal failure.
 The deployment owns restart/backoff, credentials/TLS, admission and shutdown deadlines.
 
+The receive role rejects a permanently inadmissible delivery without requeue: invalid
+transport metadata, a foreign producer, an unsupported schema, a malformed body or a render
+command that fails validation. It logs only the parsed message ID and continues with later
+work. Configure a dead-letter exchange for the queue, for example with a RabbitMQ policy, to
+retain rejected deliveries for inspection; without one, RabbitMQ discards them. Storage and
+broker failures remain recoverable: the role stops without acknowledgement, and channel
+closure makes the delivery available again after restart.
+
 A crash after publication can repeat a delivery. Retained inbox identity suppresses repeated
 local handling; Rendering's business key independently prevents duplicate jobs. There is no
 external exactly-once guarantee. Upgrade readers before selecting schema v2 in producer

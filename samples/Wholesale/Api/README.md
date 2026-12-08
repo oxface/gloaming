@@ -17,6 +17,12 @@ draft response for later reads, edits and submission. Old HTTP payloads containi
 `id` or `code` are rejected with `400`; trusted in-process Sales callers retain their separate
 explicit-ID Contract. Existing drafts keep their IDs and codes.
 
+**Line maximum.** A draft holds at most 1,000 lines; this is Sales sample policy, not a Gloaming
+limit. A create, or a `/lines` batch whose resulting draft would exceed it, returns a `400`
+validation problem with an `errors.lines` entry before any draft, line or create-key change. Sales
+applies the same maximum to trusted in-process callers. Drafts already stored above it remain
+readable and submittable; edits must bring them within the maximum.
+
 Generate and save an `operationId` before sending, and reuse it with the same input after an
 uncertain response. The key is scoped to the creating application user and admitted Organization;
 another member using the same key starts an independent create. An equal retry returns the
@@ -31,6 +37,9 @@ transaction and retention details.
 
 Finite full product setup applies Access, Sales and Inventory migrations and seeds EUR 1000
 customer allowances. Exceeding an allowance returns Conflict with the draft/allowance rolled back.
+A draft may use any valid three-letter currency. Submitting one whose customer has no allowance in
+that currency returns a `409` problem titled "No order allowance exists for the draft currency."
+and leaves the draft, allowances and submission key unchanged.
 No allowance administration API is supplied. The optional restricted Sales-RLS mode intentionally
 keeps existing-draft/profile operations and omits create/submit, preserving its limited grants;
 it has no blanket authority to create resource grants or update allowances.

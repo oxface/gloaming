@@ -10,7 +10,7 @@ public sealed class IncomingMessage
     /// <param name="producerKey">Stable producer namespace assigned by the trusted receiving adapter.</param>
     /// <param name="messageName">Stable wire-contract alias.</param>
     /// <param name="schemaVersion">Positive wire-contract version.</param>
-    /// <param name="payload">Non-null JSON value with at most 64 nested containers, decoded later using consumer policy.</param>
+    /// <param name="payload">Non-null JSON value with at most 64 nested containers and 1 MiB of canonical PostgreSQL jsonb text, decoded later using consumer policy.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata; grants no authority.</param>
     /// <param name="correlationId">Optional conversation identity; not a delivery identity.</param>
     /// <param name="causationId">Optional identity of the immediate cause.</param>
@@ -49,7 +49,7 @@ public sealed class IncomingMessage
         ProducerKey = producerKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        Payload = MessagePayload.Clone(payload);
+        Payload = MessagePayload.Admit(payload);
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;

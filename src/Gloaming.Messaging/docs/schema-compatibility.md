@@ -96,7 +96,8 @@ Competing or repeated requests cannot apply the same receipt-generation/revision
 fails again; retry cannot grant compatibility or bypass handler admission.
 
 HTTP rejects unsupported/invalid input before durable intake or 202. RabbitMQ parsing/admission
-fails before intake/ack; closing the channel permits native redelivery of the original body.
+fails before intake; the sample rejects that delivery without requeue so it cannot block later
+work. A broker dead-letter exchange, when the deployment configures one, retains the original body.
 Consumers still own rejection, broker dead-letter disposition and restart policy. A published
 message followed by sender completion failure can repeat under its original schema/identity;
 receiver deduplication remains necessary. See [outbox recovery](outbox-recovery.md).

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Worker.Maintenance;
 using Gloaming.Tests.Infrastructure;
+using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
 
@@ -9,7 +10,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {
     [Fact]
-    public async Task CanonicalProductSetupAndWorkerOperationsPersistInventoryStateAndRejectStaleCommands()
+    public async Task CanonicalProductSetupAndWorkerOperationsPersistInventoryStateWithoutRepliesAndRejectStaleCommands()
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
@@ -44,6 +45,27 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         await Command("open", first, 0);
         await Command("receive", second, 0);
         await Command("receive", second, 2);
+        await Command(
+            "issue",
+            new
+            {
+                id,
+                expectedVersion = 2,
+                issues = new[] { new { quantity = 2 } },
+            },
+            0
+        );
+        // An operator issue is not a workflow request, so no Sales reply is staged for relays.
+        await using (var database = new NpgsqlConnection(connection))
+        {
+            await database.OpenAsync(token);
+            await using var outbox = new NpgsqlCommand(
+                "SELECT count(*) FROM inventory.outbox_messages",
+                database
+            );
+            Assert.Equal(0L, await outbox.ExecuteScalarAsync(token));
+        }
+
         var environment = EnvironmentFor();
         environment["Operation"] = "read";
         environment["Id"] = id.ToString("D");
@@ -58,7 +80,8 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         {
             Assert.True(await read.WaitForExitAsync(token) == 0, read.Output);
             var current = JsonSerializer.Deserialize<JsonElement>(read.Output);
-            Assert.Equal(2, current.GetProperty("version").GetInt64());
+            Assert.Equal(3, current.GetProperty("version").GetInt64());
+            Assert.Equal(3m, current.GetProperty("onHand").GetDecimal());
         }
 
         environment["Organization"] = "wholesale-beta";

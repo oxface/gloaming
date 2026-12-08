@@ -12,10 +12,8 @@ var message = OutgoingMessage.FromPayload(
 
 Consumers choose stable delivery IDs, logical RouteKey values, exact durable names/schema
 versions, explicit JSON policy and optional opaque TenantKey/CorrelationId/CausationId. IDs must be nonempty, names/routes
-nonblank, schema positive and payload defined/non-null. Payloads support at most 64 nested JSON
-containers; constructors reject deeper values with `JsonException` before durable intake, even
-when producer serializer/parser options allow more. Consumers still impose transport byte and
-collection-size limits. Optional metadata must be nonblank when supplied.
+nonblank, schema positive and payload defined/non-null. Optional metadata must be nonblank
+when supplied.
 Accepted strings are preserved. The constructor clones JSON; the source JsonDocument may
 then be disposed. Get-only properties prevent mutation through record `with` syntax.
 
@@ -44,6 +42,36 @@ constructing an envelope authenticates a producer or admits a tenant.
 InboxMessageConflictException identifies delivery identity reused with incompatible retained
 content, with SubscriptionKey/ProducerKey/MessageId properties and no payload/tenant details
 in its error text. See [the complete contract](../docs/capabilities.md).
+
+## Payload admission
+
+A payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes) of
+canonical JSON. Both constructors and `FromPayload` reject either violation with
+`JsonException`, before inbox intake or outbox staging, even when producer serializer/parser
+options allow more. The limit is a fixed constant, not an option.
+
+Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
+which every retained reader materializes. It is computed from the parsed tokens, without
+expanding numbers:
+
+- Separators count as `, ` and `: `; other input whitespace is not counted.
+- Numbers count in full positional notation with their input scale: `1e131000` counts as
+  131,001 bytes, `1.5e-3` as `0.0015` and `1.50` as `1.50`. A compact exponent cannot
+  therefore become a large retained payload.
+- Strings count after decoding escapes. Quote, backslash and control characters are re-escaped
+  as JSONB output escapes them; other characters count as UTF-8.
+- Duplicate object properties all count, although JSONB keeps only the last one. This
+  approximation never undercounts. The count assumes a UTF-8 database encoding.
+
+Typed and pre-serialized payloads follow the same rule. Raw input whitespace is not counted,
+so consumers still bound raw transport bodies and collection sizes.
+Transport adapters that parse a body into `IncomingMessage` see the same `JsonException` as
+for excess depth; classify it as an invalid envelope before acknowledging.
+
+The budget applies wherever an envelope is constructed, including due-intent release,
+contribution completion and PostgreSQL inbox/outbox readback.
+
+## Observability
 
 See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
 activity/meter names, failure logs and host-owned exporter configuration.

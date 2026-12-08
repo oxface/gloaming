@@ -142,5 +142,15 @@ queue and execute again after evidence deletion. Apply the receipt-generation mi
 upgrade all intake/operator callers before enabling cleanup. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
 
+## Payload budget
+
+Envelopes admit at most 1 MiB of canonical JSON: the UTF-8 length of the payload's PostgreSQL
+JSONB text rendering, in which every number appears in full positional form. See
+[payload admission](../Gloaming.Messaging/README.md#payload-admission). Intake and staging
+reject a larger payload with `JsonException` before any SQL runs, and inbox processing and outbox
+dispatch apply the same budget when they read an envelope back.
+
+## Observability
+
 See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
 activity/meter names, failure logs and host-owned exporter configuration.

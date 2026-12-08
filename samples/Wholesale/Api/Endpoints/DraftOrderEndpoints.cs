@@ -167,9 +167,20 @@ public static class DraftOrderEndpoints
             DraftOrderChangeResult.NotFound => Results.NotFound(),
             DraftOrderChangeResult.CustomerNotFound or DraftOrderChangeResult.UnknownSku =>
                 Results.BadRequest(),
+            DraftOrderChangeResult.LineLimitExceeded exceeded => Results.ValidationProblem(
+                new Dictionary<string, string[]>
+                {
+                    ["lines"] = [$"A draft can contain at most {exceeded.Maximum} lines."],
+                }
+            ),
             DraftOrderChangeResult.Conflict
             or DraftOrderChangeResult.AlreadySubmitted
             or DraftOrderChangeResult.LimitExceeded => Results.Conflict(),
+            DraftOrderChangeResult.AllowanceUnavailable unavailable => Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "No order allowance exists for the draft currency.",
+                detail: $"The customer has no {unavailable.Currency} order allowance."
+            ),
             _ => throw new InvalidOperationException("Unexpected draft operation outcome."),
         };
 

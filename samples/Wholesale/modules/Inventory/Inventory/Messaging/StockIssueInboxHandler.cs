@@ -37,6 +37,8 @@ internal sealed class StockIssueInboxHandler(
         if (result is StockPositionChangeResult.Changed accepted)
         {
             audit.StockIssued(command.StockPositionId, accepted.Proposed.Version, command.Quantity);
+            // Only an admitted workflow command receives a reply; the inbox commit includes it.
+            outbox.Enqueue(messages.StockIssueRecorded(accepted.Proposed, command.Quantity));
             return;
         }
 

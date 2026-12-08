@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -11,6 +13,8 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence
 
 public static class OutboxJourney
 {
+    private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
+
     public static async Task RunAsync(
         string databaseConnection,
         Uri broker,
@@ -36,6 +40,7 @@ public static class OutboxJourney
             cancellationToken: cancellationToken
         );
         var services = DemoComposition.CreateServices(databaseConnection);
+        services.AddStockIssueInbox();
         services.AddScoped(_ => new InventoryRabbitMqPublisher(channel));
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryRabbitMqPublisher>(
             new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5))
@@ -75,20 +80,16 @@ public static class OutboxJourney
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        await using (var scope = Scope(provider))
-        {
-            var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(
-                cancellationToken
-            );
-            RequireChanged(
-                await scope
-                    .ServiceProvider.GetRequiredService<IStockPositionCommands>()
-                    .IssueAsync(new(id, 2, [new StockIssue(2)]), cancellationToken)
-            );
-            await database.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
+        // Only an admitted workflow command stages a reply; a direct issue is not a request.
+        await IssueThroughAdmittedCommandAsync(
+            provider,
+            "wholesale-alpha",
+            id,
+            2,
+            2,
+            cancellationToken
+        );
+
         // Privileged table-wide dispatch does not impersonate the owner of every message it drains.
         await using var dispatch = provider.CreateAsyncScope();
         var result = await dispatch
@@ -97,6 +98,44 @@ public static class OutboxJourney
         output.WriteLine(
             $"inventory stock issue: state/events/outbox committed; RabbitMQ dispatch={result}"
         );
+    }
+
+    /// <summary>Handles one admitted stock-issue command in the caller's committed transaction.</summary>
+    public static async Task<IncomingMessage> IssueThroughAdmittedCommandAsync(
+        IServiceProvider provider,
+        string organization,
+        Guid stockPositionId,
+        long expectedVersion,
+        decimal quantity,
+        CancellationToken cancellationToken
+    )
+    {
+        var request = new IncomingMessage(
+            Guid.NewGuid(),
+            StockIssueMessageAdmission.Producer,
+            StockIssueMessageAdmission.Subscription,
+            1,
+            JsonSerializer.SerializeToElement(
+                new IssueStockV1(stockPositionId, expectedVersion, quantity),
+                WireJson
+            ),
+            organization,
+            Guid.NewGuid().ToString("D")
+        );
+        // The handler establishes tenancy and its system actor from the admitted command.
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            cancellationToken
+        );
+        await scope
+            .ServiceProvider.GetRequiredKeyedService<IInboxHandler<InventoryDbContext>>(
+                StockIssueMessageAdmission.Subscription
+            )
+            .HandleAsync(request, cancellationToken);
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return request;
     }
 
     private static void RequireChanged(StockPositionChangeResult result)

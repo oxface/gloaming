@@ -52,5 +52,9 @@ internal sealed class DraftOrderEdits(SalesDbContext database, IDraftOrderComman
         {
             return new DraftOrderChangeResult.LimitExceeded(failure.Ceiling, failure.Requested);
         }
+        catch (OrderAllowanceUnavailableException failure)
+        {
+            return new DraftOrderChangeResult.AllowanceUnavailable(failure.Currency);
+        }
     }
 }

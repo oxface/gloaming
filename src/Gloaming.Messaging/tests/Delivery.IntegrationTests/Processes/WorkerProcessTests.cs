@@ -1,7 +1,11 @@
+using System.Text.Json;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Exports;
+using Gloaming.Samples.Messaging.Worker.Transport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Messaging.Tests.Processes;
 
@@ -105,6 +109,76 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await nextProcess.StopAsync(cancellation);
         await topology.AssertCountsAsync(2, 2, 2, cancellation);
         await topology.AssertJobAsync(secondExport, 6, cancellation);
+    }
+
+    [Fact]
+    public async Task ReceiveRoleRejectsUnsupportedDeliveryAndKeepsReceivingLaterWork()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var cancellation = deadline.Token;
+        await using var topology = await WorkerTopology.CreateAsync(postgres, rabbit, cancellation);
+        await topology.SetupAsync(cancellation);
+        Guid unsupported = Guid.NewGuid();
+        var valid = OutgoingMessage.FromPayload(
+            Guid.NewGuid(),
+            "exports.render",
+            "exports.render",
+            1,
+            new RenderExportV1(Guid.NewGuid(), 4),
+            new JsonSerializerOptions()
+        );
+        await using (
+            var connection = await new ConnectionFactory
+            {
+                Uri = new Uri(rabbit.ConnectionString),
+            }.CreateConnectionAsync(cancellation)
+        )
+        await using (
+            var channel = await connection.CreateChannelAsync(
+                new CreateChannelOptions(
+                    publisherConfirmationsEnabled: true,
+                    publisherConfirmationTrackingEnabled: true
+                ),
+                cancellation
+            )
+        )
+        {
+            await channel.BasicPublishAsync(
+                "",
+                topology.Queue,
+                true,
+                new BasicProperties
+                {
+                    Persistent = true,
+                    MessageId = unsupported.ToString(),
+                    Type = "exports.render",
+                    Headers = new Dictionary<string, object?>
+                    {
+                        ["producer-module"] = "exports",
+                        ["schema-version"] = 3,
+                    },
+                },
+                "{}"u8.ToArray(),
+                cancellation
+            );
+            await new RabbitMqExportPublisher(channel, topology.Queue).PublishAsync(
+                valid,
+                cancellation
+            );
+        }
+
+        var receiver = await topology.StartWorkerAsync("receive", "proof-reject", cancellation);
+        await receiver.WaitForOutputAsync(
+            $"Delivery {unsupported} rejected without requeue: permanent admission failure.",
+            cancellation
+        );
+        await receiver.WaitForOutputAsync(
+            $"Delivery {valid.MessageId} retained and acknowledged: Queued",
+            cancellation
+        );
+        await receiver.StopAsync(cancellation);
+        await topology.AssertQueueEmptyAsync(cancellation);
+        await topology.AssertCountsAsync(1, 0, 0, cancellation);
     }
 
     [Fact]

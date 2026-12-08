@@ -3,7 +3,6 @@ using System.Text.Json;
 using Gloaming.Events.Serialization;
 using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
-using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 
 namespace Gloaming.Samples.Wholesale.Inventory.Messaging;
 
@@ -14,9 +13,8 @@ internal sealed class StockIssueMessages(
     InventoryMessageContext metadata
 )
 {
-    // Direct commands start a conversation per operation scope. Inbox replies preserve
-    // the admitted conversation, including its deliberate absence; an item ID is separate.
-    private readonly string operationCorrelationId = Guid.CreateVersion7().ToString("D");
+    // Replies answer one admitted workflow command and preserve its conversation, including
+    // its deliberate absence. Direct stock commands are not requests and receive no reply.
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerDefaults.Web);
     private static readonly JsonEventCodec<StockIssueRecordedV1> Codec = new(
         WireJson,
@@ -28,22 +26,18 @@ internal sealed class StockIssueMessages(
         ]
     );
 
-    internal OutgoingMessage StockIssueRecorded(
-        StockPositionAggregate aggregate,
-        decimal issued,
-        DateTimeOffset recordedAt
-    )
+    internal OutgoingMessage StockIssueRecorded(StockPositionHistory accepted, decimal issued)
     {
         Guid messageId = Guid.NewGuid();
         string owner = database.RequiredOrganizationKey;
         var contract = new StockIssueRecordedV1(
             messageId,
             owner,
-            aggregate.Id,
-            aggregate.Version,
+            accepted.Id,
+            accepted.Version,
             issued,
-            aggregate.State!.OnHand,
-            recordedAt
+            accepted.OnHand,
+            accepted.RecordedAt
         );
         var encoded = Codec.Serialize(contract);
         return new(
@@ -53,8 +47,8 @@ internal sealed class StockIssueMessages(
             encoded.SchemaVersion,
             encoded.Payload,
             owner,
-            metadata.Message is { } incoming ? incoming.CorrelationId : operationCorrelationId,
-            metadata.Message?.MessageId.ToString(),
+            Request.CorrelationId,
+            Request.MessageId.ToString(),
             Activity.Current?.Id,
             Activity.Current?.TraceStateString
         );
@@ -85,10 +79,16 @@ internal sealed class StockIssueMessages(
             ),
             WireJson,
             owner,
-            metadata.Message is { } incoming ? incoming.CorrelationId : operationCorrelationId,
-            metadata.Message?.MessageId.ToString(),
+            Request.CorrelationId,
+            Request.MessageId.ToString(),
             Activity.Current?.Id,
             Activity.Current?.TraceStateString
         );
     }
+
+    private IncomingMessage Request =>
+        metadata.Message
+        ?? throw new InvalidOperationException(
+            "A stock-issue reply requires an admitted workflow command."
+        );
 }
