@@ -146,8 +146,8 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
   delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)
   registers maintenance independently and executes replay, save/commit and a subsequent command.
-- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/EventSourcingPostgresTests/RebuildConsumer.cs)
-  and [executable rebuild tests](../tests/EventSourcingPostgresTests/RebuildTests.cs).
+- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/EventSourcingPostgres.IntegrationTests/RebuildConsumer.cs)
+  and [executable rebuild tests](../tests/EventSourcingPostgres.IntegrationTests/RebuildTests.cs).
 
 Run the canonical [Wholesale product](../../../samples/Wholesale/README.md) through its API and
 [Worker module operations](../../../samples/Wholesale/Worker/README.md#module-operations). The retained
@@ -220,7 +220,7 @@ var result = await executor.RegenerateAsync(
     cancellationToken: token);
 ```
 
-The [independent direct-JSON ledger proofs](../tests/EventSourcingPostgresTests/RegenerationTests.cs)
+The [independent direct-JSON ledger proofs](../tests/EventSourcingPostgres.IntegrationTests/RegenerationTests.cs)
 exercise this public executor without Wholesale, tenancy or serialization packages. The
 [stock-position adoption](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs)
 supplies a consumer-owned native scope-factory decorator that publishes its already-authorized

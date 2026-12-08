@@ -125,15 +125,15 @@ dotnet restore Gloaming.slnx
 npm run nx -- show projects
 npm run graph
 npm run test:affected -- --base=origin/main
-npm test -- -p InboxPostgresTests
+npm test -- -p InboxPostgres.IntegrationTests
 npm run nx -- run repository-tools:check
 ```
 
 Local affected commands include staged and unstaged changes when `--head` is omitted.
 CI supplies explicit comparison SHAs.
 
-The ordinary test commands exclude `RuntimeComposition.Tests`, which needs Aspire,
-certificate trust and browser setup, and `ArchitectureTests`, which the build and repository job
+The ordinary test commands exclude `Wholesale.SystemTests`, which needs Aspire,
+certificate trust and browser setup, and `Architecture.Tests`, which the build and repository job
 runs for relevant .NET changes. Wholesale integration and native provider/process
 tests remain ordinary inferred tasks and require a Docker-compatible runtime. Nx runs up
 to two tasks concurrently by default. CI runs up to three ordinary test projects at a time.

@@ -21,13 +21,13 @@ For ownership-declared automatic PostgreSQL transaction setup, select the separa
 The transaction-local utility above remains independently usable without ownership mapping.
 
 See the [native operation recipe](docs/composition.md) and its
-[cross-family composition proofs](../../tests/ContextCompositionTests/CompositionTests.cs).
+[cross-family composition proofs](../../tests/ContextComposition.Tests/CompositionTests.cs).
 
 Library tests:
 
-- [TenantTests](tests/TenantTests/TenantTests.csproj)
-- [TenancyAspNetCoreTests](tests/TenancyAspNetCoreTests/TenancyAspNetCoreTests.csproj)
-- [TenancyPostgresTests](tests/TenancyPostgresTests/TenancyPostgresTests.csproj)
+- [Tenant.Tests](tests/Tenant.Tests/Tenant.Tests.csproj)
+- [TenancyAspNetCore.Tests](tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj)
+- [TenancyPostgres.Tests](tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj)
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;

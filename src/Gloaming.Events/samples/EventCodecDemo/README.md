@@ -17,9 +17,9 @@ before decoding. Upcasting applies on reads; serialization writes the declared c
 without changing the original stored envelope.
 
 The literal paths/provenance remain in [Fixtures](Fixtures/README.md), including payloads
-linked into Wholesale tests. The library's [codec](../../tests/EventSerializationTests/CodecTests.cs),
-[upcasting](../../tests/EventSerializationTests/UpcastingTests.cs) and
-[history](../../tests/EventHistoryTests/HistoryTests.cs) suites own the unknown/invalid schema,
+linked into Wholesale tests. The library's [codec](../../tests/EventSerialization.Tests/CodecTests.cs),
+[upcasting](../../tests/EventSerialization.Tests/UpcastingTests.cs) and
+[history](../../tests/EventHistory.Tests/HistoryTests.cs) suites own the unknown/invalid schema,
 renamed-field, chained-upcast and range-integrity proofs. For native JSON behavior and
 extension limits, read the [serialization contract](../../Gloaming.Events.Serialization/README.md).
 History remains an independently selected [library](../../Gloaming.Events.History/README.md).

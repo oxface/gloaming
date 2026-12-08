@@ -50,11 +50,11 @@ executing-actor requirement; an identified actor cannot satisfy a selected-tenan
 Anonymous or tenantless operation is an explicit independent choice, not a default for
 missing context and not authority to access another tenant.
 
-The [executable composition consumer](../../../tests/ContextCompositionTests/CompositionTests.cs)
+The [executable composition consumer](../../../tests/ContextComposition.Tests/CompositionTests.cs)
 checks this setup without a sample business model. Run it from the repository root:
 
 ```bash
-dotnet test --project tests/ContextCompositionTests/ContextCompositionTests.csproj
+dotnet test --project tests/ContextComposition.Tests/ContextComposition.Tests.csproj
 ```
 
 For native HTTP authentication/admission, use the selected family's HTTP adapter and its

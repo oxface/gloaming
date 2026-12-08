@@ -84,7 +84,7 @@ exactly-once, FIFO, zero-latency or always-available-listener guarantee.
 ## Executable owners
 
 The [native application fixture](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/Fixtures/Wakeups/README.md) contains
-the complete pump, typed callers and fault supervisor. [Provider tests](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/OutboxPostgresTests/WakeupTests.cs)
+the complete pump, typed callers and fault supervisor. [Provider tests](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/WakeupTests.cs)
 cover actual queue processing, disconnected fallback/reconnect, cancellation, pooled reset,
 notification-before-wait, bounded coalescing, restricted grants and an unchanged native writer
 statement across trigger installation/removal.

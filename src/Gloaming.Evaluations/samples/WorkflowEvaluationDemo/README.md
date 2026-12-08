@@ -25,10 +25,10 @@ attempts. Its passing fixtures demonstrate runner wiring and regression checks, 
 Supplying live clients, prompt/model/parameter provenance, quality rubrics, calibrated judges
 and acceptance thresholds belongs to the adopting application.
 
-The [tests](../../tests/EvaluationTests/EvaluationTests.csproj) add cancellation/disposal,
+The [tests](../../tests/Evaluation.Tests/Evaluation.Tests.csproj) add cancellation/disposal,
 concurrency, report round trips, fresh inputs, incomplete/invalid metrics, selection errors,
 budgets across streaming and judges, and failure evidence. Run:
 
 ```sh
-dotnet test --project src/Gloaming.Evaluations/tests/EvaluationTests/EvaluationTests.csproj
+dotnet test --project src/Gloaming.Evaluations/tests/Evaluation.Tests/Evaluation.Tests.csproj
 ```

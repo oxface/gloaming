@@ -29,5 +29,5 @@ uses the same registration without an AppHost. This consumer-owned setup follows
 does not require this project.
 
 The [telemetry tests](../IntegrationTests/Api/TelemetryTests.cs) use native in-memory exporters
-around actual HTTP/PostgreSQL operations. [Runtime tests](../RuntimeComposition.Tests)
+around actual HTTP/PostgreSQL operations. [Runtime tests](../SystemTests)
 exercise AppHost composition; they have separate infrastructure requirements.

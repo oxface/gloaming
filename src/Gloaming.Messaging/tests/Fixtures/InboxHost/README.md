@@ -35,7 +35,7 @@ dotnet run --project src/Gloaming.Messaging/tests/Fixtures/InboxHost/Messaging.I
 export INBOX_DEMO_URL='http://localhost:5087'
 dotnet run --project src/Gloaming.Messaging/tests/Fixtures/InboxHost/Messaging.InboxHost.csproj -- --worker
 # Point OutboxDemo's OUTBOX_DEMO_RECEIVER to http://localhost:5087/commands.
-dotnet test --project src/Gloaming.Messaging/tests/DeliveryTests/DeliveryTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj
 ```
 
 --setup is explicit finite native migration setup. Regular hosting/worker does not migrate.

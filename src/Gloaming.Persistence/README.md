@@ -16,9 +16,9 @@ The [executable consumer](samples/PersistenceDemo/README.md) demonstrates adopti
 
 Library tests:
 
-- [EntityFrameworkCoreTests](tests/EntityFrameworkCoreTests/EntityFrameworkCoreTests.csproj)
-- [PersistenceTests](tests/PersistenceTests/PersistenceTests.csproj)
-- [PostgresTests](tests/PostgresTests/PostgresTests.csproj): independent fluent RLS consumer and actual read/write enforcement.
+- [EntityFrameworkCore.Tests](tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj)
+- [Persistence.Tests](tests/Persistence.Tests/Persistence.Tests.csproj)
+- [Postgres.Tests](tests/Postgres.Tests/Postgres.Tests.csproj): independent fluent RLS consumer and actual read/write enforcement.
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;

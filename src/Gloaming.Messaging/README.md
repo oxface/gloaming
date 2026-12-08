@@ -49,13 +49,13 @@ generation, relevance and receiver policy.
 Tests run from the repository root:
 
 ```bash
-dotnet test --project src/Gloaming.Messaging/tests/MessagingTests/MessagingTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/WorkflowTests/WorkflowTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/WorkflowPostgresTests/WorkflowPostgresTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPostgresTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/InboxPostgresTests/InboxPostgresTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/DeliveryTests/DeliveryTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/WorkflowDeploymentTests/WorkflowDeploymentTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/Workflow.Tests/Workflow.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/WorkflowPostgres.Tests/WorkflowPostgres.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/InboxPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/WorkflowDeployment.IntegrationTests/WorkflowDeployment.IntegrationTests.csproj
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 

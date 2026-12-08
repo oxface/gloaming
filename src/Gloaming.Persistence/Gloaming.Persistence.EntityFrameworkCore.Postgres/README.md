@@ -31,7 +31,7 @@ Shared/inherited/split entity mappings and owned entities remain rejected. The
 [base relational contract](../Gloaming.Persistence.EntityFrameworkCore/README.md#native-relational-complex-value-setup)
 and [JSON contract](../Gloaming.Persistence.EntityFrameworkCore/README.md#native-json-value-setup-and-compatibility)
 describe verified shapes and consumer migration obligations. The
-[restricted relational proof](../tests/PostgresTests/RelationalRowSecurityTests.cs) exercises
+[restricted relational proof](../tests/Postgres.Tests/RelationalRowSecurityTests.cs) exercises
 nested-only writes, guard rejection, database isolation without the guard, commit and rollback.
 The adapter shares the base package's table/graph classifier and checks selected completed
 models even when only a dependent entry changes. An owned dependent's separate table is
@@ -149,13 +149,13 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 
 ## Consumer and proofs
 
-[Independent consumer](../tests/PostgresTests/ConsumerDatabase.cs),
-[policy/role provisioning](../tests/PostgresTests/ProofDatabase.cs) and
-[PostgreSQL proofs](../tests/PostgresTests/RowSecurityTests.cs) exercise this without Wholesale,
+[Independent consumer](../tests/Postgres.Tests/ConsumerDatabase.cs),
+[policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and
+[PostgreSQL proofs](../tests/Postgres.Tests/RowSecurityTests.cs) exercise this without Wholesale,
 Access or HTTP dependencies. Run from the repository root:
 
 ```bash
-dotnet test --project src/Gloaming.Persistence/tests/PostgresTests/PostgresTests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/Postgres.Tests/Postgres.Tests.csproj
 ```
 
 Use the [development guide](../../../docs/development.md) for containers.

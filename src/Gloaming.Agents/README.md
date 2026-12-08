@@ -16,7 +16,7 @@ persistence and bounded in-process lifecycle helpers; they select no model vendo
 
 The [independent document-editor consumer](samples/AgentPersistenceDemo/README.md) configures
 one module-owned context/schema and commits checkpoints, history, visible entries and its
-business-selected head together. The [native PostgreSQL tests](tests/AgentPersistenceTests/AgentPersistenceTests.csproj)
+business-selected head together. The [native PostgreSQL tests](tests/AgentPersistence.Tests/AgentPersistence.Tests.csproj)
 exercise restoration, branching/isolation, tool protocol, reduction, rollback, database grants,
 tracked-save guards, writer serialization, multiple pending ports, failure and cancellation.
 

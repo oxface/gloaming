@@ -14,6 +14,6 @@ winners, emitted-signal relevance, original/current/stored participant guards, r
 loss, JSONB boundaries and native save forms. Undefined persisted business enum states reject at
 the consumer read boundary. Payload/participant/threshold policies do not move into the library.
 
-Run `OutboxPostgresTests` from the root. The [public contract](../../../docs/contributions.md)
+Run `OutboxPostgres.IntegrationTests` from the root. The [public contract](../../../docs/contributions.md)
 defines complete native mapping/transaction/authority/retention obligations. This fixture is
 not evidence of two released contribution library versions.

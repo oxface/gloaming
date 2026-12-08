@@ -89,9 +89,9 @@ Worker and message operations continue using their own core initialization direc
 
 [Wholesale HTTP](../../../samples/Wholesale/Api/README.md) demonstrates native cookie/OIDC
 configuration, explicit directory mapping and a consumer-owned mapping-failure response.
-[Standalone HTTP tests](../tests/ActorIdentityAspNetCoreTests/HttpActorTests.cs) use native
+[Standalone HTTP tests](../tests/ActorIdentityAspNetCore.Tests/HttpActorTests.cs) use native
 protected cookies and a secondary scheme without sample, EF or tenancy dependencies.
-The sample's [browser tests](../../../samples/Wholesale/RuntimeComposition.Tests/BrowserTests.cs)
+The sample's [browser tests](../../../samples/Wholesale/SystemTests/BrowserTests.cs)
 exercise live OIDC callbacks with their own topology and trust requirements.
 
 ## Deferred direction

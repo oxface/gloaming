@@ -115,7 +115,7 @@ On Windows and macOS use `dotnet dev-certs https --trust` for the system trust s
 
 ## Draft-order performance
 
-The opt-in [k6 workload](../RuntimeComposition.Tests/Performance/draft-orders.ts)
+The opt-in [k6 workload](../SystemTests/Performance/draft-orders.ts)
 runs beside the normal Wholesale browser tests. It uses the same disposable
 Aspire topology, PostgreSQL row security and Keycloak. Install the matching
 Chromium for this test project as for the browser suite. The test creates a fixed
@@ -140,10 +140,10 @@ dynamic address in `dashboard.txt` inside the current report directory. Close
 the tab once load finishes so k6 can exit. Unattended runs export the same HTML
 with the listener disabled. [k6 web dashboard](https://grafana.com/docs/k6/latest/results-output/web-dashboard/)
 
-The [performance test](../RuntimeComposition.Tests/DraftOrderPerformance.cs)
+The [performance test](../SystemTests/DraftOrderPerformance.cs)
 adds the Toolkit's k6 resource to the disposable graph before Aspire builds it.
 The test supplies the workload, API origin and private session fixture. Its
-[`WithK6Reports` extension](../RuntimeComposition.Tests/K6ReportExtensions.cs)
+[`WithK6Reports` extension](../SystemTests/K6ReportExtensions.cs)
 sets the report mount, HTML export and optional dashboard. The runtime, browser,
 and performance tests launch `api` and `demo-setup` from the API output for
 their built configuration.
@@ -199,7 +199,7 @@ only checks the finite runtime roles/catalog before accepting requests. This opt
 middleware ordering, transaction ownership, Gloaming interfaces.
 The default graph retains its earlier single-credential composition and does **not** claim RLS.
 
-See [runtime proofs](../RuntimeComposition.Tests/RowSecurityRuntimeTests.cs) and [browser proofs](../RuntimeComposition.Tests/BrowserTests.cs) for executable composition.
+See [runtime proofs](../SystemTests/RowSecurityRuntimeTests.cs) and [browser proofs](../SystemTests/BrowserTests.cs) for executable composition.
 
 ## Start and explicitly initialize
 

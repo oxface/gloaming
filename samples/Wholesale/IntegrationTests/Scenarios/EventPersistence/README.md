@@ -47,7 +47,7 @@ state-stored data, not an event projection.
 [RebuildJourney](RebuildJourney.cs) invokes Inventory rebuilding inside an explicit caller
 transaction, then makes a fresh stock decision. [Rebuilding tests](../../EventPersistence/AppendTests.Rebuilding.cs)
 retain missing/behind/corrupt state, rollback, competing append, foreign-tenant and replay-fault
-proofs. The independent library [ledger tests](../../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgresTests/RebuildTests.cs)
+proofs. The independent library [ledger tests](../../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/RebuildTests.cs)
 cover JSONB replacement failure and fresh repair without Wholesale.
 
 The real [stock-regeneration command](../../../Worker/Maintenance/stock-regeneration.md) owns

@@ -6,7 +6,7 @@ databases, roles and signal/release-file coordination are disposable and test-ow
 billing workers use complete module/scope/entity identity; application key admission and payload
 policy are not a library feature.
 
-[EntitySerializationTests](../../OutboxPostgresTests/EntitySerializationTests.cs) launches separate
+[EntitySerializationTests](../../OutboxPostgres.IntegrationTests/EntitySerializationTests.cs) launches separate
 workers and observes actual ungranted PostgreSQL advisory locks, independently expected effects,
 different-key progress, rollback, cancellation, process death and commit-before-process-exit.
 The restricted-role case audits grants and proves denied deletion. This adds no reusable Gloaming

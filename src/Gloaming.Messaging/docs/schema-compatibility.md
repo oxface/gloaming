@@ -103,7 +103,7 @@ receiver deduplication remains necessary. See [outbox recovery](outbox-recovery.
 
 ## Proof scope and remaining limits
 
-[Schema process tests](../tests/DeliveryTests/Processes/SchemaCompatibilityProcessTests.cs)
+[Schema process tests](../tests/Delivery.IntegrationTests/Processes/SchemaCompatibilityProcessTests.cs)
 exercise retained V1 work, V2 writes, old-reader rejection, compatible replacement, killed workers
 and completion uncertainty. The finite fixture requires empty disposable module storage and
 rejects reuse; it supplies no completed-message replay or maintenance worker.

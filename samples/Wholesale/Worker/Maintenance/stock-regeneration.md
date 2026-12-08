@@ -93,7 +93,7 @@ PostgreSQL 18.6 Testcontainers, consumer Contracts for reads/writes and native i
 barriers for faults. Linux child-process cases exercise SIGINT, hard kill and explicit restart.
 The commit-acknowledgment case injects an exception after a real commit; it is not a network
 partition test.
-The independent [ledger executor proofs](../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgresTests/RegenerationTests.cs)
+The independent [ledger executor proofs](../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/RegenerationTests.cs)
 exercise initialization order, narrow classification, native completion and cleanup without
 Inventory, tenancy or codec assumptions. See the [package contract](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations).
 

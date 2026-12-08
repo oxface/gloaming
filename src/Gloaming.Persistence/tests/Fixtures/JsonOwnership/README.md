@@ -7,18 +7,18 @@ two nested complex collections, a root collection and explicit nullable string-e
 Collection initializers are empty; row creation explicitly supplies initial defaults.
 
 Both native saves invoke `ValidateTenantChanges`. The
-[provider tests](../../PersistenceTests/JsonOwnershipTests.cs) exercise replacement and in-place
+[provider tests](../../Persistence.Tests/JsonOwnershipTests.cs) exercise replacement and in-place
 JSON-only edits after reload, owner/key mutations, foreign tracked writes, forged detached IDs,
-filter composition, deletes and rollback. The [model tests](../../EntityFrameworkCoreTests/UnsupportedMappingTests.cs)
+filter composition, deletes and rollback. The [model tests](../../EntityFrameworkCore.Tests/UnsupportedMappingTests.cs)
 retain inheritance/split/owned rejection and allow inline values beside JSON. The
 [ownership contract](../../../Gloaming.Persistence.EntityFrameworkCore/README.md#native-json-value-setup-and-compatibility)
-describes native constructor and read-only-collection limitations. The [RLS tests](../../PostgresTests/JsonRowSecurityTests.cs)
+describes native constructor and read-only-collection limitations. The [RLS tests](../../Postgres.Tests/JsonRowSecurityTests.cs)
 exercise nested JSON edits with restricted credentials, deployed policies and both native save paths.
 
 ```sh
-dotnet test --project src/Gloaming.Persistence/tests/EntityFrameworkCoreTests/EntityFrameworkCoreTests.csproj
-dotnet test --project src/Gloaming.Persistence/tests/PersistenceTests/PersistenceTests.csproj
-dotnet test --project src/Gloaming.Persistence/tests/PostgresTests/PostgresTests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/Postgres.Tests/Postgres.Tests.csproj
 ```
 
 Provider suites create/remove their own PostgreSQL 18.6 containers. No developer data is used.
