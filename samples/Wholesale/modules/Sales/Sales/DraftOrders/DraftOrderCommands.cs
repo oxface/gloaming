@@ -66,6 +66,13 @@ internal sealed class DraftOrderCommands(
         {
             return new DraftOrderChangeResult.LimitExceeded(exception.Limit, exception.Requested);
         }
+        catch (DraftLineLimitExceededException exception)
+        {
+            return new DraftOrderChangeResult.LineLimitExceeded(
+                exception.Maximum,
+                exception.Requested
+            );
+        }
 
         SalesCommandReceipts.SalesCommandReceipt<DraftOrder>? receipt = null;
         if (operationId is { } key)
@@ -198,6 +205,13 @@ internal sealed class DraftOrderCommands(
         catch (OrderLimitExceededException exception)
         {
             return new DraftOrderChangeResult.LimitExceeded(exception.Limit, exception.Requested);
+        }
+        catch (DraftLineLimitExceededException exception)
+        {
+            return new DraftOrderChangeResult.LineLimitExceeded(
+                exception.Maximum,
+                exception.Requested
+            );
         }
 
         var existing = row.Lines.ToDictionary(line => line.Id);

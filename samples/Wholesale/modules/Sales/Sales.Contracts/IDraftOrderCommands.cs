@@ -81,4 +81,7 @@ public abstract record DraftOrderChangeResult
     public sealed record UnknownSku(string Sku) : DraftOrderChangeResult;
 
     public sealed record LimitExceeded(decimal Limit, decimal Requested) : DraftOrderChangeResult;
+
+    // Sample validation policy, rejected before any draft, line or receipt change is staged.
+    public sealed record LineLimitExceeded(int Maximum, int Requested) : DraftOrderChangeResult;
 }
