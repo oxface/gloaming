@@ -30,10 +30,7 @@ import {
 const root = resolve(import.meta.dirname, "../..");
 const dotnet = process.env.DOTNET_HOST_PATH ?? "dotnet";
 const connection = process.env.GLOAMING_PACKAGE_TEST_CONNECTION_STRING;
-assert(
-  connection,
-  "Set GLOAMING_PACKAGE_TEST_CONNECTION_STRING to a PostgreSQL connection with CREATEDB and CREATEROLE permissions; full verification never skips PostgreSQL.",
-);
+const broker = process.env.GLOAMING_PACKAGE_TEST_RABBITMQ_URI;
 const { values } = parseArgs({
   options: {
     feed: { type: "string" },
@@ -45,6 +42,14 @@ const { values } = parseArgs({
 assert(
   values.feed && values.version,
   "Usage: verify.ts --feed DIRECTORY --version VERSION [--output DIRECTORY]",
+);
+assert(
+  connection,
+  "Set GLOAMING_PACKAGE_TEST_CONNECTION_STRING to a PostgreSQL connection with CREATEDB and CREATEROLE permissions; full verification never skips PostgreSQL.",
+);
+assert(
+  broker,
+  "Set GLOAMING_PACKAGE_TEST_RABBITMQ_URI to a disposable RabbitMQ endpoint.",
 );
 const repositoryUrl = "https://github.com/oxface/gloaming";
 const scratch = values.output
@@ -86,7 +91,9 @@ function run(
   });
   const output = (result.stdout ?? "") + (result.stderr ?? "");
   // The credential is passed only through the inherited environment, never command arguments.
-  const safe = output.replaceAll(connection!, "[redacted connection]");
+  const safe = output
+    .replaceAll(connection!, "[redacted connection]")
+    .replaceAll(broker!, "[redacted broker URI]");
   const log = join(
     scratch,
     `${String(++logNumber).padStart(3, "0")}-${basename(command)}.log`,
@@ -625,6 +632,23 @@ try {
       external: [dependencyInjection],
     },
     {
+      name: "rabbitmq-session",
+      source: "RabbitMqLifecycle.cs",
+      ids: ["Gloaming.Messaging.RabbitMQ"],
+      external: [],
+      gloamingClosure: ["Gloaming.Messaging.RabbitMQ"],
+    },
+    {
+      name: "tenancy-postgres",
+      source: "TenancyPostgres.cs",
+      ids: ["Gloaming.Tenancy.EntityFrameworkCore.Postgres"],
+      external: [postgresProvider],
+      gloamingClosure: [
+        "Gloaming.Tenancy",
+        "Gloaming.Tenancy.EntityFrameworkCore.Postgres",
+      ],
+    },
+    {
       name: "all-packages",
       source: undefined,
       ids: packages.map((item) => item.id),
@@ -637,6 +661,35 @@ try {
       external: [dependencyInjection],
     },
   ];
+  function dependencyClosure(ids: string[]): Set<string> {
+    const expected = new Set(ids);
+    const expand = (id: string): void => {
+      const item = packages.find((item) => item.id === id)!;
+      const project = readXml(item.project) as Project;
+      for (const ref of array(project.Project.ItemGroup).flatMap((group) =>
+        array(group.ProjectReference),
+      )) {
+        const dependency = basename(ref.Include, ".csproj");
+        if (!expected.has(dependency)) {
+          expected.add(dependency);
+          expand(dependency);
+        }
+      }
+    };
+    for (const id of ids) expand(id);
+    return expected;
+  }
+
+  const adopted = new Set(
+    profiles
+      .filter((profile) => profile.source)
+      .flatMap((profile) => [...dependencyClosure(profile.ids)]),
+  );
+  assert.deepEqual(
+    packages.map((item) => item.id).filter((id) => !adopted.has(id)),
+    [],
+    "Each package must be in the dependency closure of a source-bearing adoption profile.",
+  );
   for (const profile of profiles) {
     const directory = join(scratch, "consumers", profile.name);
     mkdirSync(directory, { recursive: true });
@@ -653,29 +706,14 @@ try {
             join(import.meta.dirname, "consumers", profile.source),
             "utf8",
           )
-        : `Console.WriteLine("PASS all ${packages.length} package references compile together");`,
+        : `Console.WriteLine("PASS all ${packages.length} package references restore together");`,
     );
     writeFileSync(
       join(directory, "Consumer.csproj"),
       `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile></PropertyGroup><ItemGroup><None Update="RetainedNativeHistory.json" CopyToOutputDirectory="PreserveNewest"/>${profile.ids.map((id) => `<PackageReference Include="${id}" Version="[${version}]"/>`).join("")}${profile.external.map(({ id, version }) => `<PackageReference Include="${id}" Version="${version}"/>`).join("")}</ItemGroup></Project>`,
     );
-    const expected = new Set(profile.ids);
-    // Expand the reviewed project graph only for the selected roots.
-    const expand = (id: string): void => {
-      const item = packages.find((item) => item.id === id)!;
-      const project = readXml(item.project) as Project;
-      for (const ref of array(project.Project.ItemGroup).flatMap((group) =>
-        array(group.ProjectReference),
-      )) {
-        const dependency = basename(ref.Include, ".csproj");
-        if (!expected.has(dependency)) {
-          expected.add(dependency);
-          expand(dependency);
-        }
-      }
-    };
-    for (const id of profile.ids) expand(id);
-
+    // The all-packages profile restores the train as a whole; only the other profiles bind features.
+    const expected = dependencyClosure(profile.ids);
     const restored = proof.restore(directory, [...expected]);
     let profileEnv = consumerEnv;
     if (
