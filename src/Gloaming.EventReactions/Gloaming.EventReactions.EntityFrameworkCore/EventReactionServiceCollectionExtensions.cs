@@ -29,7 +29,10 @@ public static class EventReactionServiceCollectionExtensions
             );
 
         if (
-            services.Any(service => service.ServiceType == typeof(EventReactionDispatcher<TModule>))
+            services.Any(service =>
+                !service.IsKeyedService
+                && service.ServiceType == typeof(EventReactionDispatcher<TModule>)
+            )
         )
             throw new InvalidOperationException(
                 $"Use a distinct event-reaction tag for each context; {typeof(TModule).Name} is already registered."
