@@ -1,11 +1,10 @@
 using System.Globalization;
 using System.Reflection;
-using Gloaming.Messaging.DueTimeProof.Current;
+using Gloaming.Messaging.DueTimeProof;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using CurrentApplication = Gloaming.Messaging.DueTimeProof.Current.Application;
-using EarlierApplication = Gloaming.Messaging.DueTimeProof.Earlier.Application;
+using DueTimeHost = Gloaming.Messaging.DueTimeProof.Application;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -22,7 +21,7 @@ public sealed partial class DueTimeIntentTests
             "DECISION:NotDue",
             await RunAsync(
                 connection,
-                typeof(CurrentApplication).Assembly,
+                Host,
                 "receive-personnel",
                 message.MessageId,
                 expectedExit: 12,
@@ -35,12 +34,7 @@ public sealed partial class DueTimeIntentTests
 
         Assert.Contains(
             "DECISION:Accepted",
-            await RunAsync(
-                connection,
-                typeof(CurrentApplication).Assembly,
-                "receive-personnel",
-                message.MessageId
-            ),
+            await RunAsync(connection, Host, "receive-personnel", message.MessageId),
             StringComparison.Ordinal
         );
     }
@@ -49,7 +43,7 @@ public sealed partial class DueTimeIntentTests
     [InlineData("staged", false)]
     [InlineData("saved", false)]
     [InlineData("committed", true)]
-    public async Task KilledReleaserRecoversOneOutboxIntentAcrossProcessReplacement(
+    public async Task KilledReleaserRecoversOneOutboxIntentInAnotherProcess(
         string phase,
         bool committed
     )
@@ -59,15 +53,10 @@ public sealed partial class DueTimeIntentTests
         var environment = EnvironmentFor(connection);
         environment["DUE_INTENT_PAUSE"] = phase;
         await using (
-            var old = Start(
-                connection,
-                typeof(EarlierApplication).Assembly,
-                "release-personnel",
-                environment: environment
-            )
+            var killed = Start(connection, Host, "release-personnel", environment: environment)
         )
         {
-            await old.WaitForOutputAsync("PAUSED:" + phase, Token);
+            await killed.WaitForOutputAsync("PAUSED:" + phase, Token);
             await using var read = PersonnelContext(connection);
             Assert.Equal(
                 committed ? 1 : 0,
@@ -77,22 +66,17 @@ public sealed partial class DueTimeIntentTests
                 committed ? IntentState.Released : IntentState.Pending,
                 (await read.Set<DueIntent>().SingleAsync(Token)).State
             );
-            await old.KillAsync(Token);
+            await killed.KillAsync(Token);
         }
 
         string recovered = await RunAsync(
             connection,
-            typeof(CurrentApplication).Assembly,
+            Host,
             "release-personnel",
             now: Due.AddDays(30)
         );
         Assert.Contains(committed ? "STAGED:0" : "STAGED:1", recovered, StringComparison.Ordinal);
-        await RunAsync(
-            connection,
-            typeof(CurrentApplication).Assembly,
-            "release-personnel",
-            now: Due.AddDays(60)
-        );
+        await RunAsync(connection, Host, "release-personnel", now: Due.AddDays(60));
         await using var final = PersonnelContext(connection);
         Assert.Equal(1, await final.Set<OutboxMessageRecord>().CountAsync(Token));
         Assert.Equal(IntentState.Released, (await final.Set<DueIntent>().SingleAsync(Token)).State);
@@ -114,27 +98,22 @@ public sealed partial class DueTimeIntentTests
         var environment = EnvironmentFor(connection);
         environment["DUE_INTENT_PAUSE"] = phase;
         await using (
-            var old = Start(
+            var killed = Start(
                 connection,
-                typeof(EarlierApplication).Assembly,
+                Host,
                 "receive-personnel",
                 message.MessageId,
                 environment
             )
         )
         {
-            await old.WaitForOutputAsync("PAUSED:" + phase, Token);
+            await killed.WaitForOutputAsync("PAUSED:" + phase, Token);
             await using var read = PersonnelContext(connection);
             Assert.Equal(committed ? 1 : 0, await read.Set<ReminderNotice>().CountAsync(Token));
-            await old.KillAsync(Token);
+            await killed.KillAsync(Token);
         }
 
-        string recovered = await RunAsync(
-            connection,
-            typeof(CurrentApplication).Assembly,
-            "receive-personnel",
-            message.MessageId
-        );
+        string recovered = await RunAsync(connection, Host, "receive-personnel", message.MessageId);
         Assert.Contains(
             committed ? "DECISION:Duplicate" : "DECISION:Accepted",
             recovered,
@@ -145,79 +124,52 @@ public sealed partial class DueTimeIntentTests
     }
 
     [Fact]
-    public async Task OldReleasePreservesOpaqueV2PayloadButOldReceiverRefusesItWithoutEffects()
+    public async Task ReleasePreservesAnOpaqueV2PayloadForACompatibleReceiver()
     {
         string connection = await SetupAsync();
         await OpenAsync(connection, Guid.NewGuid(), version: 2);
         Assert.Contains(
             "STAGED:1",
-            await RunAsync(connection, typeof(EarlierApplication).Assembly, "release-personnel"),
+            await RunAsync(connection, Host, "release-personnel"),
             StringComparison.Ordinal
         );
         var message = await DispatchAsync(connection);
         Assert.Equal(2, message.SchemaVersion);
         Assert.Equal("compact", message.Payload.GetProperty("presentation").GetString());
         Assert.Contains(
-            "INCOMPATIBLE_READER",
-            await RunAsync(
-                connection,
-                typeof(EarlierApplication).Assembly,
-                "receive-personnel",
-                message.MessageId,
-                expectedExit: 10
-            ),
-            StringComparison.Ordinal
-        );
-        await using (var read = PersonnelContext(connection))
-            Assert.Equal(0, await read.Set<ReminderNotice>().CountAsync(Token));
-
-        Assert.Contains(
             "DECISION:Accepted",
-            await RunAsync(
-                connection,
-                typeof(CurrentApplication).Assembly,
-                "receive-personnel",
-                message.MessageId
-            ),
+            await RunAsync(connection, Host, "receive-personnel", message.MessageId),
             StringComparison.Ordinal
         );
         Assert.Contains(
             "DECISION:Duplicate",
-            await RunAsync(
-                connection,
-                typeof(CurrentApplication).Assembly,
-                "receive-personnel",
-                message.MessageId
-            ),
+            await RunAsync(connection, Host, "receive-personnel", message.MessageId),
             StringComparison.Ordinal
         );
     }
 
     [Fact]
-    public async Task NewConsumerReadsRetainedV1AndOldAndNewReleaseProcessesDoNotDuplicateIt()
+    public async Task ConcurrentReleaseProcessesDoNotDuplicateTheOccurrence()
     {
         string connection = await SetupAsync();
         await OpenAsync(connection, Guid.NewGuid());
         var releases = await Task.WhenAll(
-            RunAsync(connection, typeof(EarlierApplication).Assembly, "release-personnel"),
-            RunAsync(connection, typeof(CurrentApplication).Assembly, "release-personnel")
+            RunAsync(connection, Host, "release-personnel"),
+            RunAsync(connection, Host, "release-personnel")
         );
         Assert.Single(releases, value => value.Contains("STAGED:1", StringComparison.Ordinal));
         var message = await DispatchAsync(connection);
         Assert.Contains(
             "DECISION:Accepted",
-            await RunAsync(
-                connection,
-                typeof(CurrentApplication).Assembly,
-                "receive-personnel",
-                message.MessageId
-            ),
+            await RunAsync(connection, Host, "receive-personnel", message.MessageId),
             StringComparison.Ordinal
         );
         await using var final = PersonnelContext(connection);
         Assert.Equal(1, await final.Set<OutboxMessageRecord>().CountAsync(Token));
         Assert.Equal(1, await final.Set<ReminderNotice>().CountAsync(Token));
     }
+
+    private static Assembly Host => typeof(DueTimeHost).Assembly;
 
     private static Dictionary<string, string> EnvironmentFor(string connection) =>
         new() { ["DUE_INTENT_CONNECTION"] = connection };

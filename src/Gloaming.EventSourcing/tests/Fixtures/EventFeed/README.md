@@ -5,14 +5,15 @@ output tables. Its ledger reducer sums signed amounts; its review reducer counts
 complete case-sensitive ownership keys. Both call only the public feed module. Migrations and
 business readers remain consumer-owned. This is a disposable library proof.
 
-`EventFeed.Earlier` is separately compiled with Npgsql only: its unchanged INSERT statements run
-before and after feed installation. The native migration waits for its in-flight transaction;
-subsequent inserts are captured without application feed registration. Its process barriers prove
-head/capture rollback, committed recovery and cancellation of a genuinely blocked writer.
+Native writers without Gloaming are plain Npgsql sessions inside the tests: their unchanged
+INSERT statement runs before and after feed installation. The native migration waits for its
+in-flight transaction; subsequent inserts are captured without application feed registration.
+Terminating or cancelling those sessions proves head/capture rollback, committed recovery and
+cancellation of a genuinely blocked writer.
 
 `EventFeed.Proof` pauses its public projection operation at staged, saved and committed phases;
 killing that owned child and running a fresh turn verifies output and checkpoint recovery together.
-These hosts require an explicitly supplied disposable `FEED_CONNECTION` and execute no startup DDL.
+This host requires an explicitly supplied disposable `FEED_CONNECTION` and executes no startup DDL.
 
 The owning tests are [FeedTests](../../EventSourcingPostgresTests/FeedTests.cs) and
 [FeedRecoveryTests](../../EventSourcingPostgresTests/FeedRecoveryTests.cs). The

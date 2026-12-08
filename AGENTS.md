@@ -14,7 +14,8 @@ stage only task-owned changes when delivering an authorized pull request.
 - Deliver one reviewable capability with executable consumer usage and relevant proofs.
   Public library interfaces and implementations receive line-by-line maintainer review in the PR.
 - Keep business rules and module Contracts in their consuming application. Preserve owned
-  payload fixtures and migrations; explain compatibility repairs with their owning capability.
+  literal payload and stored-row fixtures and migrations; explain compatibility repairs with their
+  owning capability. Before 1.0, compiled earlier deployments are not required.
 - Record settled architecture choices in docs/adr/. Proposed interfaces remain proposals
   until reviewed.
 - For application initialization, new modules or durable handoff, start with the

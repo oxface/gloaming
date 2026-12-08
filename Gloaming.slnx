@@ -25,8 +25,7 @@
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/Tests/">
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptTests/CommandReceiptTests.csproj" />
-    <Project Path="src/Gloaming.CommandReceipts/tests/Fixtures/ReceiptDeployment/Current/ReceiptDeployment.Current.csproj" />
-    <Project Path="src/Gloaming.CommandReceipts/tests/Fixtures/ReceiptDeployment/Earlier/ReceiptDeployment.Earlier.csproj" />
+    <Project Path="src/Gloaming.CommandReceipts/tests/Fixtures/ReceiptHost/CommandReceipts.ReceiptHost.csproj" />
   </Folder>
   <Folder Name="/Libraries/EntityFrameworkCore/">
     <Project Path="src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
@@ -87,13 +86,11 @@
     <Project Path="src/Gloaming.Tenancy/tests/TenancyPostgresTests/TenancyPostgresTests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/Fixtures/">
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/Wakeups/Earlier/Wakeups.Earlier.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Wakeups/Wakeups.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Contributions/Contributions.Proof.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/Fixtures/DueTimeIntent/DueTimeIntent.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/EntityWork/EntityWork.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Recurrence/Recurrence.Proof.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/DueTimeIntent/Current/DueTimeIntent.Current.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/DueTimeIntent/Earlier/DueTimeIntent.Earlier.csproj" />
   </Folder>
   <Folder Name="/Libraries/Persistence/">
     <Project Path="src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
@@ -122,7 +119,6 @@
   </Folder>
   <Folder Name="/Libraries/EventSourcing/Tests/">
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/Earlier/EventFeed.Earlier.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgresTests/EventSourcingPostgresTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingTests/EventSourcingTests.csproj" />
   </Folder>
@@ -165,8 +161,7 @@
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/InboxHost/Messaging.InboxHost.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/OutboxHost/Messaging.OutboxHost.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/Current/WorkflowDeploymentDemo.Current.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/Earlier/WorkflowDeploymentDemo.Earlier.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/WorkflowDeploymentTests/WorkflowDeploymentTests.csproj" />
   </Folder>
 </Solution>

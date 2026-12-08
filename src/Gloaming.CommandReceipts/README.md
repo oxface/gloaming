@@ -7,5 +7,5 @@ native infrastructure.
 The [EF/PostgreSQL package](Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
 documents the complete contract, retention, deployment and transaction obligations.
 [Independent provider/deployment proofs](tests/CommandReceiptTests/CommandReceiptTests.csproj)
-use a separate context and separately compiled consumers; [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md)
+use a separate context, a literal retained row and a consumer process; [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md)
 demonstrates composition with real permissions, required reactions and workflow outbox requests.

@@ -1,8 +1,7 @@
 using System.Reflection;
 using Gloaming.Tests.Infrastructure;
 using Npgsql;
-using Current = Gloaming.CommandReceipts.Deployment.Current.Application;
-using Earlier = Gloaming.CommandReceipts.Deployment.Earlier.Application;
+using ReceiptApplication = Gloaming.CommandReceipts.ReceiptHost.Application;
 
 namespace Gloaming.CommandReceipts.Tests;
 
@@ -14,95 +13,40 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         new() { ["RECEIPT_DEPLOYMENT_CONNECTION"] = connection };
 
     [Fact]
-    public async Task NewConsumerReadsOldResultAndPreservesV1ComparisonAcrossRequestEvolution()
+    public async Task RetainedV1ReceiptRowReplaysAndChangedInputConflictsWithoutExecuting()
     {
         string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        Assert.Contains(
-            "EXECUTE",
-            await RunAsync(connection, typeof(Earlier).Assembly, id, "original"),
-            StringComparison.Ordinal
+        // Literal row retained by the first receipt implementation: V1 input comparison and result.
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO deployment.logical_actions
+                (scope_key, operation, operation_id, format_version, input, result)
+            VALUES ('admitted-tenant', 'publish', '7e1a0000-0000-0000-0000-000000000001', 1,
+                '{"Label":"original"}', '{"label":"original"}')
+            """
         );
-        string replay = await RunAsync(connection, typeof(Current).Assembly, id, "original");
+        Guid id = Guid.Parse("7e1a0000-0000-0000-0000-000000000001");
+        string replay = await RunAsync(connection, id, "original");
         Assert.Contains("REPLAY", replay, StringComparison.Ordinal);
         Assert.Contains("original", replay, StringComparison.Ordinal);
         Assert.DoesNotContain("EXECUTE", replay, StringComparison.Ordinal);
-        await RunAsync(connection, typeof(Current).Assembly, id, "changed", expectedExit: 11);
-        Assert.Equal(1, await ReceiptTests.CountAsync(connection, "deployment.effects", Token));
+        Assert.Contains(
+            "INPUT_CONFLICT",
+            await RunAsync(connection, id, "changed", expectedExit: 11),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(0, await ReceiptTests.CountAsync(connection, "deployment.effects", Token));
         Assert.Equal(
             1,
             await ReceiptTests.CountAsync(connection, "deployment.logical_actions", Token)
         );
     }
 
-    [Fact]
-    public async Task OldReaderRejectsNewResultWithoutExecutingAndCompatibleConsumerCanRecoverIt()
-    {
-        string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        await RunAsync(connection, typeof(Current).Assembly, id, "new-result");
-        string refused = await RunAsync(
-            connection,
-            typeof(Earlier).Assembly,
-            id,
-            "new-result",
-            expectedExit: 10
-        );
-        Assert.Contains("INCOMPATIBLE_READER", refused, StringComparison.Ordinal);
-        Assert.DoesNotContain("EXECUTE", refused, StringComparison.Ordinal);
-        Assert.Contains(
-            "REPLAY",
-            await RunAsync(connection, typeof(Current).Assembly, id, "new-result"),
-            StringComparison.Ordinal
-        );
-        Assert.Equal(1, await ReceiptTests.CountAsync(connection, "deployment.effects", Token));
-    }
-
-    [Fact]
-    public async Task EarlierAndCurrentProcessesCoordinateTheSameKeyThroughCommit()
-    {
-        string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        string release = Path.Combine(
-            Path.GetTempPath(),
-            "receipt-release-" + Guid.NewGuid().ToString("N")
-        );
-        var environment = EnvironmentFor(connection);
-        environment["RECEIPT_DEPLOYMENT_PAUSE"] = "before";
-        environment["RECEIPT_DEPLOYMENT_RELEASE_FILE"] = release;
-        try
-        {
-            await using var first = new ChildHost(
-                typeof(Earlier).Assembly,
-                environment,
-                id.ToString("D"),
-                "same"
-            );
-            await first.WaitForOutputAsync("BEFORE_COMMIT", Token);
-            await using var second = new ChildHost(
-                typeof(Current).Assembly,
-                EnvironmentFor(connection),
-                id.ToString("D"),
-                "same"
-            );
-            await ReceiptTests.WaitForWaiterAsync(connection, Token);
-            await File.WriteAllTextAsync(release, "commit", Token);
-            Assert.Equal(0, await first.WaitForExitAsync(Token));
-            Assert.Equal(0, await second.WaitForExitAsync(Token));
-            Assert.Contains("REPLAY", second.Output, StringComparison.Ordinal);
-            Assert.DoesNotContain("EXECUTE", second.Output, StringComparison.Ordinal);
-            Assert.Equal(1, await ReceiptTests.CountAsync(connection, "deployment.effects", Token));
-        }
-        finally
-        {
-            File.Delete(release);
-        }
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task KilledEarlierConsumerRecoversCommittedOrRolledBackWorkInCurrentProcess(
+    public async Task KilledConsumerRecoversCommittedOrRolledBackWorkInAnotherProcess(
         bool committed
     )
     {
@@ -114,14 +58,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
             Path.GetTempPath(),
             "unused-receipt-release-" + Guid.NewGuid().ToString("N")
         );
-        await using (
-            var old = new ChildHost(
-                typeof(Earlier).Assembly,
-                environment,
-                id.ToString("D"),
-                "retained"
-            )
-        )
+        await using (var old = new ChildHost(Host, environment, id.ToString("D"), "retained"))
         {
             await old.WaitForOutputAsync(committed ? "COMMITTED" : "BEFORE_COMMIT", Token);
             Assert.Equal(
@@ -131,7 +68,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
             await old.KillAsync(Token);
         }
 
-        string recovered = await RunAsync(connection, typeof(Current).Assembly, id, "retained");
+        string recovered = await RunAsync(connection, id, "retained");
         Assert.Contains(committed ? "REPLAY" : "EXECUTE", recovered, StringComparison.Ordinal);
         Assert.Equal(1, await ReceiptTests.CountAsync(connection, "deployment.effects", Token));
         Assert.Equal(
@@ -155,7 +92,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         );
         await command.ExecuteNonQueryAsync(Token);
         await using var child = new ChildHost(
-            typeof(Current).Assembly,
+            Host,
             EnvironmentFor(connection),
             "1d700000-0000-0000-0000-000000000001",
             "vector"
@@ -166,28 +103,33 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         Assert.Contains("EXECUTE", child.Output, StringComparison.Ordinal);
     }
 
+    private static Assembly Host => typeof(ReceiptApplication).Assembly;
+
     private async Task<string> SetupAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var setup = new ChildHost(
-            typeof(Earlier).Assembly,
-            EnvironmentFor(connection),
-            "setup"
-        );
+        await using var setup = new ChildHost(Host, EnvironmentFor(connection), "setup");
         Assert.Equal(0, await setup.WaitForExitAsync(Token));
         return connection;
     }
 
+    private static async Task SqlAsync(string connection, string sql)
+    {
+        await using var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(sql, session);
+        await command.ExecuteNonQueryAsync(Token);
+    }
+
     private static async Task<string> RunAsync(
         string connection,
-        Assembly binary,
         Guid id,
         string input,
         int expectedExit = 0
     )
     {
         await using var child = new ChildHost(
-            binary,
+            Host,
             EnvironmentFor(connection),
             id.ToString("D"),
             input

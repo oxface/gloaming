@@ -140,8 +140,7 @@ Deploy readers before new result writers. An older consumer encountering an unsu
 must fail without making the business decision again. Restoring a compatible reader recovers
 the same result. A changed operation name/scope/table would reopen identities; changing the lock
 protocol can stop old/new writers coordinating. The library's initial storage/locking protocol is
-V1; the deployment fixture proves old/new **consumer** binaries using this first implementation,
-not compatibility with an earlier nonexistent library release.
+V1; the literal retained-row fixture pins that stored format for current code.
 
 The V1 advisory-lock frame is SHA-256 over UTF-8 prefix
 `Gloaming.CommandReceipts/PostgreSQL/v1` followed by one NUL byte, then five strings in order:
@@ -160,9 +159,9 @@ business DTO/reference, not an HTTP status/header/body replay cache.
 
 The [independent provider/deployment suite](../tests/CommandReceiptTests/CommandReceiptTests.csproj)
 checks concurrency, save/rollback/uncertain commit, cancellation, append-only guards, scope/key
-isolation and explicit removal ending protection. Separate Earlier/Current consumers exercise
-request/result evolution, incompatible readers, overlapping processes, killed writers before/
-after commit, and the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptDeployment/README.md)
-records their exact scope. [Sales](../../../samples/Wholesale/modules/Sales/command-receipts.md)
+isolation and explicit removal ending protection. A literal retained V1 row must still replay
+and reject changed input; a separate consumer process proves killed writers before/after commit
+and the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptHost/README.md)
+records its exact scope. [Sales](../../../samples/Wholesale/modules/Sales/command-receipts.md)
 adds actual permission checks, RLS, required reactions and workflow/outbox composition. These
 proofs do not certify a provider matrix, arbitrary custom mappings or production capacity.

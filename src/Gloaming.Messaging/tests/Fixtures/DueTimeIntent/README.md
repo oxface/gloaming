@@ -77,11 +77,9 @@ There is no expiry/pruner. Removing a pending row loses that wake-up; deleting r
 reusing occurrence IDs or reconstructing history is an explicit owner action outside this
 protocol. Receiver notification intents retain their occurrence uniqueness evidence.
 
-Earlier/Current are separately compiled consumer binaries with V1-only and V1/V2 readers.
-Release copies opaque payloads and can hand off a future body an old receiver cannot read.
-An incompatible receiver fails without a business effect; a compatible replacement recovers
-the same occurrence. New body writers require compatible receivers before delivery. This
-does not select a general definition migration or payload upcaster.
+The consumer process reads V1/V2 bodies. Release copies opaque payloads, so it can hand off a
+future body an old receiver cannot read; new body writers require compatible receivers before
+delivery. This does not select a general definition migration or payload upcaster.
 
 The hosts use the parent outbox runner's ASP.NET shared framework because ChildHost launches
 copied executable artifacts beside that runner. This is fixture composition, not a library
@@ -94,7 +92,7 @@ boundaries so the parent can kill its own children.
 - [Provider/clock/composition](../../OutboxPostgresTests/DueTimeIntentTests.cs)
 - [Lock and cancellation races](../../OutboxPostgresTests/DueTimeIntentTests.Races.cs)
 - [Different review-cycle policy](../../OutboxPostgresTests/DueTimeIntentTests.Growth.cs)
-- [Actual process replacement and readers](../../OutboxPostgresTests/DueTimeIntentTests.Deployments.cs)
+- [Actual process recovery and opaque payloads](../../OutboxPostgresTests/DueTimeIntentTests.Deployments.cs)
 
 Run the existing outbox suite; its CI Messaging lane owns these tests:
 

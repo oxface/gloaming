@@ -88,5 +88,5 @@ Podman. Tests use private databases/queues and terminate only their own processe
 Earlier HTTP/operator/maintenance hosts and finite broker journeys are now
 [test fixtures](../../tests/Fixtures/README.md), rather than additional advertised applications.
 They retain explicit auth, restricted-grant, retention and failure-injection evidence.
-The independently compiled [workflow deployment fixtures](../../tests/Fixtures/WorkflowDeployment/README.md)
-retain literal historic input, state and reply JSON. Their test hooks are consumer proof code.
+The [workflow deployment fixtures](../../tests/Fixtures/WorkflowDeployment/README.md)
+retain literal historic rows, input and reply JSON. Their test hooks are consumer proof code.

@@ -221,7 +221,7 @@ test("Wholesale runtime selection covers native references and runtime-only inpu
 
 test("retained None fixtures select deployment and codec consumers conservatively", () => {
   for (const path of [
-    "src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/fixtures/state-v1.json",
+    "src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/fixtures/awaiting-reply-v1.sql",
     "src/Gloaming.Events/samples/EventCodecDemo/Fixtures/Inventory/opened.v1.json",
     "src/Gloaming.Events/samples/EventCodecDemo/Fixtures/Inventory/deleted-input.json",
   ]) {

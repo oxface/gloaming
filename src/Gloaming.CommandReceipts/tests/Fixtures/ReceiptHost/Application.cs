@@ -4,14 +4,9 @@ using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-#if EARLIER_BUILD
-namespace Gloaming.CommandReceipts.Deployment.Earlier;
+namespace Gloaming.CommandReceipts.ReceiptHost;
 
-#else
-namespace Gloaming.CommandReceipts.Deployment.Current;
-
-#endif
-
+// A finite consumer process: the parent kills it at commit barriers or holds the native lock.
 public static class Application
 {
     public static async Task<int> Main(string[] args)
@@ -42,12 +37,8 @@ public static class Application
             Guid id = Guid.Parse(args[0]);
             string label = args[1];
             // V1 comparison bytes survive the additive V2 consumer request shape.
-#if EARLIER_BUILD
-            string input = JsonSerializer.Serialize(new InputV1(label));
-#else
             var request = new InputV2(label, "new-client-trace");
             string input = JsonSerializer.Serialize(new InputV1(request.Label));
-#endif
             await using var transaction = await database.Database.BeginTransactionAsync(token);
             var attempt = await scope
                 .ServiceProvider.GetRequiredService<PostgresCommandReceipts<DeploymentDatabase>>()
@@ -56,18 +47,6 @@ public static class Application
             if (attempt.Result is { } retained)
             {
                 Console.WriteLine("REPLAY");
-#if EARLIER_BUILD
-                if (retained.FormatVersion != 1)
-                    throw new InvalidDataException(
-                        "Deploy a reader supporting this result format."
-                    );
-
-                Console.WriteLine(
-                    JsonSerializer
-                        .Deserialize<ResultV1>(retained.Payload, JsonSerializerOptions.Web)!
-                        .Label
-                );
-#else
                 string value = retained.FormatVersion switch
                 {
                     1 => JsonSerializer
@@ -79,17 +58,11 @@ public static class Application
                     _ => throw new InvalidDataException("Unsupported receipt result."),
                 };
                 Console.WriteLine(value);
-#endif
                 return 0;
             }
 
             Console.WriteLine("EXECUTE");
             database.Add(new Effect { Id = id, Label = label });
-#if EARLIER_BUILD
-            attempt.Retain(
-                new(1, JsonSerializer.Serialize(new ResultV1(label), JsonSerializerOptions.Web))
-            );
-#else
             attempt.Retain(
                 new(
                     2,
@@ -99,7 +72,6 @@ public static class Application
                     )
                 )
             );
-#endif
             await database.SaveChangesAsync(token);
             if (Environment.GetEnvironmentVariable("RECEIPT_DEPLOYMENT_PAUSE") == "before")
             {
@@ -152,10 +124,8 @@ internal sealed class Effect
 
 internal sealed record InputV1(string Label);
 
-#if !EARLIER_BUILD
 internal sealed record InputV2(string Label, string ClientTrace);
 
-internal sealed record ResultV2(string Label, string Review);
-#endif
-
 internal sealed record ResultV1(string Label);
+
+internal sealed record ResultV2(string Label, string Review);
