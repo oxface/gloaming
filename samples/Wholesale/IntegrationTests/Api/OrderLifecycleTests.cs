@@ -311,6 +311,83 @@ public sealed partial class CompositionTests
     }
 
     [Fact]
+    public async Task SubmitWithoutAnAllowanceInTheDraftCurrencyReturnsConflictWithoutChanges()
+    {
+        await using var app = await StartAsync();
+        await using (var setup = AdministrationScope(app, "application-alpha"))
+        {
+            var database = setup.ServiceProvider.GetRequiredService<SalesDbContext>();
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            SalesDemoSeed.StageOrderAllowance(database, 50);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        using var client = SecureClient(app);
+        var session = await IssueTokenAsync(app, client);
+        string connection = app.Configuration.GetConnectionString("Access")!;
+        // Any valid currency may be drafted; only submission requires a matching allowance.
+        var created = await CreateDraftAsync(
+            client,
+            session,
+            NewDraftRequest() with
+            {
+                Currency = "USD",
+            }
+        );
+        Assert.Equal("USD", created.Currency);
+
+        string path = DraftCollection() + "/" + created.Id.ToString("D");
+        Guid submissionId = Guid.NewGuid();
+        using (
+            var request = ProductOrderRequest(
+                session,
+                HttpMethod.Post,
+                path + "/submit",
+                new SubmitDraft(1, submissionId)
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal(
+                "application/problem+json",
+                response.Content.Headers.ContentType?.MediaType
+            );
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+            Assert.Equal(
+                "No order allowance exists for the draft currency.",
+                problem.GetProperty("title").GetString()
+            );
+        }
+
+        using (var read = Request(app, path, "https://identity.test"))
+        using (var response = await client.SendAsync(read, Token))
+        {
+            var unchanged = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
+            Assert.False(unchanged.IsSubmitted);
+            Assert.Equal(1, unchanged.Version);
+        }
+
+        Assert.Equal(
+            0L,
+            await LocalWorkflowProof.CountAsync(
+                connection,
+                $"SELECT count(*) FROM sales.command_receipts WHERE operation_id = '{submissionId:D}'",
+                Token
+            )
+        );
+        Assert.Equal(
+            1L, // The EUR allowance is neither substituted nor reserved.
+            await LocalWorkflowProof.CountAsync(
+                connection,
+                "SELECT count(*) FROM sales.customer_order_allowances WHERE organization_key = 'wholesale-alpha' AND reserved = 0",
+                Token
+            )
+        );
+    }
+
+    [Fact]
     public async Task DraftLineMaximumRejectsCreateAndBatchEditsBeforeAnyChange()
     {
         await using var app = await StartAsync();

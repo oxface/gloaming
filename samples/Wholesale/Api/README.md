@@ -37,6 +37,9 @@ transaction and retention details.
 
 Finite full product setup applies Access, Sales and Inventory migrations and seeds EUR 1000
 customer allowances. Exceeding an allowance returns Conflict with the draft/allowance rolled back.
+A draft may use any valid three-letter currency. Submitting one whose customer has no allowance in
+that currency returns a `409` problem titled "No order allowance exists for the draft currency."
+and leaves the draft, allowances and submission key unchanged.
 No allowance administration API is supplied. The optional restricted Sales-RLS mode intentionally
 keeps existing-draft/profile operations and omits create/submit, preserving its limited grants;
 it has no blanket authority to create resource grants or update allowances.

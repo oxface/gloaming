@@ -176,6 +176,11 @@ public static class DraftOrderEndpoints
             DraftOrderChangeResult.Conflict
             or DraftOrderChangeResult.AlreadySubmitted
             or DraftOrderChangeResult.LimitExceeded => Results.Conflict(),
+            DraftOrderChangeResult.AllowanceUnavailable unavailable => Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "No order allowance exists for the draft currency.",
+                detail: $"The customer has no {unavailable.Currency} order allowance."
+            ),
             _ => throw new InvalidOperationException("Unexpected draft operation outcome."),
         };
 
