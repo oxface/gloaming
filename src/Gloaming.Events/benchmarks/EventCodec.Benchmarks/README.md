@@ -3,7 +3,7 @@
 Use the pinned .NET SDK to measure decoding a current event and the one-step
 and two-step upcast paths to the same current event. The benchmarks share the
 [literal fixtures](../../samples/EventCodecDemo/Fixtures/README.md) and consumer
-upcasters used by the [compatibility tests](../../tests/CodecAdoptionTests/UpcastingCompatibilityTests.cs).
+upcasters in [Fixtures](Fixtures).
 BenchmarkDotNet measures codec calls against pre-parsed envelopes, with
 file reads, envelope parsing and codec setup outside measurement.
 

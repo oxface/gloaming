@@ -25,10 +25,9 @@ var state = MyDomain.Rehydrate(events);
 The validator receives only positions/timestamps. It has no payload generic, event base
 class, retained collection, selector, decoder or domain reducer. Native EF filtering,
 ordering and materialization belong to the consumer or its explicitly selected EventSourcing
-reader before this call. See the executable
-[Inventory](../tests/CodecAdoptionTests/Fixtures/Inventory/StockPositionHistoryExample.cs)
-and [Purchasing](../tests/CodecAdoptionTests/Fixtures/Purchasing/PurchaseOrderHistoryExample.cs)
-recipes; their current queries operate on fixture rows, not PostgreSQL.
+reader before this call. Wholesale's
+[Inventory history reads](../../../samples/Wholesale/IntegrationTests/EventPersistence/HistoryReadTests.cs)
+show a consumer selecting PostgreSQL rows before validation.
 
 ## Contract and failures
 

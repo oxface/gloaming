@@ -21,18 +21,10 @@ soft-deletion filter and a global table. [SalesDbContext](Sales/SalesDbContext.c
 a same-tenant relationship and native optimistic version field. Their existing migration chains
 remain intact; the focused CLI does not run the older customer/profile update journey.
 
-The [adoption tests](../../tests/OwnershipAdoptionTests/PersistenceDemo.Tests.csproj) own
-stored-owner forgery, all native save overloads, detached updates/deletes, global data,
-same-tenant relationship constraints, independent migration order and actual repeated CLI runs.
-The older [two-save profile operation](../../tests/OwnershipAdoptionTests/Fixtures/CustomerProfileChanges.cs)
-is a transaction fault fixture, retaining rollback, stale reload, cancellation and fresh recovery.
-It is consumer policy, not a Gloaming transaction runtime.
-
-```bash
-dotnet test --project src/Gloaming.Persistence/tests/OwnershipAdoptionTests/PersistenceDemo.Tests.csproj
-```
-
-These tests use disposable PostgreSQL containers. See the [ownership contract](../../Gloaming.Persistence.EntityFrameworkCore/README.md)
+The library suites ([model/write guards](../../tests/EntityFrameworkCoreTests/EntityFrameworkCoreTests.csproj),
+[GUID/complex-value adopters](../../tests/PersistenceTests/PersistenceTests.csproj)) own stored-owner
+forgery, missing owners, detached updates/deletes and global data. Wholesale owns the consumer
+relationship, migration and transaction journeys. See the [ownership contract](../../Gloaming.Persistence.EntityFrameworkCore/README.md)
 for stored-owner concurrency, native SQL/bulk bypasses and supported mappings. RLS remains a
 [separately selected adapter](../../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
 with consumer-provisioned policies, grants and transaction discipline.

@@ -5,7 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Events.Serialization/Gloaming.Events.Serialization.csproj" />
-    <InternalsVisibleTo Include="EventCodecDemo.Tests" />
     <None Update="Fixtures/Inventory/received.v*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
