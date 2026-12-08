@@ -26,13 +26,6 @@ internal static class MessagePayload
         return document.RootElement.Clone();
     }
 
-    /// <summary>Rematerializes a retained inbox/outbox row without reapplying the size budget.</summary>
-    internal static JsonElement Clone(JsonElement payload)
-    {
-        using var document = JsonDocument.Parse(payload.GetRawText());
-        return document.RootElement.Clone();
-    }
-
     // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
     // Duplicate object keys all count, although jsonb keeps only the last one. Counting stops

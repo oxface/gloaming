@@ -201,10 +201,8 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             if (await reader.ReadAsync(cancellationToken))
             {
                 using var payload = JsonDocument.Parse(reader.GetString(4));
-                // Admission budgets applied at staging. A row retained before a budget change
-                // must dispatch rather than fail every claim. Reader depth still applies.
                 claim = new(
-                    OutgoingMessage.Retained(
+                    new OutgoingMessage(
                         reader.GetGuid(0),
                         reader.GetString(1),
                         reader.GetString(2),

@@ -12,10 +12,6 @@ public sealed class PayloadBudgetTests(PostgreSqlFixture fixture)
 {
     private const int Budget = 1_048_576;
 
-    // The documented operator query for rows retained before admission had a size budget.
-    private const string OverBudget =
-        "SELECT message_id FROM receiver.inbox WHERE octet_length(payload::text) > 1048576";
-
     // Raw JSON and its PostgreSQL jsonb text rendering, which admission counts.
     private static readonly (string Raw, string Rendered)[] Renderings =
     [
@@ -84,28 +80,6 @@ public sealed class PayloadBudgetTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
 
-    [Fact]
-    public async Task RowsRetainedBeyondTheBudgetRemainProcessableAndDiscoverable()
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        var message = Message();
-        await ReceiveAsync(provider, message);
-        // Simulate a row admitted before the budget existed.
-        await SqlAsync(connection, $"UPDATE receiver.inbox SET payload = '{Exponents(9)}'::jsonb");
-
-        Assert.Equal(
-            message.MessageId,
-            await ScalarAsync<Guid>(connection, OverBudget, query: true)
-        );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        await using var fresh = Context(connection);
-        Assert.Equal(
-            message.MessageId,
-            Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(Token)).Id
-        );
-    }
-
     private static string Payload(int pad) =>
         "["
         + string.Join(",", Renderings.Select(sample => sample.Raw))
@@ -116,16 +90,12 @@ public sealed class PayloadBudgetTests(PostgreSqlFixture fixture)
     private static string Exponents(int count) =>
         "[" + string.Join(",", Enumerable.Repeat("1e131000", count)) + "]";
 
-    private static async Task<T> ScalarAsync<T>(
-        string connection,
-        string expression,
-        bool query = false
-    )
+    private static async Task<T> ScalarAsync<T>(string connection, string expression)
     {
         await using var database = new NpgsqlConnection(connection);
         await database.OpenAsync(Token);
         await using var command = new NpgsqlCommand(
-            query ? expression : $"SELECT {expression} FROM receiver.inbox",
+            $"SELECT {expression} FROM receiver.inbox",
             database
         );
         return (T)(await command.ExecuteScalarAsync(Token))!;

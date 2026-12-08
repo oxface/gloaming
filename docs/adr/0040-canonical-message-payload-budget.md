@@ -19,17 +19,13 @@ without materializing it, strings and separators count as JSONB output writes th
 whitespace is ignored. Duplicate object properties all count, so the approximation never
 undercounts.
 
-Admission applies wherever an envelope is constructed, including due-intent release and
-contribution completion into the outbox. PostgreSQL inbox processing and outbox dispatch
-rematerialize their own retained rows without reapplying the budget, so rows retained before
-it still process or dispatch, and a budget change cannot make one block its queue.
+Admission applies at every envelope construction, including due-intent release, contribution
+completion into the outbox and PostgreSQL inbox/outbox readback.
 
 ## Consequences
 
-This is a breaking admission change. Retained rows are not rewritten; operators find
-over-budget rows with `octet_length(payload::text) > 1048576` and drain, dead-letter or delete
-them. Workflow ledgers, contribution values, events and audit JSON are separate payload types
-and remain consumer-bounded. Raw transport body limits remain consumer-owned. See the
-[message contract](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission)
-and the
-[migration note](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#payload-budget-and-retained-rows).
+This is a breaking admission change. Before 1.0 no retained-data compatibility or migration is
+supplied; an over-budget row can only exist through direct SQL. Workflow ledgers, contribution
+values, events and audit JSON are separate payload types and remain consumer-bounded. Raw
+transport body limits remain consumer-owned. See the
+[message contract](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission).
