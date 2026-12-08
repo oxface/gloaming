@@ -152,7 +152,8 @@ these operations with different business generations and schemas. Provider tests
 lock races, cancelled waits, process replacement and old/new payload readers.
 [Contract tests](../tests/OutboxPostgres.IntegrationTests/DueIntentContractTests.cs) cover immutable
 participation, repeated saves, savepoint rollback, native async reads and unsupported mappings.
-The initial provided protocol must remain stable for later released upgrades.
+Before 1.0, a release may change this protocol without reading rows stored by an earlier
+Gloaming version; its migration notes then state the consumer's migration or drain.
 
 The optional [recurrence module](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
 adds calendar planning over this finite mechanism. Calendar/recipient policy, supplied scheduling

@@ -139,16 +139,17 @@ action identity or explicit migration, rather than silent equality under an old 
 Deploy readers before new result writers. An older consumer encountering an unsupported result
 must fail without making the business decision again. Restoring a compatible reader recovers
 the same result. A changed operation name/scope/table would reopen identities; changing the lock
-protocol can stop old/new writers coordinating. The library's initial storage/locking protocol is
-V1; the literal retained-row fixture pins that stored format for current code.
+protocol can stop old/new writers coordinating. The library's current storage/locking protocol is
+V1. Before 1.0, a release may change it without reading receipts stored by an earlier Gloaming
+version; its migration notes then state the required drain or consumer migration.
 
 The V1 advisory-lock frame is SHA-256 over UTF-8 prefix
 `Gloaming.CommandReceipts/PostgreSQL/v1` followed by one NUL byte, then five strings in order:
 schema, table, scope, operation, lowercase `D` GUID. Each string has a signed 32-bit big-endian
 UTF-8 byte length followed by its bytes. Interpret the first eight digest bytes as a signed
 big-endian Int64. Frozen vector: `deployment`, `logical_actions`, `admitted-tenant`, `publish`,
-`1d700000-0000-0000-0000-000000000001` gives `-2187035804754743166`. Do not change this framing
-in place in a later library deployment.
+`1d700000-0000-0000-0000-000000000001` gives `-2187035804754743166`. Writers using different
+frames do not coordinate: drain old writers before deploying a release that changes it.
 
 The required storage columns are scope key, operation, operation ID, comparison input, result
 format version and result text. Native placement/column mapping and migrations belong to the
@@ -159,9 +160,8 @@ business DTO/reference, not an HTTP status/header/body replay cache.
 
 The [independent provider/deployment suite](../tests/CommandReceipt.IntegrationTests/CommandReceipt.IntegrationTests.csproj)
 checks concurrency, save/rollback/uncertain commit, cancellation, append-only guards, scope/key
-isolation and explicit removal ending protection. A literal retained V1 row must still replay
-and reject changed input; a separate consumer process proves killed writers before/after commit
-and the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptHost/README.md)
+isolation and explicit removal ending protection. A separate consumer process proves killed
+writers before/after commit, replaying committed work, and waits on the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptHost/README.md)
 records its exact scope. [Sales](../../../samples/Wholesale/modules/Sales/command-receipts.md)
 adds actual permission checks, RLS, required reactions and workflow/outbox composition. These
 proofs do not certify a provider matrix, arbitrary custom mappings or production capacity.

@@ -13,6 +13,11 @@ pin exact package versions and retain dependency locks. Version 0.1.0 starts a p
 it does not claim compatibility with unpublished development snapshots. CLR AssemblyVersion
 remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 
+Before 1.0, Gloaming does not guarantee that a release reads data stored by an earlier Gloaming
+version. Gloaming-owned stored formats (technical rows, columns, JSON envelopes and ledgers,
+lock framing) may change in a minor release without a retained-data fixture, conversion or
+repair. Consumers own their migrations and decide whether to migrate, drain or discard such data.
+
 ## Dependency baseline
 
 | Dependency | Repository pin and package-smoke baseline |
@@ -73,8 +78,8 @@ no authority; admission and business head selection remain consumer-owned.
 The [existing execution helper](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md)
 matches the pending request ID, declared request/response identities and typed payload before
 responding. Native deserialization/restoration failures propagate; no checkpoint conversion,
-silent retry or alternative graph is supplied. Native format support remains bounded by the
-retained fixtures actually executed. Caller rollback/context disposal, cooperative cancellation,
+silent retry or alternative graph is supplied. No retained native checkpoint or history
+fixture is executed; data written by earlier MAF or Gloaming versions is not certified. Caller rollback/context disposal, cooperative cancellation,
 uncertain commits and model/tool effects require the documented operation lifecycle.
 
 ## Upgrades

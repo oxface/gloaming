@@ -41,3 +41,10 @@ Arrival reads no clock: the native lock winner determines terminal closure after
 Strict business deadlines, FIFO, fairness and exactly-once external effects are not supplied.
 The [owning contract](../../src/Gloaming.Messaging/docs/contributions.md) defines supported setup
 and limits; process and provider proofs establish different parts of that contract.
+
+## Amendment 2026-12-08: no pre-1.0 retained-data compatibility
+
+Before 1.0, a later format change does not need retained fixtures or old/new deployed
+reader/writer proofs: Gloaming need not read contribution rows stored by an earlier version.
+Consumers still own readers for their own contribution content. See
+[0037](0037-pre-1.0-distribution.md#amendment-2026-12-08-no-pre-10-retained-data-compatibility).

@@ -138,7 +138,8 @@ uncertainty needs its own logical action receipt if the caller cannot recover it
 No exactly-once external effects follow from stable occurrence identity.
 
 Deploy tables/grants and compatible readers first, then selected writers/planners. Existing finite
-writers remain valid and do not acquire recurrence semantics. One initial provided format is
-supported; future format changes require retained fixtures and actual old/new binary rollout proofs.
+writers remain valid and do not acquire recurrence semantics. One provided format is supported.
+Before 1.0, a release may change it without reading recurrence rows stored by an earlier Gloaming
+version; its migration notes then state the consumer's migration or re-registration.
 The [native fixtures](../tests/Fixtures/Recurrence/README.md) and provider tests exercise
 different obligations.
