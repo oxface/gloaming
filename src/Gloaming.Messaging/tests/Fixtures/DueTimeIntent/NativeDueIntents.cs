@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
-[assembly: InternalsVisibleTo("OutboxPostgresTests")]
+[assembly: InternalsVisibleTo("OutboxPostgres.IntegrationTests")]
 
 namespace Gloaming.Messaging.DueTimeProof;
 

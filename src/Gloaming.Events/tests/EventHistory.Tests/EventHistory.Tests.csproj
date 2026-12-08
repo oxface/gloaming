@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <!-- Keep generated code out of a root namespace that would hide a referenced type. -->
+    <RootNamespace>Gloaming.EventHistoryTests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <ProjectReference Include="../../Gloaming.Events.History/Gloaming.Events.History.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

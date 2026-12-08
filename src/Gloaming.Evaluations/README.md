@@ -6,7 +6,7 @@ It requires neither agents nor workflows, EF, Hosting or model-vendor clients.
 
 The [document-title consumer](samples/WorkflowEvaluationDemo/README.md) runs the same set
 against a native deterministic workflow, a native agent workflow with a scripted client,
-and previously recorded outcomes. The [tests](tests/EvaluationTests/EvaluationTests.csproj)
+and previously recorded outcomes. The [tests](tests/Evaluation.Tests/Evaluation.Tests.csproj)
 cover selection, isolation, metrics, reports, budgets, concurrency and cooperative lifecycle.
 
 Workflow definitions, dataset content, expected outcomes, evaluation rubrics, provider setup,

@@ -90,11 +90,11 @@ for executable enforcement and bypass boundaries.
 
 ## Executable consumers and proofs
 
-- [Independent PostgreSQL tests](../tests/TenancyPostgresTests/ContextTests.cs): alternate schema/discriminator/setting, restricted login, opaque keys, pool reuse, cancellation and server failure.
+- [Independent PostgreSQL tests](../tests/TenancyPostgres.Tests/ContextTests.cs): alternate schema/discriminator/setting, restricted login, opaque keys, pool reuse, cancellation and server failure.
 - [Sales fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md): explicit transaction-local setup with policies, raw/bulk writes, savepoints and reconnect behavior.
 
 ```bash
-dotnet test --project src/Gloaming.Tenancy/tests/TenancyPostgresTests/TenancyPostgresTests.csproj
+dotnet test --project src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj
 ```
 
 This suite runs in the Tenancy CI lane using PostgreSQL 18.6 Testcontainers. On the repository's

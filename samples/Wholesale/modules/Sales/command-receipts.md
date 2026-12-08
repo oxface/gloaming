@@ -105,5 +105,5 @@ invalid retained states. The [restricted-role proof](../../IntegrationTests/Quer
 uses actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
 exercise create replay, rollback, admission, creator scoping, permission checks and 409 mapping.
 
-These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceiptTests/CommandReceiptTests.csproj)
+These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipt.IntegrationTests/CommandReceipt.IntegrationTests.csproj)
 protects the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).

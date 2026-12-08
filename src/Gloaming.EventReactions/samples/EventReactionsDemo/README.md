@@ -20,8 +20,8 @@ The [model](Model/MappedQuote.cs) has no project, package or framework reference
 sink; [registration](Consumer/MappedQuotesRegistration.cs) declares the reactions and installs
 native EF capability composition. Saving is the caller's explicit consistency boundary.
 
-The library's [native EF tests](../../tests/EventReactionsTests/EntityFrameworkCore) own the
-alternate [direct-source context](../../tests/EventReactionsTests/EntityFrameworkCore/DirectOrders.cs)
+The library's [native EF tests](../../tests/EventReactions.Tests/EntityFrameworkCore) own the
+alternate [direct-source context](../../tests/EventReactions.Tests/EntityFrameworkCore/DirectOrders.cs)
 with its consumer-owned base and registration, plus native save, deletion, ordering,
 bounded-cascade, cancellation and failed-save recovery proofs. Wholesale owns the consumer
 composition with ownership and outbox roles. This executable references neither the test

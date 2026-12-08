@@ -30,7 +30,7 @@ in the outbox and carried explicitly to the receiver.
 export OUTBOX_DEMO_CONNECTION_STRING='Host=localhost;Database=outbox_demo;Username=demo;Password=demo'
 export OUTBOX_DEMO_RECEIVER='http://localhost:8080/commands'
 dotnet run --project src/Gloaming.Messaging/tests/Fixtures/OutboxHost/Messaging.OutboxHost.csproj
-dotnet test --project src/Gloaming.Messaging/tests/DeliveryTests/DeliveryTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj
 ```
 
 Use a disposable PostgreSQL database and an HTTP endpoint accepting the command JSON. The
@@ -124,7 +124,7 @@ need not consume that budget. Receiver deduplication remains necessary.
 
 Tests add real HTTP budget, authorization, identity-preserving retry, response-loss and
 legacy-schema upgrade evidence. The separate
-[process proofs](../../DeliveryTests/Processes/OutboxRecoveryProcessTests.cs) launch this built
+[process proofs](../../Delivery.IntegrationTests/Processes/OutboxRecoveryProcessTests.cs) launch this built
 host, kill it during accounting, restart it and exercise operator retry after restart. They
 also prove HTTP acceptance followed by a completion SQL fault stops the host after one send;
 repair and restart permit the same message to complete without increasing its failure budget.

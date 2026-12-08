@@ -14,7 +14,7 @@ Each implementation references its own Contracts and communicates with peers thr
 It never references a peer implementation or host. Contracts expose plain business values and
 results, without EF, HTTP or Gloaming execution contexts. Sales.Contracts explicitly references
 Inventory.Contracts for Inventory-owned outcomes. These boundaries are checked by
-[architecture tests](../../../tests/ArchitectureTests/SampleModuleBoundaryTests.cs).
+[architecture tests](../../../tests/Architecture.Tests/SampleModuleBoundaryTests.cs).
 
 The [API composition](../Api/DemoComposition.cs) selects native contexts/providers, module
 services and HTTP resolvers explicitly. [Endpoints](../Api/Endpoints/OrganizationEndpoints.cs)

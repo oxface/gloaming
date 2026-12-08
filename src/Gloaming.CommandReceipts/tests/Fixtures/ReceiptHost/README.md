@@ -8,6 +8,6 @@ guesses whether changed input means the same intent.
 Finite setup creates a disposable native schema. Test-only barriers pause before/after commit so
 the parent can kill its own child and prove recovery in another process. The parent also holds
 the frozen V1 advisory-lock vector through native SQL while this process waits on it.
-The [suite](../../CommandReceiptTests/DeploymentTests.cs) inserts a literal V1 receipt row that
+The [suite](../../CommandReceipt.IntegrationTests/DeploymentTests.cs) inserts a literal V1 receipt row that
 current code must replay. No runtime host, broker or automatic infrastructure lifecycle is
 extracted from this fixture.

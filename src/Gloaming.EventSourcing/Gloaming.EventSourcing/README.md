@@ -49,7 +49,7 @@ and context after persistence failure/rollback and load committed state for a ne
 
 See the [EF store](../Gloaming.EventSourcing.EntityFrameworkCore/README.md),
 [consumer aggregate](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionAggregate.cs)
-and [core tests](../tests/EventSourcingTests/AggregateTests.cs).
+and [core tests](../tests/EventSourcing.Tests/AggregateTests.cs).
 
 ## Local capability context
 

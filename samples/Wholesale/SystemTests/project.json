@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "targets": {
+    "performance": {
+      "cache": false,
+      "command": "node eng/repository/run-performance.ts wholesale --results-directory test --project samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj --configuration Release --explicit only --filter-method Gloaming.Samples.Wholesale.RuntimeComposition.Tests.BrowserTests.MeasuresAuthenticatedDraftOrderPages --report-xunit-trx --report-xunit-markdown"
+    },
+    "test-dotnet": {
+      "inputs": [
+        "...",
+        "{workspaceRoot}/samples/Wholesale/**/*",
+        "{workspaceRoot}/aspire.config.json"
+      ]
+    }
+  }
+}

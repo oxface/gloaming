@@ -20,7 +20,7 @@ keeps the same stream and prints `journal append: version=3, value=22, rejected=
 [StorageDbContext](StorageDbContext.cs) selects custom stream/event records and table names.
 Neither the counter ceiling nor its JSON aliases become library policy.
 
-The provider suite's [storage tests](../../tests/EventSourcingPostgresTests/Storage) reuse this
+The provider suite's [storage tests](../../tests/EventSourcingPostgres.IntegrationTests/Storage) reuse this
 mapping for encoding faults, JSON lifetime, provided-store version capture, alternate ownership
 prefixes and default-envelope compatibility. Wholesale owns append concurrency, rollback,
 bounded reads and history-dependent decisions. Current migrations remain unchanged.

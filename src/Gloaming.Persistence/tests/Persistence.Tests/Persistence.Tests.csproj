@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <ProjectReference Include="../../Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
+    <Compile
+      Include="../EntityFrameworkCore.Tests/GuidConsumerContext.cs"
+      Link="GuidConsumerContext.cs"
+    />
+    <Compile Include="../../../../tests/Support/PostgreSqlFixture.cs" Link="PostgreSqlFixture.cs" />
+    <Using Include="Xunit" />
+    <Compile
+      Include="../Fixtures/JsonOwnership/JsonDocumentsContext.cs"
+      Link="JsonDocumentsContext.cs"
+    />
+    <Compile
+      Include="../Fixtures/JsonOwnership/JsonOwnershipJourney.cs"
+      Link="JsonOwnershipJourney.cs"
+    />
+    <Compile
+      Include="../Fixtures/RelationalOwnership/RelationalDocumentsContext.cs"
+      Link="RelationalDocumentsContext.cs"
+    />
+    <Compile
+      Include="../Fixtures/RelationalOwnership/RelationalOwnershipJourney.cs"
+      Link="RelationalOwnershipJourney.cs"
+    />
+    <Compile
+      Include="../Fixtures/RelationalOwnership/ValueShapeJourney.cs"
+      Link="ValueShapeJourney.cs"
+    />
+  </ItemGroup>
+</Project>

@@ -6,7 +6,7 @@ supplies actual typed library callers in fresh scopes, a durable input handler, 
 and a supervisor preserving terminal accounting faults while cancelling/awaiting the remaining tasks.
 Fallback polling proceeds independently when the listener is disconnected or deliberately absent.
 
-The [owning provider tests](../../OutboxPostgresTests/WakeupTests.cs) cover backlog and trigger rollout,
+The [owning provider tests](../../OutboxPostgres.IntegrationTests/WakeupTests.cs) cover backlog and trigger rollout,
 notification-before-wait, coalesced/untrusted hints, eligibility without writes, reconnect, exclusive
 wait cancellation, pooled reset, multiplexing refusal, restricted grants and fatal worker supervision.
 The tests also run an unchanged native writer statement with no Gloaming references; its

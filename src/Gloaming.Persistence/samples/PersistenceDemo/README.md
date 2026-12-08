@@ -21,8 +21,8 @@ soft-deletion filter and a global table. [SalesDbContext](Sales/SalesDbContext.c
 a same-tenant relationship and native optimistic version field. Their existing migration chains
 remain intact; the focused CLI does not run the older customer/profile update journey.
 
-The library suites ([model/write guards](../../tests/EntityFrameworkCoreTests/EntityFrameworkCoreTests.csproj),
-[GUID/complex-value adopters](../../tests/PersistenceTests/PersistenceTests.csproj)) own stored-owner
+The library suites ([model/write guards](../../tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj),
+[GUID/complex-value adopters](../../tests/Persistence.Tests/Persistence.Tests.csproj)) own stored-owner
 forgery, missing owners, detached updates/deletes and global data. Wholesale owns the consumer
 relationship, migration and transaction journeys. See the [ownership contract](../../Gloaming.Persistence.EntityFrameworkCore/README.md)
 for stored-owner concurrency, native SQL/bulk bypasses and supported mappings. RLS remains a

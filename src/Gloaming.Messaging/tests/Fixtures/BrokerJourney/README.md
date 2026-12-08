@@ -27,7 +27,7 @@ export MESSAGING_DEMO_SENDER_CONNECTION_STRING='Host=localhost;Database=exports_
 export MESSAGING_DEMO_RECEIVER_CONNECTION_STRING='Host=localhost;Database=rendering_demo;Username=demo;Password=demo'
 export MESSAGING_DEMO_RABBITMQ='amqp://demo:demo@localhost:5672'
 dotnet run --project src/Gloaming.Messaging/tests/Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj
-dotnet test --project src/Gloaming.Messaging/tests/DeliveryTests/DeliveryTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj
 ```
 
 The sample owns a private durable queue for its finite run and removes it after acknowledged

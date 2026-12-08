@@ -18,5 +18,5 @@ delivery reference. Wholesale's event-persistence scenarios replay the Inventory
 The upcasting slice adds independently authored `Inventory/received.v2.json` and
 `Purchasing/line-set.v2.json` / `line-set.v3.json`. The Inventory quantity is unchanged at
 10.125 but the field is `receivedQuantity`. Purchasing v2 renames flat fields; v3 nests the
-same line facts. The [codec benchmarks](../../../benchmarks/EventCodec.Benchmarks/README.md)
+same line facts. The [codec benchmarks](../../../benchmarks/EventCodec.PerformanceTests/README.md)
 decode the Purchasing line literals. Every earlier v1 JSON file remains byte-for-byte unchanged.

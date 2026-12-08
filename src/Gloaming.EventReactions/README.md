@@ -18,13 +18,13 @@ request, or raise plain facts through IEventSink<TModule>. The generic tag selec
 the operation sink; it need not represent a module or impose a repository structure.
 
 The [focused consumer](samples/EventReactionsDemo/README.md) demonstrates a package-free
-immutable model. The [native EF tests](tests/EventReactionsTests/EntityFrameworkCore) retain
+immutable model. The [native EF tests](tests/EventReactions.Tests/EntityFrameworkCore) retain
 consumer-owned inheritance and scoped non-entity source variants. The
 [Sales consumer](../../samples/Wholesale/IntegrationTests/Scenarios/DomainEvents/README.md) supplies private domain facts
 without making them framework types.
 
 ```sh
-dotnet test --project src/Gloaming.EventReactions/tests/EventReactionsTests/EventReactionsTests.csproj
+dotnet test --project src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj
 ```
 
 Read the [execution contract](docs/local-dispatch.md). Event sourcing, durable delivery,

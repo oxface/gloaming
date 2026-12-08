@@ -157,7 +157,7 @@ business DTO/reference, not an HTTP status/header/body replay cache.
 
 ## Executable proofs
 
-The [independent provider/deployment suite](../tests/CommandReceiptTests/CommandReceiptTests.csproj)
+The [independent provider/deployment suite](../tests/CommandReceipt.IntegrationTests/CommandReceipt.IntegrationTests.csproj)
 checks concurrency, save/rollback/uncertain commit, cancellation, append-only guards, scope/key
 isolation and explicit removal ending protection. A literal retained V1 row must still replay
 and reject changed input; a separate consumer process proves killed writers before/after commit

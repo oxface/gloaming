@@ -34,7 +34,7 @@ Run the day-to-day commands from the repository root.
 | Test projects affected by your changes | `npm run test:affected` |
 | Run the fast native baseline without provider services | `npm run test:fast` |
 | Run all regular .NET tests, including architecture and Wholesale runtime | `npm test` |
-| Run selected .NET test projects | `npm test -- -p InboxPostgresTests,OutboxPostgresTests` |
+| Run selected .NET test projects | `npm test -- -p InboxPostgres.IntegrationTests,OutboxPostgres.IntegrationTests` |
 | Run ordinary .NET tests without architecture and Wholesale runtime | `npm run test:ordinary` |
 | Run native suites and tooling checks | `npm run verify` |
 | Run the opt-in performance suites | `npm run perf` |
@@ -94,7 +94,7 @@ The repository uses xUnit on Microsoft Testing Platform. Use `dotnet test`
 directly for runner-level options.
 
 ~~~bash
-dotnet test --project tests/ArchitectureTests/ArchitectureTests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
+dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
 ~~~
 
@@ -112,8 +112,8 @@ The [AppHost guide](../samples/Wholesale/AppHost/README.md) covers Aspire, OIDC,
 and browser prerequisites. The runtime suite uses actual processes and containers:
 
 ~~~bash
-dotnet build samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj
-pwsh samples/Wholesale/RuntimeComposition.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+dotnet build samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj
+pwsh samples/Wholesale/SystemTests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
 npm run test:system -- --excludeTaskDependencies
 npm run test:browser -- --excludeTaskDependencies
 ~~~

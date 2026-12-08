@@ -1,7 +1,7 @@
 # Recurrence native fixture
 
 Test-owned executable host for PostgreSQL recurrence process recovery and pinned time-zone data
-replacement. `OutboxPostgresTests/RecurrenceTests` launches only its own child and kills it after
+replacement. `OutboxPostgres.IntegrationTests/RecurrenceTests` launches only its own child and kills it after
 staging, native save or commit. Fresh planning observes the durable result. The same host loads
 an explicitly isolated TZDIR dataset in separate processes; replacing actual UTC TZif bytes with
 offset-one-hour bytes refuses planning without changing progress or retained UTC occurrences.
@@ -17,5 +17,5 @@ or a production application. The independent package adopter owns versioned migr
 runtime grants. Run:
 
 ```bash
-dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPostgresTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj
 ```

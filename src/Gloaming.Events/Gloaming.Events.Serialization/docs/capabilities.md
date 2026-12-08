@@ -30,7 +30,7 @@ codec; extra inline views and fleet orchestration remain consumer-owned.
 
 Evidence and adoption:
 
-- [Codec tests](../../tests/EventSerializationTests/UpcastingTests.cs): explicit routing, defaults, strict fields, original-identity errors and JSON lifetime.
-- [Standalone adopter](../../benchmarks/EventCodec.Benchmarks/Fixtures/PurchaseOrderSchemaEvolutionExample.cs), measured by the [codec benchmarks](../../benchmarks/EventCodec.Benchmarks/README.md).
+- [Codec tests](../../tests/EventSerialization.Tests/UpcastingTests.cs): explicit routing, defaults, strict fields, original-identity errors and JSON lifetime.
+- [Standalone adopter](../../benchmarks/EventCodec.PerformanceTests/Fixtures/PurchaseOrderSchemaEvolutionExample.cs), measured by the [codec benchmarks](../../benchmarks/EventCodec.PerformanceTests/README.md).
 - [Inventory upgrade](../../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/ReceiptV1ToV2.cs) and [PostgreSQL replay tests](../../../../samples/Wholesale/IntegrationTests/EventPersistence/AppendTests.Upcasting.cs).
 - [Message-payload adoption](../../../Gloaming.Messaging/docs/schema-compatibility.md): retained schemas, original-envelope deduplication and consumer reader rollout.

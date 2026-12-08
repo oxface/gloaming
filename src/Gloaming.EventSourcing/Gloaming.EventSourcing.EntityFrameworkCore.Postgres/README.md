@@ -216,5 +216,5 @@ generation. It fences writers and may change the pointer; even `AlreadyActive` i
 check. Grants, admission, supervision, and retry policy are consumer-owned. Inspection does not
 establish the outcome of external effects or a traffic cutover.
 
-The [PostgreSQL recovery tests](../tests/EventSourcingPostgresTests/FeedRecoveryTests.cs) exercise
+The [PostgreSQL recovery tests](../tests/EventSourcingPostgres.IntegrationTests/FeedRecoveryTests.cs) exercise
 the query with those grants after faults before and after the provider commit.

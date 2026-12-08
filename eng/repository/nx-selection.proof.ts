@@ -75,15 +75,15 @@ test("the shared suite entry point scopes capability directories and honors proj
   }
 
   const messaging = tasks("test-dotnet", "src/Gloaming.Messaging");
-  assert(messaging.includes("InboxPostgresTests:test-dotnet"));
-  assert(messaging.includes("OutboxPostgresTests:test-dotnet"));
-  assert(!messaging.includes("RuntimeComposition.Tests:test-dotnet"));
+  assert(messaging.includes("InboxPostgres.IntegrationTests:test-dotnet"));
+  assert(messaging.includes("OutboxPostgres.IntegrationTests:test-dotnet"));
+  assert(!messaging.includes("Wholesale.SystemTests:test-dotnet"));
   assert.deepEqual(
-    tasks("test-dotnet", "src/Gloaming.Messaging", "-p", "ArchitectureTests"),
-    ["ArchitectureTests:test-dotnet"],
+    tasks("test-dotnet", "src/Gloaming.Messaging", "-p", "Architecture.Tests"),
+    ["Architecture.Tests:test-dotnet"],
   );
   assert.deepEqual(tasks("performance", "src/Gloaming.Messaging"), [
-    "Messaging.Postgres.Benchmarks:performance",
+    "Messaging.Postgres.PerformanceTests:performance",
   ]);
 });
 
@@ -144,41 +144,41 @@ test("a leaf implementation selects its consumer without unrelated tests", () =>
     affected(
       "src/Gloaming.Evaluations/Gloaming.Evaluations/EvaluationRunner.cs",
     ),
-    ["EvaluationTests"],
+    ["Evaluation.Tests"],
   );
   const selected = affected(
     "src/Gloaming.ActorIdentity/Gloaming.ActorIdentity/ActorId.cs",
   );
   for (const name of [
-    "ActorIdentityTests",
-    "AuditPostgresTests",
-    "ContextCompositionTests",
+    "ActorIdentity.Tests",
+    "AuditPostgres.Tests",
+    "ContextComposition.Tests",
     "Wholesale.IntegrationTests",
-    "RuntimeComposition.Tests",
+    "Wholesale.SystemTests",
   ])
     assert(selected.includes(name), name);
-  assert(!selected.includes("EvaluationTests"));
+  assert(!selected.includes("Evaluation.Tests"));
 });
 
 test("linked C# inputs reach their native test consumers", () => {
   assert(
     affected(
       "src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/ReviewedAgentJourney.cs",
-    ).includes("AgentPersistenceTests"),
+    ).includes("AgentPersistence.Tests"),
   );
   const selected = affected("tests/Support/PostgreSqlFixture.cs");
   for (const name of [
-    "AuditPostgresTests",
-    "WorkflowDeploymentTests",
+    "AuditPostgres.Tests",
+    "WorkflowDeployment.IntegrationTests",
     "Wholesale.IntegrationTests",
   ])
     assert(selected.includes(name), name);
-  assert(!selected.includes("EvaluationTests"));
+  assert(!selected.includes("Evaluation.Tests"));
 });
 
 test("Wholesale runtime selection covers native references and runtime-only inputs", () => {
   const pending = [
-    "samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj",
+    "samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj",
   ];
   const seen = new Set<string>();
   while (pending.length) {
@@ -205,7 +205,7 @@ test("Wholesale runtime selection covers native references and runtime-only inpu
     }
     assert(
       affected(`${dirname(path)}/ScopeProbe.cs`).includes(
-        "RuntimeComposition.Tests",
+        "Wholesale.SystemTests",
       ),
       path,
     );
@@ -216,7 +216,7 @@ test("Wholesale runtime selection covers native references and runtime-only inpu
     "samples/Wholesale/AppHost/Keycloak/deleted-realm.json",
     "aspire.config.json",
   ])
-    assert(affected(path).includes("RuntimeComposition.Tests"), path);
+    assert(affected(path).includes("Wholesale.SystemTests"), path);
 });
 
 test("retained None fixtures select deployment and codec consumers conservatively", () => {
@@ -227,7 +227,7 @@ test("retained None fixtures select deployment and codec consumers conservativel
   ]) {
     const selected = affected(path);
     for (const name of [
-      "WorkflowDeploymentTests",
+      "WorkflowDeployment.IntegrationTests",
       "Wholesale.IntegrationTests",
     ])
       assert(selected.includes(name), `${path}: ${name}`);
@@ -248,17 +248,17 @@ test("central package and shared build changes select all native tests", () => {
 test("provider tests run freshly and ordinary commands leave special environments to CI", () => {
   const project = nx<{
     targets: { "test-dotnet": { cache: boolean; dependsOn: string[] } };
-  }>("show", "project", "AuditPostgresTests", "--json");
+  }>("show", "project", "AuditPostgres.Tests", "--json");
   assert.equal(project.targets["test-dotnet"].cache, false);
   assert(project.targets["test-dotnet"].dependsOn.includes("build"));
   const ordinary = nx<string[]>(
     "show",
     "projects",
     "--with-target=test-dotnet",
-    "--exclude=RuntimeComposition.Tests,ArchitectureTests",
+    "--exclude=Wholesale.SystemTests,Architecture.Tests",
     "--json",
   );
   assert(ordinary.includes("Wholesale.IntegrationTests"));
-  assert(!ordinary.includes("RuntimeComposition.Tests"));
-  assert(!ordinary.includes("ArchitectureTests"));
+  assert(!ordinary.includes("Wholesale.SystemTests"));
+  assert(!ordinary.includes("Architecture.Tests"));
 });

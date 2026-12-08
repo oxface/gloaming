@@ -89,15 +89,15 @@ boundaries so the parent can kill its own children.
 
 ## Proof owners
 
-- [Provider/clock/composition](../../OutboxPostgresTests/DueTimeIntentTests.cs)
-- [Lock and cancellation races](../../OutboxPostgresTests/DueTimeIntentTests.Races.cs)
-- [Different review-cycle policy](../../OutboxPostgresTests/DueTimeIntentTests.Growth.cs)
-- [Actual process recovery and opaque payloads](../../OutboxPostgresTests/DueTimeIntentTests.Deployments.cs)
+- [Provider/clock/composition](../../OutboxPostgres.IntegrationTests/DueTimeIntentTests.cs)
+- [Lock and cancellation races](../../OutboxPostgres.IntegrationTests/DueTimeIntentTests.Races.cs)
+- [Different review-cycle policy](../../OutboxPostgres.IntegrationTests/DueTimeIntentTests.Growth.cs)
+- [Actual process recovery and opaque payloads](../../OutboxPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs)
 
 Run the existing outbox suite; its CI Messaging lane owns these tests:
 
 ~~~bash
-dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPostgresTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj
 ~~~
 
 See the [finite library contract](../../../docs/due-intents.md) for complete setup, transaction,

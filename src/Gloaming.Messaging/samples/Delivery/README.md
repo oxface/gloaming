@@ -76,8 +76,8 @@ and the [supported capability limits](../../docs/capabilities.md).
 ## Proof ownership
 
 ```bash
-dotnet test --project src/Gloaming.Messaging/tests/DeliveryTests/DeliveryTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/WorkflowDeploymentTests/WorkflowDeploymentTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/WorkflowDeployment.IntegrationTests/WorkflowDeployment.IntegrationTests.csproj
 ```
 
 The delivery suite retains transaction/adoption, migration, schema, broker, operational and

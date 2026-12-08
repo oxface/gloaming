@@ -41,7 +41,7 @@ restricted credentials and startup rejection checks.
 [Wholesale.IntegrationTests](IntegrationTests/README.md) owns application integration and
 capability scenarios. Finite child processes preserve crash/recovery assertions; the product
 does not reference this support code. Modules retain their owned migrations and literal payloads.
-Runtime/browser proofs stay in RuntimeComposition.Tests because they own actual
+Runtime/browser proofs stay in Wholesale.SystemTests because they own actual
 Aspire/Keycloak/Chromium lifetimes.
 
 Independent technical examples live beside their Gloaming families under src/ and do not

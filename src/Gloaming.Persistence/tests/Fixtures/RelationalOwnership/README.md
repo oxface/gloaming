@@ -15,13 +15,13 @@ forged detached nested-only update/delete, same-owner detached delete and rollba
 current-owner claims must fail through native ownership concurrency rather than an in-memory
 ownership mismatch.
 
-The [provider tests](../../PersistenceTests/RelationalOwnershipTests.cs) run the journey for
+The [provider tests](../../Persistence.Tests/RelationalOwnershipTests.cs) run the journey for
 both registration orders on EF 10.0.13, Npgsql 10.0.3 and PostgreSQL 18.6. They independently
 check model identity/table count and actual PostgreSQL column names, types, length and
-nullability. The [model tests](../../EntityFrameworkCoreTests/RelationalMappingTests.cs) cover
+nullability. The [model tests](../../EntityFrameworkCore.Tests/RelationalMappingTests.cs) cover
 nested-only detection, removed/replaced filters, disabled tokens, unsupported entity mappings
 and attempted ownership inside a complex member. Existing shape/JSON tests remain separate.
-The [restricted RLS tests](../../PostgresTests/RelationalRowSecurityTests.cs) cover nested-only
+The [restricted RLS tests](../../Postgres.Tests/RelationalRowSecurityTests.cs) cover nested-only
 inline writes on a mixed entity with deployed policies and runtime credentials.
 
 [ValueShapeJourney](ValueShapeJourney.cs) adds a native model/DDL control for required and
@@ -31,18 +31,18 @@ The native and guarded DDL must match. PostgreSQL proofs check replacement, in-p
 mutations, optional presence/removal and foreign-write/concurrency refusal with automatic
 detection disabled through both save paths and both registration orders.
 
-[Graph regressions](../../EntityFrameworkCoreTests/MappingBoundaryTests.cs) prove that EF
+[Graph regressions](../../EntityFrameworkCore.Tests/MappingBoundaryTests.cs) prove that EF
 accepts separate-table owned references/collections and TPH/TPT/TPC, while ownership rejects
 them before or after registration, including child-only/derived-only changes. The
-[independent RLS boundary tests](../../PostgresTests/MappingBoundaryTests.cs) deliberately
+[independent RLS boundary tests](../../Postgres.Tests/MappingBoundaryTests.cs) deliberately
 omit the base guard and require rejection before connection or tenant resolution. Native
 inline-collection and nested-JSON restrictions remain EF constraints, described in the
 [ownership contract](../../../Gloaming.Persistence.EntityFrameworkCore/README.md#supported-configuration-and-limits).
 
 ```sh
-dotnet test --project src/Gloaming.Persistence/tests/EntityFrameworkCoreTests/EntityFrameworkCoreTests.csproj
-dotnet test --project src/Gloaming.Persistence/tests/PersistenceTests/PersistenceTests.csproj
-dotnet test --project src/Gloaming.Persistence/tests/PostgresTests/PostgresTests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/Postgres.Tests/Postgres.Tests.csproj
 ```
 
 Provider suites own disposable PostgreSQL containers/databases. `EnsureCreated` is proof setup;

@@ -3,11 +3,11 @@
 Opt-in, model-selected integration for existing Gloaming save capabilities. Dependencies are EF Core
 and DI Abstractions; this package depends on no feature family or provider.
 
-The independent [coordinator contract suite](tests/CapabilityTests/CapabilityTests.csproj) uses
+The independent [coordinator contract suite](tests/Capability.Tests/Capability.Tests.csproj) uses
 only this library, native EF/Npgsql and DI, with no database connection or sample dependency:
 
 ```sh
-dotnet test --project src/Gloaming.EntityFrameworkCore/tests/CapabilityTests/CapabilityTests.csproj
+dotnet test --project src/Gloaming.EntityFrameworkCore/tests/Capability.Tests/Capability.Tests.csproj
 ```
 
 [Wholesale reaction tests](../../samples/Wholesale/IntegrationTests/Reactions/ReactionTests.Faults.cs)

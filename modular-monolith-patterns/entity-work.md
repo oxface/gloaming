@@ -89,5 +89,5 @@ composition, not arbitrary providers or host topologies.
 From the Gloaming repository root, run the owning provider suite:
 
 ```bash
-dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPostgresTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj
 ```

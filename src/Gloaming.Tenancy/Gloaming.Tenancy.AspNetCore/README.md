@@ -123,7 +123,7 @@ is never read. Native filtering may reject a host before candidate extraction; t
 host-options utility supplies both terminal-dot variants. There is no route/host/claim
 fallback chain. A user-to-tenant resolver can use neither helper.
 
-[Standalone HTTP tests](../tests/TenancyAspNetCoreTests/HttpTenantTests.cs) exercise the
+[Standalone HTTP tests](../tests/TenancyAspNetCore.Tests/HttpTenantTests.cs) exercise the
 adapter without an actor dependency. [Wholesale HTTP](../../../samples/Wholesale/Api/README.md)
 composes both adapters with Organization admission and guarded Inventory reads.
 

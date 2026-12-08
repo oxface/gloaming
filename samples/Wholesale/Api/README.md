@@ -315,7 +315,7 @@ current-membership revocation, public non-member access, route/subdomain parity,
 tenant-owned business reads, real query cancellation/faults and finite setup child processes.
 Two [native telemetry cases](../IntegrationTests/Api/TelemetryTests.cs) exercise the actual
 ServiceDefaults with in-memory exporters, correlated request/database Activities and failure
-logs, plus native request metrics. The separate [runtime suite](../RuntimeComposition.Tests/RuntimeTests.cs)
+logs, plus native request metrics. The separate [runtime suite](../SystemTests/RuntimeTests.cs)
 proves Kestrel graph startup/manual setup and readiness during a database outage.
 The compatibility proof starts from retained checkpoint SQL and preserves existing Access
 rows/history through module relocation and Inventory migration.
@@ -327,7 +327,7 @@ See [development commands](../../../docs/development.md).
 antiforgery, actor rebinding, tenant/pair isolation, stale/competing edits, database failure
 and cancellation at a blocked address update.
 
-The [browser journeys](../RuntimeComposition.Tests/BrowserTests.cs) exercise local
+The [browser journeys](../SystemTests/BrowserTests.cs) exercise local
 Keycloak login/callback and native session cookies against HTTPS Kestrel without injected
 authentication cookies or OIDC form replay. See [runtime setup](../AppHost/README.md).
 

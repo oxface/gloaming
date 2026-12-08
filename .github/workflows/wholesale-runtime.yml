@@ -61,13 +61,13 @@ jobs:
           dotnet dev-certs https --check --trust
           printf 'SSL_CERT_DIR=%s\n' "$SSL_CERT_DIR" >> "$GITHUB_ENV"
       - name: Restore runtime consumer and its dependencies
-        run: dotnet restore samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj
+        run: dotnet restore samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj
       - name: Build runtime consumer and its dependencies
-        run: dotnet build samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj --no-restore
+        run: dotnet build samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj --no-restore
       - name: Install matching Chromium and browser system dependencies
         if: inputs.mode == 'full'
         id: chromium
-        run: pwsh samples/Wholesale/RuntimeComposition.Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+        run: pwsh samples/Wholesale/SystemTests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
       - name: Test runtime setup and database outage
         shell: bash
         env:
