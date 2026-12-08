@@ -62,11 +62,21 @@ const root = git(["rev-parse", "--show-toplevel"]).trim();
 const changed = nul(
   git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]),
 );
-// A staged deletion can break a reference elsewhere without changing the referring file.
+// Renames remove a source path too. Disable rename detection for this read so both
+// removals and renamed-away reference targets select the repository check.
 const deleted = nul(
-  git(["diff", "--cached", "--name-only", "--diff-filter=D", "-z"]),
+  git([
+    "diff",
+    "--cached",
+    "--no-renames",
+    "--name-only",
+    "--diff-filter=D",
+    "-z",
+  ]),
 );
-const formatCSharp = changed.some((path) => csharpierInputs(path));
+const formatCSharp = [...changed, ...deleted].some((path) =>
+  csharpierInputs(path),
+);
 const checkRepository =
   deleted.length > 0 || changed.some((path) => repositoryInputs(path));
 
@@ -105,7 +115,8 @@ if (!formatCSharp && !checkRepository) {
             .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
         ),
       ];
-      execFileSync("git", ["init", "--quiet"], {
+      // No template hooks, and no user hooks for the artificial commit below.
+      execFileSync("git", ["init", "--quiet", "--template="], {
         cwd: snapshot,
         env: isolated,
       });
@@ -130,6 +141,8 @@ if (!formatCSharp && !checkRepository) {
           "user.email=check-staged@localhost",
           "-c",
           "commit.gpgSign=false",
+          "-c",
+          `core.hooksPath=${join(snapshot, ".git/no-hooks")}`,
           "commit",
           "--quiet",
           "--no-verify",

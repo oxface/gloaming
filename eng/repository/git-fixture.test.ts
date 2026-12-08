@@ -18,10 +18,22 @@ test("Git fixture tests leave the repository that runs a hook untouched", () => 
   const sentinel = mkdtempSync(join(tmpdir(), "gloaming-hook-sentinel-"));
   try {
     const git = (...args: string[]) =>
-      execFileSync("git", ["-C", sentinel, ...args], {
-        encoding: "utf8",
-      }).trim();
-    git("init", "--quiet", "--initial-branch=main");
+      execFileSync(
+        "git",
+        [
+          "-C",
+          sentinel,
+          "-c",
+          `core.hooksPath=${join(sentinel, ".git/no-hooks")}`,
+          "-c",
+          "commit.gpgSign=false",
+          ...args,
+        ],
+        {
+          encoding: "utf8",
+        },
+      ).trim();
+    git("init", "--quiet", "--initial-branch=main", "--template=");
     git(
       "-c",
       "user.name=Owner",

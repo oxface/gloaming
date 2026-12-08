@@ -2,6 +2,8 @@ import "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -28,9 +30,13 @@ function repository(
     writeFileSync(join(root, path), text);
   };
   try {
-    execFileSync("git", ["init", "--quiet", "--initial-branch=main"], {
-      cwd: root,
-    });
+    execFileSync(
+      "git",
+      ["init", "--quiet", "--initial-branch=main", "--template="],
+      {
+        cwd: root,
+      },
+    );
     for (const file of ["check-references.ts", "references.ts"])
       write(`eng/repository/${file}`, readFileSync(join(tools, file), "utf8"));
     write(
@@ -59,12 +65,24 @@ function repository(
 }
 
 function git(root: string, ...args: string[]) {
-  return execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  return execFileSync(
+    "git",
+    [
+      "-C",
+      root,
+      "-c",
+      `core.hooksPath=${join(root, ".git/no-hooks")}`,
+      "-c",
+      "commit.gpgSign=false",
+      ...args,
+    ],
+    { encoding: "utf8" },
+  );
 }
 
 // Runs the hook entry point as Git invokes it: from the work tree root with the
 // committing repository's GIT_DIR and GIT_INDEX_FILE.
-function checkStaged(root: string) {
+function checkStaged(root: string, env: NodeJS.ProcessEnv = {}) {
   const state = () => ({
     config: readFileSync(join(root, ".git/config"), "utf8"),
     index: git(root, "ls-files", "--stage"),
@@ -77,6 +95,7 @@ function checkStaged(root: string) {
     encoding: "utf8",
     env: {
       ...process.env,
+      ...env,
       GIT_DIR: join(root, ".git"),
       GIT_INDEX_FILE: join(root, ".git/index"),
     },
@@ -124,6 +143,21 @@ test("a staged deletion runs the reference check", () => {
   );
 });
 
+test("a staged rename checks references to the removed path", () => {
+  repository(
+    { "README.md": "[target](target.md)\n", "target.md": "" },
+    (root) => {
+      git(root, "mv", "target.md", "target.txt");
+      const result = checkStaged(root);
+      assert.equal(result.status, 1, result.output);
+      assert.match(
+        result.output,
+        /README\.md:1: target\.md: target does not exist/,
+      );
+    },
+  );
+});
+
 test("unselected or empty staged changes run no check", () => {
   repository({ "README.md": "# Fixture\n" }, (root, write) => {
     assert.match(checkStaged(root).output, /nothing staged/);
@@ -134,6 +168,59 @@ test("unselected or empty staged changes run no check", () => {
     assert.match(result.output, /no staged file selects a check/);
   });
 });
+
+test("scratch commits do not execute user or template Git hooks", () => {
+  const home = mkdtempSync(join(tmpdir(), "gloaming-hook-home-"));
+  try {
+    const hooks = join(home, "template/hooks");
+    mkdirSync(hooks, { recursive: true });
+    for (const name of ["prepare-commit-msg", "post-commit"]) {
+      const hook = join(hooks, name);
+      writeFileSync(hook, '#!/bin/sh\nprintf fired >> "$HOME/hook-fired"\n');
+      chmodSync(hook, 0o755);
+    }
+    for (const setting of ["core.hooksPath", "init.templateDir"]) {
+      const [section, key] = setting.split(".");
+      writeFileSync(
+        join(home, ".gitconfig"),
+        `[${section}]\n${key} = ${JSON.stringify(setting === "core.hooksPath" ? hooks : dirname(hooks))}\n`,
+      );
+      repository({ "README.md": "# Fixture\n" }, (root, write) => {
+        write("README.md", "# Staged\n");
+        git(root, "add", "README.md");
+        const result = checkStaged(root, { HOME: home, XDG_CONFIG_HOME: home });
+        assert.equal(result.status, 0, result.output);
+        assert.equal(existsSync(join(home, "hook-fired")), false, setting);
+      });
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test(
+  "removing formatter policy checks newly exposed staged sources",
+  { skip: !dotnet && "dotnet is not installed" },
+  () => {
+    repository(
+      {
+        ".config/dotnet-tools.json": readFileSync(
+          join(source, ".config/dotnet-tools.json"),
+          "utf8",
+        ),
+        "global.json": readFileSync(join(source, "global.json"), "utf8"),
+        ".csharpierignore": "Fixture.cs\n",
+        "Fixture.cs": "public   class Fixture{}\n",
+      },
+      (root) => {
+        git(root, "rm", "--quiet", "--cached", ".csharpierignore");
+        const result = checkStaged(root);
+        assert.equal(result.status, 1, result.output);
+        assert.match(result.output, /check-staged: CSharpier/);
+      },
+    );
+  },
+);
 
 test(
   "judges staged C# formatting, not the working tree",
