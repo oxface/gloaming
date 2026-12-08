@@ -2,8 +2,7 @@
 
 Library tests live beside their owning family in `src/Gloaming.*/tests`. Root `tests/` covers
 cross-family composition and repository architecture and owns shared native fixture sources
-in [`tests/Support`](Support/). Wholesale owns its application and runtime suites. The release
-tooling owns a native loopback test project for the Kafka fault proxy.
+in [`tests/Support`](Support/). Wholesale owns its application and runtime suites.
 The solution includes every native test project. Earlier/Current binaries and other
 fixture hosts are executable consumers for compatibility and process tests.
 
@@ -77,7 +76,7 @@ The [development guide](../docs/development.md) documents native local/container
 | Provider integration | Native mappings, transaction boundaries, credentials or delivery behavior break. | [Inbox processing](../src/Gloaming.Messaging/tests/InboxPostgresTests/ProcessingTests.cs), [reaction, ownership and outbox composition](../src/Gloaming.EventReactions/tests/AdoptionTests/CapabilityCompositionTests.cs). |
 | System/runtime | The host cannot establish the intended graph, provision it, expose health or recover across a process boundary. | [Wholesale runtime](../samples/Wholesale/RuntimeComposition.Tests/RuntimeTests.cs), [Sales runtime roles and policies](../samples/Wholesale/RuntimeComposition.Tests/RowSecurityRuntimeTests.cs). |
 | Browser end to end | The real provider, origin, cookies, admission or protected action fail together. | [Wholesale Chromium journeys](../samples/Wholesale/RuntimeComposition.Tests/BrowserTests.cs). |
-| Package adoption | Packaged contents, dependency closure, source mapping or external consumer behavior break. | [Package verification](../eng/release/README.md#full-package-adoption-proof), [Kafka package consumer](../eng/release/consumers/Kafka/README.md). |
+| Package adoption | Packaged contents, dependency closure, source mapping or external consumer behavior break. | [Package verification](../eng/release/README.md#full-package-adoption-proof). |
 
 Assert each behavior at the cheapest level that can detect its regression. Add a provider,
 process, browser or package case when that boundary creates a distinct failure. Use literal
@@ -87,11 +86,8 @@ Architecture checks enforce the module and package dependency boundaries. Use ex
 adoption tests to verify a fixture's behavior.
 
 The [package proof guide](../eng/release/README.md) packs candidates with the native SDK and
-runs the package-only and Kafka proofs against that same folder. The first needs a disposable
-provisioning PostgreSQL connection; Kafka needs a Docker-compatible engine.
-The [native proxy tests](../eng/release/tests/KafkaProxy.Tests.csproj)
-exercise the same proxy source over loopback sockets in the ordinary suite. The [recipe](../modular-monolith-patterns/kafka.md) documents
-the transport behavior and limits.
+runs the package-only proof against that folder. It needs a disposable provisioning PostgreSQL
+connection. The [Kafka recipe](../modular-monolith-patterns/kafka.md) is an untested example.
 
 ## Opt-in performance baselines
 
@@ -141,7 +137,7 @@ workflow run's **Artifacts** section for seven days.
 | --- | --- | --- |
 | Build and repository checks | `repository-test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
 | Wholesale runtime | `wholesale-runtime-diagnostics-<attempt>` | TRX, test logs, browser startup milestones, AppHost diagnostics and Playwright traces. |
-| Verify package consumers | `nuget-proof-<attempt>` | Package and Kafka diagnostics for the release PR. |
+| Verify package consumers | `nuget-proof-<attempt>` | Package diagnostics for the release PR. |
 | Manual Extended validation with a `performance` selection | `performance-reports-<attempt>` | Native exports from the selected suites and a manifest on successful verification. |
 
 ## Repository tooling

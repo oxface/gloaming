@@ -71,8 +71,8 @@ See [outbox route selection](docs/route-selection.md) when independently compose
 
 ## Native Kafka adoption
 
-The [application recipe](../../modular-monolith-patterns/kafka.md) and its
-[package-only consumer](../../eng/release/consumers/Kafka/README.md) demonstrate native Kafka
-publication and sequential durable intake over the existing interfaces. This adds no Gloaming
-Kafka package, runtime or serializer dependency. Consumer groups, trust, wire contracts,
-quarantine, retention and production topology stay with the application.
+The [application recipe](../../modular-monolith-patterns/kafka.md) sketches native Kafka
+publication and sequential durable intake over the existing interfaces as an untested
+example. This adds no Gloaming Kafka package, runtime or serializer dependency. Consumer
+groups, trust, wire contracts, quarantine, retention and production topology stay with the
+application.

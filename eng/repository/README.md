@@ -164,15 +164,15 @@ project list lives in `package.json`. Keep it service-free; the full native swee
 Wholesale system and browser tests run nightly and on demand through
 [Extended validation](../../.github/workflows/extended-validation.yml),
 which shares the repository and Wholesale runtime jobs with required CI but never reports the
-required check name. The package consumer and Kafka proofs run on the release PR against
+required check name. The package consumer proofs run on the release PR against
 the packed archives, not in extended validation.
 See the [development guide](../../docs/development.md#build) for dispatch and
 the [test guide](../../tests/README.md) for evidence locations.
 
 Central package version changes select the fast baseline and package smoke. Use manual
 extended validation for dependency or build changes that warrant exercising providers
-before merge. Packaged README and Kafka recipe changes select package smoke without
-claiming adoption evidence.
+before merge. Packaged README changes select package smoke without claiming adoption
+evidence.
 
 `npm --prefix eng/repository run check` verifies environment scopes, the scope summary, gate
 handling of check results and local references. After installing root Nx and restoring the solution,

@@ -77,25 +77,6 @@ They are test diagnostics, not credentials, a release receipt or another distrib
 The connection string is inherited through the environment and redacted from captured logs.
 The runner does not recreate persistent local feeds or retained consumer snapshots.
 
-## Native Kafka package profile
-
-With the same package candidates and a Docker-compatible engine:
-
-```sh
-npm run verify:kafka -- --feed .artifacts/packages --version 0.1.0 --output .artifacts/kafka-proof
-```
-
-This runner uses the same selected archives; it never repacks. Testcontainers owns disposable
-Kafka/PostgreSQL containers from pinned images and removes them on ordinary success or failure.
-The [Kafka guide](consumers/Kafka/README.md) covers rootless Podman and supported topology.
-
-The native journey exercises publication/intake process death, redelivery, local rollback,
-retained-content conflicts, quarantine, ownership loss, broker restart, cancellation/close,
-the literal earlier wire reader and an independent database oracle. It preserves results,
-cleanup evidence, redacted execution logs and a diagnostic summary. The separate
-[proxy suite](tests/KafkaProxy.Tests.csproj) exercises socket behavior as an ordinary test.
-These boundaries complement the [source/provider/deployment suites](../../tests/README.md).
-
 ## Tooling and CI
 
 ```sh
@@ -106,7 +87,7 @@ This checks types, Prettier formatting and the package-isolation helper regressi
 retained consumer C# sources are format-checked by the root CSharpier check with the rest of
 the repository. The
 [reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml) packs candidates once
-and, on the release PR, runs both proofs against those archives. After the release PR merges,
+and, on the release PR, runs the proof against those archives. After the release PR merges,
 the release workflow packs the tag again and an isolated publisher executes `dotnet nuget push`. See
 [release operations](../../docs/releases.md)
 for Release Please, registry identities, npm publication and ordinary retry behavior.

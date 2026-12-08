@@ -174,11 +174,6 @@ test("linked C# inputs reach their native test consumers", () => {
   ])
     assert(selected.includes(name), name);
   assert(!selected.includes("EvaluationTests"));
-  assert.deepEqual(affected("eng/release/consumers/Kafka/BrokerProxy.cs"), [
-    "KafkaProxy.Tests",
-  ]);
-  const proxyTest = "eng/release/tests/BrokerProxyTests.cs";
-  assert.deepEqual(affected(proxyTest), ["KafkaProxy.Tests"]);
 });
 
 test("Wholesale runtime selection covers native references and runtime-only inputs", () => {

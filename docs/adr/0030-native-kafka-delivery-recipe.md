@@ -1,10 +1,11 @@
 # 0030: Native Kafka adapters preserve existing delivery authority
 
-Date: 2026-10-25. Status: implemented as application guidance.
+Date: 2026-10-25. Status: implemented as application guidance; executable proof removed by the
+2026-12-08 amendment.
 
 ## Decision
 
-Provide an executable native Kafka application recipe over the existing IMessagePublisher and
+Provide a native Kafka application recipe over the existing IMessagePublisher and
 typed PostgreSQL inbox/outbox interfaces. Native producer/consumer ownership stays with the
 application. No Kafka runtime, serialization standard, worker registry or new Gloaming package
 is introduced. Routing, trusted origin, group/bootstrap position, quarantine and replay/retention
@@ -22,12 +23,17 @@ This establishes **no new reusable mechanism**. The existing transport seam has 
 RabbitMQ and now Kafka example adapters. A wrapper over the Kafka client would leave the selected
 application obligations exposed; no additional interface is justified by this recipe.
 
-The [public guide](../../modular-monolith-patterns/kafka.md) and
-[independently packaged native consumer](../../eng/release/consumers/Kafka/README.md) own the
-complete selected composition and proofs. CI invokes the package-only provider/process profile;
-the normal native project graph and PostgreSQL-only package command remain independently usable.
+The [public guide](../../modular-monolith-patterns/kafka.md) owns the selected composition. It
+does not select production HA, credentials/TLS, a managed vendor, arbitrary partition
+concurrency, automatic poison policy or a shared replay engine. Parallel intake and another
+reusable module require demonstrated coordination/depth and separate review.
 
-The test topology is deliberately one Linux broker/controller, classic groups and one partition
-per topic. It does not select production HA, credentials/TLS, a managed vendor, arbitrary
-partition concurrency, automatic poison policy or a shared replay engine. Parallel intake and
-another reusable module require demonstrated coordination/depth and separate review.
+## Amendment 2026-12-08: untested example
+
+The recipe was originally backed by an independently packaged Kafka consumer, a Testcontainers
+broker journey and a fault-injecting frame proxy with its own test project. That proof exercised
+application code, not a Gloaming mechanism, and cost more to maintain and run than the
+guarantees it protected. It is removed. The guide now inlines the essential publisher, intake
+loop and inbox mapping as an **untested example**, and says so. The inbox/outbox interfaces it
+composes keep their own PostgreSQL provider tests; the Kafka composition, its recovery behavior
+and its topology are the adopting application's to verify.

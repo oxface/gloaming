@@ -15,9 +15,7 @@ baseline:
   - '!modular-monolith-patterns/**'
 
 repository_dotnet:
-  - 'eng/release/consumers/Kafka/BrokerProxy.cs'
   - 'eng/release/**/*.{csproj,props,targets}'
-  - 'eng/release/tests/**'
   - 'src/**'
   - 'samples/**'
   - 'tests/**'
@@ -45,8 +43,6 @@ packages:
   - 'src/Gloaming.*/docs/**'
   - 'src/Directory.Build.props'
   - 'eng/release/**'
-  - '!eng/release/tests/**'
-  - 'modular-monolith-patterns/kafka.md'
 
 # Targeted host smoke; the broad browser and system sweep is extended validation.
 runtime:
