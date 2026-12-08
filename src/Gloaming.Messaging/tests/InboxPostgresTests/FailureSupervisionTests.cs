@@ -17,12 +17,13 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("policy")]
     [InlineData("sql")]
+    [InlineData("materialization")]
     public async Task AccountingFaultEndsWorkerAfterOneAttemptAndRollsBackExecutedEffects(
         string fault
     )
     {
         string connection = await DatabaseAsync(postgres);
-        if (fault == "sql")
+        if (fault is "sql" or "materialization")
             await SqlAsync(
                 connection,
                 "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
@@ -59,6 +60,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         await using var provider = services.BuildServiceProvider();
         var original = Message();
         await ReceiveAsync(provider, original);
+        if (fault == "materialization")
+            await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
         var worker = Assert.IsAssignableFrom<BackgroundService>(
             Assert.Single(provider.GetServices<IHostedService>())
         );
@@ -71,8 +74,11 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.Equal("render", failure.SubscriptionKey);
             Assert.Equal(original.ProducerKey, failure.ProducerKey);
             Assert.Equal(original.MessageId, failure.MessageId);
-            Assert.Same(processingFailure, failure.ProcessingFailure);
-            if (fault == "sql")
+            if (fault == "materialization")
+                Assert.IsType<ArgumentException>(failure.ProcessingFailure);
+            else
+                Assert.Same(processingFailure, failure.ProcessingFailure);
+            if (fault is "sql" or "materialization")
                 Assert.Equal(
                     PostgresErrorCodes.CheckViolation,
                     Assert.IsType<PostgresException>(failure.AccountingFailure).SqlState
@@ -85,7 +91,10 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
 
-        Assert.Single(handler.Contexts);
+        if (fault == "materialization")
+            Assert.Empty(handler.Contexts);
+        else
+            Assert.Single(handler.Contexts);
         await using var read = Context(connection);
         Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
         Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
@@ -99,10 +108,13 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
     public async Task CancellationDuringAccountingPreservesCallerErrorsAndLetsWorkerStop(
-        bool worker
+        bool worker,
+        bool unreadable
     )
     {
         string connection = await DatabaseAsync(postgres);
@@ -120,6 +132,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         await using var provider = services.BuildServiceProvider();
         var original = Message();
         await ReceiveAsync(provider, original);
+        if (unreadable)
+            await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
         if (worker)
         {
             var hosted = Assert.IsAssignableFrom<BackgroundService>(
@@ -153,12 +167,18 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
                 attempt.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
-            Assert.Same(processingFailure, failure.ProcessingFailure);
+            if (unreadable)
+                Assert.IsType<ArgumentException>(failure.ProcessingFailure);
+            else
+                Assert.Same(processingFailure, failure.ProcessingFailure);
             Assert.IsAssignableFrom<OperationCanceledException>(failure.AccountingFailure);
             Assert.Equal(original.MessageId, failure.MessageId);
         }
 
-        Assert.Single(handler.Contexts);
+        if (unreadable)
+            Assert.Empty(handler.Contexts);
+        else
+            Assert.Single(handler.Contexts);
         await using var read = Context(connection);
         var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
         Assert.Equal(0, row.FailureCount);

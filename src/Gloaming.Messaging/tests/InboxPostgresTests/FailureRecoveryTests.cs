@@ -609,6 +609,191 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Null(retried.DeadLetteredAt);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnreadableRetainedDeliveryRecordsFailureWithoutBlockingLaterWork(
+        bool invalidEnvelope
+    )
+    {
+        string connection = await DatabaseAsync(postgres);
+        await using var provider = RecoveryProvider(
+            connection,
+            new HandlerScenario
+            {
+                OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
+            },
+            new FailureScenario
+            {
+                Decide = _ => throw new InvalidOperationException("policy must not run"),
+            }
+        );
+        var unreadable = Message();
+        var later = Message();
+        await ReceiveAsync(provider, unreadable);
+        await ReceiveAsync(provider, later);
+        // An earlier writer retained a payload that the current reader cannot materialize.
+        string deep = new string('[', 70) + new string(']', 70);
+        await SqlAsync(
+            connection,
+            invalidEnvelope
+                ? $"UPDATE receiver.inbox SET correlation_id = '', available_at = clock_timestamp() - interval '1 minute' WHERE message_id = '{unreadable.MessageId}'"
+                : $"""
+                UPDATE receiver.inbox
+                SET payload = '{deep}'::jsonb, available_at = clock_timestamp() - interval '1 minute'
+                WHERE message_id = '{unreadable.MessageId}'
+                """
+        );
+
+        if (invalidEnvelope)
+            await Assert.ThrowsAnyAsync<ArgumentException>(() => ProcessAsync(provider));
+        else
+            await Assert.ThrowsAnyAsync<JsonException>(() => ProcessAsync(provider));
+
+        await using (var database = new NpgsqlConnection(connection))
+        {
+            await database.OpenAsync(Token);
+            await using var command = new NpgsqlCommand(
+                $"""
+                SELECT failure_count, last_failure_code, quarantined_at IS NULL, processed_at IS NULL,
+                       available_at > clock_timestamp(), failures_since_redrive, revision,
+                       correlation_id, payload::text
+                FROM receiver.inbox WHERE message_id = '{unreadable.MessageId}'
+                """,
+                database
+            );
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            Assert.True(await reader.ReadAsync(Token));
+            Assert.Equal(1, reader.GetInt64(0));
+            Assert.Equal("materialization-failed", reader.GetString(1));
+            Assert.True(reader.GetBoolean(2));
+            Assert.True(reader.GetBoolean(3));
+            Assert.True(reader.GetBoolean(4));
+            Assert.Equal(1, reader.GetInt64(5));
+            Assert.Equal(1, reader.GetInt64(6));
+            Assert.Equal(invalidEnvelope ? "" : unreadable.CorrelationId, reader.GetString(7));
+            Assert.Equal(invalidEnvelope ? "{\"value\": 1}" : deep, reader.GetString(8));
+        }
+
+        await using var healthy = Provider(connection);
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(healthy));
+        Assert.NotNull((await ReadAsync(connection, later.MessageId)).ProcessedAt);
+    }
+
+    [Theory]
+    [InlineData("sql")]
+    [InlineData("rollback")]
+    [InlineData("commit")]
+    [InlineData("response")]
+    public async Task UnreadableDeliveryAccountingPreservesFailuresAndCommitUncertainty(
+        string fault
+    )
+    {
+        string connection = await DatabaseAsync(postgres);
+        var message = Message();
+        await using (var intake = Provider(connection))
+            await ReceiveAsync(intake, message);
+        await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
+        if (fault == "sql")
+            await SqlAsync(
+                connection,
+                "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
+            );
+        if (fault == "commit")
+            await SqlAsync(
+                connection,
+                """
+                CREATE FUNCTION receiver.reject_accounting_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'accounting commit failed'; END; $$;
+                CREATE CONSTRAINT TRIGGER reject_accounting_commit AFTER UPDATE ON receiver.inbox
+                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receiver.reject_accounting_commit();
+                """
+            );
+
+        await using var provider = RecoveryProvider(
+            connection,
+            new HandlerScenario
+            {
+                OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
+            },
+            new FailureScenario
+            {
+                Decide = _ => throw new InvalidOperationException("policy must not run"),
+            },
+            fault == "rollback" ? new RollbackFailure()
+                : fault == "response" ? new LostCommitResponse()
+                : null
+        );
+        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+            ProcessAsync(provider)
+        );
+        Assert.Equal("render", failure.SubscriptionKey);
+        Assert.Equal(message.ProducerKey, failure.ProducerKey);
+        Assert.Equal(message.MessageId, failure.MessageId);
+        Assert.IsType<ArgumentException>(failure.ProcessingFailure);
+        Assert.Same(failure.ProcessingFailure, failure.InnerExceptions[0]);
+        Assert.Same(failure.AccountingFailure, failure.InnerExceptions[1]);
+        Assert.Equal(2, failure.InnerExceptions.Count);
+        var row = await ReadAsync(connection, message.MessageId);
+        Assert.Equal(fault == "response" ? 1 : 0, row.FailureCount);
+        Assert.Equal(fault == "response" ? 1 : 0, row.FailuresSinceRedrive);
+        Assert.Equal(fault == "response" ? 1 : 0, row.Revision);
+        Assert.Null(row.DeadLetteredAt);
+        Assert.Null(row.ProcessedAt);
+        Assert.Equal("", row.CorrelationId);
+    }
+
+    [Fact]
+    public async Task PostgreSqlJsonbCanExpandCompactNumericPayloadOnReadback()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await using var provider = Provider(connection);
+        var message = Message(json: "{\"value\":1e1000}");
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            "SELECT octet_length(payload::text) FROM receiver.inbox",
+            database
+        );
+        Assert.Equal(1012, (int)(await command.ExecuteScalarAsync(Token))!);
+    }
+
+    [Fact]
+    public async Task CancellationBeforeEnvelopeReadDoesNotRecordFailure()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var message = Message();
+        await using (var intake = Provider(connection))
+            await ReceiveAsync(intake, message);
+        await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var services = Services(connection);
+        services.AddDbContext<InboxConsumer>(options =>
+            options.AddInterceptors(new CancelAfterSavepoint(cancellation))
+        );
+        await using var provider = services.BuildServiceProvider();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ProcessAsync(provider, cancellation.Token)
+        );
+
+        var row = await ReadAsync(connection, message.MessageId);
+        Assert.Equal(0, row.FailureCount);
+        Assert.Equal(0, row.Revision);
+        Assert.Null(row.ProcessedAt);
+    }
+
+    private sealed class CancelAfterSavepoint(CancellationTokenSource cancellation)
+        : DbTransactionInterceptor
+    {
+        public override Task CreatedSavepointAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            CancellationToken cancellationToken = default
+        ) => cancellation.CancelAsync();
+    }
+
     private sealed class RollbackFailure : DbTransactionInterceptor
     {
         public override ValueTask<InterceptionResult> RollingBackToSavepointAsync(

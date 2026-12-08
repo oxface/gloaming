@@ -117,11 +117,15 @@ internal sealed class PostgresInboxStorage
     }
 
     internal sealed record LockedDelivery(
-        IncomingMessage Message,
+        string ProducerKey,
+        Guid MessageId,
         long FailureCount,
         long FailuresSinceRedrive
     );
 
+    // Lock the delivery identity before reading its envelope. A retained row that the current
+    // reader cannot materialize then remains inside failure accounting instead of being
+    // selected first again after every rollback.
     internal async Task<LockedDelivery?> LockNextAsync(
         IDbContextTransaction transaction,
         string subscriptionKey,
@@ -131,7 +135,7 @@ internal sealed class PostgresInboxStorage
         await using var command = Command(
             transaction,
             $"""
-            SELECT message_id, producer_key, message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state, failure_count, failures_since_redrive
+            SELECT producer_key, message_id, failure_count, failures_since_redrive
             FROM {Table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND quarantined_at IS NULL AND available_at <= clock_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
@@ -143,22 +147,48 @@ internal sealed class PostgresInboxStorage
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        using var payload = JsonDocument.Parse(reader.GetString(4));
         return new LockedDelivery(
-            new IncomingMessage(
-                reader.GetGuid(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.GetInt32(3),
-                payload.RootElement,
-                reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : reader.GetString(7),
-                reader.IsDBNull(8) ? null : reader.GetString(8),
-                reader.IsDBNull(9) ? null : reader.GetString(9)
-            ),
-            reader.GetInt64(10),
-            reader.GetInt64(11)
+            reader.GetString(0),
+            reader.GetGuid(1),
+            reader.GetInt64(2),
+            reader.GetInt64(3)
+        );
+    }
+
+    internal async Task<IncomingMessage> ReadLockedAsync(
+        IDbContextTransaction transaction,
+        string subscriptionKey,
+        LockedDelivery locked,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = Command(
+            transaction,
+            $"""
+            SELECT message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+            FROM {Table}
+            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
+            """
+        );
+        IdentityParameters(command, subscriptionKey, locked.ProducerKey, locked.MessageId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new DbUpdateConcurrencyException(
+                "The locked inbox delivery disappeared before its envelope was read."
+            );
+
+        using var payload = JsonDocument.Parse(reader.GetString(2));
+        return new IncomingMessage(
+            locked.MessageId,
+            locked.ProducerKey,
+            reader.GetString(0),
+            reader.GetInt32(1),
+            payload.RootElement,
+            reader.IsDBNull(3) ? null : reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6),
+            reader.IsDBNull(7) ? null : reader.GetString(7)
         );
     }
 
@@ -186,7 +216,7 @@ internal sealed class PostgresInboxStorage
     internal async Task RecordFailureAsync(
         IDbContextTransaction transaction,
         string subscriptionKey,
-        IncomingMessage message,
+        LockedDelivery delivery,
         InboxFailureDecision decision,
         CancellationToken cancellationToken
     )
@@ -219,7 +249,7 @@ internal sealed class PostgresInboxStorage
                 AND processed_at IS NULL AND quarantined_at IS NULL
             """
         );
-        IdentityParameters(command, subscriptionKey, message);
+        IdentityParameters(command, subscriptionKey, delivery.ProducerKey, delivery.MessageId);
         Parameter(command, "code", code);
         Parameter(command, "deadLetter", delay is null);
         Parameter(command, "delay", delay ?? TimeSpan.Zero);
@@ -250,11 +280,18 @@ internal sealed class PostgresInboxStorage
         DbCommand command,
         string subscriptionKey,
         IncomingMessage message
+    ) => IdentityParameters(command, subscriptionKey, message.ProducerKey, message.MessageId);
+
+    private static void IdentityParameters(
+        DbCommand command,
+        string subscriptionKey,
+        string producerKey,
+        Guid messageId
     )
     {
         Parameter(command, "subscription", subscriptionKey);
-        Parameter(command, "producer", message.ProducerKey);
-        Parameter(command, "id", message.MessageId);
+        Parameter(command, "producer", producerKey);
+        Parameter(command, "id", messageId);
     }
 
     internal static void Parameter(DbCommand command, string name, object? value)

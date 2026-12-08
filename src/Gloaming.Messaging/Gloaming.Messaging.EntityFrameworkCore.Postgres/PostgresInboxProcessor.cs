@@ -41,7 +41,56 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             if (locked is null)
                 return InboxProcessingResult.NoWork;
 
-            delivery = locked.Message;
+            // The delivery lock predates this savepoint, so rollback of local effects retains
+            // exclusion through failure accounting. Never schedule through a later transaction.
+            const string savepoint = "gloaming_inbox_work";
+            await transaction.CreateSavepointAsync(savepoint, cancellationToken);
+            try
+            {
+                delivery = await storage.ReadLockedAsync(
+                    transaction,
+                    subscriptionKey,
+                    locked,
+                    cancellationToken
+                );
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception materializationFailure)
+            {
+                // No delivery exists for the failure policy to classify. Record a technical
+                // delayed retry so the unreadable row cannot stay first in its subscription.
+                try
+                {
+                    await transaction.RollbackToSavepointAsync(savepoint, cancellationToken);
+                    await storage.RecordFailureAsync(
+                        transaction,
+                        subscriptionKey,
+                        locked,
+                        new InboxFailureDecision.RetryAfter(
+                            options.RetryDelay,
+                            "materialization-failed"
+                        ),
+                        cancellationToken
+                    );
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                catch (Exception recoveryFailure)
+                {
+                    throw new InboxFailureAccountingException(
+                        subscriptionKey,
+                        locked.ProducerKey,
+                        locked.MessageId,
+                        materializationFailure,
+                        recoveryFailure
+                    );
+                }
+
+                throw;
+            }
+
             attempt = new MessagingTelemetry.Attempt(
                 "process",
                 delivery.MessageId,
@@ -51,10 +100,6 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 delivery.TraceState
             );
 
-            // The delivery lock predates this savepoint, so rollback of local effects retains
-            // exclusion through failure accounting. Never schedule through a later transaction.
-            const string savepoint = "gloaming_inbox_work";
-            await transaction.CreateSavepointAsync(savepoint, cancellationToken);
             try
             {
                 await handler.HandleAsync(delivery, cancellationToken);
@@ -106,7 +151,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     await storage.RecordFailureAsync(
                         transaction,
                         subscriptionKey,
-                        delivery,
+                        locked,
                         decision,
                         cancellationToken
                     );
