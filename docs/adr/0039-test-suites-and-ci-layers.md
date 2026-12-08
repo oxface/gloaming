@@ -18,7 +18,7 @@ A test project's name selects its suite:
 | `.Tests` | Fast | Unit, application and in-process integration; at most one shared PostgreSQL container per project. | Affected on every ready PR and `main` push; all on the release PR and nightly. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races, deployment compatibility or anything slow. | Same as Fast. |
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites and the Wholesale load test; reports only, no threshold. | Manual nightly run. |
+| `.PerformanceTests` | Performance | BenchmarkDotNet suites; the Wholesale load test runs as the `performance` target of `Wholesale.SystemTests`. Reports only, no threshold. | Manual nightly run. |
 
 The [PackageSmoke consumer](../../tests/PackageSmoke/README.md) packs and restores every
 library from a fresh cache on the release PR and nightly. npm scripts call Nx directly with

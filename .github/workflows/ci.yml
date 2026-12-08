@@ -140,8 +140,9 @@ jobs:
 
   repository:
     needs: [checks, tests, full]
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
-    # A skipped job under the required name could satisfy branch protection.
+    # always(): a cancelled run fails the required check instead of reporting it skipped,
+    # because a skipped job under the required name could satisfy branch protection.
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

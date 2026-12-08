@@ -23,7 +23,7 @@ come from an earlier restore:
 ```sh
 export GLOAMING_PACKAGE_TEST_CONNECTION_STRING='Host=localhost;Port=5432;Username=postgres;Password=postgres'
 NUGET_PACKAGES="$(mktemp -d)" dotnet run --project tests/PackageSmoke/PackageSmoke.csproj \
-  --configuration Release -p:GloamingPackageVersion=0.1.2
+  --configuration Release -p:GloamingPackageVersion="$(dotnet msbuild src/Version.props -getProperty:VersionPrefix)"
 ```
 
 It prints `PASS package smoke` and exits with a non-zero status on any failure. The project is
