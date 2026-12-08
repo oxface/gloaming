@@ -40,5 +40,6 @@ interfaces, setup and supported limits.
 | [0036 Isolated release authority](0036-isolated-release-authority.md) | Separate runners keep consumer execution away from publishing identity. |
 | [0037 Pre-1.0 distribution](0037-pre-1.0-distribution.md) | Independent NuGet and npm release components start at 0.1.0; skills are optional application guidance. |
 | [0038 Publish on release PR merge](0038-publish-on-release-merge.md) | Full validation once on the release PR; merging tags drafts, publishes from the tag, then publishes the GitHub Release. |
+| [0039 Test suites and CI layers](0039-test-suites-and-ci-layers.md) | Suites selected by project name, Nx affected on PRs and `main`, full validation on the release PR and nightly; selection modes and verifiers removed. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.
