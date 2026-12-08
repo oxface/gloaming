@@ -10,7 +10,7 @@ public sealed class IncomingMessage
     /// <param name="producerKey">Stable producer namespace assigned by the trusted receiving adapter.</param>
     /// <param name="messageName">Stable wire-contract alias.</param>
     /// <param name="schemaVersion">Positive wire-contract version.</param>
-    /// <param name="payload">Non-null JSON value with at most 64 nested containers, decoded later using consumer policy.</param>
+    /// <param name="payload">Non-null JSON value with at most 64 nested containers and 1 MiB of canonical PostgreSQL jsonb text, decoded later using consumer policy.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata; grants no authority.</param>
     /// <param name="correlationId">Optional conversation identity; not a delivery identity.</param>
     /// <param name="causationId">Optional identity of the immediate cause.</param>
@@ -27,6 +27,33 @@ public sealed class IncomingMessage
         string? causationId = null,
         string? traceParent = null,
         string? traceState = null
+    )
+        : this(
+            messageId,
+            producerKey,
+            messageName,
+            schemaVersion,
+            payload,
+            tenantKey,
+            correlationId,
+            causationId,
+            traceParent,
+            traceState,
+            retained: false
+        ) { }
+
+    private IncomingMessage(
+        Guid messageId,
+        string producerKey,
+        string messageName,
+        int schemaVersion,
+        JsonElement payload,
+        string? tenantKey,
+        string? correlationId,
+        string? causationId,
+        string? traceParent,
+        string? traceState,
+        bool retained
     )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
@@ -49,13 +76,41 @@ public sealed class IncomingMessage
         ProducerKey = producerKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        Payload = MessagePayload.Clone(payload);
+        Payload = retained ? MessagePayload.Clone(payload) : MessagePayload.Admit(payload);
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
         TraceParent = traceParent;
         TraceState = traceState;
     }
+
+    // Rematerializes a retained inbox row. Its payload passed admission when it was received;
+    // rows retained before a budget change must still reach failure accounting or handling.
+    internal static IncomingMessage Retained(
+        Guid messageId,
+        string producerKey,
+        string messageName,
+        int schemaVersion,
+        JsonElement payload,
+        string? tenantKey,
+        string? correlationId,
+        string? causationId,
+        string? traceParent,
+        string? traceState
+    ) =>
+        new(
+            messageId,
+            producerKey,
+            messageName,
+            schemaVersion,
+            payload,
+            tenantKey,
+            correlationId,
+            causationId,
+            traceParent,
+            traceState,
+            retained: true
+        );
 
     /// <summary>Delivery identity within its producer namespace.</summary>
     public Guid MessageId { get; }

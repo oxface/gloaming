@@ -142,5 +142,43 @@ queue and execute again after evidence deletion. Apply the receipt-generation mi
 upgrade all intake/operator callers before enabling cleanup. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
 
+## Payload budget and retained rows
+
+New envelopes admit at most 1 MiB of canonical JSON: the UTF-8 length of the payload's
+PostgreSQL JSONB text rendering, in which every number appears in full positional form. See
+[payload admission](../Gloaming.Messaging/README.md#payload-admission). Intake and staging
+reject a larger payload with `JsonException` before any SQL runs.
+
+Rows retained before this budget are not rewritten. Inbox processing and outbox dispatch still
+rematerialize them without reapplying the budget, so they process or dispatch as before, and
+each read still costs their full rendering. Paths that construct a new envelope from retained
+data apply the budget: releasing an over-budget due intent, and adding to or timing out a
+contribution set whose retained completion or timeout envelope is over budget, throw
+`JsonException` on every attempt until an operator removes or cancels that row.
+
+Before or after upgrading, find such rows with native SQL in each configured table, for example:
+
+```sql
+SELECT subscription_key, producer_key, message_id FROM <schema>.<inbox_table>
+WHERE processed_at IS NULL AND octet_length(payload::text) > 1048576;
+SELECT message_id FROM <schema>.<outbox_table>
+WHERE dispatched_at IS NULL AND octet_length(payload::text) > 1048576;
+SELECT scope_key, schedule_id, occurrence_id FROM <schema>.<due_intent_table>
+WHERE state = 1 AND octet_length(payload::text) > 1048576;
+SELECT scope_key, work_id, generation_id FROM <schema>.<contribution_set_table>
+WHERE octet_length((completion -> 'Message' -> 'Payload')::text) > 1048576
+   OR octet_length((timeout_signal -> 'Message' -> 'Payload')::text) > 1048576
+   OR octet_length((timeout_outcome -> 'Message' -> 'Payload')::text) > 1048576;
+```
+
+Each query renders the payloads it scans. A value whose rendering exceeds PostgreSQL's 1 GB
+text limit fails the query, as it fails every reader; narrow the scan by key range to locate
+it. Then let a found inbox or outbox row drain, dead-letter it through your failure policy, or
+delete it with consumer-owned SQL; cancel due intents and contribution work through their
+operations or delete them. Deletion ends any deduplication evidence the row held. A
+redelivery of a deleted over-budget inbox message is rejected at intake.
+
+## Observability
+
 See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
 activity/meter names, failure logs and host-owned exporter configuration.
