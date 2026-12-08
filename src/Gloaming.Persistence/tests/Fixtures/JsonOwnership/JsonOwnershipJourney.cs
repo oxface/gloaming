@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JsonOwnershipConsumer;
 
-// Independent executable consumer: no test-framework or Umbrine dependency.
+// Independent executable consumer: no test-framework or application dependency.
 public static class JsonOwnershipJourney
 {
     public static async Task RunAsync(string connection, CancellationToken token = default)
