@@ -115,11 +115,19 @@ if (!formatCSharp && !checkRepository) {
             .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
         ),
       ];
-      // No template hooks, and no user hooks for the artificial commit below.
+      // The scratch repository runs no template, user or global hooks: `--template=` copies
+      // none, and its local hooks path (a directory that does not exist) overrides any
+      // configured one for every later scratch command. `--no-verify` alone would still
+      // run post-index-change, prepare-commit-msg and post-commit.
       execFileSync("git", ["init", "--quiet", "--template="], {
         cwd: snapshot,
         env: isolated,
       });
+      execFileSync(
+        "git",
+        ["config", "core.hooksPath", join(snapshot, ".git/no-hooks")],
+        { cwd: snapshot, env: isolated },
+      );
       execFileSync(
         "git",
         [
@@ -141,8 +149,6 @@ if (!formatCSharp && !checkRepository) {
           "user.email=check-staged@localhost",
           "-c",
           "commit.gpgSign=false",
-          "-c",
-          `core.hooksPath=${join(snapshot, ".git/no-hooks")}`,
           "commit",
           "--quiet",
           "--no-verify",

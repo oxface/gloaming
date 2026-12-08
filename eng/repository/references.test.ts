@@ -20,7 +20,12 @@ function repository(
 ) {
   const root = mkdtempSync(join(tmpdir(), "gloaming-references-"));
   try {
-    execFileSync("git", ["init", "--quiet"], { cwd: root });
+    execFileSync("git", ["init", "--quiet", "--template="], { cwd: root });
+    execFileSync(
+      "git",
+      ["config", "core.hooksPath", join(root, ".git/no-hooks")],
+      { cwd: root },
+    );
     for (const [path, contents] of Object.entries(files)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), contents);

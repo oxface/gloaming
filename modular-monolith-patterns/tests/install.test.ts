@@ -109,7 +109,19 @@ function fixture() {
 
 test("the packed npm bin installs a self-contained skill without changing the consumer index", () => {
   const f = fixture();
-  assert.equal(command("git", ["init", "--quiet"], f.project).status, 0);
+  // The fixture runs no template, user or global hooks (`git add` can run post-index-change).
+  assert.equal(
+    command("git", ["init", "--quiet", "--template="], f.project).status,
+    0,
+  );
+  assert.equal(
+    command(
+      "git",
+      ["config", "core.hooksPath", join(f.project, ".git/no-hooks")],
+      f.project,
+    ).status,
+    0,
+  );
   writeFileSync(join(f.project, "review.txt"), "reviewed content\n");
   assert.equal(command("git", ["add", "review.txt"], f.project).status, 0);
   const before = command(
