@@ -20,17 +20,9 @@ keeps the same stream and prints `journal append: version=3, value=22, rejected=
 [StorageDbContext](StorageDbContext.cs) selects custom stream/event records and table names.
 Neither the counter ceiling nor its JSON aliases become library policy.
 
-The [adoption suite](../../tests/StorageAdoptionTests/EventStorageDemo.Tests.csproj) retains
-append concurrency, rollback, encoding faults, bounded reads, historic eligibility,
-JSON lifetime, alternate ownership prefixes and default-envelope compatibility. Its
-[test-owned raw mapping fixture](../../tests/StorageAdoptionTests/Fixtures/DemoJourneys.cs)
-also stores independent counter/note families in the same table pair. That older mapping
-journey is no longer part of the public executable. Current migrations remain unchanged.
-
-```bash
-dotnet test --project src/Gloaming.EventSourcing/tests/StorageAdoptionTests/EventStorageDemo.Tests.csproj
-```
-
-The actual counter executable runs twice in a fresh database during the suite. Provider tests
-need a container runtime. See the [family contract](../../docs/capabilities.md) and native EF
+The provider suite's [storage tests](../../tests/EventSourcingPostgresTests/Storage) reuse this
+mapping for encoding faults, JSON lifetime, provided-store version capture, alternate ownership
+prefixes and default-envelope compatibility. Wholesale owns append concurrency, rollback,
+bounded reads and history-dependent decisions. Current migrations remain unchanged.
+See the [family contract](../../docs/capabilities.md) and native EF
 package for append/rebuild responsibilities and limits; no hosting framework is required.

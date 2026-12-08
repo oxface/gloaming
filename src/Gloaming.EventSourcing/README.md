@@ -23,7 +23,8 @@ Library tests:
 - [EventSourcingTests](tests/EventSourcingTests/EventSourcingTests.csproj)
 - [EventSourcingPostgresTests](tests/EventSourcingPostgresTests/EventSourcingPostgresTests.csproj) (real PostgreSQL 18.6, standalone direct JSON consumer)
 
-PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj) and the [independent raw counter](tests/StorageAdoptionTests/EventStorageDemo.Tests.csproj).
+PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj).
+The provider suite's [storage tests](tests/EventSourcingPostgresTests/Storage) use the raw counter sample's mapping.
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;

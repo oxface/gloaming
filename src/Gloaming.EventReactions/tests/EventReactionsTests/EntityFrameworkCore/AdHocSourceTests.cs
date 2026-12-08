@@ -5,7 +5,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Samples.EventReactions.Consumer.Tests;
+namespace Gloaming.EventReactions.Tests;
 
 public sealed class AdHocSourceTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {

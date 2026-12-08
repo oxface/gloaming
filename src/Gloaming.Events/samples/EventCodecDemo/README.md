@@ -16,19 +16,10 @@ Expected output: `receipt: v1=10.125, v2=10.125, write-schema=2`.
 before decoding. Upcasting applies on reads; serialization writes the declared current shape,
 without changing the original stored envelope.
 
-The [adoption suite](../../tests/CodecAdoptionTests/EventCodecDemo.Tests.csproj) owns the older
-stock/purchasing folds, bounded history readers, chained/nested schema changes and alias
-replacement recipes. Those provide compatibility variants without becoming more advertised
-applications. Historic schemas and numeric expected outcomes remain independently authored.
-The original literal paths/provenance remain in [Fixtures](Fixtures/README.md), including
-payloads linked into Wholesale tests. The
-[explicit schema-evolution recipe](../../tests/CodecAdoptionTests/Fixtures/SchemaEvolutionJourneys.cs) is still tested.
-
-```bash
-dotnet test --project src/Gloaming.Events/tests/CodecAdoptionTests/EventCodecDemo.Tests.csproj
-```
-
-The suite also launches the actual focused executable. For unknown/invalid schemas, native
-JSON behavior and extension limits, read the [serialization contract](../../Gloaming.Events.Serialization/README.md).
-History remains an independently selected [library](../../Gloaming.Events.History/README.md),
-referenced by the adoption tests rather than this executable.
+The literal paths/provenance remain in [Fixtures](Fixtures/README.md), including payloads
+linked into Wholesale tests. The library's [codec](../../tests/EventSerializationTests/CodecTests.cs),
+[upcasting](../../tests/EventSerializationTests/UpcastingTests.cs) and
+[history](../../tests/EventHistoryTests/HistoryTests.cs) suites own the unknown/invalid schema,
+renamed-field, chained-upcast and range-integrity proofs. For native JSON behavior and
+extension limits, read the [serialization contract](../../Gloaming.Events.Serialization/README.md).
+History remains an independently selected [library](../../Gloaming.Events.History/README.md).

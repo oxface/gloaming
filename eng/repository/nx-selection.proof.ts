@@ -228,7 +228,6 @@ test("retained None fixtures select deployment and codec consumers conservativel
     const selected = affected(path);
     for (const name of [
       "WorkflowDeploymentTests",
-      "EventCodecDemo.Tests",
       "Wholesale.IntegrationTests",
     ])
       assert(selected.includes(name), `${path}: ${name}`);

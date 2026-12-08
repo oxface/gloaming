@@ -11,18 +11,6 @@
       Include="../../samples/EventCodecDemo/FixtureEvents.cs"
       Link="Fixtures/FixtureEvents.cs"
     />
-    <Compile
-      Include="../../tests/CodecAdoptionTests/Fixtures/Purchasing/PurchaseOrderEvents.cs"
-      Link="Fixtures/PurchaseOrderEvents.cs"
-    />
-    <Compile
-      Include="../../tests/CodecAdoptionTests/Fixtures/Purchasing/PurchaseOrderExample.cs"
-      Link="Fixtures/PurchaseOrderExample.cs"
-    />
-    <Compile
-      Include="../../tests/CodecAdoptionTests/Fixtures/Purchasing/PurchaseOrderSchemaEvolutionExample.cs"
-      Link="Fixtures/PurchaseOrderSchemaEvolutionExample.cs"
-    />
     <None
       Include="../../samples/EventCodecDemo/Fixtures/Purchasing/line-set.v*.json"
       Link="Fixtures/%(Filename)%(Extension)"

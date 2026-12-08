@@ -1,11 +1,31 @@
-using Gloaming.EventReactions;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Design;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Samples.EventReactions;
+namespace Gloaming.EventReactions.Tests;
 
-public sealed class DirectOrdersModule { }
+// A small native EF consumer: tracked roots raise facts and required reactions edit other rows.
+public sealed record OrderSubmitted(Guid Id, decimal Amount);
+
+public sealed record AllowanceAllocated(Guid Id, decimal Amount);
+
+public sealed record OrderDeleted(Guid Id, decimal Amount);
+
+public sealed class AllowanceExceededException(decimal ceiling, decimal requested)
+    : Exception("The accepted orders would exceed this consumer's allowance.")
+{
+    public decimal Ceiling { get; } = ceiling;
+    public decimal Requested { get; } = requested;
+}
+
+public sealed class DirectOrdersModule;
+
+// Consumer-owned inheritance is independent of event collection.
+public abstract class OwnedEntity
+{
+    public string Owner { get; protected set; } = "";
+}
 
 public sealed class DirectOrder : OwnedEntity
 {
@@ -115,11 +135,9 @@ public sealed class DirectAllocation
     public decimal Amount { get; set; }
 }
 
-public sealed class DirectOrdersContext : DbContext
+public sealed class DirectOrdersContext(DbContextOptions<DirectOrdersContext> options)
+    : DbContext(options)
 {
-    public DirectOrdersContext(DbContextOptions<DirectOrdersContext> options)
-        : base(options) { }
-
     public string Owner { get; } = "alpha";
     public DbSet<DirectOrder> Orders => Set<DirectOrder>();
     public DbSet<DirectAllowance> Allowances => Set<DirectAllowance>();
@@ -166,22 +184,111 @@ public sealed class DirectOrdersContext : DbContext
     }
 }
 
-public static class DirectOrdersDatabase
+public static class DirectOrdersRegistration
 {
-    public static DbContextOptions<DirectOrdersContext> Options(string connection) =>
-        new DbContextOptionsBuilder<DirectOrdersContext>()
-            .UseNpgsql(connection, postgres =>
-                postgres.MigrationsHistoryTable("__EFMigrationsHistory", "direct_orders")
-            )
-            .Options;
+    public static IServiceCollection AddDirectOrdersModule(
+        this IServiceCollection services,
+        string connection,
+        Action<
+            EventReactionRegistration<DirectOrdersContext, DirectOrdersModule>
+        >? configureEvents = null
+    )
+    {
+        services.AddEventReactions<DirectOrdersContext, DirectOrdersModule>(events =>
+        {
+            events.CollectFrom<DirectOrder>(order => order.Events);
+            events.CollectFrom<DirectAllowance>(allowance => allowance.Events);
+            events.AddReaction<OrderSubmitted, ReserveOrderAllowance>();
+            events.AddReaction<OrderSubmitted, RecordOrderReceipt>();
+            events.AddReaction<AllowanceAllocated, RecordOrderAllocation>();
+            events.AddReaction<OrderDeleted, ReleaseOrderAllowance>();
+            configureEvents?.Invoke(events);
+        });
+        return services.AddDbContext<DirectOrdersContext>(
+            (provider, options) =>
+                options
+                    .ConfigureGloamingCapabilities<DirectOrdersContext>(provider)
+                    .UseNpgsql(connection)
+        );
+    }
 }
 
-public sealed class DirectOrdersDesignFactory : IDesignTimeDbContextFactory<DirectOrdersContext>
+internal sealed class ReserveOrderAllowance(DirectOrdersContext database)
+    : IEventReaction<OrderSubmitted>,
+        ISynchronousEventReaction<OrderSubmitted>
 {
-    public DirectOrdersContext CreateDbContext(string[] args) =>
-        new(
-            DirectOrdersDatabase.Options(
-                "Host=localhost;Database=not_opened;Username=not_used;Password=not_used"
-            )
+    public void Handle(OrderSubmitted fact) =>
+        database.Allowances.Single().Reserve(fact.Id, fact.Amount);
+
+    public async Task HandleAsync(OrderSubmitted fact, CancellationToken cancellationToken) =>
+        (await database.Allowances.SingleAsync(cancellationToken)).Reserve(fact.Id, fact.Amount);
+}
+
+internal sealed class RecordOrderReceipt(DirectOrdersContext database)
+    : IEventReaction<OrderSubmitted>,
+        ISynchronousEventReaction<OrderSubmitted>
+{
+    public void Handle(OrderSubmitted fact) =>
+        database.Receipts.Add(new() { Owner = database.Owner, OrderId = fact.Id });
+
+    public Task HandleAsync(OrderSubmitted fact, CancellationToken cancellationToken)
+    {
+        Handle(fact);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class RecordOrderAllocation(DirectOrdersContext database)
+    : IEventReaction<AllowanceAllocated>,
+        ISynchronousEventReaction<AllowanceAllocated>
+{
+    public void Handle(AllowanceAllocated fact) =>
+        database.Allocations.Add(
+            new()
+            {
+                Owner = database.Owner,
+                OrderId = fact.Id,
+                Amount = fact.Amount,
+            }
         );
+
+    public Task HandleAsync(AllowanceAllocated fact, CancellationToken cancellationToken)
+    {
+        Handle(fact);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class ReleaseOrderAllowance(DirectOrdersContext database)
+    : IEventReaction<OrderDeleted>,
+        ISynchronousEventReaction<OrderDeleted>
+{
+    public void Handle(OrderDeleted fact)
+    {
+        var allocation = database.Allocations.Single(row => row.OrderId == fact.Id);
+        CheckAmount(fact, allocation);
+        database.Allowances.Single().Release(fact.Amount);
+        database.Allocations.Remove(allocation);
+        database.Receipts.Remove(database.Receipts.Single(row => row.OrderId == fact.Id));
+    }
+
+    public async Task HandleAsync(OrderDeleted fact, CancellationToken cancellationToken)
+    {
+        var allocation = await database.Allocations.SingleAsync(
+            row => row.OrderId == fact.Id,
+            cancellationToken
+        );
+        CheckAmount(fact, allocation);
+        (await database.Allowances.SingleAsync(cancellationToken)).Release(fact.Amount);
+        database.Allocations.Remove(allocation);
+        database.Receipts.Remove(
+            await database.Receipts.SingleAsync(row => row.OrderId == fact.Id, cancellationToken)
+        );
+    }
+
+    private static void CheckAmount(OrderDeleted fact, DirectAllocation allocation)
+    {
+        if (allocation.Amount != fact.Amount)
+            throw new InvalidOperationException("Deletion differs from the accepted allocation.");
+    }
 }

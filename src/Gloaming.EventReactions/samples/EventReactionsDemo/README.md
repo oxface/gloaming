@@ -20,17 +20,10 @@ The [model](Model/MappedQuote.cs) has no project, package or framework reference
 sink; [registration](Consumer/MappedQuotesRegistration.cs) declares the reactions and installs
 native EF capability composition. Saving is the caller's explicit consistency boundary.
 
-The [adoption suite](../../tests/AdoptionTests/Consumer.Tests.csproj) owns the alternate
-[direct-source context](../../tests/AdoptionTests/Fixtures/Direct/DirectOrders.cs), its
-consumer-owned base, registration and migrations. Both source shapes retain native save,
-staging, deletion, ordering, bounded-cascade, cancellation and failed-save recovery proofs.
-Actual shared EF preparation/validation composition is tested with ownership and outbox roles.
-
-```bash
-dotnet test --project src/Gloaming.EventReactions/tests/AdoptionTests/Consumer.Tests.csproj
-```
-
-The suite also launches the actual focused executable against PostgreSQL. The public consumer
-references neither the test fixtures nor Persistence/Messaging; those are selected only by
-cross-capability adoption tests. See [current guarantees and limits](../../docs/local-dispatch.md)
+The library's [native EF tests](../../tests/EventReactionsTests/EntityFrameworkCore) own the
+alternate [direct-source context](../../tests/EventReactionsTests/EntityFrameworkCore/DirectOrders.cs)
+with its consumer-owned base and registration, plus native save, deletion, ordering,
+bounded-cascade, cancellation and failed-save recovery proofs. Wholesale owns the consumer
+composition with ownership and outbox roles. This executable references neither the test
+fixtures nor Persistence/Messaging. See [current guarantees and limits](../../docs/local-dispatch.md)
 for supported collection, acknowledgement, transaction and retry obligations.

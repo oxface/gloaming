@@ -28,7 +28,6 @@
     <Project Path="src/Gloaming.CommandReceipts/tests/Fixtures/ReceiptDeployment/Current/ReceiptDeployment.Current.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/Fixtures/ReceiptDeployment/Earlier/ReceiptDeployment.Earlier.csproj" />
   </Folder>
-  <Folder Name="/Libraries/CommandReceipts/Tests/Fixtures/" />
   <Folder Name="/Libraries/EntityFrameworkCore/">
     <Project Path="src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
   </Folder>
@@ -41,7 +40,6 @@
   </Folder>
   <Folder Name="/Libraries/EventReactions/Tests/">
     <Project Path="src/Gloaming.EventReactions/tests/EventReactionsTests/EventReactionsTests.csproj" />
-    <Project Path="src/Gloaming.EventReactions/tests/AdoptionTests/Consumer.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Auditing/">
     <Project Path="src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
@@ -105,7 +103,6 @@
     <Project Path="src/Gloaming.Persistence/tests/PostgresTests/PostgresTests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/EntityFrameworkCoreTests/EntityFrameworkCoreTests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/PersistenceTests/PersistenceTests.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/OwnershipAdoptionTests/PersistenceDemo.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Events/">
     <Project Path="src/Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
@@ -114,7 +111,6 @@
   <Folder Name="/Libraries/Events/Tests/">
     <Project Path="src/Gloaming.Events/tests/EventHistoryTests/EventHistoryTests.csproj" />
     <Project Path="src/Gloaming.Events/tests/EventSerializationTests/EventSerializationTests.csproj" />
-    <Project Path="src/Gloaming.Events/tests/CodecAdoptionTests/EventCodecDemo.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Events/Benchmarks/">
     <Project Path="src/Gloaming.Events/benchmarks/EventCodec.Benchmarks/EventCodec.Benchmarks.csproj" />
@@ -129,7 +125,6 @@
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/Earlier/EventFeed.Earlier.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgresTests/EventSourcingPostgresTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingTests/EventSourcingTests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/StorageAdoptionTests/EventStorageDemo.Tests.csproj" />
   </Folder>
   <Folder Name="/Samples/">
     <Project Path="samples/Wholesale/Worker/Wholesale.Worker.csproj" />

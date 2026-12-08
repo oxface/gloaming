@@ -10,8 +10,8 @@ only this library, native EF/Npgsql and DI, with no database connection or sampl
 dotnet test --project src/Gloaming.EntityFrameworkCore/tests/CapabilityTests/CapabilityTests.csproj
 ```
 
-[Reaction/ownership/outbox adoption](../Gloaming.EventReactions/tests/AdoptionTests/CapabilityCompositionTests.cs)
-separately proves real PostgreSQL saving and rollback. The [test guide](../../tests/README.md)
+[Wholesale reaction tests](../../samples/Wholesale/IntegrationTests/Reactions/ReactionTests.Faults.cs)
+separately prove real PostgreSQL saving and rollback with ownership and outbox roles. The [test guide](../../tests/README.md)
 distinguishes library contracts, adopter wiring and Wholesale business assertions.
 
 ## Module composition
