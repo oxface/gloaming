@@ -174,7 +174,11 @@ test("scratch commits do not execute user or template Git hooks", () => {
   try {
     const hooks = join(home, "template/hooks");
     mkdirSync(hooks, { recursive: true });
-    for (const name of ["prepare-commit-msg", "post-commit"]) {
+    for (const name of [
+      "post-index-change",
+      "prepare-commit-msg",
+      "post-commit",
+    ]) {
       const hook = join(hooks, name);
       writeFileSync(hook, '#!/bin/sh\nprintf fired >> "$HOME/hook-fired"\n');
       chmodSync(hook, 0o755);
