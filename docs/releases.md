@@ -7,19 +7,21 @@ and migration notes before upgrading, and retain exact versions and locks.
 
 ## From PR to publish
 
-Ordinary PRs run scoped CI. The rolling release PR runs the full validation once, before
-merge. Squash-merging a green release PR is the publication decision; nothing reruns the
-suites afterwards and there is no per-release deployment approval.
+Ordinary PRs run the repository checks and affected tests. The rolling release PR runs the
+full validation once, before merge. Squash-merging a green release PR is the publication
+decision; nothing reruns the suites afterwards and there is no per-release deployment approval.
 [Configure publishing](#configure-publishing) before merging the first release PR.
 
-1. Merge ordinary PRs after their scoped CI passes. On each `main` push,
+1. Merge ordinary PRs after their CI passes. On each `main` push,
    [Release](../.github/workflows/release.yml) runs Release Please, which opens or refreshes
    the rolling release PR, even when the release notes have not changed.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for the
-   same-repository Release Please PR into `main`, **Repository integrity** requires the full
-   ordinary .NET suite, the Wholesale system/browser suite, the packed npm skill check and the
-   NuGet package smoke. Wait for it to pass on the current PR head.
+   same-repository Release Please PR into `main`, **Repository integrity** requires the
+   repository checks, including the npm skill check, and the
+   [full validation](../.github/workflows/full-validation.yml): every Fast and Library test,
+   the Wholesale system/browser suite and the NuGet package smoke. Wait for it to pass on the
+   current PR head.
 3. Before squash-merging, confirm the successful run validated the current `main` and the
    current PR head. Inspect the validation checkout's merge commit and compare its first
    parent to current `main` and second parent to the PR head. The live PR base shown by
@@ -65,8 +67,9 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 ## Package smoke
 
 The [NuGet package workflow](../.github/workflows/nuget-packages.yml) packs the libraries and
-symbols once. On the release PR it also runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md)
-against those archives. Ordinary PRs that touch package inputs only pack them. The
+symbols once. In the full validation on the release PR and nightly it also runs the
+[PackageSmoke consumer](../tests/PackageSmoke/README.md) against those archives. Ordinary PRs
+do not pack. The
 [package guide](../eng/release/README.md) covers local packing. For npm, the release job packs
 the skill from its tag and runs the installer suite against the tarball it hands to the
 publisher. Release runs retain the package artifacts for 30 days.

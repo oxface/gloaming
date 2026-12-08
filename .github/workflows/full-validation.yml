@@ -1,0 +1,135 @@
+name: 'Reusable: Full validation'
+
+on:
+  workflow_call:
+    inputs:
+      performance:
+        description: Performance suites to run and upload (off, all, events, messaging or wholesale)
+        type: string
+        default: 'off'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Fast and Library tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NX_DAEMON: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Restore
+        run: |
+          npm ci --ignore-scripts
+          dotnet restore Gloaming.slnx
+      - name: Run all Fast and Library tests
+        run: >-
+          npm run nx -- run-many -t test --exclude='*.SystemTests' --parallel=3 --outputStyle=static
+          --results-directory="$RUNNER_TEMP/test-reports" --report-xunit-trx --report-xunit-markdown
+      - name: Retain test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test-reports
+          if-no-files-found: ignore
+          retention-days: 7
+
+  wholesale:
+    name: Wholesale system tests
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.performance != 'off' && 60 || 30 }}
+    env:
+      NX_DAEMON: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install pinned Nx
+        run: npm ci --ignore-scripts
+      - name: Install Aspire CLI matching the AppHost SDK
+        env:
+          DOTNET_NOLOGO: 'true'
+        run: |
+          aspire_version="$(dotnet msbuild samples/Wholesale/AppHost/Wholesale.AppHost.csproj -getProperty:AspireHostingSDKVersion -nologo)"
+          dotnet tool install --global Aspire.Cli --version "$aspire_version"
+      - name: Trust native development HTTPS certificate
+        run: |
+          command -v certutil
+          nss_db="${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"
+          if [[ -d "$HOME/.pki/nssdb" ]]; then
+            nss_db="$HOME/.pki/nssdb"
+          fi
+          mkdir -p "$nss_db"
+          if [[ ! -f "$nss_db/cert9.db" ]]; then
+            certutil -N --empty-password -d "sql:$nss_db"
+          fi
+          export DOTNET_DEV_CERTS_NSSDB_PATHS="$nss_db"
+          export SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:${SSL_CERT_DIR:-/etc/ssl/certs}"
+          dotnet dev-certs https --trust
+          dotnet dev-certs https --check --trust
+          printf 'SSL_CERT_DIR=%s\n' "$SSL_CERT_DIR" >> "$GITHUB_ENV"
+      - name: Build the system tests and install matching Chromium
+        run: |
+          dotnet build samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj
+          pwsh samples/Wholesale/SystemTests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+      - name: Test Wholesale runtime and real OIDC browser journeys
+        shell: bash
+        env:
+          WHOLESALE_RUNTIME_RESULTS: ${{ runner.temp }}/wholesale-runtime
+        run: |
+          mkdir -p "$WHOLESALE_RUNTIME_RESULTS"
+          timeout --signal=INT --kill-after=20s 20m npm run test:wholesale -- --excludeTaskDependencies \
+            --outputStyle=static --results-directory="$WHOLESALE_RUNTIME_RESULTS" \
+            --report-xunit-trx --report-xunit-markdown 2>&1 | tee "$WHOLESALE_RUNTIME_RESULTS/wholesale.log"
+      - name: Retain Wholesale diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wholesale-runtime-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wholesale-runtime
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Run performance suites
+        if: inputs.performance != 'off'
+        env:
+          PERFORMANCE: ${{ inputs.performance }}
+        run: |
+          if [[ "$PERFORMANCE" == all ]]; then
+            npm run perf -- --outputStyle=static
+          else
+            npm run "perf:$PERFORMANCE" -- --outputStyle=static
+          fi
+      - name: Retain performance reports
+        if: ${{ !cancelled() && inputs.performance != 'off' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-reports-${{ github.run_attempt }}
+          path: .artifacts/performance
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  packages:
+    name: NuGet packages
+    uses: ./.github/workflows/nuget-packages.yml
+    with:
+      verify: true

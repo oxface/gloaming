@@ -19,7 +19,7 @@ process recovery protect different boundaries; test presence or a matching count
 no execution.
 
 Preserve owned payloads, schemas and migrations where a supported compatibility guarantee
-depends on them. Moving or removing projects must account for linked inputs, CI selection,
+depends on them. Moving or removing projects must account for linked inputs, suite names,
 documentation and unique proof obligations. Assess required gaps before declaring a
 capability complete; successful substeps do not close its remaining adoption or deployment work.
 

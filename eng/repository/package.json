@@ -23,5 +23,10 @@
     "picomatch": "4.0.7",
     "prettier": "3.10.1",
     "typescript": "7.0.2"
+  },
+  "nx": {
+    "includedScripts": [
+      "check"
+    ]
   }
 }

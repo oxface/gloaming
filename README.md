@@ -77,7 +77,8 @@ dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj
 
 Family-local READMEs list their own suites. See the [development commands](docs/development.md),
 [repository workflow](docs/conventions/repository.md) and [.NET conventions](docs/conventions/dotnet.md).
-CI selects affected families, package adopters and dependent consumers through an explicit path map.
+Test project names select their suite; CI runs the Fast and Library tests that Nx finds
+affected, and the release PR and nightly run everything.
 
 Start reports and proposals in an issue; see [Contributing](CONTRIBUTING.md).
 

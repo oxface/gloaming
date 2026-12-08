@@ -26,50 +26,41 @@ npm exec --offline --prefix eng/repository -- lefthook install
 The last command installs the Git hooks that check staged changes before each commit; see
 [local commit checks](../eng/repository/README.md#local-commit-checks).
 
-Run the day-to-day commands from the repository root.
+Run the day-to-day commands from the repository root. Test projects belong to a suite by
+name; the [test guide](../tests/README.md#suites) lists them.
 
 | Task | Command |
 | --- | --- |
 | Build the full solution | `dotnet build Gloaming.slnx --no-restore` |
-| Test projects affected by your changes | `npm run test:affected` |
-| Run the fast native baseline without provider services | `npm run test:fast` |
-| Run all regular .NET tests, including architecture and Wholesale runtime | `npm test` |
-| Run selected .NET test projects | `npm test -- -p InboxPostgres.IntegrationTests,OutboxPostgres.IntegrationTests` |
-| Run ordinary .NET tests without architecture and Wholesale runtime | `npm run test:ordinary` |
-| Run native suites and tooling checks | `npm run verify` |
-| Run the opt-in performance suites | `npm run perf` |
+| Run the Fast suite (`*.Tests`) | `npm test` |
+| Run Fast and Library tests affected by your changes | `npm run test:affected` |
+| Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
+| Run the Wholesale system and browser suite | `npm run test:wholesale` |
+| Run selected test projects | `npm run nx -- run-many -t test -p InboxPostgres.IntegrationTests` |
+| Run the Fast suite and tooling checks | `npm run verify` |
+| Run the performance suites | `npm run perf` |
 | Start Wholesale with the configured AppHost | `aspire start` |
 
-Run `npm test` or `npm run perf` from a capability directory such as
-`src/Gloaming.Messaging` or `samples/Wholesale` to select its subtree. Explicit
-`-p` project names work from either location. Use
-`npm run nx -- show projects -t test-dotnet` or
-`npm run nx -- show projects -t performance` to list selectable projects.
+`npm run nx -- show projects -t test` and `npm run nx -- show projects -t performance`
+list the selectable projects. Nx builds a selected project's dependencies before its tests.
 
-On ordinary ready PRs and pushes to `main`, [Validate pull requests and main](../.github/workflows/ci.yml)
-runs repository checks and selects affected
-native tests, package smoke, and a Wholesale host smoke as applicable. Non-Markdown changes
-outside the mapped source roots, such as workflows, tool manifests and shared build files,
-use the fast baseline unless a scoped .NET change selects affected tests. A verified NuGet
-version bump with only release metadata changes also uses the fast baseline, plus
-package smoke. Other edits to the shared build properties or
-mixed changes still use normal affected selection. CI uses the verifier from the
-comparison base, and cannot narrow the checks if that base has no verifier. The required
-`Repository integrity` job checks the results of these jobs; it does not run the suites itself.
-The same-repository Release Please PR into `main` is the exception: it selects the full native
-and Wholesale runtime/browser suites and the PackageSmoke consumer before
-merge. Merging it publishes without running them again. See [release operations](releases.md).
+[Validate pull requests and main](../.github/workflows/ci.yml) runs on ready PRs and pushes
+to `main`. It runs the repository checks and `nx affected` for the Fast and Library suites:
+a PR compares against its base, a `main` push against the last successful `main` push, and
+without a usable base every Fast and Library test runs. The required `Repository integrity`
+job passes only when every other job passed. The same-repository Release Please PR into
+`main` runs the [full validation](../.github/workflows/full-validation.yml) instead of the
+affected tests: all Fast and Library tests, the Wholesale system and browser suite, and the
+NuGet pack plus PackageSmoke consumer. Merging it publishes without running them again; see
+[release operations](releases.md).
 
-[Extended validation](../.github/workflows/extended-validation.yml) runs all
-ordinary native projects and the full Wholesale system and browser suite nightly on `main`.
-To run it on demand, open that workflow in **Actions** and select **Run workflow**. It also offers a `performance`
-option for all performance targets or just Events, Messaging, or Wholesale. Package
-adoption is a release PR check, not part of extended validation.
-The [test guide](../tests/README.md#run-one-suite) shows the individual suite
-commands, execution order and report locations.
+[Nightly validation](../.github/workflows/nightly.yml) runs the same full validation on
+`main` every night. To run it on demand, open that workflow in **Actions** and select
+**Run workflow**. Its `performance` option also runs all performance suites or just Events,
+Messaging or Wholesale, and uploads their reports without a pass/fail threshold.
 
-The full native sweep needs a container engine and the Wholesale browser prerequisites
-below. The package smoke has its own prerequisites; see
+PostgreSQL-backed Fast projects and the Library suite need a container engine; Wholesale
+also needs the browser prerequisites below. The package smoke has its own prerequisites; see
 [package candidates and smoke](#package-candidates-and-smoke).
 
 When the pinned SDK is unavailable from your OS package feed, Microsoft's
@@ -114,8 +105,7 @@ and browser prerequisites. The runtime suite uses actual processes and container
 ~~~bash
 dotnet build samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj
 pwsh samples/Wholesale/SystemTests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
-npm run test:system -- --excludeTaskDependencies
-npm run test:browser -- --excludeTaskDependencies
+npm run test:wholesale -- --excludeTaskDependencies
 ~~~
 
 Run local runtime graphs sequentially: container-network teardown can disturb another graph.
@@ -128,7 +118,7 @@ stays in its named volume.
 Use the AppHost guide's trust instructions for Linux browser and HTTPS tests. To retain
 diagnostics locally, create a results directory, set `WHOLESALE_RUNTIME_RESULTS` to its
 path, and append `--results-directory="$WHOLESALE_RUNTIME_RESULTS" --report-xunit-trx
---report-xunit-markdown` after `--` on either suite command. This retains AppHost state and
+--report-xunit-markdown` after `--` on the suite command. This retains AppHost state and
 recent logs alongside the Playwright traces and native test reports.
 
 ## Package candidates and smoke
@@ -144,10 +134,10 @@ For a new consuming application, start with
 
 ## Repository checks
 
-The [repository tooling](../eng/repository/README.md) checks verify tooling, CI selection
-and public Markdown and literal project/source links; `npm run verify` runs them with the native
-suites. Ignored local notes do not participate in published documentation. The native .NET
-checks run from the root:
+The [repository tooling](../eng/repository/README.md) checks verify tooling, the suite
+assignment of every test project, workflow action pins, and public Markdown and literal
+project/source links; `npm run verify` runs them with the Fast suite. Ignored local notes do
+not participate in published documentation. The native .NET checks run from the root:
 
 ~~~bash
 dotnet csharpier check . --include-generated
@@ -159,13 +149,12 @@ CSharpier checks all C# from the root, including the PackageSmoke consumer, and
 runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
 CSharpier, so a version bump lands with its reformat in one PR.
 
-The [CI workflow](../.github/workflows/ci.yml) reports the comparison range and selected checks.
-Inspect Nx's MSBuild graph and verify affected selection locally with the following commands.
+Inspect Nx's MSBuild graph and preview what a change selects with the following commands.
 
 ~~~bash
 npm run graph
-npm run check:nx
+npm run nx -- show projects --affected -t test --base=origin/main
 ~~~
 
-See the [Nx and CI selection rules](../eng/repository/README.md#nx-task-graph-and-ci-selection)
-for the environment scopes, comparison SHAs, linked fixture inputs and limits.
+See the [Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection)
+for the test inputs and their limits.

@@ -13,9 +13,8 @@ Run the selected target from the repository root.
 npm run perf:events
 ```
 
-From `src/Gloaming.Events`, use `npm run perf`.
-BenchmarkDotNet writes native HTML, JSON, CSV and Markdown under `results/` in
-`event-codec/` in the printed run directory. Compare time and bytes allocated per
+BenchmarkDotNet writes native HTML, JSON, CSV and Markdown under
+`.artifacts/performance/event-codec/results/`; a new run replaces earlier reports. Compare time and bytes allocated per
 decode on the same host and runtime. For BenchmarkDotNet-specific arguments,
 invoke the console project directly with `dotnet run -c Release -- --help`
 from its project folder.

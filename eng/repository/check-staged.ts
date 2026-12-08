@@ -18,8 +18,8 @@ const csharpierInputs = picomatch(
   { dot: true },
 );
 // Inputs of `npm --prefix eng/repository run check`: its tooling and tests, the workflows
-// and path filters they verify, the root manifests it format-checks, and every file kind
-// whose local references it resolves.
+// they verify, the root manifests it format-checks, and every file kind whose local
+// references it resolves.
 const repositoryInputs = picomatch(
   [
     "eng/repository/**",

@@ -35,7 +35,7 @@ Document supported limitations beside the owning package.
 
 ## Review and maintain
 
-Deliver implementation, consumer usage, tests, documentation and CI selection together.
+Deliver implementation, consumer usage, tests in the right suite, and documentation together.
 Public interfaces and implementations receive owner review line by line. Record accepted
 architecture decisions in ADRs; proposals do not become supported features through prose.
 Keep essential consumer obligations in the local library contract rather than a work report.
