@@ -69,6 +69,27 @@ changing tracked rows, then advances the header and adds envelopes with the upda
 One append per observation/context is supported. Empty/rejected decisions need no append.
 Final SaveChanges, commit/rollback and error classification are consumer-owned.
 
+### Writer clocks
+
+Each append takes one UTC batch time from the store's TimeProvider (`TimeProvider.System`
+unless the consumer registers another) and records it on the events, the header UpdatedAt and
+any required inline state. Appending to an existing stream throws InvalidOperationException
+("Recorded UTC time cannot regress.") when that time is earlier than the observed header's
+UpdatedAt. Equal times are accepted. The library does not clamp, reorder or retry the time.
+
+Every process and replica that appends to the same stream must therefore use synchronized UTC
+clocks. With skew, a writer whose clock trails the stream's last append fails until its own
+clock passes that time. A backward clock step makes that host's appends to recently written
+streams fail for the size of the step. The exception is not DbUpdateConcurrencyException, so a
+retry policy that only retries concurrency conflicts treats it as permanent.
+
+Keep writers on a disciplined time source that slews rather than steps the clock, and monitor
+clock offset. Treat this exception as a deployment fault, not a business rejection. To recover,
+dispose the transaction, context and aggregate, then reload and decide again once the writer's
+clock has passed the stream's UpdatedAt, or run the command on a writer with a synchronized
+clock. Fix the clock before retrying in a loop. Do not edit stored UpdatedAt or RecordedAt
+values to unblock writes: history readers validate retained times as ordered metadata.
+
 Raw streams omit required state and override LoadAggregateAsync with their existing captured
 history loading path. They can use the provided bounded history reader described below.
 This package does not provide a projection engine.
@@ -296,7 +317,8 @@ requires no history registration; maintenance requires no writer registration.
 
 Malformed caller input and envelope metadata use native argument errors. Unsupported models,
 missing/replaced transactions, invalid observations, empty or repeated append and clock regression
-use InvalidOperationException. Invalid persisted state/history uses InvalidDataException; an
+use InvalidOperationException; see [writer clocks](#writer-clocks) for the synchronized-clock
+obligation. Invalid persisted state/history uses InvalidDataException; an
 advanced state observed between reads and expected-version mismatch use DbUpdateConcurrencyException.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
 constraint failures before the header UPDATE. Codec errors, overflow and cancellation propagate.
