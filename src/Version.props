@@ -4,7 +4,7 @@
        VersionPrefix here: any other setting would change builds without selecting tests. -->
   <PropertyGroup>
     <!-- x-release-please-start-version -->
-    <VersionPrefix>0.2.0</VersionPrefix>
+    <VersionPrefix>0.3.0</VersionPrefix>
     <!-- x-release-please-end -->
   </PropertyGroup>
 </Project>
