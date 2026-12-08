@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Globalization;
 using System.Transactions;
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
@@ -49,27 +48,31 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres) : IClassFixtur
         );
     }
 
+    // The unchanged statement of a native writer that has no Gloaming reference or feed awareness.
+    private const string NativeLedgerInsert = """
+        INSERT INTO app.ledger VALUES(@id, '00000000-0000-0000-0000-000000000082', @version,
+            'ledger.adjusted', 1, '{"amount":10}')
+        """;
+
     [Theory]
-    [InlineData("captured", false)]
-    [InlineData("committed", true)]
-    public async Task OldNativeWriterDeathCannotPublishAPartialOrLateSkippedCapture(
-        string phase,
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NativeWriterSessionDeathCannotPublishAPartialOrLateSkippedCapture(
         bool committed
     )
     {
         string connection = await SetupAsync();
-        await using var child = new ChildHost(
-            typeof(FeedEarlier.Application).Assembly,
-            Environment(connection),
-            phase,
-            "1"
-        );
-        await child.WaitForOutputAsync(phase.ToUpperInvariant(), Token);
+        var (session, transaction) = await NativeInsertAsync(connection, 1);
+        if (committed)
+            await transaction.CommitAsync(Token);
+
         await using var services = Services(connection);
         var feed = Feed(services);
         var before = await feed.ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
         Assert.Equal(committed ? 1 : 0, before.Events.Count);
-        await child.KillAsync(Token);
+        // Terminate the writer's backend as process death would, without a client rollback.
+        await TerminateAsync(connection, session.ProcessID);
+        await session.DisposeAsync();
         await LedgerAsync(connection, committed ? 2 : 1, 5, Token);
         var after = await feed.ReadAsync(before.Next, Limits, Token);
         Assert.Equal(committed ? 2 : 1, Assert.Single(after.Events).Version);
@@ -77,50 +80,32 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres) : IClassFixtur
     }
 
     [Fact]
-    public async Task PopulatedInstallationWaitsForOldNativeWriterAndThenCapturesItsFutureWrites()
+    public async Task PopulatedInstallationWaitsForANativeWriterAndThenCapturesItsFutureWrites()
     {
         string connection = await SetupAsync(install: false);
-        await using var gate = new NpgsqlConnection(connection);
-        await gate.OpenAsync(Token);
-        await using var gateTransaction = await gate.BeginTransactionAsync(Token);
-        await using (
-            var acquire = new NpgsqlCommand(
-                "SELECT pg_advisory_xact_lock(918273645::bigint)",
-                gate,
-                gateTransaction
-            )
-        )
-            await acquire.ExecuteNonQueryAsync(Token);
+        var (old, oldTransaction) = await NativeInsertAsync(connection, 1);
+        await using (old)
+        {
+            await using var migration = new NpgsqlConnection(connection);
+            await migration.OpenAsync(Token);
+            await using var transaction = await migration.BeginTransactionAsync(Token);
+            await using var installer = new NpgsqlCommand(
+                EventFeedInstallation.Create(Location, Sources),
+                migration,
+                transaction
+            );
+            var installing = installer.ExecuteNonQueryAsync(Token);
+            await FeedTests.WaitBlockedAsync(connection, migration.ProcessID, Token);
+            await oldTransaction.CommitAsync(Token);
+            await installing;
+            await transaction.CommitAsync(Token);
+        }
 
-        await using var old = new ChildHost(
-            typeof(FeedEarlier.Application).Assembly,
-            Environment(connection),
-            "gate",
-            "1"
-        );
-        await old.WaitForOutputAsync("CAPTURED", Token);
-        await using var migration = new NpgsqlConnection(connection);
-        await migration.OpenAsync(Token);
-        await using var transaction = await migration.BeginTransactionAsync(Token);
-        await using var installer = new NpgsqlCommand(
-            EventFeedInstallation.Create(Location, Sources),
-            migration,
-            transaction
-        );
-        var installing = installer.ExecuteNonQueryAsync(Token);
-        await FeedTests.WaitBlockedAsync(connection, migration.ProcessID, Token);
-        await gateTransaction.CommitAsync(Token);
-        Assert.Equal(0, await old.WaitForExitAsync(Token));
-        await installing;
-        await transaction.CommitAsync(Token);
-        // The exact same separately compiled writer has no Gloaming reference or feed awareness.
-        await using var after = new ChildHost(
-            typeof(FeedEarlier.Application).Assembly,
-            Environment(connection),
-            "write",
-            "2"
-        );
-        Assert.Equal(0, await after.WaitForExitAsync(Token));
+        // The same native statement is captured after installation.
+        var (after, afterTransaction) = await NativeInsertAsync(connection, 2);
+        await using (after)
+            await afterTransaction.CommitAsync(Token);
+
         await using var services = Services(connection);
         var page = await Feed(services).ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
         Assert.Equal([1L, 2L], page.Events.Select(x => x.Position));
@@ -128,32 +113,53 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres) : IClassFixtur
     }
 
     [Fact]
-    public async Task CancelActuallyBlockedOldWriterThenFreshAppendHasNoPhantomBatch()
+    public async Task CancelActuallyBlockedNativeWriterThenFreshAppendHasNoPhantomBatch()
     {
         string connection = await SetupAsync();
         await using var holder = new NpgsqlConnection(connection);
         await holder.OpenAsync(Token);
         await using var transaction = await holder.BeginTransactionAsync(Token);
         await LedgerAsync(holder, transaction, 1, 10, Token);
-        await using var child = new ChildHost(
-            typeof(FeedEarlier.Application).Assembly,
-            Environment(connection),
-            "write",
-            "2"
-        );
-        string pid = await child.WaitForOutputAsync("PID:", Token);
-        await FeedTests.WaitBlockedAsync(
-            connection,
-            int.Parse(pid[4..], CultureInfo.InvariantCulture),
-            Token
-        );
-        await child.StopAsync(Token);
-        Assert.Contains("CANCELLED", child.StandardOutput, StringComparison.Ordinal);
+        await using var writer = new NpgsqlConnection(connection);
+        await writer.OpenAsync(Token);
+        await using var writerTransaction = await writer.BeginTransactionAsync(Token);
+        await using var insert = new NpgsqlCommand(NativeLedgerInsert, writer, writerTransaction);
+        insert.Parameters.AddWithValue("id", Guid.NewGuid());
+        insert.Parameters.AddWithValue("version", 2L);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var blocked = insert.ExecuteNonQueryAsync(cancellation.Token);
+        await FeedTests.WaitBlockedAsync(connection, writer.ProcessID, Token);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
         await transaction.CommitAsync(Token);
         await LedgerAsync(connection, 2, 5, Token);
         await using var services = Services(connection);
         var page = await Feed(services).ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
         Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
+    }
+
+    private static async Task<(
+        NpgsqlConnection Session,
+        NpgsqlTransaction Transaction
+    )> NativeInsertAsync(string connection, long version)
+    {
+        var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        var transaction = await session.BeginTransactionAsync(Token);
+        await using var insert = new NpgsqlCommand(NativeLedgerInsert, session, transaction);
+        insert.Parameters.AddWithValue("id", Guid.NewGuid());
+        insert.Parameters.AddWithValue("version", version);
+        await insert.ExecuteNonQueryAsync(Token);
+        return (session, transaction);
+    }
+
+    private static async Task TerminateAsync(string connection, int pid)
+    {
+        await using var admin = new NpgsqlConnection(connection);
+        await admin.OpenAsync(Token);
+        await using var terminate = new NpgsqlCommand("SELECT pg_terminate_backend(@pid)", admin);
+        terminate.Parameters.AddWithValue("pid", pid);
+        Assert.True((bool)(await terminate.ExecuteScalarAsync(Token))!);
     }
 
     [Theory]

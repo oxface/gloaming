@@ -8,13 +8,7 @@ using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-#if EARLIER_BUILD
-namespace Gloaming.Samples.WorkflowDeploymentDemo.Earlier;
-
-#else
-namespace Gloaming.Samples.WorkflowDeploymentDemo.Current;
-
-#endif
+namespace Gloaming.Samples.WorkflowDeploymentDemo;
 
 // Separate assemblies let the proof actually retire the earlier process before starting current code.
 public static class Application
@@ -49,11 +43,7 @@ public static class Application
             var workflow = scope.ServiceProvider.GetRequiredService<
                 IWorkflow<ExportInput, ExportState>
             >();
-#if EARLIER_BUILD
-            Console.WriteLine("BUILD earlier");
-#else
             Console.WriteLine("BUILD current");
-#endif
             var action = args[0];
             if (action == "setup")
             {
@@ -164,15 +154,9 @@ public static class Application
 
     private static WorkflowDefinition<ExportInput, ExportState> Define(string mode)
     {
-#if EARLIER_BUILD
-        const int version = 1;
-        const string continuation = "prepared";
-        const int replySchema = 1;
-#else
         var version = mode == "incompatible" ? 2 : 1;
         var continuation = mode == "missing-binding" ? "prepared-renamed" : "prepared";
         var replySchema = mode == "wire-break" ? 2 : 1;
-#endif
         return new WorkflowBuilder<ExportInput, ExportState>("document-export", version, Json)
             .StartWith(
                 (context, input) =>
@@ -218,10 +202,8 @@ public static class Application
         if (!reply.Succeeded)
             return WorkflowTurn<ExportState>.Complete(state with { Phase = "refused" });
 
-#if !EARLIER_BUILD
         // A compatible additive field: omitted by the earlier writer, optional for its reader.
         state = state with { ReviewedByBuild = "current" };
-#endif
         return WorkflowTurn<ExportState>.WaitForInput(
             state with
             {
@@ -250,9 +232,7 @@ internal sealed record ExportState(
     [property: JsonRequired] string Phase
 )
 {
-#if !EARLIER_BUILD
     public string? ReviewedByBuild { get; init; }
-#endif
 }
 
 internal sealed class ExportReplies(IWorkflow<ExportInput, ExportState> workflow)

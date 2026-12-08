@@ -9,9 +9,8 @@ Fallback polling proceeds independently when the listener is disconnected or del
 The [owning provider tests](../../OutboxPostgresTests/WakeupTests.cs) cover backlog and trigger rollout,
 notification-before-wait, coalesced/untrusted hints, eligibility without writes, reconnect, exclusive
 wait cancellation, pooled reset, multiplexing refusal, restricted grants and fatal worker supervision.
-`Earlier` is a separate native writer with no Gloaming references; its identical SQL works before/
-after trigger installation and removal. Its ASP.NET shared runtime reference matches the test output
-used by ChildHost and supplies the native driver's logging dependency; it uses no ASP.NET APIs.
+The tests also run an unchanged native writer statement with no Gloaming references; its
+identical SQL works before/after trigger installation and removal.
 
 The [public native recipe](../../../../../modular-monolith-patterns/postgres-wakeups.md) owns setup and
-limits. Compiled rollout is proved by the separate native host/tests. Production application adoption and additional transports require separate proofs.
+limits. Production application adoption and additional transports require separate proofs.

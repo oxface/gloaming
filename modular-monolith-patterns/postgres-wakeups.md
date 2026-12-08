@@ -70,8 +70,8 @@ any locally revoked native function privileges. Notifications do not change RLS 
 Pause/coordinate native DDL as appropriate to the application's migration process. Install additively
 over retained rows; the initial post-registration poll drains pre-trigger work. Unchanged older
 writers signal through the database trigger. Removing triggers leaves ordinary polling functional.
-Keep owned table mappings, migrations and compiled old/new writers; no library release compatibility
-claim follows merely from compiling the current source twice.
+Keep owned table mappings and migrations; older native writers need no change because the
+trigger, not the writer, emits the hint.
 
 Notifications commit with the producer transaction and are not durable offline delivery. Identical
 hints within one transaction can fold; spurious/untrusted hints may cause an extra poll. Notifications
@@ -86,8 +86,8 @@ exactly-once, FIFO, zero-latency or always-available-listener guarantee.
 The [native application fixture](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/Fixtures/Wakeups/README.md) contains
 the complete pump, typed callers and fault supervisor. [Provider tests](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/OutboxPostgresTests/WakeupTests.cs)
 cover actual queue processing, disconnected fallback/reconnect, cancellation, pooled reset,
-notification-before-wait, bounded coalescing, restricted grants and separately compiled earlier
-writes across trigger installation/removal.
+notification-before-wait, bounded coalescing, restricted grants and an unchanged native writer
+statement across trigger installation/removal.
 
 Native semantics are described in [PostgreSQL LISTEN](https://www.postgresql.org/docs/18/sql-listen.html),
 [NOTIFY](https://www.postgresql.org/docs/18/sql-notify.html) and

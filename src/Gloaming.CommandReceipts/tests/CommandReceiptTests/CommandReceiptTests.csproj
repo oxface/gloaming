@@ -6,8 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
-    <ProjectReference Include="../Fixtures/ReceiptDeployment/Earlier/ReceiptDeployment.Earlier.csproj" />
-    <ProjectReference Include="../Fixtures/ReceiptDeployment/Current/ReceiptDeployment.Current.csproj" />
+    <ProjectReference Include="../Fixtures/ReceiptHost/CommandReceipts.ReceiptHost.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />

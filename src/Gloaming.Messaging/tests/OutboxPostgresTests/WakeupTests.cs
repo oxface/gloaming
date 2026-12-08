@@ -408,10 +408,10 @@ public sealed class WakeupTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnchangedEarlierNativeWriterWorksAcrossAdditiveTriggerRolloutAndRemoval()
+    public async Task UnchangedNativeWriterWorksAcrossAdditiveTriggerRolloutAndRemoval()
     {
         string connection = await SetupAsync(triggers: false);
-        await EarlierAsync(connection);
+        await NativeWriterAsync(connection);
         await SqlAsync(connection, InstallTriggers);
         var probe = new Probe();
         await using var services = Services(connection, probe);
@@ -432,7 +432,7 @@ public sealed class WakeupTests(PostgreSqlFixture postgres)
                 && probe.InboxCompletions == 1
                 && probe.OutboxCompletions == 1
             );
-            await EarlierAsync(connection);
+            await NativeWriterAsync(connection);
             await UntilAsync(async () =>
                 await HandledAsync(services) == 2
                 && probe.Published.Count == 2
@@ -443,7 +443,7 @@ public sealed class WakeupTests(PostgreSqlFixture postgres)
                 connection,
                 "DROP TRIGGER queue_hint ON waking.inbox; DROP TRIGGER queue_hint ON waking.outbox; DROP FUNCTION waking.queue_hint()"
             );
-            await EarlierAsync(connection);
+            await NativeWriterAsync(connection);
             await UntilAsync(async () =>
                 await HandledAsync(services) == 3
                 && probe.Published.Count == 3
@@ -565,14 +565,25 @@ public sealed class WakeupTests(PostgreSqlFixture postgres)
         }
     }
 
-    private static async Task EarlierAsync(string connection)
+    // The unchanged statement of a native writer without Gloaming or notification configuration.
+    private static async Task NativeWriterAsync(string connection)
     {
-        await using var old = new ChildHost(
-            typeof(WakeupEarlier.Application).Assembly,
-            new Dictionary<string, string> { ["WAKEUP_CONNECTION"] = connection },
-            Guid.NewGuid().ToString("D")
+        await using var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        await using var transaction = await session.BeginTransactionAsync(Token);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO waking.inbox(subscription_key, producer_key, message_id, message_name, schema_version, payload)
+                VALUES('selected', 'earlier', @id, 'owned.work', 1, '{"value":7}');
+            INSERT INTO waking.outbox(message_id, destination, message_name, schema_version, payload, attempts)
+                VALUES(@id, 'selected', 'owned.work', 1, '{"value":7}', 0);
+            """,
+            session,
+            transaction
         );
-        Assert.True(await old.WaitForExitAsync(Token) == 0, old.Output);
+        command.Parameters.AddWithValue("id", Guid.NewGuid());
+        await command.ExecuteNonQueryAsync(Token);
+        await transaction.CommitAsync(Token);
     }
 
     [Fact]

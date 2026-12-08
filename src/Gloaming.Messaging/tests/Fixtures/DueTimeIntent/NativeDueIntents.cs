@@ -12,13 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 [assembly: InternalsVisibleTo("OutboxPostgresTests")]
 
-#if EARLIER_BUILD
-namespace Gloaming.Messaging.DueTimeProof.Earlier;
-
-#else
-namespace Gloaming.Messaging.DueTimeProof.Current;
-
-#endif
+namespace Gloaming.Messaging.DueTimeProof;
 
 internal enum Acceptance
 {
@@ -146,19 +140,12 @@ internal static class Payloads
             throw new InvalidDataException("Admit the expected scope and wire contract first.");
 
         DuePayload result;
-#if EARLIER_BUILD
-        if (message.SchemaVersion != 1)
-            throw new InvalidDataException("Deploy a compatible payload reader.");
-
-        result = message.Payload.Deserialize<DuePayload>(Json)!;
-#else
         result = message.SchemaVersion switch
         {
             1 => message.Payload.Deserialize<DuePayload>(Json)!,
             2 => ReadV2(message),
             _ => throw new InvalidDataException("Deploy a compatible payload reader."),
         };
-#endif
         if (result is null || result.SourceId == Guid.Empty || result.OccurrenceId == Guid.Empty)
             throw new InvalidDataException(
                 "A due occurrence requires its original source/generation."
@@ -167,12 +154,10 @@ internal static class Payloads
         return result;
     }
 
-#if !EARLIER_BUILD
     private static DuePayload ReadV2(OutgoingMessage message)
     {
         var value = message.Payload.Deserialize<DuePayloadV2>(Json)
             ?? throw new InvalidDataException("A due occurrence requires a payload.");
         return new(value.SourceId, value.OccurrenceId);
     }
-#endif
 }

@@ -1,12 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-#if EARLIER_BUILD
-namespace Gloaming.Messaging.DueTimeProof.Earlier;
-
-#else
-namespace Gloaming.Messaging.DueTimeProof.Current;
-
-#endif
+namespace Gloaming.Messaging.DueTimeProof;
 
 internal sealed class GrowthDatabase(DbContextOptions<GrowthDatabase> options)
     : NativeDatabase(options)

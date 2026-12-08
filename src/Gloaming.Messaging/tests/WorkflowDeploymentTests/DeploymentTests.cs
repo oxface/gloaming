@@ -2,54 +2,44 @@ using System.Reflection;
 using System.Text.Json;
 using Gloaming.Tests.Infrastructure;
 using Npgsql;
-using CurrentApplication = Gloaming.Samples.WorkflowDeploymentDemo.Current.Application;
-using EarlierApplication = Gloaming.Samples.WorkflowDeploymentDemo.Earlier.Application;
+using WorkflowHost = Gloaming.Samples.WorkflowDeploymentDemo.Application;
 
 namespace Gloaming.Samples.WorkflowDeploymentDemo.Tests;
 
+// Literal rows retained by the first deployment must be continued by current code.
 public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
+    private const string Key = "84179010-ce2a-4085-87f5-806c71b14a65";
+
     [Fact]
-    public async Task CurrentBinaryContinuesOriginalInputStateAndDelayedReplyWithoutReplayingStart()
+    public async Task CurrentCodeContinuesRetainedInputStateAndDelayedReplyWithoutReplayingStart()
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup(token);
-        var key = Guid.NewGuid().ToString("D");
-        var started = await Run(
-            connection,
-            earlier: true,
-            "start",
-            token,
-            key,
-            Fixture("input-v1")
-        );
-        Assert.Contains("BUILD earlier", started, StringComparison.Ordinal);
-        Assert.Contains("METHOD start", started, StringComparison.Ordinal);
+        var connection = await Setup("awaiting-reply-v1", token);
         var before = await Capture(connection, token);
-        AssertOriginalFixtures(before);
-        await Receive(connection, key, "reply-v1", token);
+        using (var input = JsonDocument.Parse(File.ReadAllText(Fixture("input-v1.json"))))
+            Assert.True(
+                JsonElement.DeepEquals(
+                    input.RootElement,
+                    JsonDocument.Parse(before.InitialInput).RootElement
+                )
+            );
+        Assert.Equal(1, before.Version);
+        await Receive(connection, "reply-v1", token);
         var admitted = await Capture(connection, token);
         Assert.Equal(0, admitted.Processed);
-        using var literalReply = JsonDocument.Parse(File.ReadAllText(Fixture("reply-v1")));
+        using var literalReply = JsonDocument.Parse(File.ReadAllText(Fixture("reply-v1.json")));
         var retainedReply = JsonSerializer
             .Deserialize<JsonElement>(admitted.InboxEnvelope)[0]
             .GetProperty("payload");
         Assert.True(JsonElement.DeepEquals(literalReply.RootElement, retainedReply));
 
-        // The earlier app exited. Even an equal start in the replacement must not run new Start code.
-        var repeated = await Run(
-            connection,
-            earlier: false,
-            "start",
-            token,
-            key,
-            Fixture("input-v1")
-        );
-        Assert.Contains("BUILD current", repeated, StringComparison.Ordinal);
+        // Even an equal start in the replacement must not run Start code again.
+        var repeated = await Run(connection, "start", token, Key, Fixture("input-v1.json"));
         Assert.DoesNotContain("METHOD start", repeated, StringComparison.Ordinal);
         Assert.Equal(admitted, await Capture(connection, token));
-        var continued = await Run(connection, earlier: false, "process", token);
+        var continued = await Run(connection, "process", token);
         Assert.Contains("METHOD prepared", continued, StringComparison.Ordinal);
         Assert.DoesNotContain("METHOD start", continued, StringComparison.Ordinal);
         var paused = await Capture(connection, token);
@@ -61,25 +51,14 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         Assert.Equal(admitted.InboxEnvelope, paused.InboxEnvelope);
         Assert.Equal(1, paused.Processed);
 
-        // The additive field is readable by the earlier binary too; rollback can lose this optional annotation.
-        var rollbackRead = await Run(connection, earlier: true, "read", token, key);
-        Assert.Contains("awaiting-approval", rollbackRead, StringComparison.Ordinal);
-        await Run(connection, earlier: false, "drain", token, expectedExit: 12);
-        await Run(connection, earlier: false, "signal", token, key);
+        await Run(connection, "drain", token, expectedExit: 12);
+        await Run(connection, "signal", token, Key);
         var completed = await Capture(connection, token);
         Assert.Equal(3, completed.Version);
         Assert.Equal("ready", completed.State.GetProperty("phase").GetString());
-        await Run(connection, earlier: false, "drain", token);
+        await Run(connection, "drain", token);
         // Retained completions STILL require their definition; a drain does not migrate or erase them.
-        await Run(
-            connection,
-            earlier: false,
-            "read",
-            token,
-            key,
-            mode: "incompatible",
-            expectedExit: 10
-        );
+        await Run(connection, "read", token, Key, mode: "incompatible", expectedExit: 10);
         Assert.Equal(completed, await Capture(connection, token));
     }
 
@@ -87,33 +66,23 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     [InlineData("incompatible")]
     [InlineData("missing-binding")]
     [InlineData("wire-break")]
-    public async Task BadDeploymentLeavesOriginalWorkRecoverableByCompatibleBinary(string mode)
+    public async Task BadDeploymentLeavesRetainedWorkRecoverableByCompatibleCode(string mode)
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup(token);
-        var key = Guid.NewGuid().ToString("D");
-        await Run(connection, earlier: true, "start", token, key, Fixture("input-v1"));
-        await Receive(connection, key, "reply-v1", token);
+        var connection = await Setup("awaiting-reply-v1", token);
+        await Receive(connection, "reply-v1", token);
         var original = await Capture(connection, token);
         // A same-version read cannot discover missing method bindings or changed wire contracts.
         await Run(
             connection,
-            earlier: false,
             "read",
             token,
-            key,
+            Key,
             mode: mode,
             expectedExit: mode == "incompatible" ? 10 : 0
         );
-        var failure = await Run(
-            connection,
-            earlier: false,
-            "process",
-            token,
-            mode: mode,
-            expectedExit: 10
-        );
+        var failure = await Run(connection, "process", token, mode: mode, expectedExit: 10);
         Assert.Contains("FAILED InvalidDataException", failure, StringComparison.Ordinal);
         Assert.DoesNotContain("METHOD prepared", failure, StringComparison.Ordinal);
         var rejected = await Capture(connection, token);
@@ -122,7 +91,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         Assert.Equal(original.InboxEnvelope, rejected.InboxEnvelope);
         Assert.Equal(0, rejected.Processed);
         Assert.Equal(1, rejected.Failures);
-        await Run(connection, earlier: false, "process", token);
+        await Run(connection, "process", token);
         var recovered = await Capture(connection, token);
         Assert.Equal(2, recovered.Version);
         Assert.Equal(1, recovered.Processed);
@@ -131,20 +100,16 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     }
 
     [Fact]
-    public async Task KilledReplacementRollsBackSavedTurnAndRecoversRetainedReplyInAnotherProcess()
+    public async Task KilledTurnRollsBackItsSaveAndRecoversTheRetainedReplyInAnotherProcess()
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup(token);
-        var key = Guid.NewGuid().ToString("D");
-        await Run(connection, earlier: true, "start", token, key, Fixture("input-v1"));
-        await Receive(connection, key, "reply-v1", token);
+        var connection = await Setup("awaiting-reply-v1", token);
+        await Receive(connection, "reply-v1", token);
         var original = await Capture(connection, token);
         var environment = EnvironmentFor(connection);
         environment["WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE"] = "true";
-        await using (
-            var killed = new ChildHost(typeof(CurrentApplication).Assembly, environment, "process")
-        )
+        await using (var killed = new ChildHost(Host, environment, "process"))
         {
             await killed.WaitForOutputAsync("TURN_SAVED_BEFORE_COMMIT", token);
             Assert.Equal(original, await Capture(connection, token));
@@ -152,7 +117,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         }
 
         Assert.Equal(original, await Capture(connection, token));
-        await Run(connection, earlier: false, "process", token);
+        await Run(connection, "process", token);
         var recovered = await Capture(connection, token);
         Assert.Equal(2, recovered.Version);
         Assert.Equal(1, recovered.Processed);
@@ -162,31 +127,26 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     }
 
     [Fact]
-    public async Task EarlierPausedInstanceResumesItsStoredSignalUnderCurrentCode()
+    public async Task RetainedPausedInstanceResumesItsStoredSignalUnderCurrentCode()
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup(token);
-        var key = Guid.NewGuid().ToString("D");
-        await Run(connection, earlier: true, "start", token, key, Fixture("input-v1"));
-        await Run(connection, earlier: true, "drain", token, expectedExit: 12);
-        await Receive(connection, key, "reply-v1", token);
-        await Run(connection, earlier: true, "process", token);
-        var earlierPause = await Capture(connection, token);
-        Assert.Equal("awaiting-approval", earlierPause.State.GetProperty("phase").GetString());
-        Assert.False(earlierPause.State.TryGetProperty("reviewedByBuild", out _));
-        await Run(connection, earlier: false, "read", token, key);
-        Assert.Equal(earlierPause, await Capture(connection, token));
-        await Run(connection, earlier: false, "drain", token, expectedExit: 12);
-        var resumed = await Run(connection, earlier: false, "signal", token, key);
+        var connection = await Setup("awaiting-approval-v1", token);
+        var retained = await Capture(connection, token);
+        Assert.Equal("awaiting-approval", retained.State.GetProperty("phase").GetString());
+        Assert.False(retained.State.TryGetProperty("reviewedByBuild", out _));
+        await Run(connection, "read", token, Key);
+        Assert.Equal(retained, await Capture(connection, token));
+        await Run(connection, "drain", token, expectedExit: 12);
+        var resumed = await Run(connection, "signal", token, Key);
         Assert.Contains("METHOD approve", resumed, StringComparison.Ordinal);
         Assert.DoesNotContain("METHOD start", resumed, StringComparison.Ordinal);
         Assert.DoesNotContain("METHOD prepared", resumed, StringComparison.Ordinal);
         var completed = await Capture(connection, token);
         Assert.Equal(3, completed.Version);
         Assert.Equal("ready", completed.State.GetProperty("phase").GetString());
-        Assert.Equal(earlierPause.InitialInput, completed.InitialInput);
-        Assert.Equal(earlierPause.Outbox, completed.Outbox);
+        Assert.Equal(retained.InitialInput, completed.InitialInput);
+        Assert.Equal(retained.Outbox, completed.Outbox);
     }
 
     [Fact]
@@ -194,12 +154,10 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     {
         using var deadline = Deadline();
         var token = deadline.Token;
-        var connection = await Setup(token);
-        var key = Guid.NewGuid().ToString("D");
-        await Run(connection, earlier: true, "start", token, key, Fixture("input-v1"));
-        await Receive(connection, key, "reply-missing-required-v1", token);
+        var connection = await Setup("awaiting-reply-v1", token);
+        await Receive(connection, "reply-missing-required-v1", token);
         var original = await Capture(connection, token);
-        var failed = await Run(connection, earlier: false, "process", token, expectedExit: 10);
+        var failed = await Run(connection, "process", token, expectedExit: 10);
         Assert.Contains("FAILED JsonException", failed, StringComparison.Ordinal);
         var after = await Capture(connection, token);
         Assert.Equal(original.Process, after.Process);
@@ -207,10 +165,12 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         Assert.Equal(original.InboxEnvelope, after.InboxEnvelope);
         Assert.Equal(0, after.Processed);
         Assert.Equal(1, after.Failures);
-        // Restoring compatible code cannot fix invalid original business data. It remains pending.
-        await Run(connection, earlier: true, "process", token, expectedExit: 10);
+        // Retrying compatible code cannot fix invalid original business data. It remains pending.
+        await Run(connection, "process", token, expectedExit: 10);
         Assert.Equal(2, (await Capture(connection, token)).Failures);
     }
+
+    private static Assembly Host => typeof(WorkflowHost).Assembly;
 
     private static CancellationTokenSource Deadline()
     {
@@ -221,15 +181,22 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         return deadline;
     }
 
-    private async Task<string> Setup(CancellationToken token)
+    private async Task<string> Setup(string retainedRows, CancellationToken token)
     {
         var connection = await postgres.CreateDatabaseAsync(token);
-        await Run(connection, earlier: true, "setup", token);
+        await Run(connection, "setup", token);
+        await using var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(token);
+        await using var command = new NpgsqlCommand(
+            await File.ReadAllTextAsync(Fixture(retainedRows + ".sql"), token),
+            session
+        );
+        await command.ExecuteNonQueryAsync(token);
         return connection;
     }
 
     private static string Fixture(string name) =>
-        Path.Combine(AppContext.BaseDirectory, "fixtures", name + ".json");
+        Path.Combine(AppContext.BaseDirectory, "fixtures", name);
 
     private static Dictionary<string, string> EnvironmentFor(string connection) =>
         new()
@@ -241,7 +208,6 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
 
     private static async Task<string> Run(
         string connection,
-        bool earlier,
         string action,
         CancellationToken token,
         string? key = null,
@@ -251,13 +217,10 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         int expectedExit = 0
     )
     {
-        Assembly assembly = earlier
-            ? typeof(EarlierApplication).Assembly
-            : typeof(CurrentApplication).Assembly;
         var environment = EnvironmentFor(connection);
         environment["WORKFLOW_DEPLOYMENT_MODE"] = mode;
         var arguments = new[] { action, key, input, delivery }.OfType<string>().ToArray();
-        await using var child = new ChildHost(assembly, environment, arguments);
+        await using var child = new ChildHost(Host, environment, arguments);
         var exit = await child.WaitForExitAsync(token);
         Assert.True(
             exit == expectedExit,
@@ -266,35 +229,15 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         return child.Output;
     }
 
-    private static async Task Receive(
-        string connection,
-        string key,
-        string fixture,
-        CancellationToken token
-    ) =>
+    private static async Task Receive(string connection, string fixture, CancellationToken token) =>
         _ = await Run(
             connection,
-            earlier: true,
             "receive",
             token,
-            key,
-            Fixture(fixture),
+            Key,
+            Fixture(fixture + ".json"),
             Guid.NewGuid().ToString("D")
         );
-
-    private static void AssertOriginalFixtures(Observation observation)
-    {
-        using var input = JsonDocument.Parse(File.ReadAllText(Fixture("input-v1")));
-        using var state = JsonDocument.Parse(File.ReadAllText(Fixture("state-v1")));
-        Assert.True(
-            JsonElement.DeepEquals(
-                input.RootElement,
-                JsonDocument.Parse(observation.InitialInput).RootElement
-            )
-        );
-        Assert.True(JsonElement.DeepEquals(state.RootElement, observation.State));
-        Assert.Equal(1, observation.Version);
-    }
 
     private sealed record Observation(
         string Process,

@@ -158,8 +158,8 @@ Generationless old readers need a consumer-owned reader migration or pause. Reta
 until their readers/workers drain; remove an inactive pointer/checkpoint/output only through reviewed
 consumer maintenance after draining workers. No automated retention or traffic orchestration exists.
 
-The [native consumers and process hosts](../tests/Fixtures/EventFeed/README.md) demonstrate two
-different reducer/key shapes and independently compiled earlier source writes. This is secondary
+The [native consumers and process host](../tests/Fixtures/EventFeed/README.md) demonstrate two
+different reducer/key shapes and source writes from native sessions without Gloaming. This is secondary
 eventual state; it does not weaken the required exact-head inline command aggregate.
 
 ## Inspect state after an indeterminate commit

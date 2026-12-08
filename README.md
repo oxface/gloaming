@@ -53,9 +53,9 @@ the documents supply the workflow and completion checks.
 - [Durable delivery](src/Gloaming.Messaging/samples/Delivery/README.md): independent module libraries, producer API and separately selected worker roles.
 - [Wholesale](samples/Wholesale/README.md): Access, Sales and Inventory compose the cross-family reference application, with consumer-owned business policy and real runtime/browser proofs.
 
-Fault injection and separately compiled deployment consumers belong to tests, including
+Fault injection and process hosts belong to tests, including
 [Messaging fixtures](src/Gloaming.Messaging/tests/Fixtures/README.md). Retained historic payloads
-are independent test data, not values manufactured by the current serializer.
+and stored rows are literal test data, not values manufactured by the current serializer.
 
 ## Develop
 

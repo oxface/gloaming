@@ -1,4 +1,4 @@
-using Gloaming.Messaging.DueTimeProof.Current;
+using Gloaming.Messaging.DueTimeProof;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 

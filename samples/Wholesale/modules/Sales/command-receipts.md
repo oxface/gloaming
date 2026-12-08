@@ -90,9 +90,8 @@ were installed, their owning provisioning must remove/reinstall dependent polici
 column changes. New deployments start with the library's documented V1 frame. Preserve that
 frame, schema placement, comparison encoding and result readers in future rolling deployments.
 
-Sales continues to read/write its result V1. The independent compiled deployment consumers prove
-the general reader-before-writer protocol, additive request changes and fail-closed rollback;
-they do not migrate Sales business DTOs. Unknown Sales formats and invalid retained enum fields
+Sales continues to read/write its result V1. The independent receipt suite replays a literal
+retained V1 row and proves process-death recovery; it does not migrate Sales business DTOs. Unknown Sales formats and invalid retained enum fields
 fail without signaling or changing an allowance. Neither receipts nor deployment proofs promise
 exactly-once provider effects or reproduce HTTP status/header/body bytes.
 

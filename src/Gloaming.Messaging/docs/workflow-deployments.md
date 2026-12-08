@@ -6,10 +6,11 @@ keep version 1 while changing logging, optional state or implementation details 
 the meaning of retained progress. A version change rejects old instances; it does not migrate,
 route between definitions or replay Start.
 
-The [independent executable consumer](../tests/Fixtures/WorkflowDeployment/README.md) proves an
-earlier binary's waiting instance and admitted delayed reply continuing under a separately
-compiled Current binary. It also proves an earlier `AwaitingInput` instance resuming its stored
-signal. Both builds use ordinary native transactions and existing inbox/outbox composition.
+The [independent executable consumer](../tests/Fixtures/WorkflowDeployment/README.md) proves
+literal rows retained by an earlier deployment (a waiting instance whose delayed reply is then
+admitted) continuing under current code. It also proves a retained `AwaitingInput` instance
+resuming its stored signal. It uses ordinary native transactions and existing inbox/outbox
+composition.
 
 ## Compatibility obligations
 
@@ -59,8 +60,9 @@ or disposable database with literal historical inputs and JSON.
    back; an acknowledged commit may have survived an unavailable response. Operator signals need
    an explicit read-before-retry decision because no signal receipt is supplied.
 
-This rollout does not require a migration engine. The proof adds one optional annotation which
-the earlier binary can read by ignoring unknown fields; an earlier write can drop that annotation.
+This rollout does not require a migration engine. The proof adds one optional annotation that
+retained rows lack; an earlier reader would need to ignore unknown fields, and an earlier write
+can drop that annotation.
 That is acceptable only because the consumer declares it optional and non-authoritative. It does
 not establish arbitrary rollback compatibility. Invalid original business input is an operator
 case; reinstalling compatible code cannot invent its missing value.

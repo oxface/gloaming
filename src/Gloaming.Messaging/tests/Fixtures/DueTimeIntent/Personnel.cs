@@ -4,13 +4,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 
-#if EARLIER_BUILD
-namespace Gloaming.Messaging.DueTimeProof.Earlier;
-
-#else
-namespace Gloaming.Messaging.DueTimeProof.Current;
-
-#endif
+namespace Gloaming.Messaging.DueTimeProof;
 
 internal abstract class NativeDatabase(DbContextOptions options) : DbContext(options)
 {
