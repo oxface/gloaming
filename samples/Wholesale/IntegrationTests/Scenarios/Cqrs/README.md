@@ -9,7 +9,7 @@ shapes from the same storage. Inventory availability is read through its typed
 Contracts. Native scoped DI selects the concrete implementations. The composition
 and policies belong to this sample; no CQRS library or registration runtime is added.
 
-The executable reads on-hand 10 minus reserved 7, creates three Sales drafts,
+The [CQRS journey](CqrsJourney.cs) reads on-hand 10 minus reserved 7, creates three Sales drafts,
 changes one total from 40 to 45 and rejects a total of 105 against its limit of 100.
 It searches the joined current draft/customer view with a minimum total of 30:
 two matches, one result on the first page. The cheap draft is filtered before paging.
@@ -17,30 +17,11 @@ Reading availability does not reserve stock or establish that a draft can be ful
 
 ## Run and verify
 
-For separately provisioned restricted-role RLS, use the explicit
-[`--tenant-isolation` mode](TenantIsolation/README.md). That mode covers Sales reads and
-proofs of existing-draft edits; the ordinary journey below retains its original composition.
-
-Use .NET from the root `global.json`. The executable requires a fresh disposable
-PostgreSQL database; it applies existing module migrations and finite setup rows.
-It is intentionally not an idempotent production initializer. It uses fixture
-identities rather than real authentication or tenant admission. Sales now enforces
-resource grants: the creating human receives Edit, which includes Read, so the finite
-journey retains its output. A caller with another identity receives no implicit access.
-
-```bash
-dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
-```
-
-Tests create disposable PostgreSQL 18.6 databases through Testcontainers, with the
-resource reaper enabled. For the repository's rootless Podman setup:
-
-```bash
-DOCKER_HOST=unix:///run/user/1000/podman/podman.sock \
-TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/user/1000/podman/podman.sock \
-DOTNET_PROCESSOR_COUNT=4 \
-  dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
-```
+Run the [owning Wholesale integration suite](../../README.md). The normal journey uses a
+fresh disposable PostgreSQL database and fixture identities, not real authentication or
+tenant admission. Sales grants the creating human Edit, which includes Read; another
+identity gets no implicit access. The separate [tenant isolation proof](TenantIsolation/README.md)
+uses restricted runtime credentials and native RLS. Neither fixture is a deployment initializer.
 
 ## Concrete consumer pattern
 

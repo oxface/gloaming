@@ -11,8 +11,9 @@ without this optional recipe.
 The application owns a dedicated direct PostgreSQL connection, independent of all business/
 processing contexts. Use `Pooling=false`, `Multiplexing=false`, `Enlist=false`, an explicit endpoint,
 bounded connection/command timeouts and a reconnect delay. A listener must retain one server
-session; do not use transaction-pooled endpoints. The executable proof uses direct PostgreSQL18
-with Npgsql10.0.3. Other proxies/topologies have no execution certificate here.
+session; do not use transaction-pooled endpoints. The executable proof uses a direct PostgreSQL
+18.6 connection and the Npgsql version selected by the proof's package train. Other proxies
+and topologies are not covered by that proof.
 
 Attach `Notification` before issuing fixed reviewed `LISTEN` commands. Commit registration outside
 a business/ambient transaction, then force each selected worker to poll durable state. A notification

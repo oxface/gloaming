@@ -433,7 +433,7 @@ parameter credentials; empty overrides are used to remove known inherited AppHos
 The finite [installer](SalesHttpRowSecurity.cs) applies explicit ENABLE/FORCE and USING/
 WITH CHECK operations plus only the listed Sales grants in one transaction. It does not
 change ordinary EF migration history, reconcile existing policies or support repeated setup.
-Keep this database separate from the earlier CQRS five-table RLS demonstration. Future
+Keep this database separate from the [restricted-role CQRS test fixture](../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md). Future
 policy changes need reviewed consumer migrations; model declarations do not scaffold policies.
 
 Startup checks the actual two runtime credentials, tenantless Sales baseline, finite table

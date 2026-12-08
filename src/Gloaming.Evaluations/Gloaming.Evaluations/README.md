@@ -1,8 +1,9 @@
 # Typed evaluation runner
 
 Versioned consumer-owned cases and checks run against explicitly selected typed targets.
-This optional .NET 10 package depends on native `Microsoft.Extensions.AI.Evaluation` 10.11.0,
-without MAF, EF, Hosting, native reporting or a model vendor. Use it for ordinary code, chat
+This optional .NET 10 package depends on native `Microsoft.Extensions.AI.Evaluation`,
+without MAF, EF, Hosting, native reporting or a model vendor. The resolved package's dependency
+metadata specifies its Evaluation minimum. Use it for ordinary code, chat
 clients, agents, workflows with or without agents, and re-scoring recorded outputs.
 
 ## Explicit composition

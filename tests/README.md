@@ -1,8 +1,9 @@
 # Proof ownership
 
 Library tests live beside their owning family in `src/Gloaming.*/tests`. Root `tests/` covers
-cross-family composition and repository architecture. Wholesale owns its application and runtime
-suites. The release tooling owns a native loopback test project for the Kafka fault proxy.
+cross-family composition and repository architecture and owns shared native fixture sources
+in [`tests/Support`](Support/). Wholesale owns its application and runtime suites. The release
+tooling owns a native loopback test project for the Kafka fault proxy.
 The solution includes every native test project. Earlier/Current binaries and other
 fixture hosts are executable consumers for compatibility and process tests.
 
@@ -53,6 +54,8 @@ See the [container and runtime prerequisites](../docs/development.md).
 | EventSourcing | [Aggregate](../src/Gloaming.EventSourcing/tests/EventSourcingTests/EventSourcingTests.csproj), [PostgreSQL](../src/Gloaming.EventSourcing/tests/EventSourcingPostgresTests/EventSourcingPostgresTests.csproj), [storage adopter](../src/Gloaming.EventSourcing/tests/StorageAdoptionTests/EventStorageDemo.Tests.csproj) | Candidate bookkeeping, append/state atomicity, native concurrency, complete-key history/rebuild/regeneration and alternative consumer mappings. |
 | Auditing | [Envelope/guard/transaction](../src/Gloaming.Auditing/tests/AuditPostgresTests/AuditPostgresTests.csproj) | Explicit trusted attribution, owned JSON, context/transaction association and native rollback. Business audit selection remains consumer policy. |
 | Messaging delivery | [Core](../src/Gloaming.Messaging/tests/MessagingTests/MessagingTests.csproj), [outbox](../src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPostgresTests.csproj), [inbox](../src/Gloaming.Messaging/tests/InboxPostgresTests/InboxPostgresTests.csproj), [RabbitMQ](../src/Gloaming.Messaging/tests/RabbitMqTests/RabbitMqTests.csproj), [delivery adoption/process](../src/Gloaming.Messaging/tests/DeliveryTests/DeliveryTests.csproj) | Retained identities, claim/fencing or row-lock/savepoint protocols, accounting, retention, authority, native session recovery and real process-death/shutdown/telemetry behavior. |
+| Due and recurring work | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPostgresTests.csproj) | Stable occurrence/generation identity, locked suppression and forward bounded planning, with failure rollback and same-transaction outbox staging. |
+| Contributions and wakeups | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/OutboxPostgresTests/OutboxPostgresTests.csproj) | Named retained contributions and atomic notification; native LISTEN hints with polling as the durable fallback. |
 | Continuations | [Definitions](../src/Gloaming.Messaging/tests/WorkflowTests/WorkflowTests.csproj), [PostgreSQL turns](../src/Gloaming.Messaging/tests/WorkflowPostgresTests/WorkflowPostgresTests.csproj), [compiled deployments](../src/Gloaming.Messaging/tests/WorkflowDeploymentTests/WorkflowDeploymentTests.csproj) | Saved-continuation selection, retained input/state, duplicate outcomes, competing turns, atomic next requests and old/new deployment compatibility. |
 | Cross-family composition | [Native DI](ContextCompositionTests/ContextCompositionTests.csproj), [architecture](ArchitectureTests/ArchitectureTests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition and sample schema/migration policy. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/RuntimeComposition.Tests/RuntimeComposition.Tests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
