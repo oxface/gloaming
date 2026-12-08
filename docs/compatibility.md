@@ -10,9 +10,8 @@ The first public release is 0.1.0. The 0.x line is under active development: min
 may change public interfaces or supported native dependencies. Patch releases are intended
 for compatible repairs. Review the component changelog and migration notes for every upgrade;
 pin exact package versions and retain dependency locks. Version 0.1.0 starts a public baseline;
-it does not claim compatibility with unpublished 1.0.0 development snapshots. Consumers of
-those snapshots must explicitly select the new package train. CLR AssemblyVersion remains
-1.0.0.0 for the reasons below; it does not promise product maturity.
+it does not claim compatibility with unpublished development snapshots. CLR AssemblyVersion
+remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 
 ## Dependency baseline
 
@@ -78,25 +77,16 @@ silent retry or alternative graph is supplied. Native format support remains bou
 retained fixtures actually executed. Caller rollback/context disposal, cooperative cancellation,
 uncertain commits and model/tool effects require the documented operation lifecycle.
 
-## Retained consumer baseline
+## Upgrades
 
-The local snapshot `1.0.0-local.1793799717115.g3b793e78` used source
-`0a48dc9b2bafb16e229cf6912f40681ebd682ab9` plus the retained repair committed as
-`f7a998ae352542b8cddb858e7a167178e0e4acd2`. That repair already covers relational inline
-complex ownership; consumers retaining it must not treat the repair as a newly introduced
-mapping change. Its MAF/EF baseline was 1.26.0 / 10.0.13. The dependency upgrades in the table
-require native fixture and provider verification even where Gloaming implementation source
-is unchanged. Preserve original fixtures; regenerate them only for a separately reviewed new
-application contract, never to conceal an incompatible reader.
+Review the changelog and apply the migration notes for the version you select. Preserve
+original fixtures and verify native readers and provider behavior after dependency updates,
+even when the Gloaming implementation is unchanged. Regenerate fixtures only for a separately
+reviewed application contract, never to conceal an incompatible reader.
 
-Upgrading from that snapshot also changes behavior. Messages and contribution values deeper
-than 64 JSON containers are rejected before durable staging
-([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite or schema migration is
-supplied. Evaluation gates reject a missing native StringMetric value even when its
-interpretation reports success. MAF 1.28.0 obsoletes
-`WorkflowTelemetryOptions.EnableSensitiveData`, so consumers that use it with warnings as
-errors must review that native diagnostic. Update exact package versions, feed configuration,
-locks, adoption metadata and documentation together.
+Messages and contribution values are limited to 64 JSON containers
+([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite is supplied. Update exact
+package versions, feed configuration, locks, adoption metadata and documentation together.
 
 Library proofs cover their documented mechanisms. Final application acceptance includes the
 consumer's own model/migration comparison, restricted-role enforcement, payload readers,

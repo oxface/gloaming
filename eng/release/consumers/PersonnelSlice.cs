@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
-// Disposable application policy inspired by Umbrine's FND-04/FND-10. This is not its model.
+// Disposable application policy for this package proof.
 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var token = deadline.Token;
 string supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
