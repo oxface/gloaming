@@ -14,13 +14,19 @@ suites afterwards and there is no per-release deployment approval.
 
 1. Merge ordinary PRs after their scoped CI passes. On each `main` push,
    [Release](../.github/workflows/release.yml) runs Release Please, which opens or refreshes
-   the rolling release PR.
+   the rolling release PR, even when the release notes have not changed.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for the
    same-repository Release Please PR into `main`, **Repository integrity** requires the full
    ordinary .NET suite, the Wholesale system/browser suite, the packed npm skill check and the
    NuGet package consumer and Kafka proofs. Wait for it to pass on the current PR head.
-3. Squash-merge the release PR. The **Release** run for that merge then:
+3. Before squash-merging, confirm the successful run validated the current `main` and the
+   current PR head. Inspect the validation checkout's merge commit and compare its first
+   parent to current `main` and second parent to the PR head. The live PR base shown by
+   GitHub is not evidence of what the run checked. If `main` advanced, wait for Release
+   Please to refresh the proposal and validate it again. The refresh is asynchronous and
+   branch protection does not require PRs to be up to date.
+4. Squash-merge the release PR. The **Release** run for that merge then:
    - tags the merge commit and creates a **draft** GitHub Release for each released component;
    - packs each component from its tag, in a read-only job without registry identity;
    - publishes the archive from that same run in a separate job, with trusted publishing;

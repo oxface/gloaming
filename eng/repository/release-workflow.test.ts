@@ -127,6 +127,10 @@ test("merging the release PR tags drafts and publishes from main without another
   });
 });
 
+test("release proposals refresh their source even when the changelog is unchanged", () => {
+  assert.equal(config["always-update"], true);
+});
+
 test("package preparation and registry publication use separate jobs and the same-run artifact", () => {
   assert.deepEqual(Object.keys(nuget.on), ["workflow_call"]);
   assert.deepEqual(nuget.permissions, { contents: "read" });
