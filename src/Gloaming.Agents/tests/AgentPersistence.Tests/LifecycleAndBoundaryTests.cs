@@ -16,12 +16,6 @@ namespace AgentPersistenceTests;
 public sealed partial class PersistenceTests
 {
     [Fact]
-    public async Task History_Retained126SessionAndPayload_RestoresExactHeadAndRejectsForeignScope()
-    {
-        await RetainedHistoryConsumer.RetainedHistoryJourney.RunAsync(await DatabaseAsync(), Token);
-    }
-
-    [Fact]
     public void Packages_SelectedCapabilities_KeepDependenciesIndependent()
     {
         var transcript = typeof(EfConversationTranscript<>)

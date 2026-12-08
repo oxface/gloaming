@@ -49,9 +49,6 @@ public static class Application
                 Console.WriteLine("REPLAY");
                 string value = retained.FormatVersion switch
                 {
-                    1 => JsonSerializer
-                        .Deserialize<ResultV1>(retained.Payload, JsonSerializerOptions.Web)!
-                        .Label,
                     2 => JsonSerializer
                         .Deserialize<ResultV2>(retained.Payload, JsonSerializerOptions.Web)!
                         .Label,
@@ -125,7 +122,5 @@ internal sealed class Effect
 internal sealed record InputV1(string Label);
 
 internal sealed record InputV2(string Label, string ClientTrace);
-
-internal sealed record ResultV1(string Label);
 
 internal sealed record ResultV2(string Label, string Review);
