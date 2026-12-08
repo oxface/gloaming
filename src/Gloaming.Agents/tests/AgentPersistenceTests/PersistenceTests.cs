@@ -255,6 +255,54 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task Checkpoints_RejectPayloadBeyondReaderDepthBeforeStaging()
+    {
+        var connection = await DatabaseAsync();
+        await using var database = DemoContext.Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var store = new EfCheckpointStore<DemoContext>(database, "demo", "document", Token);
+        using var value = JsonDocument.Parse(
+            new string('[', 65) + new string(']', 65),
+            new JsonDocumentOptions { MaxDepth = 128 }
+        );
+
+        await Assert.ThrowsAnyAsync<JsonException>(async () =>
+            await store.CreateCheckpointAsync("session", value.RootElement)
+        );
+
+        Assert.Empty(database.ChangeTracker.Entries<AgentCheckpoint>());
+        Assert.Empty(await database.Set<AgentCheckpoint>().ToArrayAsync(Token));
+    }
+
+    [Fact]
+    public async Task Checkpoints_MaximumReaderDepthRoundTripsAcrossFreshContext()
+    {
+        var connection = await DatabaseAsync();
+        using var value = JsonDocument.Parse(new string('[', 64) + new string(']', 64));
+        CheckpointInfo key;
+        await using (var database = DemoContext.Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            key = await new EfCheckpointStore<DemoContext>(
+                database,
+                "demo",
+                "document",
+                Token
+            ).CreateCheckpointAsync("session", value.RootElement);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var fresh = DemoContext.Open(connection);
+        var restored = await new EfCheckpointStore<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            Token
+        ).RetrieveCheckpointAsync("session", key);
+        Assert.Equal(value.RootElement.GetRawText(), restored.GetRawText());
+    }
+
+    [Fact]
     public async Task Checkpoints_IndexParentAndOpaquePayload_PreserveOrderAndIsolation()
     {
         var connection = await DatabaseAsync();

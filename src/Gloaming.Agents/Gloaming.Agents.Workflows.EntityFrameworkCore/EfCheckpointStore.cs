@@ -77,6 +77,11 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
                 "Checkpoint writes require the caller's transaction."
             );
 
+        // Admit only documents the retained reader can restore, including when MAF was
+        // configured with a larger serializer depth. Preserve the original text and ordering.
+        string payload = value.GetRawText();
+        using var validated = JsonDocument.Parse(payload);
+
         if (parent is not null)
             await RetrieveCheckpointAsync(sessionId, parent);
 
@@ -95,7 +100,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
                 CheckpointId = id,
                 ParentId = parent?.CheckpointId,
                 Sequence = checked(sequence + 1),
-                Payload = value.GetRawText(),
+                Payload = payload,
             }
         );
         await database.SaveChangesAsync(cancellationToken);
