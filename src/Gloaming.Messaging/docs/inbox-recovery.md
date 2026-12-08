@@ -33,6 +33,13 @@ Omission retains indefinite retry by the existing positive InboxProcessingOption
 with technical code `processing-failed`. No default poison threshold is supplied. Admission,
 decoding and the meaning of recoverable/permanent failure remain consumer-owned.
 
+The processor locks the delivery identity before it reads the retained envelope. When that
+envelope cannot be materialized, for example a payload deeper than the reader accepts or a
+value that the current IncomingMessage validation rejects, no delivery exists for the policy to
+classify. The processor then records a delayed retry with RetryDelay and the technical code
+`materialization-failed`, commits it and rethrows the read failure. Later deliveries in the
+subscription remain eligible; repair or remove the retained row through native operations.
+
 ## What commits after a failure
 
 The processor acquires its delivery row lock **before** establishing a native savepoint.
