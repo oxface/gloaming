@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="RequireGloamingPackageVersion">
+  <!-- A package-only consumer: no ProjectReferences and no repository build or package props.
+       Restores every shipped library from the local feed selected by nuget.config. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Every library project under src/ ships as a package of the same name. -->
+    <GloamingLibrary Include="$(MSBuildThisFileDirectory)../../src/Gloaming.*/Gloaming.*/Gloaming.*.csproj" />
+    <PackageReference
+      Include="@(GloamingLibrary->'%(Filename)')"
+      Version="[$(GloamingPackageVersion)]"
+    />
+  </ItemGroup>
+
+  <Target Name="RequireGloamingPackageVersion">
+    <Error
+      Condition="'$(GloamingPackageVersion)' == ''"
+      Text="Select the packed version: -p:GloamingPackageVersion=VERSION."
+    />
+    <Error
+      Condition="'@(GloamingLibrary)' == ''"
+      Text="No Gloaming library projects found under src/."
+    />
+  </Target>
+</Project>

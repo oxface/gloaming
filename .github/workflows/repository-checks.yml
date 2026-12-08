@@ -10,10 +10,6 @@ on:
       base:
         description: Comparison SHA for affected native tests
         type: string
-      release_tools:
-        description: Validate the release tooling without publishing
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -92,12 +88,6 @@ jobs:
         run: |
           npm ci --prefix modular-monolith-patterns --ignore-scripts
           npm --prefix modular-monolith-patterns run check
-
-      - name: Verify release tooling
-        if: inputs.release_tools
-        run: |
-          npm ci --prefix eng/release --ignore-scripts
-          npm --prefix eng/release run check
 
       - name: Check pull-request commits
         if: github.event_name == 'pull_request'

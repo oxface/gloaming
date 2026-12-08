@@ -40,4 +40,4 @@ or dependency. Import and offer consumers demonstrate different counts/readers/b
 Arrival reads no clock: the native lock winner determines terminal closure after timeout eligibility.
 Strict business deadlines, FIFO, fairness and exactly-once external effects are not supplied.
 The [owning contract](../../src/Gloaming.Messaging/docs/contributions.md) defines supported setup
-and limits; process/provider/package proofs establish different parts of that contract.
+and limits; process and provider proofs establish different parts of that contract.

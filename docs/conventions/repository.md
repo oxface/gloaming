@@ -14,7 +14,7 @@ worktree and publish the topic branch to its own remote branch.
 ## Validation and compatibility
 
 Run checks appropriate to the change and complete required repository checks. Explain what
-was actually executed and its limits. Tests for native providers, package-only adoption and
+was actually executed and its limits. Tests for native providers, package smoke and
 process recovery protect different boundaries; test presence or a matching count proves
 no execution.
 

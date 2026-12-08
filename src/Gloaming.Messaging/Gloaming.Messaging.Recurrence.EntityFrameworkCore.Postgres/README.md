@@ -140,5 +140,5 @@ No exactly-once external effects follow from stable occurrence identity.
 Deploy tables/grants and compatible readers first, then selected writers/planners. Existing finite
 writers remain valid and do not acquire recurrence semantics. One initial provided format is
 supported; future format changes require retained fixtures and actual old/new binary rollout proofs.
-The [native fixtures](../tests/Fixtures/Recurrence/README.md), provider tests and
-[package-only adopter](../../../eng/release/consumers/Recurrence.cs) exercise different obligations.
+The [native fixtures](../tests/Fixtures/Recurrence/README.md) and provider tests exercise
+different obligations.

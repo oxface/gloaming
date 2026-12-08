@@ -1,5 +1,3 @@
-# Retained package consumers are source under Git's otherwise ignored Release path.
-!eng/release/**
 **/bin/**
 **/obj/**
 **/node_modules/**

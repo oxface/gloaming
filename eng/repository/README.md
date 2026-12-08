@@ -57,8 +57,8 @@ dependency above a consumer's central pin. The AI Evaluation packages also updat
 in a group declared before the broader Microsoft.Extensions servicing rule. These groups cover
 minor and patch updates; major updates retain individual review.
 
-One npm update entry covers the root Nx manifest, both tool packages and the published skill
-package. Nx packages update together; other minor and patch updates share one PR, and
+One npm update entry covers the root Nx manifest, the repository tool package and the
+published skill package. Nx packages update together; other minor and patch updates share one PR, and
 `@types/node` stays on the supported Node 24 line.
 
 Dependabot ignores CSharpier. A formatter version bump reformats sources, which selects
@@ -67,8 +67,8 @@ C# formatting once, from the repository root, on every run.
 
 Library project declarations describe the packages their code uses. Review a bot-added
 PackageReference against that contract rather than widening architecture assertions to accept
-it automatically. Restore, architecture tests and package-only consumers verify the resulting
-graph. Release consumers read their direct DI/provider versions from the central package file.
+it automatically. Restore, architecture tests and the package-only smoke consumer verify the
+resulting graph.
 
 ## Local references
 
@@ -111,8 +111,8 @@ configuration; dependency bots receive no validation bypass.
 The root [Nx configuration](../../nx.json) pins the first-party `@nx/dotnet` plugin
 through the root [manifest](../../package.json) and lockfile. MSBuild infers project
 references, build dependencies and native `test-dotnet` targets. The native test target
-name keeps .NET CI separate from npm packages' own `test` scripts. The [repository tooling](project.json) and [package tooling](../release/project.json)
-also expose Nx targets.
+name keeps .NET CI separate from npm packages' own `test` scripts. The [repository tooling](project.json)
+also exposes Nx targets.
 The shared [suite entry points](../../docs/development.md#build) use the same
 targets locally and in CI. From a capability directory, `npm test` and
 `npm run perf` derive their scope from Nx project roots.
@@ -164,8 +164,8 @@ project list lives in `package.json`. Keep it service-free; the full native swee
 Wholesale system and browser tests run nightly and on demand through
 [Extended validation](../../.github/workflows/extended-validation.yml),
 which shares the repository and Wholesale runtime jobs with required CI but never reports the
-required check name. The package consumer proofs run on the release PR against
-the packed archives, not in extended validation.
+required check name. The [PackageSmoke consumer](../../tests/PackageSmoke/README.md) runs on
+the release PR against the packed archives, not in extended validation.
 See the [development guide](../../docs/development.md#build) for dispatch and
 the [test guide](../../tests/README.md) for evidence locations.
 

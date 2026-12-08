@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       verify:
-        description: Exercise package-only consumers against the packed archives
+        description: Run the package-only smoke consumer against the packed archives
         type: boolean
         default: false
     outputs:
@@ -66,11 +66,11 @@ jobs:
           retention-days: ${{ inputs.version != '' && 30 || 7 }}
 
   verify:
-    name: Verify package consumers
+    name: Package smoke
     needs: pack
     if: inputs.verify
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
@@ -91,26 +91,14 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.pack.outputs.artifact-id }}
           digest-mismatch: error
-          path: ${{ runner.temp }}/packages
-      - run: npm ci --prefix eng/release --omit=dev --ignore-scripts
-      - name: Exercise package-only consumers
+          path: .artifacts/packages
+      - name: Restore, build and run the package-only consumer
         env:
           VERSION: ${{ needs.pack.outputs.version }}
-        run: npm run verify:packages -- --feed "$RUNNER_TEMP/packages" --version "$VERSION" --output "$RUNNER_TEMP/package-proof"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: nuget-proof-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/package-proof/*.log
-            ${{ runner.temp }}/package-proof/summary.json
-          if-no-files-found: ignore
-          retention-days: 7
+          # A fresh global packages folder: no package can come from an earlier restore.
+          NUGET_PACKAGES: ${{ runner.temp }}/nuget-packages
+        run: dotnet run --project tests/PackageSmoke/PackageSmoke.csproj --configuration Release -p:GloamingPackageVersion="$VERSION"

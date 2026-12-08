@@ -12,3 +12,10 @@ This supplies no assembly resolver or native checkpoint converter; MAF version c
 application executor/message identities and consumer payload readers remain separate proof
 obligations. A future CLR identity change requires its own compatibility review. See the
 [compatibility contract](../compatibility.md) and [release workflow](../../eng/release/README.md).
+
+## Amendment 2026-12-08: package smoke
+
+The per-capability package profiles and their DLL/PDB metadata verifier were replaced by one
+[package smoke consumer](../../tests/PackageSmoke/README.md). It checks that every restored
+Gloaming assembly keeps `AssemblyVersion` 1.0.0.0. Symbol matching, Source Link and
+informational-version checks are no longer automated; the SDK pack settings own them.

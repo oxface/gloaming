@@ -50,8 +50,3 @@ applications own migrations and preservation of developer/production records. No
 schema or migration is changed by these fixtures. Optional complex values have required
 members or discriminator markers to distinguish presence; complex collections use JSON and relationships remain
 ordinary entities.
-
-The [package-only profile](../../../../../eng/release/README.md#native-relational-complex-ownership)
-copies this consumer outside the checkout and runs it against exact archives with zero
-ProjectReferences, including a locked restore into a second empty cache. The delivery retains
-the source, lock, source-mapped config, archive hashes and complete compatible package set.

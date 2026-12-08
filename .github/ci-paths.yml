@@ -12,10 +12,10 @@ baseline:
   - '!tests/ContextCompositionTests/**'
   - '!tests/Support/{PostgreSqlFixture,RabbitMqFixture,ChildHost}.cs'
   - '!eng/release/**'
+  - '!tests/PackageSmoke/**'
   - '!modular-monolith-patterns/**'
 
 repository_dotnet:
-  - 'eng/release/**/*.{csproj,props,targets}'
   - 'src/**'
   - 'samples/**'
   - 'tests/**'
@@ -33,16 +33,12 @@ packages:
   - '.node-version'
   - 'NuGet.Config'
   - 'Gloaming.slnx'
-  - 'src/Gloaming.Persistence/tests/Fixtures/{JsonOwnership,RelationalOwnership}/**'
-  - 'src/Gloaming.Agents/samples/AgentPersistenceDemo/**'
-  - 'src/Gloaming.Agents/tests/Fixtures/ReviewedAgent/**'
-  - 'src/Gloaming.Agents/tests/Fixtures/RetainedHistory/**'
-  - 'src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/**'
   - 'src/Gloaming.*/Gloaming.*/**'
   - 'src/Gloaming.*/README.md'
   - 'src/Gloaming.*/docs/**'
   - 'src/Directory.Build.props'
   - 'eng/release/**'
+  - 'tests/PackageSmoke/**'
 
 # Targeted host smoke; the broad browser and system sweep is extended validation.
 runtime:

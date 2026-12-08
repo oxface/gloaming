@@ -35,8 +35,8 @@ dotnet add package Gloaming.ActorIdentity --version 0.1.0
 ```
 
 The [development guide](docs/development.md) covers native builds and tests. The
-[package proofs](eng/release/README.md) exercise unpublished SDK-packed candidates through
-external consumers before release; [release operations](docs/releases.md) covers publication.
+[package smoke consumer](tests/PackageSmoke/README.md) restores and runs unpublished SDK-packed
+candidates before release; [release operations](docs/releases.md) covers publication.
 
 [Modular monolith patterns](modular-monolith-patterns/README.md) describe how to initialize
 or adapt an application and add named modules, state-stored or event-sourced aggregates,
