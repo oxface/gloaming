@@ -300,8 +300,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             await transaction.CommitAsync(Token);
         }
 
-        // Use the existing direct decision; discard its unrelated integration outcome only
-        // through a separate test database so it cannot be confused with saga routing.
+        // A direct issue is not a workflow request, so it stages no reply for saga routing.
         await using (var scope = proof.Workflow.Scope())
         {
             var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
@@ -315,10 +314,13 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             await transaction.CommitAsync(Token);
         }
 
-        await WorkflowProof.SqlAsync(
-            proof.Workflow.InventoryConnection,
-            "DELETE FROM inventory.outbox_messages WHERE message_name = 'inventory.stock-issue-recorded'",
-            Token
+        Assert.Equal(
+            0,
+            await WorkflowProof.CountAsync(
+                proof.Workflow.InventoryConnection,
+                "SELECT count(*) FROM inventory.outbox_messages WHERE message_name = 'inventory.stock-issue-recorded'",
+                Token
+            )
         );
         await proof.StepAsync(Token);
         await proof.StepAsync(Token, release: true);

@@ -12,7 +12,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 public sealed partial class AppendTests
 {
     [Fact]
-    public async Task AcceptedIssueCommitsOneNotificationForTheWholeBatchAndRejectionEmitsNothing()
+    public async Task DirectIssueCommitsTheWholeBatchWithoutAWorkflowReplyAndRejectionCommitsNothing()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -27,48 +27,32 @@ public sealed partial class AppendTests
             await transaction.CommitAsync(Token);
         }
 
-        await AssertOutboxAsync(provider, 0);
+        await AssertReadAsync(provider, (3, 5m));
         await using (var writer = Scope(provider, Alpha))
         {
             var database = Context(writer);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal((5, 2m), Proposed(await IssueAsync(writer, 3, [2, 1])));
             await database.SaveChangesAsync(Token);
-            await AssertOutboxAsync(provider, 0);
             await transaction.CommitAsync(Token);
         }
 
+        // A direct or operator issue is not a workflow request; only admitted commands reply.
         await AssertReadAsync(provider, (5, 2m));
         Assert.Equal(5, await EventCountAsync(connection));
-        await using var read = Scope(provider, Alpha);
-        var row = Assert.Single(await Context(read).Set<OutboxMessageRecord>().ToArrayAsync(Token));
-        Assert.Equal(Alpha, row.TenantKey);
-        Assert.Equal(row.MessageId, row.Payload.GetProperty("messageId").GetGuid());
-        Assert.Equal(5, row.Payload.GetProperty("version").GetInt64());
-        Assert.Equal(3m, row.Payload.GetProperty("issuedQuantity").GetDecimal());
-        Assert.Equal(2m, row.Payload.GetProperty("remainingQuantity").GetDecimal());
-        Assert.Equal(Changed, row.Payload.GetProperty("recordedAt").GetDateTimeOffset());
-        await using var foreign = Scope(provider, Beta);
-        Assert.Empty(await Context(foreign).Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        await AssertOutboxAsync(provider, 0);
     }
 
     [Theory]
-    [InlineData("outbox")]
     [InlineData("current")]
     [InlineData("header")]
     [InlineData("later-event")]
-    public async Task FailureInAnyParticipantRollsBackEventsStateAndNotificationThenFreshIssueRecovers(
+    public async Task FailureInAnyParticipantRollsBackEventsAndStateThenFreshIssueRecovers(
         string fault
     )
     {
         string connection = await SeedAsync();
-        if (fault == "outbox")
-            await ExecuteAsync(
-                connection,
-                "ALTER TABLE inventory.outbox_messages ADD CONSTRAINT test_outbox CHECK (schema_version > 1)"
-            );
-        else
-            await FaultAsync(connection, fault);
+        await FaultAsync(connection, fault);
         await using var provider = Provider(connection);
         await using (var writer = Scope(provider, Alpha))
         {
@@ -84,14 +68,12 @@ public sealed partial class AppendTests
         await AssertOutboxAsync(provider, 0);
         string table = fault switch
         {
-            "outbox" => "outbox_messages",
             "current" => CurrentTable,
             "header" => "event_streams",
             _ => "events",
         };
         string constraint = fault switch
         {
-            "outbox" => "test_outbox",
             "current" => "test_view_fault",
             "header" => "test_header_fault",
             _ => "test_event_fault",
@@ -106,11 +88,12 @@ public sealed partial class AppendTests
         Proposed(await IssueAsync(fresh, 3, [2, 1]));
         await recovered.SaveChangesAsync(Token);
         await recovery.CommitAsync(Token);
-        await AssertOutboxAsync(provider, 1);
+        await AssertReadAsync(provider, (5, 2m));
+        await AssertOutboxAsync(provider, 0);
     }
 
     [Fact]
-    public async Task RollbackAndCompetingIssuesLeaveOnlyTheWinningNotificationAndRebuildHasNoExternalEffects()
+    public async Task RollbackAndCompetingDirectIssuesStageNoReplyAndRebuildHasNoExternalEffects()
     {
         string connection = await SeedAsync();
         await using var provider = RebuildProvider(connection);
@@ -143,7 +126,7 @@ public sealed partial class AppendTests
         }
 
         await AssertReadAsync(provider, (4, 1m));
-        await AssertOutboxAsync(provider, 1);
+        await AssertOutboxAsync(provider, 0);
         await using (var repair = Scope(provider, Alpha))
         {
             var database = Context(repair);
@@ -153,7 +136,7 @@ public sealed partial class AppendTests
             await transaction.CommitAsync(Token);
         }
 
-        await AssertOutboxAsync(provider, 1);
+        await AssertOutboxAsync(provider, 0);
     }
 
     [Fact]

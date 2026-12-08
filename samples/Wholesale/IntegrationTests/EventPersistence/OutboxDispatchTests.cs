@@ -19,6 +19,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>
 {
+    private const string Organization = "wholesale-alpha";
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -52,7 +53,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         var second = await ReceiveAsync(channel);
         Assert.Equal(first.MessageId, second.MessageId);
         Assert.Equal(first.CorrelationId, second.CorrelationId);
-        Assert.Equal("broker-tenant", first.Owner);
+        Assert.Equal(Organization, first.Owner);
         Assert.Equal(first.Owner, second.Owner);
         Assert.Equal(first.Payload.GetRawText(), second.Payload.GetRawText());
         Assert.Equal(first.MessageId, first.Payload.GetProperty("messageId").GetGuid().ToString());
@@ -65,7 +66,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         Assert.Equal(2m, first.Payload.GetProperty("issuedQuantity").GetDecimal());
         await using var read = provider.CreateAsyncScope();
         read.ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new TenantId("broker-tenant")));
+            .Initialize(TenantContext.ForTenant(new TenantId(Organization)));
         var row = await read
             .ServiceProvider.GetRequiredService<InventoryDbContext>()
             .Set<OutboxMessageRecord>()
@@ -122,9 +123,9 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
     private async Task<string> SeedIssueAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = DemoComposition
-            .CreateServices(connection)
-            .BuildServiceProvider();
+        var services = DemoComposition.CreateServices(connection);
+        services.AddStockIssueInbox();
+        await using var provider = services.BuildServiceProvider();
         Guid id = Guid.NewGuid();
         await CommitAsync(async commands =>
             await commands.OpenAsync(new(id, Guid.NewGuid(), Guid.NewGuid(), "EA"), Token)
@@ -132,8 +133,13 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         await CommitAsync(async commands =>
             await commands.ReceiveAsync(new(id, 1, [new StockReceipt(5)]), Token)
         );
-        await CommitAsync(async commands =>
-            await commands.IssueAsync(new(id, 2, [new StockIssue(2)]), Token)
+        await OutboxJourney.IssueThroughAdmittedCommandAsync(
+            provider,
+            Organization,
+            id,
+            2,
+            2,
+            Token
         );
         return connection;
 
@@ -144,7 +150,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
             await using var scope = provider.CreateAsyncScope();
             scope
                 .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.ForTenant(new TenantId("broker-tenant")));
+                .Initialize(TenantContext.ForTenant(new TenantId(Organization)));
             var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
             await database.Database.MigrateAsync(Token);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);

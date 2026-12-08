@@ -41,22 +41,23 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
                 .MigrateAsync("20261008213945_AddDurableInboxAndMessageMetadata", Token);
 
         Guid stock = await SeedAsync(provider, Alpha);
-        // Run the real historical stock decision, but capture its outgoing envelope for
-        // native insertion into the old schema. Today's EF outbox model needs new columns.
+        // Run the real admitted stock decision, but capture its reply envelope for native
+        // insertion into the old schema. Today's EF outbox and audit models need newer tables.
         var captured = new HistoricalOutbox();
         var legacyServices = DemoComposition.CreateServices(connection);
         legacyServices.AddStockIssueInbox();
         legacyServices.AddSingleton<IOutbox<InventoryDbContext>>(captured);
+        legacyServices.AddSingleton<IAudit<InventoryDbContext>>(new HistoricalAudit());
         await using (var legacyProvider = legacyServices.BuildServiceProvider())
-        await using (var direct = Scope(legacyProvider, Alpha))
+        await using (var admitted = legacyProvider.CreateAsyncScope())
         {
-            var database = direct.ServiceProvider.GetRequiredService<InventoryDbContext>();
+            var database = admitted.ServiceProvider.GetRequiredService<InventoryDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.IsType<StockPositionChangeResult.Changed>(
-                await direct
-                    .ServiceProvider.GetRequiredService<IStockPositionCommands>()
-                    .IssueAsync(new(stock, 2, [new StockIssue(1)]), Token)
-            );
+            await admitted
+                .ServiceProvider.GetRequiredKeyedService<IInboxHandler<InventoryDbContext>>(
+                    StockIssueMessageAdmission.Subscription
+                )
+                .HandleAsync(Message(stock, 2, 1), Token);
             var reply = Assert.Single(captured.Messages);
             await database.Database.ExecuteSqlInterpolatedAsync(
                 $"""
@@ -475,6 +476,11 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         internal List<OutgoingMessage> Messages { get; } = [];
 
         public void Enqueue(OutgoingMessage message) => Messages.Add(message);
+    }
+
+    private sealed class HistoricalAudit : IAudit<InventoryDbContext>
+    {
+        public void Stage(AuditEntry entry) { }
     }
 
     private async Task<string> DatabaseAsync()
