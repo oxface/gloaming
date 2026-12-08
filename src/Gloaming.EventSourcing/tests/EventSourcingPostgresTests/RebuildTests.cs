@@ -3,12 +3,57 @@ using Gloaming.Events.History;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
 
 public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PooledContextLeaseDoesNotRetainPreviousMaintenanceWrite(bool rebuildAgain)
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        var services = new ServiceCollection();
+        services.AddDbContextPool<LedgerDatabase>(
+            options => options.UseNpgsql(connection),
+            poolSize: 1
+        );
+        await using var provider = services.BuildServiceProvider();
+        LedgerDatabase previous;
+        await using (var first = provider.CreateAsyncScope())
+        {
+            previous = first.ServiceProvider.GetRequiredService<LedgerDatabase>();
+            await using var transaction = await previous.Database.BeginTransactionAsync(Token);
+            await new LedgerRebuilder(previous).RebuildAsync(id, Token);
+            await previous.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using (var next = provider.CreateAsyncScope())
+        {
+            var database = next.ServiceProvider.GetRequiredService<LedgerDatabase>();
+            Assert.Same(previous, database);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            if (rebuildAgain)
+                await new LedgerRebuilder(database).RebuildAsync(id, Token);
+            else
+            {
+                var store = new LedgerStore(database);
+                var aggregate = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+                aggregate.Move(1);
+                await store.AppendAsync(aggregate, Token);
+            }
+
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await AssertCommittedAsync(connection, id, rebuildAgain ? 15 : 16, rebuildAgain ? 2 : 3);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("behind")]

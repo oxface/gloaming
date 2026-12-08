@@ -28,11 +28,13 @@ internal sealed class BalanceRow : IInlineStateRecord
     public JsonElement State { get; set; }
 }
 
-internal sealed class LedgerDatabase(
-    DbContextOptions<LedgerDatabase> options,
-    bool useCoordinator = false
-) : DbContext(options)
+internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
 {
+    private readonly bool useCoordinator;
+
+    internal LedgerDatabase(DbContextOptions<LedgerDatabase> options, bool useCoordinator)
+        : this(options) => this.useCoordinator = useCoordinator;
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.ConfigureEventSourcingStorage<LedgerStream, StoredEventRecord>(
