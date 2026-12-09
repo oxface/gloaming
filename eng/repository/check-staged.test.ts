@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -153,6 +154,33 @@ test("a staged rename checks references to the removed path", () => {
       assert.match(
         result.output,
         /README\.md:1: target\.md: target does not exist/,
+      );
+    },
+  );
+});
+
+test("a staged type change runs the reference check", () => {
+  repository(
+    {
+      "docs/guide.md": "[target](target.md)\n",
+      "docs/target.md": "",
+      "docs/draft.txt": "[target](missing.md)\n",
+    },
+    (root) => {
+      // A file replaced by a symlink is a type change (`T`), not a modification.
+      rmSync(join(root, "docs/guide.md"));
+      symlinkSync("draft.txt", join(root, "docs/guide.md"));
+      git(root, "add", "docs/guide.md");
+      assert.equal(
+        git(root, "diff", "--cached", "--name-status"),
+        "T\tdocs/guide.md\n",
+      );
+      const result = checkStaged(root);
+      assert.equal(result.status, 1, result.output);
+      assert.match(result.output, /check-staged: repository checks/);
+      assert.match(
+        result.output,
+        /docs\/guide\.md:1: missing\.md: target does not exist/,
       );
     },
   );
