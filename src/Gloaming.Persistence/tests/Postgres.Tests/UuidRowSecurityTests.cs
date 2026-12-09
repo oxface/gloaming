@@ -239,41 +239,41 @@ public sealed class UuidRowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("not-a-guid", false)]
-    [InlineData("not-a-guid", true)]
-    [InlineData("6F9619FF-8B86-D011-B42D-00C04FC964FF", false)]
-    [InlineData("6F9619FF-8B86-D011-B42D-00C04FC964FF", true)]
-    [InlineData("{6f9619ff-8b86-d011-b42d-00c04fc964ff}", true)]
-    [InlineData("6f9619ff8b86d011b42d00c04fc964ff", true)]
-    [InlineData(" 6f9619ff-8b86-d011-b42d-00c04fc964ff", true)]
-    public async Task MalformedAndNonCanonicalTenantsAreRejectedBeforeBusinessSqlAndRolledBack(
-        string tenant,
-        bool asynchronous
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANonGuidTenantFailsClosedOnTheFirstUuidProtectedStatement(bool write)
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await using var operation = new LedgerOperation(proof.Runtime, tenant);
-        var database = operation.Database;
-        await database.Database.OpenConnectionAsync(Token);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await using (var operation = new LedgerOperation(proof.Runtime, "not-a-guid"))
         {
-            if (asynchronous)
-                await database.Database.BeginTransactionAsync(Token);
-            else
-                database.Database.BeginTransaction();
-        });
-        Assert.Contains("canonical", failure.Message, StringComparison.Ordinal);
-        Assert.Null(database.Database.CurrentTransaction);
-        // The failed setup left no native transaction or setting behind on the open connection.
-        var connection = (NpgsqlConnection)database.Database.GetDbConnection();
-        await using var native = await connection.BeginTransactionAsync(Token);
-        await using var inspect = new NpgsqlCommand(
-            $"SELECT NULLIF(current_setting('{LedgerDatabase.Setting}', true), '')",
-            connection,
-            native
+            // Setup accepts the opaque tenant; the uuid policy's cast is what rejects it.
+            var database = operation.Database;
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var failure = await Assert.ThrowsAsync<PostgresException>(async () =>
+            {
+                if (write)
+                    await database.Database.ExecuteSqlInterpolatedAsync(
+                        $"INSERT INTO workspace.\"Ledger Entries\" (id, \"Owner\"\"Id\", body) VALUES ({Guid.NewGuid()}, {LedgerDatabase.Alpha}, 'Written')",
+                        Token
+                    );
+                else
+                    await database.Entries.IgnoreQueryFilters().ToListAsync(Token);
+            });
+            Assert.Equal(PostgresErrorCodes.InvalidTextRepresentation, failure.SqlState);
+            // The transaction is aborted: even the text-policy table can no longer be read.
+            var aborted = await Assert.ThrowsAsync<PostgresException>(() =>
+                database.Audits.ToListAsync(Token)
+            );
+            Assert.Equal(PostgresErrorCodes.InFailedSqlTransaction, aborted.SqlState);
+        }
+
+        await using var admin = new NpgsqlConnection(proof.Admin);
+        await admin.OpenAsync(Token);
+        await using var count = new NpgsqlCommand(
+            "SELECT count(*) FROM workspace.\"Ledger Entries\"",
+            admin
         );
-        Assert.IsType<DBNull>(await inspect.ExecuteScalarAsync(Token));
-        await native.RollbackAsync(Token);
+        Assert.Equal(2L, await count.ExecuteScalarAsync(Token));
     }
 
     [Fact]

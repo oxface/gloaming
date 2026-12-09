@@ -143,8 +143,8 @@ public sealed class DeclarationTests
         string uuid = Sql(TenantColumnType.Uuid);
         Assert.Contains($"USING ({Uuid}) WITH CHECK ({Uuid})", uuid, StringComparison.Ordinal);
         Assert.DoesNotContain("COLLATE", uuid, StringComparison.Ordinal);
-        Assert.Throws<ArgumentOutOfRangeException>(() => Sql(default(TenantColumnType)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Sql((TenantColumnType)3));
+        Assert.Equal(Sql(null), Sql(default(TenantColumnType)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Sql((TenantColumnType)2));
     }
 
     [Fact]

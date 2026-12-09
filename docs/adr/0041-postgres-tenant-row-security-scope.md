@@ -40,7 +40,7 @@ Transaction-local setup remains the default for every option below.
 
 ## Decision
 
-### G1: uuid ownership with canonical tenants
+### G1: uuid ownership
 
 `WithRls` also accepts unconverted, non-nullable `Guid` ownership mapped to PostgreSQL `uuid`.
 The concurrency-token and `ValueGenerated.Never` rules are unchanged. Nullable `Guid`,
@@ -55,20 +55,25 @@ infer the column type from the model. `Uuid` emits:
 
 There's no `COLLATE` clause, because PostgreSQL rejects collation on uuid.
 
-If any table selected by the context, including policy-only tables (G2a), has a uuid column, the
-operation tenant must be a canonical `Guid` in the "D" format: it must parse with
-`Guid.TryParseExact(value, "D", out g)` and equal `g.ToString("D")`. Transaction setup rejects
-any other value and rolls back before business SQL runs. Canonical form matters because one
-setting also serves text tables. An uppercase or braced value would still match uuid tables
-after the cast, but would silently miss text tables such as audit `tenant_key`, which compare
-exactly under `COLLATE "C"`. A context may mix uuid-owned tables and text tables under its one
-setting.
+Transaction setup accepts any spelling of a `Guid` as the tenant and writes it unchanged; the
+library adds no runtime tenant-format rule. Isolation already fails closed without one. A tenant
+that isn't a `Guid` makes the `::uuid` cast fail on the first protected statement, which aborts
+the transaction. Another spelling of the same `Guid`, such as uppercase or braced, is the same
+tenant for uuid tables. Text tables under the same setting, such as audit `tenant_key`, compare
+it exactly under `COLLATE "C"`, so they hide rows written under a different spelling rather
+than leaking them. A context may mix uuid-owned tables and text tables under its one setting.
+Consistent spelling is therefore a consumer obligation, not library policy.
+
+Other key types, such as `integer` or `bigint`, are additive later when a consumer needs them:
+an enum member, a predicate and PostgreSQL proofs. They aren't part of G1.
 
 Rejected alternatives:
 
 - Casting the column (`"col"::text = setting`): the policy can't use the uuid index.
 - Requiring a text ownership column: this contradicts EF's native `Guid` mapping.
-- Accepting any parseable `Guid`: this makes text and uuid tables disagree.
+- Requiring the canonical "D" `Guid` at transaction setup, which this ADR first chose: it adds
+  a runtime rule but no isolation, because malformed tenants already fail and other spellings
+  only hide text rows.
 
 ### G3: opt-in connection-scoped reads, variant (A) only
 
@@ -260,10 +265,11 @@ Rejected alternatives:
 - Deploy policies, and provision the restricted runtime login, migration authority, exempt
   roles, the lane login and grants. Run `VerifyAsync` with the runtime login after migrations
   are applied, at deployment or startup.
-- When a uuid table shares the setting, write exactly the canonical "D" tenant to every text
-  column under that setting, including Gloaming audit `tenant_key` and agent or conversation
-  `PartitionKey`. Gloaming treats `PartitionKey` as opaque and can't check it. Existing audit
-  rows with NULL `tenant_key` become invisible.
+- When a uuid table shares the setting, admit one spelling per tenant, for example
+  `Guid.ToString("D")`, and write exactly that value to every text column under that setting,
+  including Gloaming audit `tenant_key` and agent or conversation `PartitionKey`. Gloaming
+  treats `PartitionKey` as opaque and can't check it. Rows under another spelling, and existing
+  audit rows with NULL `tenant_key`, become invisible.
 - Connection mode needs reset-enabled, non-multiplexed Npgsql. It is unsupported behind
   transaction-mode or statement-mode external poolers, which would leak session settings and
   which Gloaming can't detect. Budget the extra round trip per EF-opened connection.
