@@ -20,12 +20,13 @@ A test project's name selects its suite:
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
 | `.PerformanceTests` | Performance | BenchmarkDotNet suites; the Wholesale load test runs as the `performance` target of `Wholesale.SystemTests`. Reports only, no threshold. | Manual nightly run. |
 
-The [PackageSmoke consumer](../../tests/PackageSmoke/README.md) packs and restores every
-library from a fresh cache on the release PR and nightly. npm scripts call Nx directly with
-these name patterns. One repository test checks that every test project in the solution is an
-Nx project with a `test` target in exactly one suite.
+On the release PR and nightly, every library is packed once and the
+[PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the archives from a fresh
+package cache. npm scripts call Nx directly with these name patterns. One repository test
+checks that every test project in the solution is an Nx project with a `test` target in exactly
+one suite.
 
-There are four workflows:
+There are five workflows:
 
 - [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and `main` pushes: repository checks
   (formatting, style and analyzers, warnings-as-errors build, tooling checks including action
@@ -40,6 +41,10 @@ There are four workflows:
   suites and uploads their reports.
 - [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual full validation;
   a manual run can select performance suites.
+- [`nuget-packages.yml`](../../.github/workflows/nuget-packages.yml), reusable: packs every
+  library from one source, requires packages and symbols and uploads them as an artifact.
+  Full validation also runs PackageSmoke against that artifact; `release.yml` packs the
+  release tag.
 - [`release.yml`](../../.github/workflows/release.yml), unchanged; see
   [publish on release PR merge](0038-publish-on-release-merge.md).
 
