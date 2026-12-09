@@ -256,7 +256,7 @@ Rejected alternatives:
 - `BYPASSRLS`: it applies to every table in the database, including tables with policies
   Gloaming doesn't own, and per-table policies can't express or audit it.
 - Tenantless-aware ownership filters in core (for example `context.IsTenantless ||
-owner == tenant`), with validation skipped when tenantless: this couples every ordinary
+  owner == tenant`), with validation skipped when tenantless: this couples every ordinary
   context to a fail-open runtime switch, and contradicts the glossary rule that tenantless
   isn't unrestricted.
 - One context type with a per-call `IgnoreQueryFilters` and unregistered validation: every query
