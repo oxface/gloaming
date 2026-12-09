@@ -13,6 +13,7 @@ public static class AuditCapabilityRegistration
         services.TryAddGloamingCapability<TContext>(
             AuditModelMetadata.CapabilityKey,
             CapabilityPhase.Validate,
-            (_, context) => context.ValidateAuditChanges()
+            (_, context) => context.ValidateAuditChanges(),
+            (_, context, cancellationToken) => context.ValidateAuditChangesAsync(cancellationToken)
         );
 }
