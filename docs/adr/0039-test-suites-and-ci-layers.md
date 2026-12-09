@@ -1,6 +1,7 @@
 # 0039: Test suites and CI layers
 
-Date: 2026-12-08. Status: Implemented.
+Date: 2026-12-08. Status: Accepted. Workflow and suite selection are in effect on `main`;
+sharing at most one PostgreSQL container per Fast project is not yet in effect across all projects.
 
 CI had grown layers by appending: a path map and scope job choosing among `off`, `fast`,
 `affected` and `full` native modes, smoke and full Wholesale modes, package proof modes, a
@@ -15,7 +16,7 @@ A test project's name selects its suite:
 
 | Suffix | Suite | Contents | Runs |
 | --- | --- | --- | --- |
-| `.Tests` | Fast | Unit, application and in-process integration; at most one shared PostgreSQL container per project. | Affected on every ready PR and `main` push; all on the release PR and nightly. |
+| `.Tests` | Fast | Unit, application and in-process integration; the fixture rule is at most one shared PostgreSQL container per project. | Affected on every ready PR and `main` push; all on the release PR and nightly. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races, deployment compatibility or anything slow. | Same as Fast. |
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
 | `.PerformanceTests` | Performance | BenchmarkDotNet suites; the Wholesale load test runs as the `performance` target of `Wholesale.SystemTests`. Reports only, no threshold. | Manual nightly run. |

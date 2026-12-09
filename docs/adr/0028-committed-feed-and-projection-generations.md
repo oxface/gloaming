@@ -40,7 +40,7 @@ The deletion test would redistribute the same commit-safety and recovery protoco
 adapters. The independent native interface therefore adds depth; generic provider/handler registries
 would add interface cost. A slow source transaction deliberately blocks the complete selected feed.
 This is measured technical publication order, not domain causality, FIFO delivery or external
-exactly-once effects. Required inline command aggregates retain ADR 0006's exact-head contract.
+exactly-once effects. Required inline command aggregates retain ADR0006's exact-head contract.
 
 The [package contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
 owns supported setup and limits. Its [native consumers](../../src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/README.md)

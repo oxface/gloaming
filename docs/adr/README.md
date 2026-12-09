@@ -9,13 +9,14 @@ decision was accepted and the status is one of:
 - **Accepted**: the maintainer approved the decision, but it is not yet fully in effect on
   `main`. A partly implemented record stays Accepted and its status line names the parts in
   effect on `main` and the parts still pending.
-- **Implemented**: the whole decision is in effect on `main`, in the libraries, the samples or
-  application guidance, whether or not a published release includes it yet.
+- **Implemented**: the decision as amended is fully in effect on `main`, whether in the
+  libraries, samples, application guidance or repository tooling. It need not be in a release.
 - **Superseded by NNNN**: a later record replaces the whole decision. The record stays for
   reference.
 
-A record that a later decision narrows or extends keeps its status and links that record after
-the status line.
+If a later record replaces only part of a decision, keep the status based on the decision as
+amended and add a forward link naming the replaced part. An additive decision does not require
+such a link.
 
 | Decision | Owning boundary |
 | --- | --- |
@@ -49,11 +50,11 @@ the status line.
 | [0032 Typed evaluations](0032-typed-evaluation-execution.md) | Independent execution targets, native metrics and bounded attempt execution. |
 | [0033 Compatible library assembly identities](0033-compatible-library-assembly-identities.md) | Stable CLR binding identity, independent package versions and retained-reader obligations. |
 | [0034 Durable JSON depth](0034-durable-json-depth.md) | Admission and technical wrappers agree with retained readers; native feeds enforce independent byte and depth budgets. |
-| [0035 Native package delivery](0035-native-package-delivery.md) | Native pack/publish tools, Release Please lifecycle and same-run CI artifacts. |
+| [0035 Native package delivery](0035-native-package-delivery.md) | Native pack/publish tools and same-run artifact handoff; 0038 supersedes post-merge NuGet qualification. |
 | [0036 Isolated release authority](0036-isolated-release-authority.md) | Separate runners keep consumer execution away from publishing identity. |
 | [0037 Pre-1.0 distribution](0037-pre-1.0-distribution.md) | Independent NuGet and npm release components start at 0.1.0; skills are optional application guidance. |
 | [0038 Publish on release PR merge](0038-publish-on-release-merge.md) | Full validation once on the release PR; merging tags drafts, publishes from the tag, then publishes the GitHub Release. |
-| [0039 Test suites and CI layers](0039-test-suites-and-ci-layers.md) | Suites selected by project name, Nx affected on PRs and `main`, full validation on the release PR and nightly; selection modes and verifiers removed. |
+| [0039 Test suites and CI layers](0039-test-suites-and-ci-layers.md) | Accepted: suite selection and validation workflows are in effect; one shared PostgreSQL container per Fast project is not yet universal. |
 | [0040 Canonical message payload budget](0040-canonical-message-payload-budget.md) | Envelope admission bounds the PostgreSQL JSONB rendering at 1 MiB; enforced at every envelope construction, including readback; no retained-data migration pre-1.0. |
 | [0041 PostgreSQL tenant row security scope](0041-postgres-tenant-row-security-scope.md) | Accepted for v0.4.0: transaction-local default retained; `uuid` ownership and opt-in connection reads in effect; policy-only tables, verifier, scaffolding, same-tenant adoption and exempt-role lanes pending; no core Tenancy change. |
 | [0042 Event payload admission](0042-event-payload-admission.md) | Event store append applies the message depth and 1 MiB canonical budget before tracking, so every admitted payload stays readable by the committed feed; shared internal source, no new public API. |

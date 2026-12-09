@@ -23,6 +23,8 @@ Packaging after the merge rebuilds from the tag. The archives cannot be the PR's
 Link records the packed commit. Packaged README links use the release tag instead of a commit, so
 a rebuild keeps them stable. Preparation and publication stay in separate jobs as in
 [authority isolation](0036-isolated-release-authority.md). There is no per-release environment
-approval; the release PR is the only review gate. This supersedes the post-merge qualification
-in [0035](0035-native-package-delivery.md) and [0036](0036-isolated-release-authority.md).
-It establishes no public library mechanism. See [release operations](../releases.md).
+approval; the release PR is the only review gate. This supersedes the post-merge NuGet
+qualification in [0035](0035-native-package-delivery.md) and
+[0036](0036-isolated-release-authority.md). The release run does not rerun NuGet PackageSmoke.
+The npm preparation job still verifies the tarball it hands to the publisher.
+This establishes no public library mechanism. See [release operations](../releases.md).
