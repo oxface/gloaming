@@ -77,11 +77,6 @@
   </ItemGroup>
   <ItemGroup>
     <None
-      Include="../../src/Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj"
-      Link="ProjectDeclarations/Gloaming.Json.csproj"
-      CopyToOutputDirectory="PreserveNewest"
-    />
-    <None
       Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj"
       Link="ProjectDeclarations/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj"
       CopyToOutputDirectory="PreserveNewest"
