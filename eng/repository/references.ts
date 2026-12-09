@@ -9,7 +9,12 @@ import {
   sep,
 } from "node:path";
 
-type Reference = { target: string; line: number; markdown: boolean };
+type Reference = {
+  target: string;
+  line: number;
+  markdown: boolean;
+  definition?: boolean;
+};
 type ReferenceIssue = {
   file: string;
   line: number;
@@ -35,12 +40,15 @@ function markdownProse(source: string): string {
         }
         return "";
       }
-      if (marker) {
+      // CommonMark: a backtick fence's info string cannot contain a backtick.
+      if (marker && !(marker[1]![0] === "`" && marker[2]!.includes("`"))) {
         fence = { marker: marker[1]![0]!, length: marker[1]!.length };
         return "";
       }
-      return line.replace(/(`+)([\s\S]*?)\1(?!`)/g, (match: string) =>
-        " ".repeat(match.length),
+      // A code span closes only on a backtick run of exactly its opening length.
+      return line.replace(
+        /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g,
+        (match: string) => " ".repeat(match.length),
       );
     })
     .join("\n")
@@ -50,7 +58,10 @@ function markdownProse(source: string): string {
 function markdownReferences(source: string): Reference[] {
   const prose = markdownProse(source);
   const references: Reference[] = [];
-  for (const match of prose.matchAll(/\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*/gm)) {
+  // A definition destination may follow one line ending and its indentation.
+  for (const match of prose.matchAll(
+    /\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/gm,
+  )) {
     let cursor = match.index + match[0].length;
     let target = "";
     if (prose[cursor] === "<") {
@@ -75,6 +86,7 @@ function markdownReferences(source: string): Reference[] {
       target,
       line: prose.slice(0, match.index).split("\n").length,
       markdown: true,
+      definition: !match[0].startsWith("]"),
     });
   }
   return references;
@@ -153,6 +165,15 @@ export function checkRepository(root: string) {
     for (const reference of references) {
       let target = reference.target;
       if (reference.markdown) {
+        if (reference.definition && !target) {
+          issues.push({
+            file,
+            line: reference.line,
+            target,
+            reason: "reference definition has no destination",
+          });
+          continue;
+        }
         if (
           !target ||
           target.startsWith("#") ||
