@@ -11,10 +11,11 @@ npm --prefix eng/repository run check
 
 `check` verifies TypeScript types, tooling formatting, local references, that every
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
-container image is pinned as `name:tag@sha256:digest`, and the release workflow's
-tag selection. It also checks that every test project in `Gloaming.slnx` is an Nx project
-with a `test` target that matches exactly one suite name pattern; that case needs the root
-Nx install (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
+container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection
+and the pull-request [title check](#commit-messages). It also checks that every test project
+in `Gloaming.slnx` is an Nx project with a `test` target that matches exactly one suite name
+pattern; that case needs the root Nx install (`npm ci --ignore-scripts`) and is skipped
+outside CI when it is missing, as in
 the pre-commit snapshot. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
 workflow and tooling inputs. The tag-selection case runs the workflow's shell with Bash and
@@ -123,6 +124,15 @@ optional scope and nonempty subject. Subject capitalization is unrestricted, so 
 `chore: bump dependencies` and `chore: Bump dependencies` pass. Other rules from
 `@commitlint/config-conventional` remain enabled. CI and the commit hook use the same
 configuration; dependency bots receive no validation bypass.
+
+On a pull request, `Repository checks` lints each commit and the title, both alone and as
+the squash subject `<title> (#<number>)`. The repository's squash default uses the title as
+the subject on `main` when the PR has more than one commit, and the number counts toward the
+header length limit. The title is read from the event that started the run, and a re-run
+reuses that event, so after retitling push a commit or convert the PR to draft and mark it
+ready again. A `main` push lints its last commit, which is the only check of a subject edited
+in the merge dialog. [`pull-request-title.test.ts`](pull-request-title.test.ts) runs the
+workflow step against accepted and rejected titles.
 
 ## Nx task graph and test selection
 

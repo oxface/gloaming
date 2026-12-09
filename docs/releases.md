@@ -14,7 +14,11 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
 
 1. Merge ordinary PRs after their CI passes. On each `main` push,
    [Release](../.github/workflows/release.yml) runs Release Please, which opens or refreshes
-   the rolling release PR, even when the release notes have not changed.
+   the rolling release PR, even when the release notes have not changed. Release Please
+   builds the notes from the conventional commit subjects on `main`. The repository checks
+   lint each PR commit and the PR title, which becomes the subject when a multi-commit PR is
+   squash-merged; see [commit messages](../eng/repository/README.md#commit-messages). Keep
+   that subject when squash-merging; an edited one is linted only after it reaches `main`.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for the
    same-repository Release Please PR into `main`, **Repository integrity** requires the
