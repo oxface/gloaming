@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
+using Gloaming.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -50,6 +51,10 @@ try
     );
 
     var messageId = Guid.NewGuid();
+    JsonElement payload;
+    using (var document = JsonDocument.Parse("{\"amount\":7}"))
+        payload = JsonAdmission.Admit(document.RootElement, "smoke payload");
+
     await using (var scope = provider.CreateAsyncScope())
     {
         var database = scope.ServiceProvider.GetRequiredService<SmokeDatabase>();
@@ -57,15 +62,7 @@ try
         await using var transaction = await database.Database.BeginTransactionAsync();
         scope
             .ServiceProvider.GetRequiredService<IOutbox<SmokeDatabase>>()
-            .Enqueue(
-                new OutgoingMessage(
-                    messageId,
-                    "smoke",
-                    "package.smoked",
-                    1,
-                    JsonSerializer.SerializeToElement(new { amount = 7 })
-                )
-            );
+            .Enqueue(new OutgoingMessage(messageId, "smoke", "package.smoked", 1, payload));
         await database.SaveChangesAsync();
         await transaction.CommitAsync();
     }
