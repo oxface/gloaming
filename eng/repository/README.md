@@ -42,12 +42,13 @@ staged files are judged by their staged content and unstaged edits are ignored:
 
 The checks run without the hook's `GIT_*` variables. `check-staged.ts` itself writes only
 the temporary directory and removes it afterwards. That directory isolates the snapshot being
-judged; it is not a sandbox. The checks execute the staged tooling with your account and
-environment: the `eng/repository` package scripts and TypeScript sources, and the dotnet tool
-manifest that selects CSharpier. Staged tooling can read or change anything you can, including
-the linked `node_modules`, so stage only tooling you would run yourself. Commit-message
-validation runs separately through commitlint. These checks require the pinned Node/SDK and
-restored tools, with no database or broker needed.
+judged; it is not a sandbox. Every staged file that the checks run or load as code runs with
+your account and environment. Examples are the `eng/repository` package scripts, sources and
+tests, the workflow shell that the tag-selection case executes, formatter configuration and
+the dotnet tool manifest that selects CSharpier. Staged tooling can read or change anything
+you can, including the linked `node_modules`, so stage only tooling you would run yourself.
+Commit-message validation runs separately through commitlint. These checks require the
+pinned Node/SDK and restored tools, with no database or broker needed.
 
 Native tests, full-solution style/analyzer verification and package adoption run in CI.
 Run relevant checks before review using the
