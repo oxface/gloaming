@@ -33,20 +33,38 @@ public sealed class TenantContextMiddleware
         ArgumentNullException.ThrowIfNull(initializer);
 
         Endpoint? endpoint = context.GetEndpoint();
-        if (endpoint is null)
+        if (endpoint is not null)
+            await EstablishAsync(context, endpoint, resolver, initializer);
+
+        // Routing downstream, from a misordered UseRouting() or re-executing middleware, would
+        // select an endpoint without its own admission; the matcher policy rejects that.
+        var previous = context.Features.Get<TenantEstablishmentDownstream>();
+        context.Features.Set(TenantEstablishmentDownstream.Instance);
+        try
         {
             await _next(context);
-            return;
         }
+        finally
+        {
+            context.Features.Set(previous);
+        }
+    }
 
+    private async Task EstablishAsync(
+        HttpContext context,
+        Endpoint endpoint,
+        IHttpTenantContextResolver resolver,
+        ITenantContextInitializer initializer
+    )
+    {
         CancellationToken cancellationToken = context.RequestAborted;
         cancellationToken.ThrowIfCancellationRequested();
 
         ClaimsPrincipal principal = context.User;
-        TenantRequirement requirement = endpoint
-            .Metadata.GetMetadata<TenantRequirementAttribute>()
-            ?.Requirement
-            ?? _defaultRequirement;
+        TenantRequirement requirement = TenantEstablishmentMatcherPolicy.RequirementOf(
+            endpoint,
+            _defaultRequirement
+        );
         TenantContext? resolved = await resolver.ResolveAsync(context, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -64,6 +82,5 @@ public sealed class TenantContextMiddleware
             tenant.RequireTenant();
 
         initializer.Initialize(tenant);
-        await _next(context);
     }
 }

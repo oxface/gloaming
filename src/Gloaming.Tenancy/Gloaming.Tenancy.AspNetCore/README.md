@@ -30,6 +30,32 @@ Native challenges/forbids happen first and do not resolve a tenant. Establishmen
 the consumer resolver's explicit admission checks before downstream work. The tenant is
 **not available inside native authorization handlers** in this composition.
 
+## Pipeline order
+
+Call `UseHttpTenantContext()` after `UseRouting()`. A `WebApplication` that never calls
+`UseRouting()` is also ordered correctly, because the host adds routing first. Registration
+adds a routing matcher policy that covers every endpoint. Like native authorization with a
+missing `UseAuthorization()`, a misconfigured pipeline fails with `InvalidOperationException`
+before resolution or endpoint work:
+
+- **Routing after establishment.** If routing selects an endpoint downstream of the middleware,
+  routing throws. That covers `UseRouting()` called after `UseHttpTenantContext()` and
+  re-executing middleware, such as `UseExceptionHandler()` or
+  `UseStatusCodePagesWithReExecute()`, registered after it; register those before
+  `UseRouting()`. Requests for which routing selects no endpoint are unaffected in either
+  order.
+- **Short-circuit endpoints.** Native `ShortCircuit()` endpoints execute inside routing, before
+  this middleware. Selecting one whose effective requirement is `Required`, whether declared
+  or the default, throws. Declare `AllowTenantless()` to short-circuit an endpoint, including
+  `MapShortCircuit()` prefixes under a required default. It then runs without resolution
+  and without a published tenant, so tenant reads throw.
+
+The policy governs every endpoint in the application, including branches that do not use the
+middleware. It cannot detect a pipeline that omits `UseHttpTenantContext()` altogether. In that
+case tenant reads still fail because no tenant is published, but endpoint code that reads no
+tenant runs without admission. Endpoint selection that bypasses routing, such as a direct
+`SetEndpoint()` call, is likewise outside the policy.
+
 ## Resolver contract
 
 For route/subdomain presets, implement
@@ -59,7 +85,9 @@ publication. It rejects principal replacement during resolution. Keep the princi
 routing/host information stable throughout the operation. Failed resolution publishes no
 tenant and invokes no endpoint work; an actor already established by another adapter remains
 published until the host aborts/disposes that request scope. Publication is not atomic across
-segments. Unmatched endpoints skip tenant establishment. Repeated middleware execution and
+segments. Unmatched requests skip tenant establishment. When re-executing middleware registered
+before routing, such as `UseStatusCodePagesWithReExecute()`, routes one to an endpoint, that
+endpoint is established normally. Repeated middleware execution and
 route re-execution do not reset/rebind the core's single-assignment context.
 
 ## Requirements and overrides
