@@ -15,11 +15,14 @@ import { load } from "js-yaml";
 const workflows = new URL("../../.github/workflows/", import.meta.url);
 
 type Step = { id?: string; uses?: string; run?: string };
+type Container = string | { image?: string };
 type Job = {
   needs?: string | string[];
   if?: string;
   uses?: string;
   permissions?: Record<string, string>;
+  container?: Container;
+  services?: Record<string, Container>;
   steps?: Step[];
 };
 type Workflow = { jobs: Record<string, Job> };
@@ -64,6 +67,25 @@ test("every workflow pins third-party actions to a full commit SHA", () => {
       for (const action of uses)
         if (action && !action.startsWith("./"))
           assert.match(action, /@[0-9a-f]{40}$/, `${file} ${id}: ${action}`);
+    }
+});
+
+test("every workflow pins job and service container images to a digest", () => {
+  const image = (container: Container) =>
+    typeof container === "string" ? container : container.image;
+  const files = readdirSync(workflows).filter((file) => file.endsWith(".yml"));
+  for (const file of files)
+    for (const [id, job] of Object.entries(read(file).jobs)) {
+      const containers = [job.container, ...Object.values(job.services ?? {})];
+      for (const container of containers) {
+        const reference = container && image(container);
+        if (reference)
+          assert.match(
+            reference,
+            /^[^\s@]+:[^\s@]+@sha256:[0-9a-f]{64}$/,
+            `${file} ${id}: ${reference}`,
+          );
+      }
     }
 });
 

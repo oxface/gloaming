@@ -92,6 +92,83 @@ test("ignores fenced examples, inline code and comments while preserving failure
   );
 });
 
+function brokenTargets(markdown: string) {
+  let issues: { line: number; target: string; reason: string }[] = [];
+  repository({ "README.md": markdown, "ok.md": "" }, (root) => {
+    issues = checkRepository(root).issues.map(({ line, target, reason }) => ({
+      line,
+      target,
+      reason,
+    }));
+  });
+  return issues;
+}
+
+const missing = (line: number) => ({
+  line,
+  target: "missing.md",
+  reason: "target does not exist",
+});
+
+test("opens a backtick fence only when its info string has no backtick", () => {
+  assert.deepEqual(
+    brokenTargets(["```js``` text", "[x](missing.md)"].join("\n")),
+    [missing(2)],
+  );
+  assert.deepEqual(
+    brokenTargets(
+      ["```md", "[x](missing.md)", "```", "[ok](ok.md)"].join("\n"),
+    ),
+    [],
+  );
+});
+
+test("checks a reference definition whose destination follows a line ending", () => {
+  assert.deepEqual(brokenTargets("[d]:\n  missing.md"), [missing(1)]);
+  assert.deepEqual(brokenTargets("[d]: ok.md\n[e]:\n\tok.md"), []);
+  assert.deepEqual(brokenTargets("[d]:\n\ntext"), [
+    { line: 1, target: "", reason: "reference definition has no destination" },
+  ]);
+});
+
+test("pairs inline code only between backtick runs of equal length", () => {
+  assert.deepEqual(brokenTargets("``` [x](missing.md) ``"), [missing(1)]);
+  assert.deepEqual(brokenTargets("text ``` [x](missing.md) ``"), [missing(1)]);
+  assert.deepEqual(brokenTargets("text ``` `[x](missing.md)` ``"), []);
+  assert.deepEqual(brokenTargets("`` a ` b `` [x](missing.md)"), [missing(1)]);
+  assert.deepEqual(brokenTargets("`` a ` [x](missing.md) ``"), []);
+});
+
+test("does not open inline code with a backslash-escaped backtick", () => {
+  assert.deepEqual(brokenTargets("\\`[x](missing.md)`"), [missing(1)]);
+  assert.deepEqual(brokenTargets("\\``[x](missing.md)`"), []);
+  assert.deepEqual(brokenTargets("\\\\`[x](missing.md)`"), []);
+  assert.deepEqual(brokenTargets("`a\\` [x](missing.md) `b`"), [missing(1)]);
+});
+
+test("treats a fence marker inside a block-level HTML comment as comment text", () => {
+  assert.deepEqual(
+    brokenTargets(
+      ["<!--", "```", "-->", "[x](missing.md)", "`[y](missing.md)`"].join("\n"),
+    ),
+    [missing(4)],
+  );
+  assert.deepEqual(
+    brokenTargets(["<!-- a -->", "```", "[x](missing.md)", "```"].join("\n")),
+    [],
+  );
+  for (const empty of ["<!-->", "<!--->"]) {
+    assert.deepEqual(
+      brokenTargets([empty, "```", "-->", "```", "[x](missing.md)"].join("\n")),
+      [missing(5)],
+    );
+    assert.deepEqual(
+      brokenTargets([`a ${empty} [x](missing.md)`, "-->"].join("\n")),
+      [missing(1)],
+    );
+  }
+});
+
 test("rejects nonportable paths and directories populated only by ignored build output", () => {
   repository(
     {

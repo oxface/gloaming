@@ -10,7 +10,8 @@ npm --prefix eng/repository run check
 ```
 
 `check` verifies TypeScript types, tooling formatting, local references, that every
-third-party action in a workflow is pinned to a full commit SHA, and the release workflow's
+third-party action in a workflow is pinned to a full commit SHA, that every job and service
+container image is pinned as `name:tag@sha256:digest`, and the release workflow's
 tag selection. It also checks that every test project in `Gloaming.slnx` is an Nx project
 with a `test` target that matches exactly one suite name pattern; that case needs the root
 Nx install (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
@@ -68,6 +69,15 @@ Dependabot ignores CSharpier. A formatter version bump reformats sources, which 
 affected tests, so upgrade it deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
 
+Dependabot does not update workflow service container images. Each one keeps its readable
+tag with the image index digest, so the runner pulls the same image even if the tag moves.
+To move an image, choose the tag, take the `Digest` line from the following command, and
+replace the tag and digest together:
+
+```sh
+docker buildx imagetools inspect postgres:18.6
+```
+
 Library project declarations describe the packages their code uses. Review a bot-added
 PackageReference against that contract rather than widening architecture assertions to accept
 it automatically. Restore, architecture tests and the package-only smoke consumer verify the
@@ -85,6 +95,11 @@ The supported checks are deliberately bounded:
 - Markdown inline links/images and reference definitions: resolve relative file/directory
   targets, URI encoding and escaped parentheses. Ignore fenced examples, inline code,
   comments, URI schemes and fragment-only links. Paths stay portable inside the repository.
+  Fences and code spans follow CommonMark's backtick rules: a backtick in a fence's info
+  string does not open a fence, a code span closes only on a backtick run of its exact
+  length, and an escaped backtick does not open one. A fence marker inside a block-level
+  HTML comment is comment text. A definition destination may start on the next line; a
+  definition without one is reported.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
   including semicolon lists and linked fixtures. Normalize native backslashes.
