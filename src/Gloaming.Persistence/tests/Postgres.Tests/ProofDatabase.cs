@@ -18,8 +18,17 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
     internal Guid AlphaId { get; } = Guid.NewGuid();
     internal Guid BetaId { get; } = Guid.NewGuid();
 
+    internal static Task<ProofDatabase> CreateAsync(
+        PostgreSqlFixture postgres,
+        CancellationToken token
+    ) => CreateAsync(postgres, ProvisionNotesAsync, "workspace.\"Owned Notes\"", token);
+
+    // Provisioning lane: the admin creates and seeds tables and deploys policies, then grants
+    // only data privileges on `tables` to a separate restricted runtime login.
     internal static async Task<ProofDatabase> CreateAsync(
         PostgreSqlFixture postgres,
+        Func<ProofDatabase, CancellationToken, Task> provision,
+        string tables,
         CancellationToken token
     )
     {
@@ -39,35 +48,13 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         var proof = new ProofDatabase(admin, role, runtime.ConnectionString);
         try
         {
-            using var tenancy = new TenantContextAccessor();
-            tenancy.Initialize(TenantContext.ForTenant(new(Alpha)));
-            await using var database = new ConsumerDatabase(
-                new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(admin).Options,
-                tenancy
-            );
-            await database.Database.EnsureCreatedAsync(token);
-            database.Notes.AddRange(
-                new Note
-                {
-                    Id = proof.AlphaId,
-                    Partition = Alpha,
-                    Body = "Alpha",
-                },
-                new Note
-                {
-                    Id = proof.BetaId,
-                    Partition = Beta,
-                    Body = "Beta",
-                }
-            );
-            await database.SaveChangesAsync(token); // Provisioning lane, no runtime interceptors.
-            await proof.PoliciesAsync(true, token);
+            await provision(proof, token);
             await proof.AdminSqlAsync(
                 $"""
                 CREATE ROLE "{role}" LOGIN PASSWORD '{password}'
                     NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
                 GRANT USAGE ON SCHEMA workspace TO "{role}";
-                GRANT SELECT, INSERT, UPDATE, DELETE ON workspace."Owned Notes" TO "{role}";
+                GRANT SELECT, INSERT, UPDATE, DELETE ON {tables} TO "{role}";
                 """,
                 token
             );
@@ -78,6 +65,33 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
             await proof.DisposeAsync();
             throw;
         }
+    }
+
+    private static async Task ProvisionNotesAsync(ProofDatabase proof, CancellationToken token)
+    {
+        using var tenancy = new TenantContextAccessor();
+        tenancy.Initialize(TenantContext.ForTenant(new(Alpha)));
+        await using var database = new ConsumerDatabase(
+            new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(proof.Admin).Options,
+            tenancy
+        );
+        await database.Database.EnsureCreatedAsync(token);
+        database.Notes.AddRange(
+            new Note
+            {
+                Id = proof.AlphaId,
+                Partition = Alpha,
+                Body = "Alpha",
+            },
+            new Note
+            {
+                Id = proof.BetaId,
+                Partition = Beta,
+                Body = "Beta",
+            }
+        );
+        await database.SaveChangesAsync(token); // Provisioning lane, no runtime interceptors.
+        await proof.PoliciesAsync(true, token);
     }
 
     internal async Task PoliciesAsync(bool enable, CancellationToken token)
@@ -95,6 +109,11 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         else
             migration.DisableTenantRowSecurity("Owned Notes", "workspace");
 
+        await ApplyAsync(migration, token);
+    }
+
+    internal async Task ApplyAsync(MigrationBuilder migration, CancellationToken token)
+    {
         foreach (var operation in migration.Operations.Cast<SqlOperation>())
             await AdminSqlAsync(operation.Sql, token);
     }

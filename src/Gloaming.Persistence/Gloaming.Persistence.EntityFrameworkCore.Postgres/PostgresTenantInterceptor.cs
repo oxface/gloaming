@@ -26,11 +26,11 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     {
         try
         {
-            string? setting = Setting(eventData.Context);
-            if (setting is null)
+            var selection = Selection(eventData.Context);
+            if (selection.Setting is null)
                 return result;
 
-            using var command = Setup(connection, result, setting);
+            using var command = Setup(connection, result, selection);
             Verify(command.ExecuteScalar());
             return result;
         }
@@ -52,11 +52,11 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     {
         try
         {
-            string? setting = Setting(eventData.Context);
-            if (setting is null)
+            var selection = Selection(eventData.Context);
+            if (selection.Setting is null)
                 return result;
 
-            await using var command = Setup(connection, result, setting);
+            await using var command = Setup(connection, result, selection);
             Verify(await command.ExecuteScalarAsync(cancellationToken));
             return result;
         }
@@ -106,9 +106,11 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         Check(context);
     }
 
-    private static string? Setting(DbContext? context) =>
+    private static string? Setting(DbContext? context) => Selection(context).Setting;
+
+    private static TenantRowSecurityExtensions.Selection Selection(DbContext? context) =>
         context is TContext database
-            ? TenantRowSecurityExtensions.Setting(database.Model)
+            ? TenantRowSecurityExtensions.Select(database.Model)
             : throw new InvalidOperationException("Use context-specific PostgreSQL RLS options.");
 
     private string Tenant =>
@@ -138,13 +140,24 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
     }
 
-    private NpgsqlCommand Setup(DbConnection connection, DbTransaction transaction, string setting)
+    private NpgsqlCommand Setup(
+        DbConnection connection,
+        DbTransaction transaction,
+        TenantRowSecurityExtensions.Selection selection
+    )
     {
         RequireTransaction(connection, transaction);
         var options = new NpgsqlConnectionStringBuilder(connection.ConnectionString);
         if (options.NoResetOnClose || options.Multiplexing)
             throw new InvalidOperationException(
                 "Use reset-enabled, non-multiplexed Npgsql connections."
+            );
+
+        // Text tables sharing the setting compare it exactly, so uuid-owned selections admit only
+        // the one tenant spelling that both policy shapes match.
+        if (selection.RequiresCanonicalGuid && !TenantRowSecurityExtensions.IsCanonicalGuid(Tenant))
+            throw new InvalidOperationException(
+                "RLS with uuid ownership requires the tenant as a canonical lowercase \"D\" Guid."
             );
 
         var command = new NpgsqlCommand(
@@ -155,7 +168,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             (NpgsqlConnection)connection,
             (NpgsqlTransaction)transaction
         );
-        command.Parameters.AddWithValue("setting", setting);
+        command.Parameters.AddWithValue("setting", selection.Setting!);
         command.Parameters.AddWithValue("tenant", Tenant);
         return command;
     }
