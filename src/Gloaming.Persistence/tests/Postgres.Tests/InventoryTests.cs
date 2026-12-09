@@ -127,6 +127,16 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
                 $"{Audit}: policy column tenant_key has unexpected type character; expected text or character varying."
             },
             {
+                $"""
+                CREATE OPERATOR workspace.=== (
+                    FUNCTION = pg_catalog.texteq, LEFTARG = text, RIGHTARG = text);
+                ALTER POLICY gloaming_tenant ON {Audit}
+                    USING (tenant_key COLLATE "C" OPERATOR(workspace.===)
+                        NULLIF(current_setting('consumer.tenant_id', true), ''));
+                """,
+                $"{Audit}: policy gloaming_tenant depends on an unexpected operator."
+            },
+            {
                 $"ALTER POLICY gloaming_tenant ON {Audit} WITH CHECK (true)",
                 $"{Audit}: policy gloaming_tenant WITH CHECK"
             },

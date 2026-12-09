@@ -232,9 +232,14 @@ public static class TenantRowSecurityInventory
         await using (
             var command = new NpgsqlCommand(
                 """
-                SELECT polname::text, polcmd = '*' AND polpermissive AND polroles = ARRAY[0::oid],
-                    polpermissive, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)
-                FROM pg_policy WHERE polrelid = @relation ORDER BY polname
+                SELECT p.polname::text, p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid],
+                    p.polpermissive, pg_get_expr(p.polqual, p.polrelid),
+                    pg_get_expr(p.polwithcheck, p.polrelid),
+                    EXISTS (SELECT 1 FROM pg_depend d
+                        WHERE d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+                            AND d.refclassid = 'pg_operator'::regclass
+                            AND d.refobjid NOT IN ('=(text,text)'::regoperator, '=(uuid,uuid)'::regoperator))
+                FROM pg_policy p WHERE p.polrelid = @relation ORDER BY p.polname
                 """,
                 transaction.Connection,
                 transaction
@@ -263,6 +268,11 @@ public static class TenantRowSecurityInventory
                 found = true;
                 if (!reader.GetBoolean(1))
                     violations.Add($"{table}: policy {name} must be permissive FOR ALL TO PUBLIC.");
+
+                // The deparser prints NULLIF(args), not the identity of its bound equality
+                // operator. Supplement the visible expression check with catalog dependencies.
+                if (reader.GetBoolean(5))
+                    violations.Add($"{table}: policy {name} depends on an unexpected operator.");
 
                 string expected = TenantRowSecurityExtensions.Predicate(
                     target.Column,

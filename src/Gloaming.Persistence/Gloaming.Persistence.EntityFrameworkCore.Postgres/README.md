@@ -212,8 +212,10 @@ exactly one `gloaming_tenant` policy is permissive `FOR ALL TO PUBLIC` with USIN
 matching the model's column, setting and policy shape. Expressions from `pg_get_expr` are
 compared by tokens, allowing the grouping parentheses, `::text` casts and identifier quoting
 PostgreSQL adds when it deparses. The verifier deparses with only `pg_catalog` on the search path
-so non-built-in functions, operators and collations stay qualified and don't match. Other
-permissive policies fail verification; restrictive policies are returned in `RestrictivePolicies`.
+so non-built-in functions, operators and collations stay qualified and don't match. It also
+checks the policy's catalog dependencies for unexpected operators, including operators the
+rendered expression doesn't show. Other permissive policies fail verification; restrictive
+policies are returned in `RestrictivePolicies`.
 Unqualified tables resolve in the runtime connection's original search path. Use the same
 database, login and search path that the application uses.
 
