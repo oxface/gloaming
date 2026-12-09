@@ -68,35 +68,52 @@ public sealed class IdentifierTests
         );
     }
 
-    [Fact]
-    public void SourceNamesTheStreamKeyListWhenItsColumnsAreNotDistinct()
+    [Theory]
+    [InlineData("stream")]
+    [InlineData("bad-name")]
+    public void SourceReportsTheShapeRuleForDuplicateStreamKeyColumns(string column)
     {
-        Assert.Throws<ArgumentException>("streamKeyColumns", () =>
-            new EventFeedSource(
-                "orders",
-                "app",
-                "events",
-                ["bad-name", "bad-name"],
-                "version",
-                ["id"]
-            )
+        var error = Assert.Throws<ArgumentException>("streamKeyColumns", () =>
+            new EventFeedSource("orders", "app", "events", [column, column], "version", ["id"])
         );
+        AssertShapeRule(error);
+    }
+
+    [Theory]
+    [InlineData("id")]
+    [InlineData("bad-name")]
+    public void SourceReportsTheShapeRuleForDuplicateEventKeyColumns(string column)
+    {
+        var error = Assert.Throws<ArgumentException>("eventKeyColumns", () =>
+            new EventFeedSource("orders", "app", "events", ["stream"], "version", [column, column])
+        );
+        AssertShapeRule(error);
     }
 
     [Fact]
-    public void SourceNamesTheEventKeyListWhenItsColumnsAreNotDistinct()
+    public void SourceKeepsDistinctKeyColumnsInTheSpecifiedOrder()
     {
-        Assert.Throws<ArgumentException>("eventKeyColumns", () =>
-            new EventFeedSource(
-                "orders",
-                "app",
-                "events",
-                ["stream"],
-                "version",
-                ["bad-name", "bad-name"]
-            )
+        var source = new EventFeedSource(
+            "orders",
+            "app",
+            "events",
+            ["tenant_id", "stream_id"],
+            "version",
+            ["tenant_id", "event_id"]
         );
+
+        Assert.Equal(["tenant_id", "stream_id"], source.StreamKeyColumns);
+        Assert.Equal(["tenant_id", "event_id"], source.EventKeyColumns);
     }
+
+    private static void AssertShapeRule(ArgumentException error) =>
+        Assert.Equal(
+            new ArgumentException(
+                "Use one to eight distinct native key columns.",
+                error.ParamName
+            ).Message,
+            error.Message
+        );
 
     private static EventFeedSource Source(
         string name = "orders",
