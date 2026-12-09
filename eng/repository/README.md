@@ -40,10 +40,14 @@ staged files are judged by their staged content and unstaged edits are ignored:
   `eng/repository` or `.github`, a root manifest, Markdown, a project file or `.gitignore`,
   or when the commit deletes a file. The snapshot links the installed `node_modules`.
 
-The checks run without the hook's `GIT_*` variables and never change files, the index or Git
-configuration. The temporary directory is removed afterwards. Commit-message validation runs
-separately through commitlint. These checks require the pinned Node/SDK and restored tools,
-with no database or broker needed.
+The checks run without the hook's `GIT_*` variables. `check-staged.ts` itself writes only
+the temporary directory and removes it afterwards. That directory isolates the snapshot being
+judged; it is not a sandbox. The checks execute the staged tooling with your account and
+environment: the `eng/repository` package scripts and TypeScript sources, and the dotnet tool
+manifest that selects CSharpier. Staged tooling can read or change anything you can, including
+the linked `node_modules`, so stage only tooling you would run yourself. Commit-message
+validation runs separately through commitlint. These checks require the pinned Node/SDK and
+restored tools, with no database or broker needed.
 
 Native tests, full-solution style/analyzer verification and package adoption run in CI.
 Run relevant checks before review using the
