@@ -273,10 +273,12 @@ test("reports a linked source without reading it, wherever the link resolves", (
         symlinkSync(join(outside, "notes.md"), join(root, "notes.md"));
         symlinkSync(join(outside, "Shared.props"), join(root, "Shared.props"));
         symlinkSync("README.md", join(root, "alias.md"));
+        symlinkSync("absent.md", join(root, "dangling.md"));
         const result = checkRepository(root);
         assert.deepEqual(result.issues, [
           { file: "Shared.props", reason: unreadSource },
           { file: "alias.md", reason: unreadSource },
+          { file: "dangling.md", reason: unreadSource },
           { file: "notes.md", reason: unreadSource },
         ]);
         assert.equal(result.markdownTargets, 1);
@@ -292,59 +294,70 @@ test("reports a linked source without reading it, wherever the link resolves", (
           run.stderr,
           new RegExp(`^notes\\.md: ${unreadSource}$`, "m"),
         );
-        assert.match(run.stdout, /3 broken references/);
+        assert.match(run.stdout, /4 broken references/);
       });
     },
   );
 });
 
 test("rejects a linked target that resolves outside the repository or to unowned output", () => {
-  outsideDirectory({ "secret.txt": "", "data.json": "{}" }, (outside) => {
-    repository(
-      {
-        ".gitignore": "obj/\n",
-        "obj/generated.txt": "",
-        "README.md": [
-          "[outside](outside.txt)",
-          "[generated](generated.txt)",
-          "[dangling](dangling.txt)",
-        ].join("\n"),
-        "Example.csproj": '<Project><None Include="data.json" /></Project>',
-      },
-      (root) => {
-        symlinkSync(join(outside, "secret.txt"), join(root, "outside.txt"));
-        symlinkSync(join(outside, "data.json"), join(root, "data.json"));
-        symlinkSync("obj/generated.txt", join(root, "generated.txt"));
-        symlinkSync("absent.txt", join(root, "dangling.txt"));
-        assert.deepEqual(checkRepository(root).issues, [
-          {
-            file: "Example.csproj",
-            line: 1,
-            target: "data.json",
-            reason: "target resolves outside the repository",
-          },
-          {
-            file: "README.md",
-            line: 1,
-            target: "outside.txt",
-            reason: "target resolves outside the repository",
-          },
-          {
-            file: "README.md",
-            line: 2,
-            target: "generated.txt",
-            reason: "target has no tracked or non-ignored source",
-          },
-          {
-            file: "README.md",
-            line: 3,
-            target: "dangling.txt",
-            reason: "target does not exist",
-          },
-        ]);
-      },
-    );
-  });
+  outsideDirectory(
+    { "secret.txt": "", "data.json": "{}", "shared/a.txt": "" },
+    (outside) => {
+      repository(
+        {
+          ".gitignore": "obj/\n",
+          "obj/generated.txt": "",
+          "README.md": [
+            "[outside](outside.txt)",
+            "[generated](generated.txt)",
+            "[dangling](dangling.txt)",
+            "[shared](shared/)",
+          ].join("\n"),
+          "Example.csproj": '<Project><None Include="data.json" /></Project>',
+        },
+        (root) => {
+          symlinkSync(join(outside, "secret.txt"), join(root, "outside.txt"));
+          symlinkSync(join(outside, "data.json"), join(root, "data.json"));
+          symlinkSync(join(outside, "shared"), join(root, "shared"));
+          symlinkSync("obj/generated.txt", join(root, "generated.txt"));
+          symlinkSync("absent.txt", join(root, "dangling.txt"));
+          assert.deepEqual(checkRepository(root).issues, [
+            {
+              file: "Example.csproj",
+              line: 1,
+              target: "data.json",
+              reason: "target resolves outside the repository",
+            },
+            {
+              file: "README.md",
+              line: 1,
+              target: "outside.txt",
+              reason: "target resolves outside the repository",
+            },
+            {
+              file: "README.md",
+              line: 2,
+              target: "generated.txt",
+              reason: "target has no tracked or non-ignored source",
+            },
+            {
+              file: "README.md",
+              line: 3,
+              target: "dangling.txt",
+              reason: "target does not exist",
+            },
+            {
+              file: "README.md",
+              line: 4,
+              target: "shared/",
+              reason: "target resolves outside the repository",
+            },
+          ]);
+        },
+      );
+    },
+  );
 });
 
 test("accepts ordinary targets and linked targets that resolve to owned files inside the repository", () => {

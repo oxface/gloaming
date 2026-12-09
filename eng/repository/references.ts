@@ -203,6 +203,17 @@ export function checkRepository(root: string) {
   const owned = new Set(
     paths.filter((path) => existsSync(resolve(root, path))),
   );
+  // Listed paths that exist as directory entries, including dangling links.
+  const present = new Set(
+    paths.filter((path) => {
+      try {
+        lstatSync(resolve(root, path));
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+  );
   const directories = new Set<string>(["."]);
   for (const path of owned) {
     let parent = dirname(path);
@@ -220,12 +231,12 @@ export function checkRepository(root: string) {
   let markdownTargets = 0;
   let projectTargets = 0;
   let skippedProjectExpressions = 0;
-  for (const file of [...owned].sort()) {
+  for (const file of [...present].sort()) {
     const extension = extname(file).toLowerCase();
     if (![".md", ".csproj", ".slnx", ".props", ".targets"].includes(extension))
       continue;
     // Read only a regular file whose resolved path stays in the repository. A link,
-    // even one to an owned file, is reported instead of being followed.
+    // even one to an owned file or to nothing, is reported instead of being followed.
     const sourcePath = resolve(root, file);
     if (
       !lstatSync(sourcePath).isFile() ||
