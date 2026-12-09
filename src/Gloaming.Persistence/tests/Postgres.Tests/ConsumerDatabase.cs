@@ -99,7 +99,8 @@ internal sealed class Operation : IAsyncDisposable
         string? partition,
         bool installRls = true,
         bool validateWrites = true,
-        Action<DbContextOptionsBuilder>? configure = null
+        Action<DbContextOptionsBuilder>? configure = null,
+        RlsScope scope = RlsScope.Transaction
     )
     {
         var services = new ServiceCollection();
@@ -130,8 +131,8 @@ internal sealed class Operation : IAsyncDisposable
                 options.ConfigureGloamingCapabilities<ConsumerDatabase>(provider);
                 if (installRls)
                 {
-                    options.UseRls<ConsumerDatabase>(provider);
-                    options.UseRls<ConsumerDatabase>(provider); // Idempotent installation.
+                    options.UseRls<ConsumerDatabase>(provider, scope);
+                    options.UseRls<ConsumerDatabase>(provider, scope); // Idempotent installation.
                 }
             }
         );
