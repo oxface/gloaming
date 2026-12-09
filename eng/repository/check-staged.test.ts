@@ -161,15 +161,13 @@ test("a staged rename checks references to the removed path", () => {
 
 test("a staged type change runs the reference check", () => {
   repository(
-    {
-      "docs/guide.md": "[target](target.md)\n",
-      "docs/target.md": "",
-      "docs/draft.txt": "[target](missing.md)\n",
-    },
+    { "README.md": "[guide](docs/guide.md)\n", "docs/guide.md": "" },
     (root) => {
       // A file replaced by a symlink is a type change (`T`), not a modification.
+      // The link dangles, so the expected diagnostic is on the referencing file and
+      // does not depend on whether the checker reads linked sources.
       rmSync(join(root, "docs/guide.md"));
-      symlinkSync("draft.txt", join(root, "docs/guide.md"));
+      symlinkSync("missing.md", join(root, "docs/guide.md"));
       git(root, "add", "docs/guide.md");
       assert.equal(
         git(root, "diff", "--cached", "--name-status"),
@@ -180,7 +178,7 @@ test("a staged type change runs the reference check", () => {
       assert.match(result.output, /check-staged: repository checks/);
       assert.match(
         result.output,
-        /docs\/guide\.md:1: missing\.md: target does not exist/,
+        /README\.md:1: docs\/guide\.md: target does not exist/,
       );
     },
   );
