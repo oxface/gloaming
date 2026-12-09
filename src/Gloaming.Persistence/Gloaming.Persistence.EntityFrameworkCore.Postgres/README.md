@@ -151,8 +151,10 @@ only the local value, so the session keeps the same tenant until the connection 
   `OpenConnection` pays it once.
 - Only connections EF opens qualify. A connection supplied with `UseNpgsql(connection)`
   already open produces no open callback, so it stays transaction-only, and commands on it
-  without the context's own transaction are rejected. A supplied connection that is still
-  closed is opened by EF and qualifies.
+  without the context's own transaction are rejected. The record belongs to the scoped
+  interceptor, so the one exception is a connection that a context of the same type in the same
+  operation scope opened and initialized for the same tenant. A supplied connection that is
+  still closed is opened by EF and qualifies.
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
 - Adopted and ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an
