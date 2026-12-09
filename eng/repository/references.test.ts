@@ -157,6 +157,16 @@ test("treats a fence marker inside a block-level HTML comment as comment text", 
     brokenTargets(["<!-- a -->", "```", "[x](missing.md)", "```"].join("\n")),
     [],
   );
+  for (const empty of ["<!-->", "<!--->"]) {
+    assert.deepEqual(
+      brokenTargets([empty, "```", "-->", "```", "[x](missing.md)"].join("\n")),
+      [missing(5)],
+    );
+    assert.deepEqual(
+      brokenTargets([`a ${empty} [x](missing.md)`, "-->"].join("\n")),
+      [missing(1)],
+    );
+  }
 });
 
 test("rejects nonportable paths and directories populated only by ignored build output", () => {
