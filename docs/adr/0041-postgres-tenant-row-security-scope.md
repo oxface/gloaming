@@ -176,7 +176,9 @@ for temporary tables. Both deployed clauses must match the server's rendering ex
 verifier also checks operator dependencies because the deparser does not show which equality
 operator backs `NULLIF`. The runtime login needs `TEMPORARY` on the connected database;
 without it the verifier refuses to certify the deployment and names the missing privilege and
-the database. This is a verification prerequisite, not a violation on a selected table.
+the database. This is a verification prerequisite, not a violation on a selected table. Custom
+column collations also require `USAGE` on the collation's schema for qualified lookup; the probe
+needs no permanent-schema `CREATE` grant.
 
 The verifier checks that the runtime login:
 
@@ -202,8 +204,8 @@ Every table or role violation names the object and the rule. The verifier certif
 declared tables. Classifying every table as selected or deliberately global stays a consumer
 model test.
 
-Rejected alternative: comparing against a reference policy created in a temporary table on the
-same server. That needs DDL rights the runtime login must not have.
+Rejected alternative: hard-coding one reference expression per column type. That avoids
+`TEMPORARY` but ties verification to one version's deparser output.
 
 ### G2b: model-derived policy scaffolding
 

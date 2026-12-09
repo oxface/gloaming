@@ -285,9 +285,11 @@ Unqualified tables resolve in the runtime connection's original search path. Use
 database, login and search path that the application uses.
 
 The restricted runtime login must have `TEMPORARY` on the connected database for the probe.
-If the host revokes it from `PUBLIC`, grant `TEMPORARY` on that database to the runtime login;
-no additional permanent-schema privileges are needed. If the privilege is missing, verification
-fails with an `InvalidOperationException` naming the database and privilege, not a table violation.
+If the host revokes it from `PUBLIC`, grant `TEMPORARY` on that database to the runtime login.
+If the privilege is missing, verification fails with an `InvalidOperationException` naming the
+database and privilege, not a table violation. If a policy column uses a custom collation, the
+login also needs `USAGE` on the collation's schema so the probe can resolve its qualified name.
+The verifier does not need `CREATE` on any permanent schema.
 
 The runtime login must connect as itself, not switch roles with `SET ROLE`. The verifier rejects
 `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `REPLICATION` and the predefined roles
