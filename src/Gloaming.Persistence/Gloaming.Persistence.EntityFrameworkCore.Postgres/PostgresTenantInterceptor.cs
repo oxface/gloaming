@@ -16,14 +16,25 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 // transaction for protected commands. With RlsScope.TransactionOrConnection it also initializes
 // each connection EF opens and records that open lifetime's tenant until the connection leaves
 // the Open state. That record is the only connection state; there is no lease state machine.
+// Disposing the operation scope unsubscribes from connections that are still open, so a
+// connection that outlives the scope does not keep the interceptor or its provider alive.
 internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provider)
     : DbTransactionInterceptor,
         IDbConnectionInterceptor,
-        IDbCommandInterceptor
+        IDbCommandInterceptor,
+        IDisposable
     where TContext : DbContext
 {
     private readonly ConditionalWeakTable<DbConnection, string> _sessions = new();
     private RlsScope? _scope;
+
+    public void Dispose()
+    {
+        foreach (var (connection, _) in _sessions)
+            connection.StateChange -= Ended;
+
+        _sessions.Clear();
+    }
 
     internal void Use(RlsScope scope)
     {
