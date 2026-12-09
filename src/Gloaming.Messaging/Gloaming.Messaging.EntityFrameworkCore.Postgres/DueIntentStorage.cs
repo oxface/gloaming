@@ -26,6 +26,7 @@ internal sealed class DueIntentStorage
 
         PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
         PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
+
         var store = StoreObjectIdentifier.Table(table, schema);
         Dictionary<string, string> columns = new(StringComparer.Ordinal)
         {

@@ -15,15 +15,17 @@ in-flight writer finishes before the migration proceeds. Existing binaries need 
 the database trigger captures their subsequent inserts too. Startup never installs SQL.
 
 Supported sources are ordinary append-only tables without inheritance, partitioning, RLS or rewrite
-rules. The feed schema and each source name, schema, table and column must be an identifier of at
-most 63 ASCII letters, digits or underscores that does not start with a digit; `EventFeedLocation`
-and `EventFeedSource` reject any other value with an `ArgumentException` for that parameter. This
-is narrower than PostgreSQL's quoted-identifier grammar.
-One to 32 distinct source bindings each select one to 8 complete
-stream-key columns, a positive native integer version and the **complete native primary key in its
-declared order**. Keys are nonnullable native text/UUID/integer values. Baseline history must begin
-at 1 without per-stream gaps/duplicates. Producers retain responsibility for valid live stream order
-and constraints. The feed copies facts; it is not a stream concurrency or domain validation engine.
+rules. The feed schema and each source name, schema, table and column must be a nonblank identifier
+of at most 63 ASCII letters, digits or underscores, starting with a letter or underscore.
+`EventFeedLocation` and `EventFeedSource` reject any other value with an `ArgumentException` for
+that parameter. This is narrower than PostgreSQL's quoted-identifier grammar.
+
+One to 32 distinct source bindings each select a complete stream key, a positive native integer
+version and the **complete native primary key in its declared order**. Each key-column list must
+contain one to eight distinct column names. Keys are nonnullable native text/UUID/integer values.
+Baseline history must begin at 1 without per-stream gaps/duplicates. Producers retain responsibility
+for valid live stream order and constraints. The feed copies facts; it is not a stream concurrency or
+domain validation engine.
 
 Each complete stream-key/event-key JSONB array must satisfy native `pg_column_size <= 512`.
 Returned cursors allow up to 16,384 encoded characters, including worst-case key escaping.

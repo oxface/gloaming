@@ -80,14 +80,15 @@ public static class CommandReceiptConfiguration
 
     internal static void ValidateIdentifier(string identifier, string paramName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(identifier, paramName);
+        ArgumentNullException.ThrowIfNull(identifier, paramName);
 
         if (
-            identifier.Contains('\0', StringComparison.Ordinal)
+            string.IsNullOrWhiteSpace(identifier)
+            || identifier.Contains('\0', StringComparison.Ordinal)
             || Encoding.UTF8.GetByteCount(identifier) > 63
         )
             throw new ArgumentException(
-                "Use a PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
+                "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
                 paramName
             );
     }

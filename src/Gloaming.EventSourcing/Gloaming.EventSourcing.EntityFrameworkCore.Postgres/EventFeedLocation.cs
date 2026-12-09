@@ -28,15 +28,16 @@ public sealed class EventFeedLocation
 
     internal static void Identifier(string value, string paramName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, paramName);
+        ArgumentNullException.ThrowIfNull(value, paramName);
 
         if (
-            Encoding.UTF8.GetByteCount(value) > 63
+            string.IsNullOrWhiteSpace(value)
+            || Encoding.UTF8.GetByteCount(value) > 63
             || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
             || value.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')
         )
             throw new ArgumentException(
-                "Use an identifier of at most 63 ASCII letters, digits or underscores that does not start with a digit.",
+                "Use a nonblank identifier of at most 63 ASCII letters, digits or underscores, starting with a letter or underscore.",
                 paramName
             );
     }
@@ -92,12 +93,13 @@ public sealed class EventFeedSource
     )
     {
         ArgumentNullException.ThrowIfNull(columns, paramName);
+
         string[] copy = columns.ToArray();
         if (
             copy.Length is < 1 or > 8
             || copy.Distinct(StringComparer.Ordinal).Count() != copy.Length
         )
-            throw new ArgumentException("Use one to eight distinct native key columns.");
+            throw new ArgumentException("Use one to eight distinct native key columns.", paramName);
 
         foreach (string column in copy)
             EventFeedLocation.Identifier(column, paramName);

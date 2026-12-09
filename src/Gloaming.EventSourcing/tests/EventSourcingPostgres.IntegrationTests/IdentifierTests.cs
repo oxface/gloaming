@@ -7,12 +7,20 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 public sealed class IdentifierTests
 {
     private const string Rule =
-        "Use an identifier of at most 63 ASCII letters, digits or underscores that does not start with a digit.";
+        "Use a nonblank identifier of at most 63 ASCII letters, digits or underscores, starting with a letter or underscore.";
 
     public static TheoryData<string> Accepted => [new string('a', 63), "_" + new string('9', 62)];
 
     public static TheoryData<string> Rejected =>
-        [new string('a', 64), "feed\0shadow", "9feed", new string('é', 31) + "a"];
+        [
+            new string('a', 64),
+            "feed\0shadow",
+            "9feed",
+            new string('é', 31) + "a",
+            "",
+            "   ",
+            "\t\u00A0",
+        ];
 
     [Theory]
     [MemberData(nameof(Accepted))]
@@ -50,6 +58,44 @@ public sealed class IdentifierTests
         AssertRule("versionColumn", () => Source(version: name));
         AssertRule("eventKeyColumns", () => Source(eventKey: name));
         AssertRule("value", () => FeedCursor.Parse(Cursor(name)));
+    }
+
+    [Fact]
+    public void LocationRejectsNullSchemaWithItsParameterName()
+    {
+        Assert.Throws<ArgumentNullException>("schema", () =>
+            new EventFeedLocation(null!, Guid.NewGuid())
+        );
+    }
+
+    [Fact]
+    public void SourceNamesTheStreamKeyListWhenItsColumnsAreNotDistinct()
+    {
+        Assert.Throws<ArgumentException>("streamKeyColumns", () =>
+            new EventFeedSource(
+                "orders",
+                "app",
+                "events",
+                ["bad-name", "bad-name"],
+                "version",
+                ["id"]
+            )
+        );
+    }
+
+    [Fact]
+    public void SourceNamesTheEventKeyListWhenItsColumnsAreNotDistinct()
+    {
+        Assert.Throws<ArgumentException>("eventKeyColumns", () =>
+            new EventFeedSource(
+                "orders",
+                "app",
+                "events",
+                ["stream"],
+                "version",
+                ["bad-name", "bad-name"]
+            )
+        );
     }
 
     private static EventFeedSource Source(
