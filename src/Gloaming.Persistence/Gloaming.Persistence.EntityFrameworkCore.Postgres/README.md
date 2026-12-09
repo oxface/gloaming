@@ -1,16 +1,17 @@
 # Gloaming.Persistence.EntityFrameworkCore.Postgres
 
 Optional PostgreSQL RLS context for tenant-owned tables: transaction-local by default, with
-opt-in connection scope for commands outside a transaction. It reads the already established
-Gloaming Tenancy scope. Core Tenancy and ownership remain independent of this package,
-PostgreSQL and consumer Access/FGA policy.
+opt-in connection scope for commands outside a transaction and opt-in same-tenant adoption of
+another selected context's transaction. It reads the already established Gloaming Tenancy
+scope. Core Tenancy and ownership remain independent of this package, PostgreSQL and consumer
+Access/FGA policy.
 
 [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
-transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1) and
-opt-in connection scope (G3, variant A) are implemented and described below. The other
-extensions, same-tenant adoption, a deployed-policy verifier, policy scaffolding and
-exempt-role lanes, are not yet; until they ship, this README describes the current behavior,
-including the statements below that the ADR reverses.
+transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1), opt-in
+connection scope (G3, variant A) and same-tenant adoption (G4) are implemented and described
+below. The other extensions, a deployed-policy verifier, policy scaffolding and exempt-role
+lanes, are not yet; until they ship, this README describes the current behavior, including the
+statements below that the ADR reverses.
 
 ## Setup once
 
@@ -70,8 +71,10 @@ services.AddDbContext<NotesContext>((provider, options) =>
 interfaces. It also installs the existing shared save coordinator, so a separate
 `ConfigureGloamingCapabilities` call is unnecessary here. Registration and installation are
 idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
-[connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Every
-context of one type within an operation scope uses the same value. There is no general
+[connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Its
+optional `adoption` defaults to `RlsAdoption.Reject`; see
+[same-tenant adoption](#opt-in-same-tenant-adoption) for `RlsAdoption.SameSettingAndTenant`.
+Every context of one type within an operation scope uses the same values. There is no general
 native-interceptor registry or connection-lease state machine.
 
 ## Existing operation owner begins the transaction
@@ -157,8 +160,9 @@ only the local value, so the session keeps the same tenant until the connection 
   still closed is opened by EF and qualifies.
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
-- Adopted and ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an
-  ambient transaction or an unsafe pool mode fails at the open.
+- Ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an ambient
+  transaction or an unsafe pool mode fails at the open. Adopted transactions need
+  [same-tenant adoption](#opt-in-same-tenant-adoption).
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
 `DISCARD ALL`, or its prepared-statement-preserving reset when automatic preparation is on, and
@@ -170,6 +174,68 @@ reset fails. The [connection-scope proofs](../tests/Postgres.Tests/ConnectionSco
 interleave tenants, tenantless and unselected contexts on one pooled backend and assert
 `pg_backend_pid` reuse and the setting after each close, including after cancelled commands and
 cancelled setup.
+
+## Opt-in same-tenant adoption
+
+Two selected contexts that share one setting and one connection can write atomically. The
+owning context begins the transaction as usual; the adopting context opts in and joins it with
+EF's `UseTransaction`.
+
+Register the adopting type at startup, along with the owning type's usual registration:
+
+```csharp
+services.AddPostgresTenantRowSecurity<JournalContext>();
+services.AddTenantOwnershipValidation<JournalContext, string>(db => db.RequiredPartition);
+```
+
+In the established tenant operation:
+
+```csharp
+await using var transaction = await notes.Database.BeginTransactionAsync(cancellationToken);
+notes.Notes.Add(decision);
+await notes.SaveChangesAsync(cancellationToken);
+
+// Adopting-context recipe: native options on the shared connection, then UseRls with the
+// operation's scoped provider.
+var options = new DbContextOptionsBuilder<JournalContext>()
+    .UseNpgsql(notes.Database.GetDbConnection());
+options.UseRls<JournalContext>(provider, adoption: RlsAdoption.SameSettingAndTenant);
+await using var journal = new JournalContext(options.Options, tenancy);
+await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+
+journal.Entries.Add(entry);
+await journal.SaveChangesAsync(cancellationToken);
+await transaction.CommitAsync(cancellationToken); // Both writes commit or roll back together.
+```
+
+Build the adopting context's options with `UseRls`, like any other selected context. Options
+built with `UseNpgsql(connection)` alone skip the interceptor, so they have neither setup nor
+the command guard; that setup is unsupported. A context type registered elsewhere in the same
+operation scope must pass the same `adoption` value. The shared connection is supplied already
+open, so it stays transaction-only even under `RlsScope.TransactionOrConnection`.
+
+`TransactionUsed`/async runs one parameterized read of the adopting context's own setting,
+`current_setting(setting, true)`, on the adopted native transaction. It accepts the transaction
+only when that value equals the operation tenant exactly, compared under `COLLATE "C"`. It
+rejects an empty or missing value, another tenant, a transaction that carries only a different
+setting name, and a transaction that an unselected context or the caller began without setup.
+Ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected. Once EF publishes the
+adopted transaction, the command guard and save check accept it as the context's owning
+transaction. When its owner commits or rolls it back, the adopting context's commands are
+rejected again.
+
+The check reads the effective value only, so it can't tell a session value from a
+transaction-local one. A transaction begun without setup on a connection that connection scope
+initialized for the same tenant is therefore accepted; the transaction still runs under that
+tenant and setting throughout. Savepoints the adopting context creates come after the setting,
+so rolling back to them keeps the tenant. The interceptor records no state for an adopted
+transaction and never ends or disposes it: a rejection, a failed check or cancellation leaves
+it to its owner, which rolls it back as usual. Adoption across databases or connections is
+unsupported.
+
+The [adoption proofs](../tests/Postgres.Tests/AdoptionTests.cs) commit and roll back both
+contexts' writes together under their policies, exercise sync and async adoption and rejection,
+and roll back a savepoint in the adopting context.
 
 ## Versioned policies protect reads and writes
 
@@ -240,10 +306,11 @@ certify deployed policies/roles. Missing/empty settings deny rows and reject ins
 matching policies. Permission/grant checks within a tenant remain consumer-owned.
 
 Use scoped, unpooled DbContext options and ordinary reset-enabled, non-multiplexed Npgsql.
-An already-open connection is supported when this context begins the transaction. Adopted
-transactions and ambient transactions are rejected; DbContext pooling, singleton/cross-operation
-options, other transaction interceptors replacing/altering setup, and provider failover/execution-
-strategy recovery have no support guarantee. External transaction poolers need a separate real
+An already-open connection is supported when this context begins the transaction or adopts it
+with same-tenant adoption. Other adopted transactions and ambient transactions are rejected;
+DbContext pooling, singleton/cross-operation options, other transaction interceptors
+replacing/altering setup, and provider failover/execution-strategy recovery have no support
+guarantee. External transaction poolers need a separate real
 proxy proof; transaction-local lifetime alone is not a tested deployment guarantee. Connection
 scope is unsupported behind transaction-mode or statement-mode external poolers: they would
 carry the session setting to other clients, and Gloaming cannot detect them.
@@ -263,10 +330,12 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 
 [Independent consumer](../tests/Postgres.Tests/ConsumerDatabase.cs),
 [mixed uuid/text consumer](../tests/Postgres.Tests/LedgerDatabase.cs),
+[adopting consumer](../tests/Postgres.Tests/JournalDatabase.cs),
 [policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
 [text](../tests/Postgres.Tests/RowSecurityTests.cs) and
-[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership and
-[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs) exercise this without
+[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership,
+[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs) and
+[same-tenant adoption](../tests/Postgres.Tests/AdoptionTests.cs) exercise this without
 Wholesale, Access or HTTP dependencies. Run from the repository root:
 
 ```bash

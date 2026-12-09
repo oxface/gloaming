@@ -135,12 +135,15 @@ context keeps the tenant. Ambient transactions stay rejected.
 
 The check reads only the effective value, so it can't tell a session value from a
 transaction-local one. Under G3, a transaction begun by an unselected context on a connection
-that was initialized for the session passes the check. This is accepted: the effective tenant
-and setting are the ones the adopting context requires for the whole transaction.
+that was initialized for the session passes the check. This is accepted: the consumer keeps
+that tenant and setting unchanged for the whole transaction. The check does not establish or
+rebind the tenant. It adds one round trip per adoption and no transaction registry.
 
-There's no adoption API. The adopting context is built on the shared connection with
-`UseNpgsql(connection).UseRls<TContext>(provider, adoption: ...)`. Building options by hand
-without `UseRls` is unsupported, as today.
+There's no separate adoption API. The adopting context is built on the shared connection with
+`UseNpgsql(connection).UseRls<TContext>(provider, adoption: ...)`, using the operation's scoped
+provider. Building options by hand without `UseRls` is unsupported. The already-open shared
+connection does not itself qualify for connection scope. The transaction owner still ends and
+disposes the transaction, including when the adoption check fails or is cancelled.
 
 Rejected alternative: a second transaction-local marker setting, or a cross-context registry, to
 prove local provenance. Either adds state but no isolation, because the tenant already matches,

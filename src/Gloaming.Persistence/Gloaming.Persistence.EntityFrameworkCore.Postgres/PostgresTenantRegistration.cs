@@ -29,15 +29,20 @@ public static class PostgresTenantRegistration
     }
 
     /// <summary>Installs the native transaction/connection/command interceptor and existing save
-    /// capabilities. Use scoped, unpooled DbContext options with the operation's provider.</summary>
+    /// capabilities. Use scoped, unpooled DbContext options with the operation's provider,
+    /// including for a context built on another context's connection.</summary>
     /// <param name="options">The context's scoped options.</param>
     /// <param name="provider">The operation's scoped service provider.</param>
     /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
     /// for this context. Every context of one type within an operation scope uses the same value.</param>
+    /// <param name="adoption">Whether this context may adopt, through <c>UseTransaction</c>, a native
+    /// transaction that already carries its setting for the operation tenant. Every context of one
+    /// type within an operation scope uses the same value.</param>
     public static DbContextOptionsBuilder UseRls<TContext>(
         this DbContextOptionsBuilder options,
         IServiceProvider provider,
-        RlsScope scope = RlsScope.Transaction
+        RlsScope scope = RlsScope.Transaction,
+        RlsAdoption adoption = RlsAdoption.Reject
     )
         where TContext : DbContext
     {
@@ -46,9 +51,16 @@ public static class PostgresTenantRegistration
         if (!Enum.IsDefined(scope))
             throw new ArgumentOutOfRangeException(nameof(scope), scope, "Unknown RLS scope.");
 
+        if (!Enum.IsDefined(adoption))
+            throw new ArgumentOutOfRangeException(
+                nameof(adoption),
+                adoption,
+                "Unknown RLS adoption."
+            );
+
         options.ConfigureGloamingCapabilities<TContext>(provider);
         var interceptor = provider.GetRequiredService<PostgresTenantInterceptor<TContext>>();
-        interceptor.Use(scope);
+        interceptor.Use(scope, adoption);
         if (
             options
                 .Options.FindExtension<CoreOptionsExtension>()

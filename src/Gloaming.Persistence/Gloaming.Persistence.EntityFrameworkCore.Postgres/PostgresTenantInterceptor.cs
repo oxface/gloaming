@@ -16,6 +16,8 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 // transaction for protected commands. With RlsScope.TransactionOrConnection it also initializes
 // each connection EF opens and records that open lifetime's tenant until the connection leaves
 // the Open state. That record is the only connection state; there is no lease state machine.
+// With RlsAdoption.SameSettingAndTenant, an adopted transaction is accepted after one read of
+// its effective setting; EF then publishes it as CurrentTransaction, and no state is recorded.
 // Disposing the operation scope unsubscribes from connections that are still open, so a
 // connection that outlives the scope does not keep the interceptor or its provider alive.
 internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provider)
@@ -26,7 +28,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     where TContext : DbContext
 {
     private readonly ConditionalWeakTable<DbConnection, string> _sessions = new();
-    private RlsScope? _scope;
+    private (RlsScope Scope, RlsAdoption Adoption)? _selected;
 
     public void Dispose()
     {
@@ -36,14 +38,14 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         _sessions.Clear();
     }
 
-    internal void Use(RlsScope scope)
+    internal void Use(RlsScope scope, RlsAdoption adoption)
     {
-        if (_scope is { } selected && selected != scope)
+        if (_selected is { } selected && selected != (scope, adoption))
             throw new InvalidOperationException(
-                "Use one RlsScope for a DbContext type within an operation scope."
+                "Use one RlsScope and RlsAdoption for a DbContext type within an operation scope."
             );
 
-        _scope = scope;
+        _selected = (scope, adoption);
     }
 
     public void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
@@ -135,26 +137,36 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         }
     }
 
+    // EF publishes the adopted transaction only if this returns. A rejection or a failed check
+    // leaves the transaction to its owner, which rolls it back or continues; it is never disposed.
     public override DbTransaction TransactionUsed(
         DbConnection connection,
         TransactionEventData eventData,
         DbTransaction result
     )
     {
-        if (Setting(eventData.Context) is not null)
-            throw new InvalidOperationException(
-                "Begin the RLS transaction through this DbContext; adopted transactions are unsupported."
-            );
+        if (Setting(eventData.Context) is not { } setting)
+            return result;
 
+        using var command = AdoptionCheck(connection, result, setting);
+        VerifyAdoption(command.ExecuteScalar());
         return result;
     }
 
-    public override ValueTask<DbTransaction> TransactionUsedAsync(
+    public override async ValueTask<DbTransaction> TransactionUsedAsync(
         DbConnection connection,
         TransactionEventData eventData,
         DbTransaction result,
         CancellationToken cancellationToken = default
-    ) => ValueTask.FromResult(TransactionUsed(connection, eventData, result));
+    )
+    {
+        if (Setting(eventData.Context) is not { } setting)
+            return result;
+
+        await using var command = AdoptionCheck(connection, result, setting);
+        VerifyAdoption(await command.ExecuteScalarAsync(cancellationToken));
+        return result;
+    }
 
     internal void ValidateSave(TContext context)
     {
@@ -180,7 +192,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             : throw new InvalidOperationException("Use context-specific PostgreSQL RLS options.");
 
     private string? SessionSetting(DbContext? context) =>
-        _scope == RlsScope.TransactionOrConnection ? Setting(context) : null;
+        _selected?.Scope == RlsScope.TransactionOrConnection ? Setting(context) : null;
 
     private string Tenant =>
         provider.GetRequiredService<ITenantContextAccessor>().Current.RequireTenant().Value;
@@ -268,6 +280,40 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         command.Parameters.AddWithValue("setting", setting);
         command.Parameters.AddWithValue("tenant", Tenant);
         return command;
+    }
+
+    // Reads only the effective value: a session value on the connection is indistinguishable from
+    // a transaction-local one. Either way the transaction runs under this tenant and setting.
+    private NpgsqlCommand AdoptionCheck(
+        DbConnection connection,
+        DbTransaction transaction,
+        string setting
+    )
+    {
+        if (_selected?.Adoption != RlsAdoption.SameSettingAndTenant)
+            throw new InvalidOperationException(
+                "Begin the RLS transaction through this DbContext; adopted transactions are unsupported without RlsAdoption.SameSettingAndTenant."
+            );
+
+        RequireTransaction(connection, transaction);
+        RequireResetOnClose(connection);
+        string tenant = Tenant;
+        var command = new NpgsqlCommand(
+            """SELECT current_setting(@setting, true) COLLATE "C" = @tenant""",
+            (NpgsqlConnection)connection,
+            (NpgsqlTransaction)transaction
+        );
+        command.Parameters.AddWithValue("setting", setting);
+        command.Parameters.AddWithValue("tenant", tenant);
+        return command;
+    }
+
+    private static void VerifyAdoption(object? result)
+    {
+        if (result is not true)
+            throw new InvalidOperationException(
+                "An adopted RLS transaction must already carry this context's setting for the operation tenant."
+            );
     }
 
     private void Record(DbConnection connection, object? result)

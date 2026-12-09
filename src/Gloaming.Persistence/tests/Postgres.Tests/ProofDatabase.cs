@@ -67,7 +67,7 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         }
     }
 
-    private static async Task ProvisionNotesAsync(ProofDatabase proof, CancellationToken token)
+    internal static async Task ProvisionNotesAsync(ProofDatabase proof, CancellationToken token)
     {
         using var tenancy = new TenantContextAccessor();
         tenancy.Initialize(TenantContext.ForTenant(new(Alpha)));
