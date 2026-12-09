@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -27,16 +28,123 @@ public sealed class DeclarationTests
         Assert.Throws<InvalidOperationException>(() => entity.WithRls(ProofDatabase.Setting));
     }
 
-    [Fact]
-    public void NonTextOwnershipNeedsASeparatelyProvenPolicyMapping()
+    [Theory]
+    [InlineData("guid")]
+    [InlineData("nullable")]
+    [InlineData("generated")]
+    [InlineData("guid-to-string")]
+    [InlineData("string-to-guid")]
+    public void GuidOwnershipIsSelectableOnlyWhenRequiredUngeneratedAndUnconverted(string shape)
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
-        var entity = model.Entity<Note>();
-        entity.ToTable("notes");
-        entity.Property(row => row.Id);
-        probe.OwnGuid(entity);
-        Assert.Throws<InvalidOperationException>(() => entity.WithRls(ProofDatabase.Setting));
+        var entity = model.Entity<Ledger>();
+        entity.ToTable("ledger");
+        entity.HasKey(row => row.Id);
+        entity.Property(row => row.Owner);
+        entity.Property(row => row.MaybeOwner);
+        entity.Property(row => row.Text);
+        if (shape == "nullable")
+            probe.OwnNullableGuid(entity);
+        else if (shape == "string-to-guid")
+            probe.OwnText(entity).Property(row => row.Text).HasConversion<Guid>();
+        else
+            probe.OwnGuid(entity);
+
+        if (shape == "generated")
+            entity.Property(row => row.Owner).ValueGeneratedOnAdd();
+        else if (shape == "guid-to-string")
+            entity.Property(row => row.Owner).HasConversion<string>();
+
+        if (shape == "guid")
+            Assert.Same(entity, entity.WithRls(ProofDatabase.Setting));
+        else
+            Assert.Throws<InvalidOperationException>(() => entity.WithRls(ProofDatabase.Setting));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GuidOwnershipOnANonUuidColumnFailsBeforeOpeningAConnection(bool converted)
+    {
+        await using var operation = new LedgerOperation(
+            "Host=127.0.0.1;Port=1;Database=unused",
+            LedgerDatabase.Alpha.ToString("D"),
+            configure: options =>
+            {
+                if (converted)
+                    options.ReplaceService<IModelCustomizer, StringConvertedOwnerCustomizer>();
+                else
+                    options.ReplaceService<IModelCustomizer, TextOwnerColumnCustomizer>();
+            }
+        );
+        operation.Database.Add(new LedgerEntry { Owner = LedgerDatabase.Alpha });
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            operation.Database.SaveChangesAsync(TestContext.Current.CancellationToken)
+        );
+        Assert.Contains(
+            converted ? "RLS requires HasTenantOwnership" : "or uuid Guid ownership",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(
+            System.Data.ConnectionState.Closed,
+            operation.Database.Database.GetDbConnection().State
+        );
+    }
+
+    // Applied after OnModelCreating, so WithRls has already accepted the Guid declaration.
+    private sealed class TextOwnerColumnCustomizer(ModelCustomizerDependencies dependencies)
+        : RelationalModelCustomizer(dependencies)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            modelBuilder.Entity<LedgerEntry>().Property(row => row.Owner).HasColumnType("text");
+        }
+    }
+
+    private sealed class StringConvertedOwnerCustomizer(ModelCustomizerDependencies dependencies)
+        : RelationalModelCustomizer(dependencies)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            modelBuilder.Entity<LedgerEntry>().Property(row => row.Owner).HasConversion<string>();
+        }
+    }
+
+    [Fact]
+    public void MigrationHelperEmitsTheTextOrUuidPolicyForTheDeclaredColumnType()
+    {
+        string Sql(TenantColumnType? type)
+        {
+            var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
+            if (type is { } columnType)
+                migration.EnableTenantRowSecurity(
+                    "ledger",
+                    "owner",
+                    "consumer.tenant_id",
+                    "app",
+                    columnType
+                );
+            else
+                migration.EnableTenantRowSecurity("ledger", "owner", "consumer.tenant_id", "app");
+
+            return Assert.IsType<SqlOperation>(Assert.Single(migration.Operations)).Sql;
+        }
+
+        const string Text =
+            "\"owner\" COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '')";
+        Assert.Equal(Sql(null), Sql(TenantColumnType.Text));
+        Assert.Contains($"USING ({Text}) WITH CHECK ({Text})", Sql(null), StringComparison.Ordinal);
+        const string Uuid =
+            "\"owner\" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid";
+        string uuid = Sql(TenantColumnType.Uuid);
+        Assert.Contains($"USING ({Uuid}) WITH CHECK ({Uuid})", uuid, StringComparison.Ordinal);
+        Assert.DoesNotContain("COLLATE", uuid, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Sql(default(TenantColumnType)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Sql((TenantColumnType)3));
     }
 
     [Fact]
@@ -134,12 +242,30 @@ public sealed class DeclarationTests
 
         internal string Partition { get; } = "selected";
         internal Guid Key { get; } = Guid.NewGuid();
+        internal Guid? MaybeKey { get; } = Guid.NewGuid();
 
         internal void Own(EntityTypeBuilder<Note> entity) =>
             entity.HasTenantOwnership(row => row.Partition, () => Partition, "PartitionScope");
 
-        internal void OwnGuid(EntityTypeBuilder<Note> entity) =>
-            entity.HasTenantOwnership(row => row.Id, () => Key, "Scope");
+        internal void OwnGuid(EntityTypeBuilder<Ledger> entity) =>
+            entity.HasTenantOwnership(row => row.Owner, () => Key, "Scope");
+
+        // The constraint warns, so this models a consumer that suppressed it.
+#pragma warning disable CS8714
+        internal void OwnNullableGuid(EntityTypeBuilder<Ledger> entity) =>
+            entity.HasTenantOwnership(row => row.MaybeOwner, () => MaybeKey, "Scope");
+#pragma warning restore CS8714
+
+        internal EntityTypeBuilder<Ledger> OwnText(EntityTypeBuilder<Ledger> entity) =>
+            entity.HasTenantOwnership(row => row.Text, () => Partition, "Scope");
+    }
+
+    private sealed class Ledger
+    {
+        public Guid Id { get; set; }
+        public Guid Owner { get; set; }
+        public Guid? MaybeOwner { get; set; }
+        public string Text { get; set; } = "";
     }
 
     private sealed class ConflictingDatabase(DbContextOptions<ConflictingDatabase> options)

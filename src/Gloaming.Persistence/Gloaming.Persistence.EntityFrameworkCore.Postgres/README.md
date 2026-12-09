@@ -5,10 +5,11 @@ already established Gloaming Tenancy scope. Core Tenancy and ownership remain in
 of this package, PostgreSQL and consumer Access/FGA policy.
 
 [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
-transaction-local contract and the extensions accepted for v0.4.0. Those extensions are uuid
-ownership, opt-in connection-scoped reads, same-tenant adoption, a deployed-policy verifier,
-policy scaffolding and exempt-role lanes. Until they ship, this README describes the current
-behavior, including the statements below that the ADR reverses.
+transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1) is
+implemented and described below. The other extensions, opt-in connection-scoped reads,
+same-tenant adoption, a deployed-policy verifier, policy scaffolding and exempt-role lanes, are
+not yet; until they ship, this README describes the current behavior, including the statements
+below that the ADR reverses.
 
 ## Setup once
 
@@ -25,10 +26,30 @@ notes.HasTenantOwnership(
 `RequiredPartition` reads the same operation's
 `ITenantContextAccessor.Current.RequireTenant().Value`. One context uses one explicit,
 qualified lowercase setting name. Supported mappings are ordinary unshared single tables
-with unconverted PostgreSQL `text` or `character varying` (`varchar`) ownership. Blank-padded
-`character` remains unsupported; exact trailing spaces distinguish keys. Named EF filters, ownership concurrency and
-tracked-write validation stay in place. Static model validation is cached per completed
-model; tenant values and services are resolved from the runtime scope.
+with either unconverted PostgreSQL `text` or `character varying` (`varchar`) `string`
+ownership, or unconverted `Guid` ownership on EF's default `uuid` column. Blank-padded
+`character` remains unsupported; exact trailing spaces distinguish keys. Nullable `Guid`,
+`Guid`↔`string` converters and `Guid` on any non-`uuid` column are rejected. Named EF
+filters, ownership concurrency and tracked-write validation stay in place. Static model
+validation is cached per completed model; tenant values and services are resolved from the
+runtime scope.
+
+For `Guid` ownership, the consumer parses the operation tenant in its own key expression:
+
+```csharp
+internal Guid RequiredTenant => Guid.Parse(tenancy.Current.RequireTenant().Value);
+
+ledger.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
+    .WithRls(settingName: "consumer.tenant_id");
+```
+
+When any table selected by the context has `uuid` ownership, transaction setup accepts only the
+canonical `Guid` "D" spelling as the tenant: lowercase, hyphenated, without braces or
+whitespace (`Guid.TryParseExact(value, "D", out var g) && value == g.ToString("D")`). Any
+other value, including an uppercase or braced spelling of a valid `Guid`, fails setup and rolls
+back the native transaction before business SQL runs. The rule exists because one setting also
+serves the context's text tables (see [mixed contexts](#one-setting-for-uuid-and-text-tables)).
+Contexts without `uuid` ownership keep accepting any opaque tenant key.
 
 An ordinary selected entity may contain native EF scalar/nested/optional complex values in
 ordinary columns alongside JSON complex values/collections on its own table. Complex-only
@@ -123,6 +144,41 @@ inserts and ownership changes. Exact `C` comparison preserves opaque tenant dist
 on case-insensitive columns. These policies apply to bulk/raw SQL and native commands using
 the same transaction, including when EF filters are disabled. Ownership stays consumer-populated.
 
+The helper cannot infer the column type from the model, so pass `TenantColumnType.Uuid` for a
+`uuid` ownership column (the default is `TenantColumnType.Text`):
+
+```csharp
+migrationBuilder.EnableTenantRowSecurity(
+    table: "ledger", tenantColumn: "tenant_id",
+    settingName: "consumer.tenant_id", schema: "workspace",
+    columnType: TenantColumnType.Uuid);
+```
+
+The `uuid` policy casts the setting instead of the column, so the column's index stays usable,
+and has no `COLLATE` clause, which PostgreSQL rejects on `uuid`:
+
+```sql
+USING ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid)
+WITH CHECK ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid)
+```
+
+A missing or empty setting still denies every row and rejects writes. A setting that is not a
+`uuid` makes the cast, and therefore the statement, fail; Gloaming's own setup never writes one
+because it requires the canonical tenant. `DisableTenantRowSecurity` reverses either shape.
+
+### One setting for uuid and text tables
+
+A context may mix `uuid`-owned tables with tables protected by a `text` policy under its one
+setting, for example a `uuid`-owned module table next to a text audit `tenant_key` column. The
+`uuid` policy matches every spelling that casts to the same `Guid`, while the `text` policy
+matches only the exact string. The canonical-tenant rule makes both agree. The consumer must
+therefore write exactly the canonical "D" tenant to every text column under that setting;
+rows holding another spelling, or NULL, are invisible and cannot be written by the runtime.
+
+The tenant-ownership save validator takes one key type per context. A context with `Guid`
+ownership registers `AddTenantOwnershipValidation<TContext, Guid>`; its `text` policy tables are
+protected by their deployed policies, not by `HasTenantOwnership`.
+
 `WithRls` selects runtime setup; it does not scaffold/deploy policies. Migrations enable table RLS
 permanently; the interceptor supplies the current transaction's tenant, without runtime DDL.
 Automatic model-diff/snapshot scaffolding and EnsureCreated policy creation remain deferred.
@@ -156,9 +212,11 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 ## Consumer and proofs
 
 [Independent consumer](../tests/Postgres.Tests/ConsumerDatabase.cs),
-[policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and
-[PostgreSQL proofs](../tests/Postgres.Tests/RowSecurityTests.cs) exercise this without Wholesale,
-Access or HTTP dependencies. Run from the repository root:
+[mixed uuid/text consumer](../tests/Postgres.Tests/LedgerDatabase.cs),
+[policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
+[text](../tests/Postgres.Tests/RowSecurityTests.cs) and
+[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership exercise this without
+Wholesale, Access or HTTP dependencies. Run from the repository root:
 
 ```bash
 dotnet test --project src/Gloaming.Persistence/tests/Postgres.Tests/Postgres.Tests.csproj
