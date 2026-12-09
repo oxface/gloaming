@@ -27,7 +27,8 @@ guards. Cover both native `SaveChanges(bool)` overload paths. The constructor in
 model without opening a connection. Missing/changed mappings fail before operation I/O.
 
 Consumer migrations deploy `contribution_sets` and `contributions` before writers start. Schema
-and table names are configurable quoted identifiers of at most63 UTF-8 bytes; column names/types
+and table names are configurable and follow the package's
+[identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers); column names/types
 and complete keys are fixed. Set identity is ordinal `(ScopeKey, WorkId, GenerationId)`. Content
 adds ordinal ContributorId to that key and has a restrictive complete-key foreign key to its set.
 Scope/contributor IDs are nonblank, at most256 .NET characters and cannot rely on case folding.

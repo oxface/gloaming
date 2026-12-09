@@ -63,8 +63,8 @@ public sealed class PostgresCommandReceipts<TContext>
                     "Configure the provided single-table receipt record with its complete key."
                 );
 
-            CommandReceiptConfiguration.ValidateIdentifier(schema);
-            CommandReceiptConfiguration.ValidateIdentifier(table);
+            CommandReceiptConfiguration.ValidateIdentifier(schema, nameof(schema));
+            CommandReceiptConfiguration.ValidateIdentifier(table, nameof(table));
             scope.Acquired = true;
             scope.Transaction = database.Database.CurrentTransaction;
             long lockKey = LockKey(schema, table, key);

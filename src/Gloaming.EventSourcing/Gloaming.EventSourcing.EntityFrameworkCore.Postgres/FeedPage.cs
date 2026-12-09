@@ -59,7 +59,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
 
         if (data.Source is not null)
         {
-            EventFeedLocation.Identifier(data.Source);
+            EventFeedLocation.Identifier(data.Source, nameof(value));
             using var stream = JsonDocument.Parse(data.Stream!);
             using var key = JsonDocument.Parse(data.Event!);
             if (

@@ -21,8 +21,8 @@ public static class PostgresRecurrenceConfiguration
     )
     {
         ArgumentNullException.ThrowIfNull(model);
-        Identifier(schema);
-        Identifier(table);
+        Identifier(schema, nameof(schema));
+        Identifier(table, nameof(table));
 
         model.RequireGloamingCapability(Capability);
         var row = model.Entity<RecurringIntentRecord>();
@@ -95,14 +95,14 @@ public static class PostgresRecurrenceConfiguration
         await RecurrenceScope.For(database).ValidateAsync(database, cancellationToken);
     }
 
-    internal static void Identifier(string name)
+    internal static void Identifier(string name, string paramName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name, paramName);
 
         if (name.Contains('\0', StringComparison.Ordinal) || Encoding.UTF8.GetByteCount(name) > 63)
             throw new ArgumentException(
-                "Use a PostgreSQL identifier of at most 63 UTF-8 bytes.",
-                nameof(name)
+                "Use a PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
+                paramName
             );
     }
 }
