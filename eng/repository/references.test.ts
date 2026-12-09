@@ -139,6 +139,26 @@ test("pairs inline code only between backtick runs of equal length", () => {
   assert.deepEqual(brokenTargets("`` a ` [x](missing.md) ``"), []);
 });
 
+test("does not open inline code with a backslash-escaped backtick", () => {
+  assert.deepEqual(brokenTargets("\\`[x](missing.md)`"), [missing(1)]);
+  assert.deepEqual(brokenTargets("\\``[x](missing.md)`"), []);
+  assert.deepEqual(brokenTargets("\\\\`[x](missing.md)`"), []);
+  assert.deepEqual(brokenTargets("`a\\` [x](missing.md) `b`"), [missing(1)]);
+});
+
+test("treats a fence marker inside a block-level HTML comment as comment text", () => {
+  assert.deepEqual(
+    brokenTargets(
+      ["<!--", "```", "-->", "[x](missing.md)", "`[y](missing.md)`"].join("\n"),
+    ),
+    [missing(4)],
+  );
+  assert.deepEqual(
+    brokenTargets(["<!-- a -->", "```", "[x](missing.md)", "```"].join("\n")),
+    [],
+  );
+});
+
 test("rejects nonportable paths and directories populated only by ignored build output", () => {
   repository(
     {

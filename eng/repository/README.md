@@ -95,9 +95,11 @@ The supported checks are deliberately bounded:
 - Markdown inline links/images and reference definitions: resolve relative file/directory
   targets, URI encoding and escaped parentheses. Ignore fenced examples, inline code,
   comments, URI schemes and fragment-only links. Paths stay portable inside the repository.
-  Fences and code spans follow CommonMark's backtick rules, so an unmatched run or a
-  backtick in a fence's info string cannot hide a later link. A definition destination may
-  start on the next line; a definition without one is reported.
+  Fences and code spans follow CommonMark's backtick rules: a backtick in a fence's info
+  string does not open a fence, a code span closes only on a backtick run of its exact
+  length, and an escaped backtick does not open one. A fence marker inside a block-level
+  HTML comment is comment text. A definition destination may start on the next line; a
+  definition without one is reported.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
   including semicolon lists and linked fixtures. Normalize native backslashes.
