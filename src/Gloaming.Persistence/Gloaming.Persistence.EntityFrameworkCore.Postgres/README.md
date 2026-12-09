@@ -5,11 +5,11 @@ already established Gloaming Tenancy scope. Core Tenancy and ownership remain in
 of this package, PostgreSQL and consumer Access/FGA policy.
 
 [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
-transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1) is
-implemented and described below. The other extensions, opt-in connection-scoped reads,
-same-tenant adoption, a deployed-policy verifier, policy scaffolding and exempt-role lanes, are
-not yet; until they ship, this README describes the current behavior, including the statements
-below that the ADR reverses.
+transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1),
+policy-only tables and the deployed-policy verifier (G2a) are implemented and described below.
+The other extensions, opt-in connection-scoped reads, same-tenant adoption, policy scaffolding
+and exempt-role lanes, are not yet; until they ship, this README describes the current
+behavior, including the statements below that the ADR reverses.
 
 ## Setup once
 
@@ -69,6 +69,33 @@ services.AddDbContext<NotesContext>((provider, options) =>
 It also installs the existing shared save coordinator, so a separate
 `ConfigureGloamingCapabilities` call is unnecessary here. Registration and installation are
 idempotent. There is no general native-interceptor registry or connection-lease state machine.
+
+## Policy-only tables
+
+Some tables in a selected context are scoped only by their deployed policy, without EF tenant
+ownership: Gloaming audit history, agent history and checkpoints, and conversation entries.
+Those packages configure the entity and don't depend on this package; the consumer selects the
+policy column on the builder they return:
+
+```csharp
+modelBuilder.ConfigureAudit("workspace", "history")
+    .WithRlsPolicy(nameof(AuditRecord.TenantKey), settingName: "consumer.tenant_id");
+modelBuilder.ConfigureAgentHistory("workspace")
+    .WithRlsPolicy(nameof(AgentHistorySnapshot.PartitionKey), "consumer.tenant_id");
+```
+
+`WithRlsPolicy(propertyName, settingName)` works on any `EntityTypeBuilder`. The property is an
+unconverted `string` on `text` or `character varying`, or a `Guid` on `uuid`, and may be
+nullable. It adds no EF filter or save validation. The table uses the context's one setting and,
+like `WithRls`, selects the context for runtime setup, so a context whose only selected tables
+are policy-only also fails closed on reads without a transaction. Deploy its policy like any
+other, with the column type the property maps to.
+
+Under the policy, rows whose column is NULL are invisible, and inserting NULL is rejected:
+existing audit rows with a NULL `tenant_key` disappear when the policy is deployed. Gloaming
+treats agent and conversation `PartitionKey` as opaque and can't check it, so the consumer must
+write exactly the canonical tenant value the setting carries, such as `Guid.ToString("D")` when
+the context also has `uuid` ownership. Rows under any other value are hidden.
 
 ## Existing operation owner begins the transaction
 
@@ -160,21 +187,53 @@ One setting may protect both `uuid`-owned tables and `text`-policy tables, such 
 matches only the exact string, so rows under another spelling are hidden, not leaked. Admit one
 spelling per tenant, for example `Guid.ToString("D")`, and write exactly that value to
 text-policy columns. The ownership save validator takes one key type per context
-(`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables rely on their deployed
-policies, not `HasTenantOwnership`.
+(`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables declared with
+`WithRlsPolicy` rely on their deployed policies, not `HasTenantOwnership`.
 
-`WithRls` selects runtime setup; it does not scaffold/deploy policies. Migrations enable table RLS
-permanently; the interceptor supplies the current transaction's tenant, without runtime DDL.
-Automatic model-diff/snapshot scaffolding and EnsureCreated policy creation remain deferred.
-The Down helper disables table RLS, so review any additional policies before using it.
+`WithRls` and `WithRlsPolicy` select runtime setup; they do not scaffold/deploy policies.
+Migrations enable table RLS permanently; the interceptor supplies the current transaction's
+tenant, without runtime DDL. Automatic model-diff/snapshot scaffolding and EnsureCreated policy
+creation remain deferred. The Down helper disables table RLS, so review any additional policies
+before using it.
+
+## Verify the deployment
+
+After migrations are applied, at deployment or startup, run the read-only verifier with the
+restricted runtime login. The context supplies only the model; build it however the host does:
+
+```csharp
+IReadOnlyList<TenantRowSecurityTable> verified =
+    await TenantRowSecurityInventory.VerifyAsync(notesContext, runtimeConnection, cancellationToken);
+```
+
+For every table selected with `WithRls` or `WithRlsPolicy`, it checks that the table exists,
+RLS is enabled and forced, and exactly one `gloaming_tenant` policy is permissive `FOR ALL TO
+PUBLIC` with USING and WITH CHECK matching the column, setting and column type the model
+expects. Expressions from `pg_get_expr` are compared by tokens, ignoring the grouping
+parentheses, `::text` casts and quoting PostgreSQL adds when it deparses, so they survive
+version differences. Any other permissive policy fails, because it widens access; other
+restrictive policies are returned in `RestrictivePolicies` for review. An unqualified table is
+looked up in the runtime login's `current_schema()`.
+
+For the login, it checks that it is not a superuser or `BYPASSRLS`, directly or through role
+membership, connected as itself rather than switched with `SET ROLE`, not the owner of a
+selected table or a member of its owner, without `CREATE` on their schemas, and with an empty
+setting baseline, such as no `ALTER ROLE ... SET`. A failure throws one
+`InvalidOperationException` listing every violation, each naming the table or role and the rule.
+A context that selects no tables is refused.
+
+The verifier certifies only the tables the model selects. Classifying every table in the
+database as selected or deliberately global stays a consumer model test, as do grants, other
+credentials and functions or views over protected tables.
 
 ## Limits and consumer obligations
 
 Use separate migration authority and a restricted runtime login: no owner/superuser/BYPASSRLS,
-privileged memberships, schema CREATE or policy-altering rights. Audit the full table inventory,
-both policy expressions, table flags and extra permissive policies. Runtime setup does not
-certify deployed policies/roles. Missing/empty settings deny rows and reject inserts under the
-matching policies. Permission/grant checks within a tenant remain consumer-owned.
+privileged memberships, schema CREATE or policy-altering rights. Run the
+[verifier](#verify-the-deployment) with that login after every migration; runtime setup alone
+does not certify deployed policies/roles. Audit the tables the model doesn't select yourself.
+Missing/empty settings deny rows and reject inserts under the matching policies.
+Permission/grant checks within a tenant remain consumer-owned.
 
 Use scoped, unpooled DbContext options and ordinary reset-enabled, non-multiplexed Npgsql.
 An already-open connection is supported when this context begins the transaction. Adopted
@@ -197,9 +256,11 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 
 [Independent consumer](../tests/Postgres.Tests/ConsumerDatabase.cs),
 [mixed uuid/text consumer](../tests/Postgres.Tests/LedgerDatabase.cs),
+[audit history consumer](../tests/Postgres.Tests/AuditHistoryDatabase.cs),
 [policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
 [text](../tests/Postgres.Tests/RowSecurityTests.cs) and
-[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership exercise this without
+[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership and the
+[verifier](../tests/Postgres.Tests/InventoryTests.cs) exercise this without
 Wholesale, Access or HTTP dependencies. Run from the repository root:
 
 ```bash

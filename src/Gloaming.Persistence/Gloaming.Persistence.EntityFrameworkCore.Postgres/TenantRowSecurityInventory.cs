@@ -1,0 +1,236 @@
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
+
+/// <summary>Read-only deployment gate for tenant row security selected in a DbContext model.</summary>
+public static class TenantRowSecurityInventory
+{
+    /// <summary>Connects with the restricted runtime login and certifies every table the context
+    /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: RLS enabled and forced, exactly the
+    /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
+    /// permissive policy. It also certifies that the login is not a superuser or <c>BYPASSRLS</c>,
+    /// directly or through membership, does not own a selected table or belong to its owner, has
+    /// no <c>CREATE</c> on their schemas, and sees an empty setting baseline. Run it after
+    /// migrations, at deployment or startup. Tables the model doesn't select are not checked.</summary>
+    /// <returns>The verified tables, with restrictive policies reported for review.</returns>
+    /// <exception cref="InvalidOperationException">The context selects no tables, or the deployment
+    /// violates a rule; the message names each table or role and the rule it violates.</exception>
+    public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync<TContext>(
+        TContext context,
+        string runtimeConnection,
+        CancellationToken cancellationToken
+    )
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeConnection);
+
+        var targets = TenantRowSecurityExtensions.Targets(context.Model);
+        if (targets.Count == 0)
+            throw new InvalidOperationException(
+                $"{typeof(TContext).Name} selects no tables for tenant row security."
+            );
+
+        var violations = new List<string>();
+        var verified = new List<TenantRowSecurityTable>();
+        await using var connection = new NpgsqlConnection(runtimeConnection);
+        await connection.OpenAsync(cancellationToken);
+        string role = await VerifyRoleAsync(
+            connection,
+            targets[0].Setting,
+            violations,
+            cancellationToken
+        );
+        foreach (var target in targets)
+        {
+            var table = await VerifyTableAsync(
+                connection,
+                role,
+                target,
+                violations,
+                cancellationToken
+            );
+            if (table is not null)
+                verified.Add(table);
+        }
+
+        if (violations.Count > 0)
+            throw new InvalidOperationException(
+                "PostgreSQL tenant row security verification failed:"
+                    + string.Concat(violations.Distinct().Select(violation => "\n- " + violation))
+            );
+
+        return verified;
+    }
+
+    private static async Task<string> VerifyRoleAsync(
+        NpgsqlConnection connection,
+        string setting,
+        List<string> violations,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT current_user::text, session_user::text, r.rolsuper, r.rolbypassrls,
+                EXISTS (SELECT 1 FROM pg_roles g WHERE g.oid <> r.oid
+                    AND (g.rolsuper OR g.rolbypassrls) AND pg_has_role(r.oid, g.oid, 'MEMBER')),
+                NULLIF(current_setting(@setting, true), '') IS NOT NULL
+            FROM pg_roles r WHERE r.rolname = current_user
+            """,
+            connection
+        );
+        command.Parameters.AddWithValue("setting", setting);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+        string role = Identifier(reader.GetString(0));
+        if (reader.GetString(1) != reader.GetString(0))
+            violations.Add(
+                $"role {role}: the session user {Identifier(reader.GetString(1))} switched to it; connect as the runtime login."
+            );
+
+        if (reader.GetBoolean(2))
+            violations.Add($"role {role}: is a superuser.");
+
+        if (reader.GetBoolean(3))
+            violations.Add($"role {role}: has BYPASSRLS.");
+
+        if (reader.GetBoolean(4))
+            violations.Add($"role {role}: is a member of a superuser or BYPASSRLS role.");
+
+        if (reader.GetBoolean(5))
+            violations.Add($"role {role}: setting '{setting}' has a non-empty baseline.");
+
+        return role;
+    }
+
+    private static async Task<TenantRowSecurityTable?> VerifyTableAsync(
+        NpgsqlConnection connection,
+        string role,
+        TenantRowSecurityExtensions.PolicyTarget target,
+        List<string> violations,
+        CancellationToken cancellationToken
+    )
+    {
+        string table =
+            (target.Schema is null ? "" : Identifier(target.Schema) + ".")
+            + Identifier(target.Table);
+        uint relation;
+        await using (
+            var command = new NpgsqlCommand(
+                """
+                SELECT c.oid, c.relrowsecurity, c.relforcerowsecurity,
+                    pg_has_role(current_user, c.relowner, 'MEMBER'),
+                    has_schema_privilege(current_user, n.oid, 'CREATE'), n.nspname::text
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = COALESCE(@schema, current_schema()) AND c.relname = @table
+                    AND c.relkind IN ('r', 'p')
+                """,
+                connection
+            )
+        )
+        {
+            command.Parameters.Add(
+                new NpgsqlParameter("schema", NpgsqlDbType.Text)
+                {
+                    Value = (object?)target.Schema ?? DBNull.Value,
+                }
+            );
+            command.Parameters.AddWithValue("table", target.Table);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                violations.Add($"{table}: table not found.");
+                return null;
+            }
+
+            relation = reader.GetFieldValue<uint>(0);
+            if (!reader.GetBoolean(1))
+                violations.Add($"{table}: ROW LEVEL SECURITY is not enabled.");
+
+            if (!reader.GetBoolean(2))
+                violations.Add($"{table}: FORCE ROW LEVEL SECURITY is not set.");
+
+            if (reader.GetBoolean(3))
+                violations.Add(
+                    $"{table}: runtime role {role} owns it or is a member of its owner."
+                );
+
+            if (reader.GetBoolean(4))
+                violations.Add(
+                    $"role {role}: has CREATE on schema {Identifier(reader.GetString(5))}."
+                );
+        }
+
+        var restrictive = new List<string>();
+        bool found = false;
+        await using (
+            var command = new NpgsqlCommand(
+                """
+                SELECT polname::text, polcmd = '*' AND polpermissive AND polroles = ARRAY[0::oid],
+                    polpermissive, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)
+                FROM pg_policy WHERE polrelid = @relation ORDER BY polname
+                """,
+                connection
+            )
+        )
+        {
+            command.Parameters.Add(
+                new NpgsqlParameter("relation", NpgsqlDbType.Oid) { Value = relation }
+            );
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                string name = reader.GetString(0);
+                if (name != TenantRowSecurityExtensions.Policy)
+                {
+                    if (reader.GetBoolean(2))
+                        violations.Add(
+                            $"{table}: extra permissive policy {Identifier(name)} widens access."
+                        );
+                    else
+                        restrictive.Add(name);
+
+                    continue;
+                }
+
+                found = true;
+                if (!reader.GetBoolean(1))
+                    violations.Add($"{table}: policy {name} must be permissive FOR ALL TO PUBLIC.");
+
+                string expected = TenantRowSecurityExtensions.Predicate(
+                    target.Column,
+                    target.Setting,
+                    target.ColumnType
+                );
+                string shape =
+                    $"the {target.ColumnType.ToString().ToLowerInvariant()} predicate on column {Identifier(target.Column)} for setting '{target.Setting}'";
+                foreach (var (clause, ordinal) in new[] { ("USING", 3), ("WITH CHECK", 4) })
+                {
+                    string? deployed = reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+                    if (!PolicyExpression.Matches(deployed, expected))
+                        violations.Add(
+                            $"{table}: policy {name} {clause} {deployed ?? "(none)"} is not {shape}."
+                        );
+                }
+            }
+        }
+
+        if (!found)
+            violations.Add($"{table}: policy {TenantRowSecurityExtensions.Policy} is missing.");
+
+        return new(table, target.Column, target.Setting, target.ColumnType, restrictive);
+    }
+
+    // PostgreSQL's quoting for messages: bare when the name needs no quotes.
+    private static string Identifier(string name) =>
+        name.Length > 0
+        && (char.IsAsciiLetterLower(name[0]) || name[0] == '_')
+        && name.All(character =>
+            char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_'
+        )
+            ? name
+            : "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+}
