@@ -4,6 +4,12 @@ Optional transaction-local PostgreSQL RLS context for tenant-owned tables. It re
 already established Gloaming Tenancy scope. Core Tenancy and ownership remain independent
 of this package, PostgreSQL and consumer Access/FGA policy.
 
+[ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
+transaction-local contract and the extensions accepted for v0.4.0. Those extensions are uuid
+ownership, opt-in connection-scoped reads, same-tenant adoption, a deployed-policy verifier,
+policy scaffolding and exempt-role lanes. Until they ship, this README describes the current
+behavior, including the statements below that the ADR reverses.
+
 ## Setup once
 
 Keep ordinary ownership filtering/validation and select the protected tables:
