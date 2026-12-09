@@ -7,9 +7,10 @@ library interface or reusable mechanism for it.
 
 > **Untested example.** The snippet below targets Npgsql 10 and PostgreSQL 18, but the Gloaming
 > repository does not compile or run it. Treat it as a starting point: the application owns its
-> tests, including same-key exclusion between real worker processes, progress for different
-> keys, release on commit, rollback, process death and cancellation, and its restricted runtime
-> grants.
+> tests. Check stable full-key encoding, same-key exclusion between real worker processes,
+> progress for different keys, and lock release on commit, rollback, rollback to a
+> pre-acquisition savepoint and process death. Test cancellation of a blocked waiter and
+> recovery in a fresh transaction separately. Verify the restricted runtime grants too.
 
 Use the owning module's fresh native ReadCommitted transaction. Acquire the lock **before** reading the business
 state used for the decision. Hold it through the selected state/outbox save and native commit.

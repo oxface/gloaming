@@ -399,8 +399,8 @@ another operation scope. Native command failures still produce server errors.
 | Other Sales tables, including inbox/outbox/workflows | No runtime table privileges; no RLS policy claim. Stock dispatch/reply workers use separate credentials. |
 | Access/Inventory | Separate restricted connection for global admission and catalog work; no Sales table privileges. No RLS policy. |
 
-Finite setup revokes the HTTP role's old directory-publication outbox grants. Startup rejects
-unexpected transport table grants. Accepted profile edits write profile/address/audit only;
+Finite setup revokes grants on `sales.outbox_messages` from the Sales HTTP role. Startup
+rejects unexpected transport table grants. Accepted profile edits write profile/address/audit only;
 HTTP has no outbox publication role.
 
 Use a fresh disposable database, a migration-owner login and two separate runtime logins.

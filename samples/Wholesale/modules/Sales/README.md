@@ -21,8 +21,8 @@ Sales publishes no customer directory and has no listing/publication policy. Its
 `RetireCustomerDirectory` migration drops only `delivery_listed` and preserves profile/address
 data, audit records and outbox envelopes. Directory envelopes already in the outbox are not
 automatically deleted, redriven or consumed. `Down` recreates a default-true column; it cannot
-restore listing decisions. Workflow outbox
-registration and dispatch remain explicit in the stock/reservation compositions.
+restore listing decisions. The stock/reservation compositions register and dispatch their
+workflow outbox explicitly.
 
 ## Private draft access
 

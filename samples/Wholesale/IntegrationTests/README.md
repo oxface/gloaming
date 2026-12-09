@@ -14,7 +14,7 @@ retain ordinary xUnit parallelism.
 
 | Folder | Retained obligation |
 | --- | --- |
-| `Api` | Native authentication/admission/antiforgery, membership concurrency, profiles/audit, private draft permissions, restricted HTTP credentials/RLS, historical Access migration and telemetry. New product draft lifecycle/allowance rollback assertions live here. |
+| `Api` | Native authentication/admission/antiforgery, membership concurrency, profiles/audit, private draft permissions, restricted HTTP credentials/RLS, historical Access migration, telemetry, product draft lifecycle and allowance rollback. |
 | `Domain` / `DraftOrders` | Immutable Sales profile/draft decisions, relational children, root concurrency, complete candidate acceptance and rollback; event-sourced decisions live with Inventory. |
 | `Reactions` | Required local allowance reactions, save/commit distinctions, cancellation, faults and rejected proposals; native Sales command-receipt concurrency and real crash/lost-response recovery. |
 | `Queries` | SQL filtering/joins, complete permitted counts/pages, caller-owned transaction snapshots and independent restricted-role RLS lifecycle/receipt replay proofs. |
