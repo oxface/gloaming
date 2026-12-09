@@ -1,8 +1,8 @@
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Exporters.Json;
+using Gloaming.Events.Benchmarks.Purchasing;
 using Gloaming.Events.Serialization;
-using Gloaming.Samples.Wholesale.EventCodecDemo;
-using Gloaming.Samples.Wholesale.EventCodecDemo.Purchasing;
+using Gloaming.Samples.EventCodecDemo;
 
 namespace Gloaming.Events.Benchmarks;
 

@@ -24,11 +24,7 @@
       Link="Fixtures/Access-20a02be.sql"
       CopyToOutputDirectory="PreserveNewest"
     />
-    <None
-      Include="../../../src/Gloaming.Events/samples/EventCodecDemo/Fixtures/Inventory/*.json"
-      Link="Fixtures/Inventory/%(Filename)%(Extension)"
-      CopyToOutputDirectory="PreserveNewest"
-    />
+    <None Update="Fixtures/Inventory/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
