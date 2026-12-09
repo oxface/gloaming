@@ -20,10 +20,26 @@ app.MapGet("/organizations/{organization}/catalog", Catalog).AllowAnonymous();
 app.MapGroup("/tenantless-tools").AllowTenantless();
 ```
 
-The registration presets group one scoped holder, its read/initialization aliases, candidate
-selection, a scoped consumer lookup/admission resolver and validated native options. They register no authentication,
-authorization policy or evaluator. Call registration and middleware setup once. Direct
-registration and `TenantContextMiddleware` remain available for alternate composition.
+Choose one registration path and add the middleware once. The presets register a scoped tenant
+holder and its read/initialization aliases, validated options, the routing guard and a scoped
+consumer resolver. They register no authentication, authorization policy or evaluator.
+
+To register the resolver yourself (for example, with a scoped factory), use the non-generic
+`AddHttpTenantContext()` instead of a preset. It registers the same holder, options and guard.
+
+```csharp
+services.AddHttpTenantContext();
+services.AddScoped<IHttpTenantContextResolver>(provider =>
+    new OrganizationTenantResolver(provider.GetRequiredService<OrganizationDirectory>()));
+
+// In the same pipeline position shown above, use the extension or the native equivalent:
+app.UseMiddleware<TenantContextMiddleware>();
+```
+
+Both middleware entry points require the guard from the application's services; a host that
+only hand-wires the resolver, holder and options fails during pipeline construction. Replace
+those common registrations with `AddHttpTenantContext()`. Let ASP.NET Core activate the
+middleware without explicit constructor arguments; constructing it yourself is not supported.
 
 `TenantContextMiddleware` runs after native authorization and any adopted actor completion.
 Native challenges/forbids happen first and do not resolve a tenant. Establishment includes
@@ -32,11 +48,11 @@ the consumer resolver's explicit admission checks before downstream work. The te
 
 ## Pipeline order
 
-Call `UseHttpTenantContext()` after `UseRouting()`. A `WebApplication` that never calls
-`UseRouting()` is also ordered correctly, because the host adds routing first. Registration
-adds a routing matcher policy that covers every endpoint. Like native authorization with a
-missing `UseAuthorization()`, a misconfigured pipeline fails with `InvalidOperationException`
-before resolution or endpoint work:
+Put the tenant middleware after `UseRouting()`. A `WebApplication` that never calls
+`UseRouting()` is also ordered correctly, because the host adds routing first. Every supported
+registration path adds the same routing matcher policy, which covers every endpoint. Like
+native authorization with a missing `UseAuthorization()`, a misconfigured pipeline fails
+with `InvalidOperationException` before resolution or endpoint work:
 
 - **Routing after establishment.** If routing selects an endpoint downstream of the middleware,
   routing throws. That covers `UseRouting()` called after `UseHttpTenantContext()` and
@@ -50,11 +66,15 @@ before resolution or endpoint work:
   `MapShortCircuit()` prefixes under a required default. It then runs without resolution
   and without a published tenant, so tenant reads throw.
 
-The policy governs every endpoint in the application, including branches that do not use the
-middleware. It cannot detect a pipeline that omits `UseHttpTenantContext()` altogether. In that
+The policy runs during native route matching, including in branches that do not use the
+middleware. It does not detect complete middleware omission for ordinary endpoints. In that
 case tenant reads still fail because no tenant is published, but endpoint code that reads no
 tenant runs without admission. Endpoint selection that bypasses routing, such as a direct
 `SetEndpoint()` call, is likewise outside the policy.
+
+ASP.NET Core 10 does not expose a public short-circuit metadata type. The routing guard learns
+what `ShortCircuit()` adds from the native convention. The [pipeline tests](../tests/TenancyAspNetCore.Tests/PipelineOrderTests.cs)
+check the behavior of both native short-circuit APIs; rerun them when upgrading ASP.NET Core.
 
 ## Resolver contract
 
@@ -69,11 +89,11 @@ For a custom strategy, use `AddHttpTenantContext<MyResolver>()` and implement
 as well. This remains the escape hatch for user-to-tenant lookup and other strategies.
 Both interfaces share the result contract:
 
-| Result | Meaning |
-| --- | --- |
-| `TenantContext.ForTenant(tenant)` | Canonical admitted tenant; publish once and continue. |
-| `TenantContext.Tenantless()` | Deliberate absence; publish only when tenantless work is permitted. |
-| `null` | Resolution/admission failed; throw `HttpTenantResolutionException`, even where tenantless work is permitted. |
+| Result                            | Meaning                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `TenantContext.ForTenant(tenant)` | Canonical admitted tenant; publish once and continue.                                                        |
+| `TenantContext.Tenantless()`      | Deliberate absence; publish only when tenantless work is permitted.                                          |
+| `null`                            | Resolution/admission failed; throw `HttpTenantResolutionException`, even where tenantless work is permitted. |
 
 Unknown, malformed and denied selections must not become tenantless. The library cannot
 infer arbitrary resolver input; the consumer must preserve that distinction. Lookup,

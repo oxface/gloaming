@@ -1,6 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Routing;
 
 namespace Gloaming.Tenancy.AspNetCore;
 
@@ -8,17 +8,20 @@ namespace Gloaming.Tenancy.AspNetCore;
 public sealed class TenantContextMiddleware
 {
     private readonly RequestDelegate _next;
-    private readonly TenantRequirement _defaultRequirement;
+    private readonly TenantEstablishmentMatcherPolicy _routingPolicy;
 
-    /// <summary>Binds the next middleware and default endpoint tenancy requirement.</summary>
-    public TenantContextMiddleware(RequestDelegate next, IOptions<HttpTenantContextOptions> options)
+    /// <summary>Binds the next middleware and requires the tenancy routing guard from application services.</summary>
+    /// <exception cref="InvalidOperationException">No tenancy routing guard is registered.</exception>
+    public TenantContextMiddleware(RequestDelegate next, IEnumerable<MatcherPolicy> matcherPolicies)
     {
         _next = next ?? throw new ArgumentNullException(nameof(next));
-        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(matcherPolicies);
 
-        _defaultRequirement = options.Value.DefaultRequirement;
-        if (!Enum.IsDefined(_defaultRequirement))
-            throw new ArgumentException("Choose a defined tenant requirement.", nameof(options));
+        _routingPolicy = matcherPolicies.OfType<TenantEstablishmentMatcherPolicy>().FirstOrDefault()
+            ?? throw new InvalidOperationException(
+                "HTTP tenant establishment requires the tenancy routing guard. "
+                    + "Call AddHttpTenantContext() or a tenancy registration preset before building the host."
+            );
     }
 
     /// <summary>Resolves consumer admission, establishes immutable tenancy once and invokes the endpoint only when its tenancy requirement is satisfied.</summary>
@@ -61,10 +64,7 @@ public sealed class TenantContextMiddleware
         cancellationToken.ThrowIfCancellationRequested();
 
         ClaimsPrincipal principal = context.User;
-        TenantRequirement requirement = TenantEstablishmentMatcherPolicy.RequirementOf(
-            endpoint,
-            _defaultRequirement
-        );
+        TenantRequirement requirement = _routingPolicy.RequirementOf(endpoint);
         TenantContext? resolved = await resolver.ResolveAsync(context, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
