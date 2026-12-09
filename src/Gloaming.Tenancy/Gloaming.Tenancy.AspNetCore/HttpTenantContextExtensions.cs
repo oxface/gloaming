@@ -9,6 +9,40 @@ namespace Gloaming.Tenancy.AspNetCore;
 /// <summary>Explicit service and pipeline setup for HTTP tenant establishment.</summary>
 public static class HttpTenantContextExtensions
 {
+    /// <summary>
+    /// Registers the scoped tenant holder, validated HTTP options and the routing guard.
+    /// Call once, instead of a preset, and register a scoped <see cref="IHttpTenantContextResolver"/>.
+    /// </summary>
+    public static IServiceCollection AddHttpTenantContext(
+        this IServiceCollection services,
+        Action<HttpTenantContextOptions>? configure = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddScoped<TenantContextAccessor>();
+        services.AddScoped<ITenantContextAccessor>(provider =>
+            provider.GetRequiredService<TenantContextAccessor>()
+        );
+        services.AddScoped<ITenantContextInitializer>(provider =>
+            provider.GetRequiredService<TenantContextAccessor>()
+        );
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<MatcherPolicy, TenantEstablishmentMatcherPolicy>()
+        );
+        var options = services.AddOptions<HttpTenantContextOptions>();
+        if (configure is not null)
+            options.Configure(configure);
+
+        options
+            .Validate(
+                value => Enum.IsDefined(value.DefaultRequirement),
+                "Choose a defined tenant requirement."
+            )
+            .ValidateOnStart();
+        return services;
+    }
+
     /// <summary>Registers one scoped holder and resolver, plus validated native options. Call once.</summary>
     public static IServiceCollection AddHttpTenantContext<TResolver>(
         this IServiceCollection services,
@@ -17,7 +51,7 @@ public static class HttpTenantContextExtensions
         where TResolver : class, IHttpTenantContextResolver
     {
         ArgumentNullException.ThrowIfNull(services);
-        AddContextServices(services, configure);
+        services.AddHttpTenantContext(configure);
         services.AddScoped<IHttpTenantContextResolver, TResolver>();
         return services;
     }
@@ -63,7 +97,7 @@ public static class HttpTenantContextExtensions
     )
         where TResolver : class, IHttpTenantCandidateResolver
     {
-        AddContextServices(services, configure);
+        services.AddHttpTenantContext(configure);
         services.AddScoped<TResolver>();
         services.AddScoped<IHttpTenantContextResolver>(
             provider => new CandidateContextResolver<TResolver>(
@@ -72,32 +106,6 @@ public static class HttpTenantContextExtensions
             )
         );
         return services;
-    }
-
-    private static void AddContextServices(
-        IServiceCollection services,
-        Action<HttpTenantContextOptions>? configure
-    )
-    {
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<MatcherPolicy, TenantEstablishmentMatcherPolicy>()
-        );
-        var options = services.AddOptions<HttpTenantContextOptions>();
-        if (configure is not null)
-            options.Configure(configure);
-        options
-            .Validate(
-                value => Enum.IsDefined(value.DefaultRequirement),
-                "Choose a defined tenant requirement."
-            )
-            .ValidateOnStart();
     }
 
     private sealed class CandidateContextResolver<TResolver>(

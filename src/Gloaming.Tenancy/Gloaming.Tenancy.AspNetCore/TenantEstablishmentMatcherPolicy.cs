@@ -13,8 +13,7 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
     // Native routing executes short-circuit endpoints when their internal metadata type is
     // present. Learn the type(s) through the public ShortCircuit() convention. A framework that
     // adds no recognizable marker would make short-circuiting undetectable, so fail at startup.
-    private static readonly Type[] ShortCircuitMetadataTypes = DiscoverShortCircuitMetadataTypes();
-
+    private readonly Type[] _shortCircuitMetadataTypes = DiscoverShortCircuitMetadataTypes();
     private readonly TenantRequirement _defaultRequirement;
 
     public TenantEstablishmentMatcherPolicy(IOptions<HttpTenantContextOptions> options)
@@ -62,10 +61,7 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
                 continue;
 
             Endpoint endpoint = candidates[i].Endpoint;
-            if (
-                RequirementOf(endpoint, _defaultRequirement) == TenantRequirement.Required
-                && IsShortCircuit(endpoint)
-            )
+            if (RequirementOf(endpoint) == TenantRequirement.Required && IsShortCircuit(endpoint))
                 throw new InvalidOperationException(
                     $"Endpoint '{endpoint.DisplayName}' requires a tenant but short-circuits "
                         + "routing, so tenant establishment cannot run. Remove ShortCircuit() "
@@ -77,18 +73,15 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
     }
 
     /// <summary>Selects the most significant endpoint declaration, or the configured default.</summary>
-    internal static TenantRequirement RequirementOf(
-        Endpoint endpoint,
-        TenantRequirement defaultRequirement
-    ) =>
+    internal TenantRequirement RequirementOf(Endpoint endpoint) =>
         endpoint.Metadata.GetMetadata<TenantRequirementAttribute>()?.Requirement
-        ?? defaultRequirement;
+        ?? _defaultRequirement;
 
     // An endpoint short-circuits when it carries every metadata type ShortCircuit() adds; a
     // single shared type cannot misclassify ordinary endpoints. No allocation per request.
-    private static bool IsShortCircuit(Endpoint endpoint)
+    private bool IsShortCircuit(Endpoint endpoint)
     {
-        foreach (Type marker in ShortCircuitMetadataTypes)
+        foreach (Type marker in _shortCircuitMetadataTypes)
         {
             bool present = false;
             foreach (object metadata in endpoint.Metadata)

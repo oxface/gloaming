@@ -151,6 +151,36 @@ public sealed class PipelineOrderTests
         Assert.Equal(1, observations.EndpointCalls[path]);
     }
 
+    [Fact]
+    public async Task RequiredShortCircuitPrefixIsRejectedBeforeReturningItsStatus()
+    {
+        var observations = new RequestObservations();
+        await using var app = await StartAsync(observations, Ordered);
+        using var client = app.GetTestClient();
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.GetAsync(
+                "/short-prefix/required/resource",
+                TestContext.Current.CancellationToken
+            )
+        );
+        Assert.Contains("short-circuits routing", exception.Message);
+        Assert.Empty(observations.MappingCalls);
+    }
+
+    [Fact]
+    public async Task TenantlessShortCircuitPrefixReturnsItsStatusWithoutResolution()
+    {
+        var observations = new RequestObservations();
+        await using var app = await StartAsync(observations, Ordered);
+        using var client = app.GetTestClient();
+        using var response = await client.GetAsync(
+            "/short-prefix/tenantless/resource",
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(observations.MappingCalls);
+    }
+
     private static void Ordered(WebApplication app)
     {
         app.UseRouting();
@@ -192,6 +222,9 @@ public sealed class PipelineOrderTests
         app.MapGet("/short/default/{workspace?}", Unpublished).ShortCircuit();
         app.MapGet("/short/required/{workspace?}", Unpublished).RequireTenant().ShortCircuit();
         app.MapGet("/short/tenantless", Unpublished).AllowTenantless().ShortCircuit();
+        app.MapShortCircuit(StatusCodes.Status204NoContent, "/short-prefix/required");
+        app.MapShortCircuit(StatusCodes.Status204NoContent, "/short-prefix/tenantless")
+            .AllowTenantless();
         app.MapControllers();
         try
         {
