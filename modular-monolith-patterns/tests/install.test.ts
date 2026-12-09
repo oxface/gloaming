@@ -353,8 +353,35 @@ test("the skill build reads only regular inputs and replaces LICENSE without fol
   }
 });
 
-test("pack:check refuses linked, foreign or shared destinations before packing", () => {
+// Runs pack:check with a stand-in npm and without the hosted-runner checks.
+function packCheck(
+  base: string,
+  npmStub: string,
+  destination: string,
+  { node = [], env = {} }: { node?: string[]; env?: NodeJS.ProcessEnv } = {},
+) {
+  const environment: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...env,
+    npm_execpath: npmStub,
+  };
+  delete environment.GITHUB_ACTIONS;
+  const result = spawnSync(
+    process.execPath,
+    [...node, join(root, "eng/pack-checked.ts"), destination],
+    { cwd: base, env: environment, encoding: "utf8", timeout: 60_000 },
+  );
+  assert(!result.error, result.error?.message);
+  return result;
+}
+
+// Matches an assertion message exactly, so a refusal is attributed to the named path.
+const refusal = (message: string) =>
+  new RegExp(`: ${message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.\\n`);
+
+test("pack:check refuses linked, foreign or shared destinations before packing", async (t) => {
   const base = realpathSync(mkdtempSync(join(scratch, "pack-")));
+  const uid = process.getuid?.();
   // A stand-in npm records the first packing step and stops there.
   const npmLog = join(base, "npm.log");
   const npmStub = join(base, "npm-stub.cjs");
@@ -362,31 +389,22 @@ test("pack:check refuses linked, foreign or shared destinations before packing",
     npmStub,
     `require("node:fs").appendFileSync(${JSON.stringify(npmLog)}, process.argv.slice(2).join(" "));\nprocess.exit(1);\n`,
   );
-  // Reports another account as the current user, so the fixture's own directories are foreign.
-  const otherUser = join(base, "other-user.mjs");
-  writeFileSync(
-    otherUser,
-    `process.getuid = () => ${(process.getuid?.() ?? 0) + 1};\n`,
-  );
-  const packCheck = (destination: string, options: string[] = []) => {
+  const refused = (destination: string, node: string[] = []) => {
     rmSync(npmLog, { force: true });
-    const env: NodeJS.ProcessEnv = { ...process.env, npm_execpath: npmStub };
-    delete env.GITHUB_ACTIONS;
-    const result = spawnSync(
-      process.execPath,
-      [...options, join(root, "eng/pack-checked.ts"), destination],
-      { cwd: base, env, encoding: "utf8", timeout: 60_000 },
-    );
-    assert(!result.error, result.error?.message);
+    const result = packCheck(base, npmStub, destination, { node });
     assert.notEqual(result.status, 0);
     return {
       stderr: result.stderr,
       npm: existsSync(npmLog) ? readFileSync(npmLog, "utf8") : "",
     };
   };
+  const hook = (name: string, source: string) => {
+    writeFileSync(join(base, name), source);
+    return ["--import", pathToFileURL(join(base, name)).href];
+  };
 
   const accepted = join(base, "owned/packages");
-  assert.equal(packCheck(accepted).npm, "run check:source");
+  assert.equal(refused(accepted).npm, "run check:source");
   assert.deepEqual(readdirSync(accepted), []);
 
   const real = join(base, "real");
@@ -395,21 +413,135 @@ test("pack:check refuses linked, foreign or shared destinations before packing",
   const shared = join(base, "shared");
   mkdirSync(shared);
   chmodSync(shared, 0o777);
-  for (const [destination, options, reason] of [
-    [join(base, "linked"), [], /is a symbolic link/],
-    [join(base, "linked/packages"), [], /is a symbolic link/],
-    [join(shared, "packages"), [], /is writable by other users/],
+  // Reports another account as the current user, so the fixture's own ancestors are foreign.
+  const otherUser = hook(
+    "other-user.mjs",
+    `process.getuid = () => ${(uid ?? 0) + 1};\n`,
+  );
+  // Reports only the existing destination as another user's; every ancestor stays trusted.
+  const theirs = join(base, "theirs");
+  mkdirSync(theirs);
+  const theirOwner = hook(
+    "their-destination.mjs",
+    `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const lstatSync = fs.lstatSync;
+fs.lstatSync = (path, ...options) => {
+  const status = lstatSync(path, ...options);
+  if (path === ${JSON.stringify(theirs)}) status.uid = ${(uid ?? 0) + 1};
+  return status;
+};
+syncBuiltinESMExports();
+`,
+  );
+  const cases: [string, string, string[], RegExp][] = [
     [
-      join(base, "foreign/packages"),
-      ["--import", pathToFileURL(otherUser).href],
-      /is owned by another user/,
+      "linked destination",
+      join(base, "linked"),
+      [],
+      refusal(`${join(base, "linked")} is a symbolic link`),
     ],
-  ] as const) {
-    const refused = packCheck(destination, [...options]);
-    assert.match(refused.stderr, reason, destination);
-    assert.equal(refused.npm, "", destination);
-  }
+    [
+      "linked ancestor",
+      join(base, "linked/packages"),
+      [],
+      refusal(`${join(base, "linked")} is a symbolic link`),
+    ],
+    [
+      "shared ancestor",
+      join(shared, "packages"),
+      [],
+      refusal(`${shared} is writable by other users`),
+    ],
+    [
+      "foreign ancestors",
+      join(base, "foreign/packages"),
+      otherUser,
+      /is owned by another user\.\n/,
+    ],
+    [
+      "foreign destination",
+      theirs,
+      theirOwner,
+      refusal(`${theirs} is owned by another user`),
+    ],
+  ];
+  // Root may own ancestors, but not the destination itself.
+  if (uid !== undefined && uid !== 0)
+    cases.push([
+      "root-owned destination",
+      "/",
+      [],
+      refusal("/ is owned by another user"),
+    ]);
+  for (const [name, destination, node, reason] of cases)
+    await t.test(name, () => {
+      const result = refused(destination, node);
+      assert.match(result.stderr, reason);
+      assert.equal(result.npm, "");
+    });
   assert.deepEqual(readdirSync(real), []);
   assert.deepEqual(readdirSync(shared), []);
+  assert.deepEqual(readdirSync(theirs), []);
   assert(!existsSync(join(base, "foreign")));
+});
+
+test("pack:check refuses a destination replaced while packing", async (t) => {
+  const base = realpathSync(mkdtempSync(join(scratch, "swap-")));
+  // A stand-in npm passes every step. During the packed tests it moves the destination aside,
+  // with the staging directory inside it, and puts a link or a new directory in its place.
+  // Without the final check, the tested tarball would be copied into whatever is there now.
+  const npmStub = join(base, "npm-stub.cjs");
+  writeFileSync(
+    npmStub,
+    `const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+if (args[0] === "pack") {
+  const staging = args[args.indexOf("--pack-destination") + 1];
+  fs.writeFileSync(path.join(staging, "fixture-1.0.0.tgz"), "tarball\\n");
+  console.log(JSON.stringify([{ filename: "fixture-1.0.0.tgz" }]));
+} else if (args[1] === "test:packed" && process.env.SWAP !== "none") {
+  const { SWAP, SWAP_DESTINATION: destination, SWAP_MOVED: moved } = process.env;
+  fs.renameSync(destination, moved);
+  if (SWAP === "link") fs.symlinkSync(moved, destination);
+  else {
+    fs.mkdirSync(destination);
+    const staging = path.dirname(process.env.GLOAMING_SKILL_PACK_MANIFEST);
+    fs.renameSync(path.join(moved, path.basename(staging)), staging);
+  }
+}
+`,
+  );
+  const swapped = (swap: string) => {
+    const destination = join(base, swap, "packages");
+    const moved = join(base, swap, "moved");
+    const result = packCheck(base, npmStub, destination, {
+      env: { SWAP: swap, SWAP_DESTINATION: destination, SWAP_MOVED: moved },
+    });
+    return { result, destination, moved };
+  };
+
+  await t.test("unchanged destination receives the tarball", () => {
+    const { result, destination } = swapped("none");
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readdirSync(destination), ["fixture-1.0.0.tgz"]);
+  });
+  await t.test("destination replaced by a link", () => {
+    const { result, destination, moved } = swapped("link");
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, refusal(`${destination} is a symbolic link`));
+    assert(lstatSync(destination).isSymbolicLink());
+    assert.deepEqual(readdirSync(moved), []);
+  });
+  await t.test("destination replaced by another directory", () => {
+    const { result, destination, moved } = swapped("directory");
+    assert.notEqual(result.status, 0);
+    assert.match(
+      result.stderr,
+      refusal("The output directory changed while packing"),
+    );
+    assert.deepEqual(readdirSync(destination), []);
+    assert.deepEqual(readdirSync(moved), []);
+  });
 });
