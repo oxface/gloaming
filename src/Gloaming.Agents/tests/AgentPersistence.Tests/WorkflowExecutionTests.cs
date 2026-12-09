@@ -40,7 +40,7 @@ public sealed class WorkflowExecutionTests
     public async Task CheckpointFreeTurn_PropagatesNativeExecutorException()
     {
         var failure = new InvalidOperationException("native executor failure");
-        var graph = new WorkflowBuilder(new FailingExecutor(failure)).Build();
+        var graph = new WorkflowBuilder(new LifecycleExecutor(failure)).Build();
         var observed = new List<WorkflowEvent>();
 
         var thrown = await Record.ExceptionAsync(() =>
@@ -57,13 +57,66 @@ public sealed class WorkflowExecutionTests
         Assert.Same(failure, thrown!.GetBaseException());
     }
 
-    private sealed class FailingExecutor(Exception failure) : Executor<string>("failing")
+    [Fact]
+    public async Task CheckpointFreeTurn_ExecutionFailureSurvivesDisposalFailure()
     {
+        var failure = new InvalidOperationException("native executor failure");
+        var executor = new LifecycleExecutor(
+            failure,
+            new InvalidOperationException("cleanup failure")
+        );
+        var graph = new WorkflowBuilder(executor).Build();
+
+        var thrown = await Record.ExceptionAsync(() =>
+            NativeWorkflowExecution.StartWithoutCheckpointsAsync(
+                graph,
+                "input",
+                cancellationToken: TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.True(executor.Disposed);
+        Assert.Same(failure, thrown);
+    }
+
+    [Fact]
+    public async Task CheckpointFreeTurn_ReportsDisposalFailureAfterSuccessfulDrain()
+    {
+        var failure = new InvalidOperationException("cleanup failure");
+        var executor = new LifecycleExecutor(null, failure);
+        var graph = new WorkflowBuilder(executor).Build();
+
+        var thrown = await Record.ExceptionAsync(() =>
+            NativeWorkflowExecution.StartWithoutCheckpointsAsync(
+                graph,
+                "input",
+                cancellationToken: TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.True(executor.Disposed);
+        Assert.Same(failure, thrown);
+    }
+
+    private sealed class LifecycleExecutor(Exception? failure, Exception? cleanupFailure = null)
+        : Executor<string>("lifecycle"),
+            IAsyncDisposable
+    {
+        public bool Disposed { get; private set; }
+
         public override ValueTask HandleAsync(
             string input,
             IWorkflowContext context,
             CancellationToken cancellationToken = default
-        ) => throw failure;
+        ) => failure is null ? ValueTask.CompletedTask : ValueTask.FromException(failure);
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return cleanupFailure is null
+                ? ValueTask.CompletedTask
+                : ValueTask.FromException(cleanupFailure);
+        }
     }
 
     private sealed class HeldExecutor() : Executor<string>("held")

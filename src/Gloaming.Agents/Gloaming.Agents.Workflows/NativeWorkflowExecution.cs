@@ -57,7 +57,8 @@ public static class NativeWorkflowExecution
     /// </summary>
     /// <remarks>
     /// Pending requests are not answered or retained. Cancellation requests native run cancellation;
-    /// disposal can still wait for executors that do not cooperate. Native workflow failures propagate.
+    /// disposal can still wait for executors that do not cooperate. A drain failure takes precedence
+    /// over a failure while disposing the run.
     /// </remarks>
     public static async Task<IReadOnlyList<WorkflowEvent>> StartWithoutCheckpointsAsync<TInput>(
         Workflow graph,
@@ -71,12 +72,32 @@ public static class NativeWorkflowExecution
         ArgumentNullException.ThrowIfNull(input);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var run = await InProcessExecution.RunStreamingAsync(
+        var run = await InProcessExecution.RunStreamingAsync(
             graph,
             input,
             cancellationToken: cancellationToken
         );
-        return await Drain(run, observe, cancellationToken);
+        bool drainFailed = false;
+        try
+        {
+            return await Drain(run, observe, cancellationToken);
+        }
+        catch
+        {
+            drainFailed = true;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await run.DisposeAsync();
+            }
+            catch when (drainFailed)
+            {
+                // Keep the drain failure primary if native cleanup also fails.
+            }
+        }
     }
 
     /// <summary>Restores the selected checkpoint, answers only the matching native typed request and returns continuation events.</summary>
