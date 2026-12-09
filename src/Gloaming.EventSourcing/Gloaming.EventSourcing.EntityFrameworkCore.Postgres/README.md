@@ -86,7 +86,8 @@ var turn = await feed.ProjectNextAsync(generation, limits, token);
 ordering tuple or an end-of-head fence and the immutable feed identity. `Parse` restores returned
 values; accepting arbitrary caller-chosen progress can skip facts and grants no authority. Reads
 bound the returned count and native UTF-8 JSON envelope bytes through limits of 1..4096 and
-1..16 MiB respectively, with one metadata lookahead.
+1..16 MiB respectively, with one metadata lookahead. Envelope bytes are counted in UTF-8
+whatever the database's server encoding.
 An oversized first event throws `FeedEventTooLargeException` with its retained identity/required
 size and no progress. Key/protocol metadata, database CPU/memory and callback duration are separate
 from that output bound. Captured envelopes and JSON-text output comparison support at most

@@ -230,6 +230,60 @@ public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         );
     }
 
+    [Theory]
+    [InlineData("UTF8")]
+    [InlineData("LATIN1")]
+    public async Task PageByteBudgetCountsUtf8EnvelopeBytesOnEveryServerEncoding(string encoding)
+    {
+        string connection = await SetupAsync(encoding);
+        // 'é' is one LATIN1 byte and two UTF-8 bytes.
+        string payload = $$"""{"note":"{{new string('é', 100)}}"}""";
+        for (int version = 1; version <= 2; version++)
+            await SqlAsync(
+                connection,
+                $"INSERT INTO app.reviews VALUES ('tenant', gen_random_uuid(), 'text', {version}, 'review.contributed', 1, '{payload}')",
+                Token
+            );
+
+        var utf8 = new List<long>();
+        var server = new List<long>();
+        await using (var session = new NpgsqlConnection(connection))
+        {
+            await session.OpenAsync(Token);
+            await using var query = new NpgsqlCommand(
+                "SELECT current_setting('server_encoding'), envelope::text, octet_length(envelope::text) FROM feed.feed_entries ORDER BY position",
+                session
+            );
+            await using var reader = await query.ExecuteReaderAsync(Token);
+            while (await reader.ReadAsync(Token))
+            {
+                Assert.Equal(encoding, reader.GetString(0));
+                utf8.Add(System.Text.Encoding.UTF8.GetByteCount(reader.GetString(1)));
+                server.Add(reader.GetInt32(2));
+            }
+        }
+
+        Assert.Equal(2, utf8.Count);
+        Assert.Equal(encoding == "LATIN1" ? [utf8[0] - 100, utf8[1] - 100] : utf8, server);
+        await using var services = Services(connection);
+        var feed = Feed(services);
+        var start = FeedCursor.Start(Location.FeedId);
+        var tooLarge = await Assert.ThrowsAsync<FeedEventTooLargeException>(() =>
+            feed.ReadAsync(start, new(32, utf8[0] - 1), Token)
+        );
+        Assert.Equal(utf8[0], tooLarge.Bytes);
+        var bounded = await feed.ReadAsync(start, new(32, utf8[0] + utf8[1] - 1), Token);
+        Assert.Equal([1L], bounded.Events.Select(x => x.Version));
+        Assert.True(bounded.HasMore);
+        var complete = await feed.ReadAsync(start, new(32, utf8[0] + utf8[1]), Token);
+        Assert.Equal([1L, 2L], complete.Events.Select(x => x.Version));
+        Assert.False(complete.HasMore);
+        Assert.Equal(
+            new string('é', 100),
+            complete.Events[1].Envelope.GetProperty("payload").GetProperty("note").GetString()
+        );
+    }
+
     [Fact]
     public async Task TwoIndependentReducersCommitRowsAndProgressAndResumeWithoutDuplicates()
     {
@@ -452,6 +506,23 @@ public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         if (install)
             await InstallAsync(connection, Token);
 
+        return connection;
+    }
+
+    private async Task<string> SetupAsync(string encoding)
+    {
+        // Only the test's own encoding constants and generated database name are interpolated.
+        var builder = new NpgsqlConnectionStringBuilder(await postgres.CreateDatabaseAsync(Token));
+        string database = $"{builder.Database}_{encoding.ToLowerInvariant()}";
+        await SqlAsync(
+            builder.ConnectionString,
+            $"CREATE DATABASE \"{database}\" ENCODING '{encoding}' LOCALE 'C' TEMPLATE template0",
+            Token
+        );
+        builder.Database = database;
+        string connection = builder.ConnectionString;
+        await SchemaAsync(connection, Token);
+        await InstallAsync(connection, Token);
         return connection;
     }
 
