@@ -57,6 +57,50 @@ public sealed class WorkflowExecutionTests
         Assert.Same(failure, thrown!.GetBaseException());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckpointFreeTurn_PreservesExecutionFailureWhenRequestingCancellation(
+        bool throwOnCancel
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        var bound = TimeSpan.FromSeconds(10);
+        var executor = new FailingCancellationExecutor(throwOnCancel);
+        var observed = new TaskCompletionSource<Exception>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var turn = NativeWorkflowExecution.StartWithoutCheckpointsAsync(
+            new WorkflowBuilder(executor).Build(),
+            "input",
+            item =>
+            {
+                if (item is ExecutorFailedEvent { Data: Exception failure })
+                    observed.TrySetResult(failure);
+            },
+            token
+        );
+
+        Exception original;
+        Exception? completion;
+        try
+        {
+            original = await observed.Task.WaitAsync(bound, token);
+            await executor.CancellationRequested.Task.WaitAsync(bound, token);
+            Assert.False(turn.IsCompleted);
+        }
+        finally
+        {
+            executor.ReleaseFinalization.TrySetResult();
+            completion = await Record.ExceptionAsync(() =>
+                turn.WaitAsync(bound, CancellationToken.None)
+            );
+        }
+
+        Assert.Same(executor.Failure, original.GetBaseException());
+        Assert.Same(original, completion);
+    }
+
     [Fact]
     public async Task CheckpointFreeTurn_ExecutionFailureSurvivesDisposalFailure()
     {
@@ -96,6 +140,113 @@ public sealed class WorkflowExecutionTests
 
         Assert.True(executor.Disposed);
         Assert.Same(failure, thrown);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckpointFreeTurn_ObservesCancellationThroughDisposal(
+        bool cancelDuringDisposal
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var bound = TimeSpan.FromSeconds(10);
+        var executor = new HeldDisposalExecutor();
+        var turn = NativeWorkflowExecution.StartWithoutCheckpointsAsync(
+            new WorkflowBuilder(executor).Build(),
+            "input",
+            cancellationToken: caller.Token
+        );
+
+        Exception? completion;
+        try
+        {
+            await executor.DisposalEntered.Task.WaitAsync(bound, token);
+            if (cancelDuringDisposal)
+                caller.Cancel();
+
+            Assert.False(turn.IsCompleted);
+        }
+        finally
+        {
+            executor.ReleaseDisposal.TrySetResult();
+            completion = await Record.ExceptionAsync(() =>
+                turn.WaitAsync(bound, CancellationToken.None)
+            );
+        }
+
+        if (cancelDuringDisposal)
+        {
+            var cancellation = Assert.IsAssignableFrom<OperationCanceledException>(completion);
+            Assert.Equal(caller.Token, cancellation.CancellationToken);
+            Assert.True(turn.IsCanceled);
+        }
+        else
+        {
+            Assert.Null(completion);
+            Assert.NotEmpty(await turn);
+        }
+    }
+
+    private sealed class HeldDisposalExecutor()
+        : Executor<string>("held-disposal"),
+            IAsyncDisposable
+    {
+        public TaskCompletionSource DisposalEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseDisposal { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.CompletedTask;
+
+        public async ValueTask DisposeAsync()
+        {
+            DisposalEntered.TrySetResult();
+            await ReleaseDisposal.Task;
+        }
+    }
+
+    private sealed class FailingCancellationExecutor(bool throwOnCancel)
+        : Executor<string>("failing-cancellation")
+    {
+        private CancellationTokenRegistration registration;
+
+        public Exception Failure { get; } =
+            new InvalidOperationException("native executor failure");
+        public TaskCompletionSource CancellationRequested { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseFinalization { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        )
+        {
+            registration = cancellationToken.Register(() =>
+            {
+                CancellationRequested.TrySetResult();
+                if (throwOnCancel)
+                    throw new InvalidOperationException("cancellation callback failure");
+            });
+            return ValueTask.FromException(Failure);
+        }
+
+        protected override async ValueTask OnMessageDeliveryFinishedAsync(
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        )
+        {
+            // Keep the native cancellation callback registered until the turn requests cancellation.
+            await ReleaseFinalization.Task;
+            await registration.DisposeAsync();
+        }
     }
 
     private sealed class LifecycleExecutor(Exception? failure, Exception? cleanupFailure = null)

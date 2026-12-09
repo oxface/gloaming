@@ -22,8 +22,9 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
 ```
 
 Use this entry point for a single turn. It does not answer pending requests or retain
-checkpoints for resumption. If draining and run disposal both fail, it propagates the drain
-failure. A disposal failure after a successful drain still fails the turn.
+checkpoints for resumption. A drain failure takes precedence over failures in native
+cancellation or disposal. A disposal failure after a successful drain still fails the turn.
+Caller cancellation during disposal prevents a successful return, but cleanup is still awaited.
 
 Start preserves the declared generic input type; avoid erasing it to `object`. Resume requires
 the selected native request ID and exact declared request/response types. It checks native
