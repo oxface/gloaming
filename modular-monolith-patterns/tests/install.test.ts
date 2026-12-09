@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,6 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { after, before } from "node:test";
+import { pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
 const packageVersion = (
@@ -273,4 +277,139 @@ test("corrupt bundles and escaping managed paths fail before destination writes"
     assert.notEqual(f.run("install").status, 0);
     assert(!existsSync(join(f.project, ".agents")));
   }
+});
+
+// A copy of the package source in its own temporary checkout, built with its own bundle script.
+function sourceFixture() {
+  const checkout = mkdtempSync(join(scratch, "source-"));
+  const packageRoot = join(checkout, "modular-monolith-patterns");
+  mkdirSync(packageRoot);
+  for (const item of ["eng", "src", "package.json", "tsconfig.json"])
+    cpSync(join(root, item), join(packageRoot, item), { recursive: true });
+  // The compiler is build tooling, not a bundle input.
+  symlinkSync(join(root, "node_modules"), join(packageRoot, "node_modules"));
+  writeFileSync(join(packageRoot, "SKILL.md"), "# Skill\n");
+  writeFileSync(join(packageRoot, "README.md"), "# Readme\n");
+  writeFileSync(join(checkout, "LICENSE"), "fixture license\n");
+  const outside = join(checkout, "outside.md");
+  writeFileSync(outside, "outside\n");
+  for (const args of [
+    ["init", "--quiet", "--template="],
+    ["config", "core.hooksPath", join(checkout, ".git/no-hooks")],
+    [
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "-c",
+      "commit.gpgSign=false",
+      "commit",
+      "--quiet",
+      "--allow-empty",
+      "--no-verify",
+      "-m",
+      "fixture",
+    ],
+  ])
+    assert.equal(command("git", args, checkout).status, 0);
+  const build = () =>
+    command(
+      process.execPath,
+      [join(packageRoot, "eng/bundle.ts")],
+      packageRoot,
+    );
+  return { checkout, packageRoot, outside, build };
+}
+
+test("the skill build reads only regular inputs and replaces LICENSE without following links", () => {
+  for (const kind of ["none", "license"]) {
+    const f = sourceFixture();
+    const license = join(f.packageRoot, "LICENSE");
+    if (kind === "license") symlinkSync(f.outside, license);
+    const built = f.build();
+    assert.equal(built.status, 0, built.stderr);
+    assert.equal(readFileSync(f.outside, "utf8"), "outside\n");
+    assert(lstatSync(license).isFile());
+    assert.equal(readFileSync(license, "utf8"), "fixture license\n");
+    assert.deepEqual(readdirSync(join(f.packageRoot, "dist/skill")).sort(), [
+      "README.md",
+      "SKILL.md",
+      "bundle.json",
+    ]);
+  }
+  for (const kind of ["document", "source license"]) {
+    const f = sourceFixture();
+    if (kind === "document")
+      symlinkSync(f.outside, join(f.packageRoot, "linked.md"));
+    else {
+      rmSync(join(f.checkout, "LICENSE"));
+      symlinkSync(f.outside, join(f.checkout, "LICENSE"));
+    }
+    const built = f.build();
+    assert.notEqual(built.status, 0, kind);
+    assert.match(built.stderr, /is not a regular file/, kind);
+    assert(!existsSync(join(f.packageRoot, "dist")), kind);
+    assert(!existsSync(join(f.packageRoot, "LICENSE")), kind);
+  }
+});
+
+test("pack:check refuses linked, foreign or shared destinations before packing", () => {
+  const base = realpathSync(mkdtempSync(join(scratch, "pack-")));
+  // A stand-in npm records the first packing step and stops there.
+  const npmLog = join(base, "npm.log");
+  const npmStub = join(base, "npm-stub.cjs");
+  writeFileSync(
+    npmStub,
+    `require("node:fs").appendFileSync(${JSON.stringify(npmLog)}, process.argv.slice(2).join(" "));\nprocess.exit(1);\n`,
+  );
+  // Reports another account as the current user, so the fixture's own directories are foreign.
+  const otherUser = join(base, "other-user.mjs");
+  writeFileSync(
+    otherUser,
+    `process.getuid = () => ${(process.getuid?.() ?? 0) + 1};\n`,
+  );
+  const packCheck = (destination: string, options: string[] = []) => {
+    rmSync(npmLog, { force: true });
+    const env: NodeJS.ProcessEnv = { ...process.env, npm_execpath: npmStub };
+    delete env.GITHUB_ACTIONS;
+    const result = spawnSync(
+      process.execPath,
+      [...options, join(root, "eng/pack-checked.ts"), destination],
+      { cwd: base, env, encoding: "utf8", timeout: 60_000 },
+    );
+    assert(!result.error, result.error?.message);
+    assert.notEqual(result.status, 0);
+    return {
+      stderr: result.stderr,
+      npm: existsSync(npmLog) ? readFileSync(npmLog, "utf8") : "",
+    };
+  };
+
+  const accepted = join(base, "owned/packages");
+  assert.equal(packCheck(accepted).npm, "run check:source");
+  assert.deepEqual(readdirSync(accepted), []);
+
+  const real = join(base, "real");
+  mkdirSync(real);
+  symlinkSync(real, join(base, "linked"));
+  const shared = join(base, "shared");
+  mkdirSync(shared);
+  chmodSync(shared, 0o777);
+  for (const [destination, options, reason] of [
+    [join(base, "linked"), [], /is a symbolic link/],
+    [join(base, "linked/packages"), [], /is a symbolic link/],
+    [join(shared, "packages"), [], /is writable by other users/],
+    [
+      join(base, "foreign/packages"),
+      ["--import", pathToFileURL(otherUser).href],
+      /is owned by another user/,
+    ],
+  ] as const) {
+    const refused = packCheck(destination, [...options]);
+    assert.match(refused.stderr, reason, destination);
+    assert.equal(refused.npm, "", destination);
+  }
+  assert.deepEqual(readdirSync(real), []);
+  assert.deepEqual(readdirSync(shared), []);
+  assert(!existsSync(join(base, "foreign")));
 });
