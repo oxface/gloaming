@@ -5,8 +5,8 @@ public enum TenantColumnType
 {
     /// <summary>The default: <c>text</c> or <c>character varying</c>, compared exactly with
     /// <c>COLLATE "C"</c>.</summary>
-    Text = 0,
+    Text = 1,
 
     /// <summary><c>uuid</c>, compared with the setting cast to <c>uuid</c>.</summary>
-    Uuid = 1,
+    Uuid = 2,
 }
