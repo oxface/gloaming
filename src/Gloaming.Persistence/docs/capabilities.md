@@ -52,8 +52,7 @@ and shared/inherited/split entity mappings remain unsupported. The optional Post
 supplies explicit policy operations and bounded read/write isolation; it requires restricted
 runtime credentials and deployed policies. An interceptor alone does not provide database enforcement.
 
-Deferred features need executable contract proofs before support can be claimed. No future
-package or interface is implemented by this repository relocation.
+Deferred features need executable contract proofs before support can be claimed.
 
 ## Consumer composition
 

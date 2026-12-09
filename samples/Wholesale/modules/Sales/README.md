@@ -17,11 +17,11 @@ Profile name, address and audit commit in the existing service-owned transaction
 saves roll back the operation; a retry uses a fresh scope. The profile version remains the
 native concurrency token for profile changes.
 
-Dispatch's public directory and Sales listing/publication policy are retired. The forward
-`RetireCustomerDirectory` migration drops only `delivery_listed`; all earlier Sales migrations
-remain. Profile/address data, audit records and existing outbox envelopes are preserved.
-Retired directory envelopes are not automatically deleted, redriven or consumed. `Down`
-recreates a default-true column; it cannot restore old listing decisions. Workflow outbox
+Sales publishes no customer directory and has no listing/publication policy. Its forward
+`RetireCustomerDirectory` migration drops only `delivery_listed` and preserves profile/address
+data, audit records and outbox envelopes. Directory envelopes already in the outbox are not
+automatically deleted, redriven or consumed. `Down` recreates a default-true column; it cannot
+restore listing decisions. Workflow outbox
 registration and dispatch remain explicit in the stock/reservation compositions.
 
 ## Private draft access
@@ -77,7 +77,7 @@ establishes transaction-local context explicitly. The executable owns that adapt
 and invokes it inside each native transaction; Sales permissions remain module-owned.
 
 The separate [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
-now calls `AddSalesDatabase(connection, useRowSecurity: true)`. A stateless native EF model
+calls `AddSalesDatabase(connection, useRowSecurity: true)`. A stateless native EF model
 customizer selects six existing ownership mappings with `.WithRls`, including profile audit;
 EF caches this model separately from ordinary Sales options. No relational table/column or
 snapshot changes. Registration installs the optional capability and `UseRls` once.

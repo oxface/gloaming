@@ -2,7 +2,7 @@
 
 Sales adopts [Gloaming.CommandReceipts.EntityFrameworkCore.Postgres](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
 for cooperating-writer serialization, retained comparison and immutable result staging.
-[SalesCommandReceipts](Sales/SalesCommandReceipts.cs) now owns only the Sales codec and translation
+[SalesCommandReceipts](Sales/SalesCommandReceipts.cs) owns only the Sales codec and translation
 of technical conflicts into the sample Contract exception. Admission, permissions, result/input
 meaning, operation identity and native save/commit remain consumer code.
 
@@ -71,11 +71,11 @@ edits or grant revocation; returning that snapshot still requires a current Edit
 Explicit owner removal ends protection; old admitted IDs can execute again. Retire admission to
 old actions before removing evidence if re-execution is forbidden. Storage and protected result
 content are consumer operational choices; a retained reference can replace a full DTO when its
-meaning remains retrievable. This slice does not add a TTL/pruning capability.
+meaning remains retrievable.
 
 The restricted [CQRS fixture](../../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
 installs native receipt tenant policies and SELECT/INSERT-only runtime rights. Foreign writes
-and runtime replacement/deletion fail. The narrower HTTP RLS profile receives no new receipt
+and runtime replacement/deletion fail. The narrower HTTP RLS profile receives no receipt
 privileges. Native policies, grants and credential-holder trust remain consumer configuration.
 
 The original AddSalesCommandReceipts migration remains. The forward UseLibraryCommandReceipts

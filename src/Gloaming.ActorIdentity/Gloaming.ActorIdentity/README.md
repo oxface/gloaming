@@ -44,8 +44,10 @@ scope.ServiceProvider.GetRequiredService<IActorContextInitializer>()
 
 Business code injects the read accessor. The consumer supplies trusted canonical keys,
 optional attribution and authorization; there is no implicit initiator population or
-propagation. For OIDC, the sample will map validated issuer/subject to a globally unique
-application user in consumer-owned Access code. The core performs no provider lookup.
+propagation. For OIDC, the sample's
+[actor resolver](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs)
+maps validated issuer/subject to a globally unique application user in consumer-owned Access
+code. The core performs no provider lookup.
 
 See [native operation composition](../../Gloaming.Tenancy/docs/composition.md) and optional
 [ASP.NET Core integration](../Gloaming.ActorIdentity.AspNetCore/README.md). The core remains

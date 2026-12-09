@@ -23,6 +23,6 @@ Neither the counter ceiling nor its JSON aliases become library policy.
 The provider suite's [storage tests](../../tests/EventSourcingPostgres.IntegrationTests/Storage) reuse this
 mapping for encoding faults, JSON lifetime, provided-store version capture, alternate ownership
 prefixes and default-envelope compatibility. Wholesale owns append concurrency, rollback,
-bounded reads and history-dependent decisions. Current migrations remain unchanged.
+bounded reads and history-dependent decisions.
 See the [family contract](../../docs/capabilities.md) and native EF
 package for append/rebuild responsibilities and limits; no hosting framework is required.

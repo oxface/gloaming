@@ -135,8 +135,10 @@ configured lane and checked against metadata; production must enforce correspond
 permissions/credentials. Shared demo credentials are not an authenticated producer boundary.
 
 ServiceDefaults and the optional Gloaming OTel adapter subscribe to native messaging spans,
-metrics and RabbitMQ sources. Adapters preserve diagnostic context. This slice proves workflow
-behavior, not another dashboard/export contract; OBS1 contains those separate proofs.
+metrics and RabbitMQ sources. Adapters preserve diagnostic context. These proofs cover workflow
+behavior, not a dashboard or export contract; the
+[Messaging observability guide](../../../../src/Gloaming.Messaging/docs/observability.md) owns
+the export proofs.
 
 Malformed or unadmitted envelopes, input that the native inbox cannot store as JSONB/text,
 and deliveries that conflict with an existing inbox receipt are negatively acknowledged with

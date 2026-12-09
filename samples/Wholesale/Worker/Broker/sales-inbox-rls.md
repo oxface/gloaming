@@ -112,7 +112,7 @@ context is checked after commit/rollback while the same connection remains open.
 
 This is an optional reservation-processor adoption. Other module/workflow/table coverage, tenant scheduling, production
 role lifecycle, restricted broker intake, external poolers/failover, default rollout
-remain separately selectable. **No new reusable library mechanism was introduced.** Existing
+remain separately selectable. **This adoption adds no reusable library mechanism.** Existing
 transaction interception, persistence/messaging capabilities and native DI/EF/PostgreSQL suffice.
 
 ## Receipt generation and optional retention

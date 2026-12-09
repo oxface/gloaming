@@ -196,7 +196,7 @@ secrets out of the API environment too; this is not a sandbox against arbitrary 
 Starting the graph alone creates no application logins, module schemas, RLS policies or seed rows. Normal HTTP startup
 only checks the finite runtime roles/catalog before accepting requests. This opt-in changes no
 middleware ordering, transaction ownership, Gloaming interfaces.
-The default graph retains its earlier single-credential composition and does **not** claim RLS.
+The default graph uses a single-credential composition and does **not** claim RLS.
 
 See [runtime proofs](../SystemTests/RowSecurityRuntimeTests.cs) and [browser proofs](../SystemTests/BrowserTests.cs) for executable composition.
 
