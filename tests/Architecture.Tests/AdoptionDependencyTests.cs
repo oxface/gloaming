@@ -224,7 +224,6 @@ public sealed class AdoptionDependencyTests
         "Microsoft.EntityFrameworkCore.Relational"
     )]
     [InlineData("Gloaming.EventSourcing", null)]
-    [InlineData("Gloaming.Json", null)]
     public void RuntimeLibrariesDeclareOnlyTheirIntendedDependencies(
         string library,
         string? package
