@@ -1,6 +1,9 @@
 # 0041: PostgreSQL tenant row security scope
 
-Date: 2026-12-09. Status: Accepted. Implementation is pending for v0.4.0.
+Date: 2026-12-09. Status: Accepted. Ownership mapped to `uuid` (G1) and opt-in connection-scoped
+reads (G3, variant A) are in effect on `main`. Policy-only tables and a deployed-policy verifier
+(G2a), policy scaffolding (G2b), same-tenant adoption (G4) and exempt-role lanes (G5) are pending
+for v0.4.0.
 
 ## Context
 
@@ -253,7 +256,7 @@ Rejected alternatives:
 - `BYPASSRLS`: it applies to every table in the database, including tables with policies
   Gloaming doesn't own, and per-table policies can't express or audit it.
 - Tenantless-aware ownership filters in core (for example `context.IsTenantless ||
-  owner == tenant`), with validation skipped when tenantless: this couples every ordinary
+owner == tenant`), with validation skipped when tenantless: this couples every ordinary
   context to a fail-open runtime switch, and contradicts the glossary rule that tenantless
   isn't unrestricted.
 - One context type with a per-call `IgnoreQueryFilters` and unregistered validation: every query
