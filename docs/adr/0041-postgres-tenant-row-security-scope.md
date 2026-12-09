@@ -172,13 +172,15 @@ PostgreSQL deparses the deployed clauses and the migration helper's expected pre
 creating policies on temporary tables with the deployed columns' exact names, types and
 collations. That probe runs in one separate read-write transaction on the same connection and
 is always rolled back: PostgreSQL refuses `CREATE` in the read-only catalog transaction even
-for temporary tables. Both deployed clauses must match the server's rendering exactly. The
-verifier also checks operator dependencies because the deparser does not show which equality
-operator backs `NULLIF`. The runtime login needs `TEMPORARY` on the connected database;
-without it the verifier refuses to certify the deployment and names the missing privilege and
-the database. This is a verification prerequisite, not a violation on a selected table. Custom
-column collations also require `USAGE` on the collation's schema for qualified lookup; the probe
-needs no permanent-schema `CREATE` grant.
+for temporary tables. Verification therefore requires a writable endpoint, not a
+[hot standby](https://www.postgresql.org/docs/18/hot-standby.html). Both deployed clauses must
+match the server's rendering exactly. The verifier also checks operator dependencies because the
+deparser does not show which equality operator backs `NULLIF`. The runtime login needs
+`TEMPORARY` on the connected database; without it the verifier throws an
+`InvalidOperationException` naming the missing privilege and the database. Custom column
+collations also require `USAGE` on the collation's schema for qualified lookup; the probe needs
+no permanent-schema `CREATE` grant. PostgreSQL errors from executing the probe, including a
+schema `USAGE` denial, propagate as `PostgresException` rather than table or role violations.
 
 The verifier checks that the runtime login:
 

@@ -134,6 +134,65 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
     }
 
     [Fact]
+    public async Task CollationSchemaDenialLeavesNoProbeTablesAndGrantingUsageRestoresVerification()
+    {
+        await using var proof = await ProofDatabase.CreateAsync(
+            postgres,
+            ColumnTypesDatabase.ProvisionAsync,
+            ColumnTypesDatabase.Tables,
+            Token
+        );
+        await using var model = ColumnTypesDatabase.Create(proof.Admin);
+        Assert.Equal(
+            3,
+            (await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)).Count
+        );
+        await proof.AdminSqlAsync(
+            """
+            CREATE SCHEMA collation_catalog;
+            ALTER COLLATION workspace.case_insensitive SET SCHEMA collation_catalog;
+            """,
+            Token
+        );
+        const string relations = "SELECT COUNT(*) FROM pg_class WHERE relpersistence = 't'";
+        long before = await proof.AdminScalarAsync<long>(relations, Token);
+        Assert.Equal(0, before);
+
+        // ProofDatabase pools one backend. Check its identity before and after denial so closing
+        // the backend cannot account for the absence of probe tables.
+        int pid = await RuntimePidAsync();
+        var failure = await Assert.ThrowsAsync<PostgresException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
+        Assert.Contains(
+            "permission denied for schema collation_catalog",
+            failure.MessageText,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(before, await proof.AdminScalarAsync<long>(relations, Token));
+        Assert.Equal(pid, await RuntimePidAsync());
+
+        await proof.AdminSqlAsync(
+            $"GRANT USAGE ON SCHEMA collation_catalog TO {proof.Role}",
+            Token
+        );
+        Assert.Equal(
+            3,
+            (await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)).Count
+        );
+        Assert.Equal(before, await proof.AdminScalarAsync<long>(relations, Token));
+        Assert.Equal(pid, await RuntimePidAsync());
+
+        async Task<int> RuntimePidAsync()
+        {
+            await using var connection = new NpgsqlConnection(proof.Runtime);
+            await connection.OpenAsync(Token);
+            return connection.ProcessID;
+        }
+    }
+
+    [Fact]
     public async Task ALoginWithoutTemporaryFailsClosedNamingThePrivilegeAndDatabase()
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);

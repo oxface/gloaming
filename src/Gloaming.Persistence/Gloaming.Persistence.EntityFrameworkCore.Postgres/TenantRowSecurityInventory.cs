@@ -22,12 +22,16 @@ public static class TenantRowSecurityInventory
     /// select are not checked.
     /// <para>Catalog checks run in a read-only transaction. To compare policy expressions exactly,
     /// PostgreSQL then renders the expected policies on temporary probe tables in a separate
-    /// transaction that is always rolled back, so the login needs the <c>TEMPORARY</c> privilege
-    /// on the database.</para></summary>
+    /// read-write transaction that is always rolled back. Use a writable endpoint, not a hot
+    /// standby. The login needs <c>TEMPORARY</c> on the database and <c>USAGE</c> on the schema
+    /// of any custom collation used by a policy column.</para></summary>
     /// <returns>The verified tables, with restrictive policies reported for review.</returns>
-    /// <exception cref="InvalidOperationException">The context selects no tables, the login lacks
-    /// <c>TEMPORARY</c> on the database, or the deployment violates a rule; the message names each
-    /// table or role and the rule it violates.</exception>
+    /// <exception cref="InvalidOperationException">The context selects no tables, the connection
+    /// options are unsupported, the login lacks <c>TEMPORARY</c>, or verification detects a
+    /// deployment rule violation. Missing <c>TEMPORARY</c> names the database; each rule violation
+    /// names the affected object and the rule.</exception>
+    /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
+    /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
     public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync<TContext>(
         TContext context,
         string runtimeConnection,

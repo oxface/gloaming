@@ -284,12 +284,12 @@ permissive policies fail verification; restrictive policies are returned in `Res
 Unqualified tables resolve in the runtime connection's original search path. Use the same
 database, login and search path that the application uses.
 
-The restricted runtime login must have `TEMPORARY` on the connected database for the probe.
-If the host revokes it from `PUBLIC`, grant `TEMPORARY` on that database to the runtime login.
-If the privilege is missing, verification fails with an `InvalidOperationException` naming the
-database and privilege, not a table violation. If a policy column uses a custom collation, the
-login also needs `USAGE` on the collation's schema so the probe can resolve its qualified name.
-The verifier does not need `CREATE` on any permanent schema.
+Verify against a writable endpoint, not a hot standby: the probe requires a read-write
+transaction even though it only creates temporary objects and rolls them back. The restricted
+runtime login must have `TEMPORARY` on the connected database. If the host revokes it from
+`PUBLIC`, grant `TEMPORARY` on that database to the runtime login. If a policy column uses a
+custom collation, the login also needs `USAGE` on the collation's schema so the probe can
+resolve its qualified name. The verifier does not need `CREATE` on any permanent schema.
 
 The runtime login must connect as itself, not switch roles with `SET ROLE`. The verifier rejects
 `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `REPLICATION` and the predefined roles
@@ -305,8 +305,12 @@ confers database administration outside the runtime contract. A schema owner can
 its schema and grant itself `CREATE` again, so schema ownership fails even when `CREATE` has been
 revoked. The login must also have no `CREATE` on the selected tables' schemas and see an empty
 setting baseline, such as no `ALTER ROLE ... SET`.
-A failure throws one `InvalidOperationException` naming the affected table or role and the rule
-it violated. A context that selects no tables is refused.
+Detected table or role violations are collected in one `InvalidOperationException` naming each
+object and rule. A context that selects no tables is refused. If `TEMPORARY` is missing, an
+`InvalidOperationException` names the database and privilege, not a table violation. PostgreSQL
+errors while executing a probe propagate as `PostgresException`; for example, missing `USAGE`
+on a custom collation's schema produces `42501` (insufficient privilege). The probe is rolled
+back and verification does not certify the deployment.
 
 The verifier certifies only the tables the model selects. Classifying every table in the
 database as selected or deliberately global stays a consumer model test, as do grants, other
