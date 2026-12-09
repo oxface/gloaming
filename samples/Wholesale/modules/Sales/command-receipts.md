@@ -78,17 +78,15 @@ installs native receipt tenant policies and SELECT/INSERT-only runtime rights. F
 and runtime replacement/deletion fail. The narrower HTTP RLS profile receives no receipt
 privileges. Native policies, grants and credential-holder trust remain consumer configuration.
 
-The original AddSalesCommandReceipts migration remains. The forward UseLibraryCommandReceipts
-migration preserves its rows and adds deterministic C collation to the scope/operation key
-columns; the snapshot selects the provided record instead of the private prototype type.
-The populated upgrade proof verifies retained result recovery and unchanged allowance/business
-state. No historical outcome is inferred or backfilled.
+`UseLibraryCommandReceipts` preserves rows in `sales.command_receipts` and applies deterministic
+`C` collation to `organization_key` and `operation`. It does not infer or backfill outcomes.
+If RLS policies depend on those columns, the deployment owner must remove the dependent
+policies before applying the migration and reinstall them before resuming application traffic.
 
-The private uncommitted prototype used another lock hash. Drain prototype writers before this
-upgrade; it is not a released library protocol to mix with V1 writers. If prototype RLS policies
-were installed, their owning provisioning must remove/reinstall dependent policies around native
-column changes. New deployments start with the library's documented V1 frame. Preserve that
-frame, schema placement, comparison encoding and result readers in future rolling deployments.
+Use the library's [V1 advisory-lock frame](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#deployment-and-result-readers)
+for Sales receipt writers. Drain writers that use an incompatible frame before switching;
+writers with different frames do not serialize the same command. In rolling deployments,
+keep the frame, schema placement, comparison encoding and result readers compatible.
 
 Sales continues to read/write its result V1. The independent receipt suite proves process-death
 recovery; it does not migrate Sales business DTOs. Unknown Sales formats and invalid retained enum fields

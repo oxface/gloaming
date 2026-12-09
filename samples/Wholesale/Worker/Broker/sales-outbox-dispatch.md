@@ -42,10 +42,20 @@ QueuePrefix=wf1 \
   dotnet run --project samples/Wholesale/Worker -- --role dispatch-sales
 ```
 
-Remove inherited `ConnectionStrings__SalesDispatchSetup`, `Sales`, `Inventory`, `Access`,
-`Setup`, `SalesMigrations` and `Parameters__postgres-password` values from this worker's
-environment. Nonempty values are rejected before any connection opens. This finite list
-guards known composition keys; it is not a sandbox against arbitrary unrecognized secrets.
+Remove these inherited variables from the worker's environment:
+
+- `ConnectionStrings__SalesDispatchSetup`
+- `ConnectionStrings__SalesReplies`
+- `ConnectionStrings__SalesRepliesSetup`
+- `ConnectionStrings__Sales`
+- `ConnectionStrings__Inventory`
+- `ConnectionStrings__Access`
+- `ConnectionStrings__Setup`
+- `ConnectionStrings__SalesMigrations`
+- `Parameters__postgres-password`
+
+The worker rejects nonempty values for these keys before opening any connection. This check
+covers only the listed keys; it does not detect credentials under other names.
 
 Startup verifies the actual login, effective table/column grants and the existing outbox,
 then passively checks the existing workflow queues. It creates no storage or queues. It accepts
