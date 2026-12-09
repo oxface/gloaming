@@ -114,6 +114,22 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
                 ),
                 $"{Entries}: policy gloaming_tenant WITH CHECK"
             },
+            // Check the actual column type as well as the policy text: a fixed-width text cast
+            // can resemble PostgreSQL's implicit cast on a supported varchar column.
+            {
+                $"""
+                DROP POLICY gloaming_tenant ON {Audit};
+                ALTER TABLE {Audit} ALTER COLUMN tenant_key TYPE character(200);
+                CREATE POLICY gloaming_tenant ON {Audit} FOR ALL TO PUBLIC
+                    USING (tenant_key::text COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
+                    WITH CHECK (tenant_key::text COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
+                """,
+                $"{Audit}: policy column tenant_key has unexpected type character; expected text or character varying."
+            },
+            {
+                $"ALTER POLICY gloaming_tenant ON {Audit} WITH CHECK (true)",
+                $"{Audit}: policy gloaming_tenant WITH CHECK"
+            },
             // Same text without COLLATE "C": case-insensitive columns would match other tenants.
             {
                 Replace(
@@ -133,9 +149,15 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
             },
             { "ALTER ROLE {role} BYPASSRLS", "role {role}: has BYPASSRLS." },
             { "ALTER ROLE {role} SUPERUSER", "role {role}: is a superuser." },
+            { "ALTER ROLE {role} CREATEROLE", "role {role}: has CREATEROLE." },
+            { "ALTER ROLE {role} REPLICATION", "role {role}: has REPLICATION." },
             {
                 "CREATE ROLE {role}_bypass NOLOGIN BYPASSRLS; GRANT {role}_bypass TO {role}",
-                "role {role}: is a member of a superuser or BYPASSRLS role."
+                "role {role}: is a member of privileged role {role}_bypass."
+            },
+            {
+                "GRANT pg_read_server_files TO {role}",
+                "role {role}: is a member of privileged role pg_read_server_files."
             },
             {
                 $"ALTER TABLE {Audit} OWNER TO {{role}}",
@@ -224,6 +246,46 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
             )
         );
         Assert.Contains("selects no tables", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UnqualifiedMappingChecksTheFirstRelationInTheRuntimeSearchPath()
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        await proof.AdminSqlAsync(
+            $"CREATE SCHEMA first_schema; GRANT USAGE ON SCHEMA first_schema TO {proof.Role}",
+            Token
+        );
+        string runtime = new NpgsqlConnectionStringBuilder(proof.Runtime)
+        {
+            SearchPath = "first_schema, workspace",
+        }.ConnectionString;
+        await using var model = new UnqualifiedDatabase(
+            new DbContextOptionsBuilder<UnqualifiedDatabase>().UseNpgsql(runtime).Options
+        );
+        var verified = await TenantRowSecurityInventory.VerifyAsync(model, runtime, Token);
+        Assert.Equal(Audit, Assert.Single(verified).Table);
+
+        await proof.AdminSqlAsync("CREATE VIEW first_schema.ledger_audit AS SELECT 1 AS id", Token);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, runtime, Token)
+        );
+        Assert.Contains(
+            "first_schema.ledger_audit: the resolved relation is not a table.",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    private sealed class UnqualifiedDatabase(DbContextOptions<UnqualifiedDatabase> options)
+        : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var audit = modelBuilder.Entity<LedgerAudit>().ToTable("ledger_audit");
+            audit.Property(row => row.TenantKey).HasColumnName("tenant_key");
+            audit.WithRlsPolicy(nameof(LedgerAudit.TenantKey), LedgerDatabase.Setting);
+        }
     }
 
     private static LedgerDatabase Ledger(ProofDatabase proof) =>

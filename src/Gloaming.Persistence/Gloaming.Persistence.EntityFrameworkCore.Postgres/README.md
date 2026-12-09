@@ -206,19 +206,23 @@ IReadOnlyList<TenantRowSecurityTable> verified =
     await TenantRowSecurityInventory.VerifyAsync(notesContext, runtimeConnection, cancellationToken);
 ```
 
-For every table selected with `WithRls` or `WithRlsPolicy`, it checks that the table exists,
-RLS is enabled and forced, and exactly one `gloaming_tenant` policy is permissive `FOR ALL TO
-PUBLIC` with USING and WITH CHECK matching the column, setting and column type the model
-expects. Expressions from `pg_get_expr` are compared by tokens, ignoring the grouping
-parentheses, `::text` casts and quoting PostgreSQL adds when it deparses, so they survive
-version differences. Any other permissive policy fails, because it widens access; other
-restrictive policies are returned in `RestrictivePolicies` for review. An unqualified table is
-looked up in the runtime login's `current_schema()`.
+For every table selected with `WithRls` or `WithRlsPolicy`, it checks that the table and policy
+column exist, the column has the expected PostgreSQL type, RLS is enabled and forced, and
+exactly one `gloaming_tenant` policy is permissive `FOR ALL TO PUBLIC` with USING and WITH CHECK
+matching the model's column, setting and policy shape. Expressions from `pg_get_expr` are
+compared by tokens, allowing the grouping parentheses, `::text` casts and identifier quoting
+PostgreSQL adds when it deparses. The verifier deparses with only `pg_catalog` on the search path
+so non-built-in functions, operators and collations stay qualified and don't match. Other
+permissive policies fail verification; restrictive policies are returned in `RestrictivePolicies`.
+Unqualified tables resolve in the runtime connection's original search path. Use the same
+database, login and search path that the application uses.
 
-For the login, it checks that it is not a superuser or `BYPASSRLS`, directly or through role
-membership, connected as itself rather than switched with `SET ROLE`, not the owner of a
-selected table or a member of its owner, without `CREATE` on their schemas, and with an empty
-setting baseline, such as no `ALTER ROLE ... SET`. A failure throws one
+For the login, it checks that it is not a superuser or `BYPASSRLS` and holds no `CREATEROLE`,
+`REPLICATION` or server file or program role (`pg_execute_server_program`,
+`pg_read_server_files`, `pg_write_server_files`), directly or through role membership. It also
+checks that the login connected as itself rather than switched with `SET ROLE`, is not the owner
+of a selected table or a member of its owner, has no `CREATE` on their schemas, and sees an
+empty setting baseline, such as no `ALTER ROLE ... SET`. A failure throws one
 `InvalidOperationException` listing every violation, each naming the table or role and the rule.
 A context that selects no tables is refused.
 

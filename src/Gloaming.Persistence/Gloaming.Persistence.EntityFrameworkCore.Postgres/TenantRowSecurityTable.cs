@@ -1,7 +1,7 @@
 namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 
 /// <summary>A selected table whose deployed row security matched the context's model.</summary>
-/// <param name="Table">The table, schema-qualified when the model names a schema.</param>
+/// <param name="Table">The schema-qualified name of the table checked in PostgreSQL.</param>
 /// <param name="Column">The policy column.</param>
 /// <param name="Setting">The tenant setting the policy compares.</param>
 /// <param name="ColumnType">The policy shape the column type selects.</param>

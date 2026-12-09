@@ -177,7 +177,10 @@ public static class TenantRowSecurityExtensions
             setting = selected;
             string table = entity.GetTableName()!;
             string? schema = entity.GetSchema();
-            string column = property.GetColumnName(StoreObjectIdentifier.Table(table, schema))!;
+            string column = property.GetColumnName(StoreObjectIdentifier.Table(table, schema))
+                ?? throw new InvalidOperationException(
+                    $"RLS policy property '{property.Name}' has no mapped column on table '{table}'."
+                );
             targets.Add(new(schema, table, column, selected, columnType));
         }
 

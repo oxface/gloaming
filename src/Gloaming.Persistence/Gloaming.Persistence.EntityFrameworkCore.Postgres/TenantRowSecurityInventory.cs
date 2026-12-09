@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
@@ -10,8 +11,9 @@ public static class TenantRowSecurityInventory
     /// <summary>Connects with the restricted runtime login and certifies every table the context
     /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: RLS enabled and forced, exactly the
     /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
-    /// permissive policy. It also certifies that the login is not a superuser or <c>BYPASSRLS</c>,
-    /// directly or through membership, does not own a selected table or belong to its owner, has
+    /// permissive policy. It also certifies that the login is not a superuser or <c>BYPASSRLS</c>
+    /// and holds no <c>CREATEROLE</c>, <c>REPLICATION</c> or server file or program role, directly
+    /// or through membership, does not own a selected table or belong to its owner, has
     /// no <c>CREATE</c> on their schemas, and sees an empty setting baseline. Run it after
     /// migrations, at deployment or startup. Tables the model doesn't select are not checked.</summary>
     /// <returns>The verified tables, with restrictive policies reported for review.</returns>
@@ -33,12 +35,38 @@ public static class TenantRowSecurityInventory
                 $"{typeof(TContext).Name} selects no tables for tenant row security."
             );
 
+        var options = new NpgsqlConnectionStringBuilder(runtimeConnection);
+        if (options.NoResetOnClose || options.Multiplexing)
+            throw new InvalidOperationException(
+                "Use reset-enabled, non-multiplexed Npgsql connections."
+            );
+
         var violations = new List<string>();
         var verified = new List<TenantRowSecurityTable>();
         await using var connection = new NpgsqlConnection(runtimeConnection);
         await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead,
+            cancellationToken
+        );
+        string[] searchPath;
+        await using (
+            var command = new NpgsqlCommand(
+                """
+                SET TRANSACTION READ ONLY;
+                SELECT pg_catalog.current_schemas(true)::pg_catalog.text[];
+                SET LOCAL search_path = pg_catalog;
+                """,
+                connection,
+                transaction
+            )
+        )
+            searchPath = (string[])(await command.ExecuteScalarAsync(cancellationToken))!;
+
+        // Resolve unqualified model tables in the original runtime search path. Deparse under
+        // pg_catalog only so non-built-in policy functions/operators/collations stay qualified.
         string role = await VerifyRoleAsync(
-            connection,
+            transaction,
             targets[0].Setting,
             violations,
             cancellationToken
@@ -46,7 +74,8 @@ public static class TenantRowSecurityInventory
         foreach (var target in targets)
         {
             var table = await VerifyTableAsync(
-                connection,
+                transaction,
+                searchPath,
                 role,
                 target,
                 violations,
@@ -66,21 +95,28 @@ public static class TenantRowSecurityInventory
     }
 
     private static async Task<string> VerifyRoleAsync(
-        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
         string setting,
         List<string> violations,
         CancellationToken cancellationToken
     )
     {
+        // CREATEROLE could grant the owner's role before PostgreSQL 16; REPLICATION reads WAL
+        // outside RLS; the server file and program roles reach superuser-level access.
         await using var command = new NpgsqlCommand(
             """
             SELECT current_user::text, session_user::text, r.rolsuper, r.rolbypassrls,
-                EXISTS (SELECT 1 FROM pg_roles g WHERE g.oid <> r.oid
-                    AND (g.rolsuper OR g.rolbypassrls) AND pg_has_role(r.oid, g.oid, 'MEMBER')),
+                r.rolcreaterole, r.rolreplication,
+                ARRAY(SELECT g.rolname::text FROM pg_roles g WHERE g.oid <> r.oid
+                    AND (g.rolsuper OR g.rolbypassrls OR g.rolcreaterole OR g.rolreplication
+                        OR g.rolname IN ('pg_execute_server_program', 'pg_read_server_files',
+                            'pg_write_server_files'))
+                    AND pg_has_role(r.oid, g.oid, 'MEMBER') ORDER BY g.rolname),
                 NULLIF(current_setting(@setting, true), '') IS NOT NULL
             FROM pg_roles r WHERE r.rolname = current_user
             """,
-            connection
+            transaction.Connection,
+            transaction
         );
         command.Parameters.AddWithValue("setting", setting);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -98,16 +134,25 @@ public static class TenantRowSecurityInventory
             violations.Add($"role {role}: has BYPASSRLS.");
 
         if (reader.GetBoolean(4))
-            violations.Add($"role {role}: is a member of a superuser or BYPASSRLS role.");
+            violations.Add($"role {role}: has CREATEROLE.");
 
         if (reader.GetBoolean(5))
+            violations.Add($"role {role}: has REPLICATION.");
+
+        foreach (string privileged in reader.GetFieldValue<string[]>(6))
+            violations.Add(
+                $"role {role}: is a member of privileged role {Identifier(privileged)}."
+            );
+
+        if (reader.GetBoolean(7))
             violations.Add($"role {role}: setting '{setting}' has a non-empty baseline.");
 
         return role;
     }
 
     private static async Task<TenantRowSecurityTable?> VerifyTableAsync(
-        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        string[] searchPath,
         string role,
         TenantRowSecurityExtensions.PolicyTarget target,
         List<string> violations,
@@ -117,32 +162,45 @@ public static class TenantRowSecurityInventory
         string table =
             (target.Schema is null ? "" : Identifier(target.Schema) + ".")
             + Identifier(target.Table);
+        string[] schemas = target.Schema is { } schema ? [schema] : searchPath;
         uint relation;
         await using (
             var command = new NpgsqlCommand(
                 """
                 SELECT c.oid, c.relrowsecurity, c.relforcerowsecurity,
                     pg_has_role(current_user, c.relowner, 'MEMBER'),
-                    has_schema_privilege(current_user, n.oid, 'CREATE'), n.nspname::text
+                    has_schema_privilege(current_user, n.oid, 'CREATE'), n.nspname::text,
+                    c.relkind IN ('r', 'p'), format_type(a.atttypid, NULL),
+                    CASE WHEN @uuid THEN a.atttypid = 'uuid'::regtype
+                        ELSE a.atttypid IN ('text'::regtype, 'varchar'::regtype) END
                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = COALESCE(@schema, current_schema()) AND c.relname = @table
-                    AND c.relkind IN ('r', 'p')
+                LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+                    AND NOT a.attisdropped AND a.attname = @column
+                WHERE n.nspname::text = ANY(@schemas) AND c.relname = @table
+                ORDER BY array_position(@schemas, n.nspname::text)
+                LIMIT 1
                 """,
-                connection
+                transaction.Connection,
+                transaction
             )
         )
         {
-            command.Parameters.Add(
-                new NpgsqlParameter("schema", NpgsqlDbType.Text)
-                {
-                    Value = (object?)target.Schema ?? DBNull.Value,
-                }
-            );
+            command.Parameters.AddWithValue("schemas", schemas);
             command.Parameters.AddWithValue("table", target.Table);
+            command.Parameters.AddWithValue("column", target.Column);
+            command.Parameters.AddWithValue("uuid", target.ColumnType == TenantColumnType.Uuid);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken))
             {
                 violations.Add($"{table}: table not found.");
+                return null;
+            }
+
+            string deployedSchema = Identifier(reader.GetString(5));
+            table = deployedSchema + "." + Identifier(target.Table);
+            if (!reader.GetBoolean(6))
+            {
+                violations.Add($"{table}: the resolved relation is not a table.");
                 return null;
             }
 
@@ -159,8 +217,13 @@ public static class TenantRowSecurityInventory
                 );
 
             if (reader.GetBoolean(4))
+                violations.Add($"role {role}: has CREATE on schema {deployedSchema}.");
+
+            if (reader.IsDBNull(8))
+                violations.Add($"{table}: policy column {Identifier(target.Column)} is missing.");
+            else if (!reader.GetBoolean(8))
                 violations.Add(
-                    $"role {role}: has CREATE on schema {Identifier(reader.GetString(5))}."
+                    $"{table}: policy column {Identifier(target.Column)} has unexpected type {reader.GetString(7)}; expected {ColumnTypes(target.ColumnType)}."
                 );
         }
 
@@ -173,7 +236,8 @@ public static class TenantRowSecurityInventory
                     polpermissive, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)
                 FROM pg_policy WHERE polrelid = @relation ORDER BY polname
                 """,
-                connection
+                transaction.Connection,
+                transaction
             )
         )
         {
@@ -223,6 +287,9 @@ public static class TenantRowSecurityInventory
 
         return new(table, target.Column, target.Setting, target.ColumnType, restrictive);
     }
+
+    private static string ColumnTypes(TenantColumnType type) =>
+        type == TenantColumnType.Uuid ? "uuid" : "text or character varying";
 
     // PostgreSQL's quoting for messages: bare when the name needs no quotes.
     private static string Identifier(string name) =>
