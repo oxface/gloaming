@@ -62,6 +62,17 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: npm run lint:commits -- --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+      # Squash-merging a multi-commit PR writes "<title> (#<number>)" as the subject on main.
+      # The title must also be valid alone, because the appended number fills an empty subject.
+      - name: Check pull-request title as a squash subject
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          for subject in "$PR_TITLE" "$PR_TITLE (#$PR_NUMBER)"; do
+            printf '%s\n' "$subject" | npm run lint:commits -- --verbose
+          done
       - name: Check pushed commit
         if: github.event_name == 'push'
         run: npm run lint:commits -- --last --verbose
