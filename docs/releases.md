@@ -62,10 +62,18 @@ GitHub automation, repository checks, application patterns, and standalone sampl
 benchmark directories. Add new standalone sample, test, and benchmark directories alongside
 libraries to the exclusion list. The npm component has its own selection.
 
-The path filter skips a commit only when all its changed files are in excluded directories.
-A mixed commit that also changes library source, a central dependency pin, or the
-[pack arguments](../eng/release/pack.rsp) stays eligible. Keep artifact-defining settings in
-these shared package inputs, not in the workflow that calls the pack command.
+The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
+when at least one reported path is outside the excluded directories, such as library source,
+a central dependency pin, or the [pack arguments](../eng/release/pack.rsp). Keep
+artifact-defining settings in these shared package inputs, not in the workflow that calls
+the pack command.
+
+For a rename, Release Please uses the destination path, not the old path. Moving shipped
+source into an excluded sample or test directory can therefore hide a package change from
+release notes. If the move changes shipped behavior, include a corresponding change outside
+the exclusions, such as updating the owning package's README to describe the removal. Before
+squash-merging, verify that this change and the move will land in the same release-facing
+commit.
 
 The filter matches directories, not individual files or commit scopes. For repository-only
 changes outside the exclusions (such as root npm tooling pins), use a non-releasing type
