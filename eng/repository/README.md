@@ -103,7 +103,12 @@ The supported checks are deliberately bounded:
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
   including semicolon lists and linked fixtures. Normalize native backslashes.
-- Report file and line for each missing/nonportable/unowned target, and exit unsuccessfully.
+- Symbolic links: read a source only when it is a regular file whose resolved path is inside
+  the repository. Report a linked source without reading it, even when it points to an owned
+  file. A target may be a link, but it must resolve inside the repository, and both the
+  referenced path and the file it resolves to must be tracked or non-ignored.
+- Report file and line for each missing/nonportable/unowned target and the file of each
+  unread source, and exit unsuccessfully.
 
 This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
 interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
