@@ -106,8 +106,8 @@ The supported checks are deliberately bounded:
   including semicolon lists and linked fixtures. Normalize native backslashes.
 - Symbolic links: read a source only when it is a regular file whose resolved path is inside
   the repository. Report a linked source without reading it, even when it points to an owned
-  file. A target may be a link, but it must resolve inside the repository, and both the
-  referenced path and the file it resolves to must be tracked or non-ignored.
+  file or to nothing. A target may be a link, but it must resolve inside the repository, and
+  both the referenced path and the file it resolves to must be tracked or non-ignored.
 - Report file and line for each missing/nonportable/unowned target and the file of each
   unread source, and exit unsuccessfully.
 
