@@ -5,5 +5,6 @@
     <ProjectReference Include="../../Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <Compile Include="../../Shared/CanonicalJson.cs" Link="CanonicalJson.cs" />
   </ItemGroup>
 </Project>

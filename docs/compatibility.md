@@ -92,8 +92,10 @@ reviewed application contract, never to conceal an incompatible reader.
 Messages and contribution values are limited to 64 JSON containers
 ([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite is supplied. Message
 payloads are also limited to 1 MiB of canonical JSON, counted as PostgreSQL renders the stored
-JSONB value ([canonical payload budget](adr/0040-canonical-message-payload-budget.md)); no
-retained-data migration is supplied before 1.0. Update exact
+JSONB value ([canonical payload budget](adr/0040-canonical-message-payload-budget.md)). Event
+store appends apply the same depth and size limits to event payloads
+([event payload admission](adr/0042-event-payload-admission.md)). No retained-data migration is
+supplied before 1.0. Update exact
 package versions, feed configuration, locks, adoption metadata and documentation together.
 
 Library proofs cover their documented mechanisms. Final application acceptance includes the

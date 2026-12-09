@@ -291,8 +291,11 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             Facts = amounts.Select(amount => new AmountFact(amount)).ToArray(),
         };
 
-    private sealed class TestRecordAdapter(string? fault = null, JsonElement? payload = null)
-        : EventRecordMapping<AmountFact, EventStreamRecord, StoredEventRecord>
+    private sealed class TestRecordAdapter(
+        string? fault = null,
+        JsonElement? payload = null,
+        JsonElement? secondPayload = null
+    ) : EventRecordMapping<AmountFact, EventStreamRecord, StoredEventRecord>
     {
         private StoredEventRecord? reused;
         internal InvalidDataException Failure { get; } =
@@ -314,6 +317,8 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
                 return reused ??= row;
             if (fact.Amount == 2)
             {
+                if (secondPayload is { } second)
+                    row.Payload = second;
                 if (fault == "schema")
                     row.SchemaVersion = 0;
                 if (fault == "payload")

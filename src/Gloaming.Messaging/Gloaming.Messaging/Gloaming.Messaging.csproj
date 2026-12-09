@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Gloaming.Messaging.EntityFrameworkCore.Postgres" />
+    <Compile Include="../../Shared/CanonicalJson.cs" Link="CanonicalJson.cs" />
   </ItemGroup>
 </Project>

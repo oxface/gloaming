@@ -118,7 +118,9 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             row.StreamVersion = checked(streamRecord.Version + index + 1);
             row.RecordedAt = recordedAt;
             // Own the JSON lifetime independently of the mapping's originating JsonDocument.
-            row.Payload = row.Payload.Clone();
+            // Admission keeps every appended payload readable by the committed feed and other
+            // retained readers; a rejected fact fails the batch before anything is tracked.
+            row.Payload = CanonicalJson.Admit(row.Payload, "event payload");
 
             if (
                 !keyValues.SequenceEqual(

@@ -1,26 +1,30 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Gloaming.Messaging;
+namespace Gloaming;
 
-internal static class MessagePayload
+// Shared by source link into each assembly that admits durable JSON payloads; not public API.
+internal static class CanonicalJson
 {
     // Canonical size: the UTF-8 length of PostgreSQL's jsonb text rendering, not the raw input.
-    internal const int MaximumCanonicalBytes = 1024 * 1024;
+    internal const int MaximumBytes = 1024 * 1024;
 
     // Any larger exponent renders far beyond the budget; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
-    /// <summary>Admits a new envelope payload within reader depth and the canonical size budget.</summary>
-    internal static JsonElement Admit(JsonElement payload)
+    /// <summary>Admits a new durable payload within reader depth and the canonical size budget.</summary>
+    /// <param name="payload">The caller's JSON value, possibly from a deeper parser or serializer.</param>
+    /// <param name="subject">The payload kind named in the rejection, such as "message payload".</param>
+    /// <returns>An independently owned copy of the payload.</returns>
+    internal static JsonElement Admit(JsonElement payload, string subject)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(payload.GetRawText());
-        // Match the retained inbox/outbox readers even when the producer parsed or
-        // serialized its document with a larger limit. Reject before durable intake.
+        // Match the retained readers' default 64-container depth even when the producer
+        // parsed or serialized its document with a larger limit. Reject before staging.
         using var document = JsonDocument.Parse(utf8);
-        if (CanonicalLength(utf8) > MaximumCanonicalBytes)
+        if (CanonicalLength(utf8) > MaximumBytes)
             throw new JsonException(
-                $"The message payload exceeds {MaximumCanonicalBytes} bytes of canonical JSON."
+                $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
             );
 
         return document.RootElement.Clone();
@@ -37,7 +41,7 @@ internal static class MessagePayload
         var hasItems = new Stack<bool>();
         bool afterPropertyName = false;
         long length = 0;
-        while (length <= MaximumCanonicalBytes && reader.Read())
+        while (length <= MaximumBytes && reader.Read())
         {
             var token = reader.TokenType;
             if (token is JsonTokenType.EndObject or JsonTokenType.EndArray)
