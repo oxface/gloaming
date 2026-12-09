@@ -1,6 +1,6 @@
 # ADR 0026: native entity-work exclusion
 
-Status: accepted architecture decision.
+Status: accepted architecture decision; executable proof removed by the 2026-12-09 amendment.
 
 ## Context
 
@@ -30,3 +30,13 @@ different-key progress, rollback/death/cancellation/commit release and restricte
 The [owning recipe](../../modular-monolith-patterns/entity-work.md) documents complete setup,
 transaction and mixed-writer rollout obligations. Revisit extraction only when actual consumers
 demonstrate repeated complexity beyond this native composition.
+
+## Amendment 2026-12-09: untested example
+
+The recipe was backed by an Npgsql-only worker fixture and provider/process tests inside the
+Messaging integration suite. That proof exercised application code, not a Gloaming mechanism,
+so the policy of [ADR 0030](0030-native-kafka-delivery-recipe.md) applies: the fixture and its
+tests are removed. The recipe is marked as an **untested example**. Same-key exclusion,
+different-key progress, release on commit, rollback, process death and cancellation, and
+restricted runtime grants are the adopting application's to verify. This replaces the
+statement under Consequences that executable workers and provider tests preserve the protocol.
