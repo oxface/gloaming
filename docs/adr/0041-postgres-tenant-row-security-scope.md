@@ -1,0 +1,285 @@
+# 0041: PostgreSQL tenant row security scope
+
+Date: 2026-12-09. Status: accepted by the maintainer; implementation pending for v0.4.0.
+
+## Context
+
+`Gloaming.Persistence.EntityFrameworkCore.Postgres` supplies optional tenant row-level security
+(RLS) for consumer-owned tables. Its only consumer, Umbrine, is adopting RLS for six
+tenant-owned module contexts and 179 tables. It requested five extensions, G1–G5. Two of them
+reverse statements in the
+[package contract](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md):
+G3 adds connection-scoped state, which the contract says the package does not have, and G2 adds
+the policy scaffolding the contract defers. No earlier ADR recorded the RLS design, so this one
+records the current contract first and then the accepted extensions.
+
+All five extensions target v0.4.0. API names below are the shapes the implementation cards
+build. Their exact signatures still receive line-by-line review in each implementation PR.
+
+## Current contract, retained
+
+- `HasTenantOwnership(...).WithRls(settingName)` selects a context for setup. One context uses
+  one qualified lowercase setting name.
+- `UseRls<TContext>(provider)` installs one scoped interceptor. On `TransactionStarted`, it runs
+  `set_config(setting, tenant, true)` on the native transaction before EF publishes it. Setup
+  refuses a non-empty baseline and verifies the returned value. If setup fails, it disposes the
+  native transaction.
+- Every reader, non-query and scalar command on a selected context needs that context's own
+  initialized transaction and `RequireTenant()`. Saves need a caller transaction.
+- Commit or full rollback ends the setting. Savepoints are created after setup and keep it.
+- The package rejects adopted transactions (`TransactionUsed`), ambient transactions,
+  `Multiplexing` and `NoResetOnClose`.
+- Policies are explicit migration operations. They enable and force RLS and create one
+  `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
+  `"col" COLLATE "C" = NULLIF(current_setting('<setting>', true), '')`. A missing or empty
+  setting denies rows and rejects writes.
+- RLS provides tenant isolation, not authentication. A credential holder can forge the custom
+  setting. Membership, within-tenant permissions and ownership stamping stay consumer-owned.
+
+Transaction-local setup remains the default for every option below.
+
+## Decision
+
+### G1: uuid ownership with canonical tenants
+
+`WithRls` also accepts unconverted, non-nullable `Guid` ownership mapped to PostgreSQL `uuid`.
+The concurrency-token and `ValueGenerated.Never` rules are unchanged. Nullable `Guid`,
+`Guid`↔`string` converters and `Guid` on non-uuid columns stay rejected.
+
+The migration helpers gain `TenantColumnType columnType = TenantColumnType.Text`. A helper can't
+infer the column type from the model. `Uuid` emits:
+
+```sql
+"col" = NULLIF(current_setting('<setting>', true), '')::uuid
+```
+
+There's no `COLLATE` clause, because PostgreSQL rejects collation on uuid.
+
+If any table selected by the context, including policy-only tables (G2a), has a uuid column, the
+operation tenant must be a canonical `Guid` in the "D" format: it must parse with
+`Guid.TryParseExact(value, "D", out g)` and equal `g.ToString("D")`. Transaction setup rejects
+any other value and rolls back before business SQL runs. Canonical form matters because one
+setting also serves text tables. An uppercase or braced value would still match uuid tables
+after the cast, but would silently miss text tables such as audit `tenant_key`, which compare
+exactly under `COLLATE "C"`. A context may mix uuid-owned tables and text tables under its one
+setting.
+
+Rejected alternatives:
+
+- Casting the column (`"col"::text = setting`): the policy can't use the uuid index.
+- Requiring a text ownership column: this contradicts EF's native `Guid` mapping.
+- Accepting any parseable `Guid`: this makes text and uuid tables disagree.
+
+### G3: opt-in connection-scoped reads, variant (A) only
+
+`UseRls<TContext>(provider, scope: RlsScope.TransactionOrConnection)` opts in. The default,
+`RlsScope.Transaction`, keeps today's behavior.
+
+- When EF opens a connection itself outside a transaction (`ConnectionOpened`/`Async`), the
+  interceptor sets the tenant with `set_config(setting, tenant, false)` and verifies it. As in
+  transaction setup, it refuses a non-empty baseline. Only after verification does it record
+  that this open connection lifetime belongs to that tenant.
+- Connection mode applies only to connections EF opened. A connection the caller supplied
+  already open produces no open callback, and its lifetime is unknown, so it stays
+  transaction-only.
+- `TransactionStarted` still sets the transaction-local value. It accepts a non-empty baseline
+  only when this interceptor initialized the connection for the same tenant. Any other baseline
+  is still refused.
+- The command guard accepts either a self-begun initialized transaction or a connection this
+  interceptor initialized for the current tenant. `SaveChanges` still requires a caller
+  transaction.
+- The rejections of adopted transactions, ambient transactions, `Multiplexing` and
+  `NoResetOnClose` stay. `TransactionUsed` is relaxed only by G4.
+
+Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
+`DISCARD ALL`, or its prepared-statement-preserving equivalent, and sends it ahead of the first
+statement of the next lease. Here, that first statement is the setup command. Together with the
+empty-baseline refusal, a reused physical connection either starts clean or fails setup. It
+never inherits a previous tenant. The session value does stay on the idle backend until reuse.
+A `RESET` in `ConnectionClosing` is optional defense in depth, not the guarantee. No supported
+Npgsql API is known that discards a specific physical connection after a failed reset, so
+Gloaming makes no physical-disconnect promise. Proofs assert `pg_backend_pid` reuse and
+`current_setting` after reuse.
+
+This adds one record per open connection lifetime. It is not a general connection-lease state
+machine. Cost: one extra round trip per EF-opened connection. In autocommit, EF opens a
+connection for each query, so that means one extra round trip per query.
+
+Rejected alternatives:
+
+- (B) `BeginOrJoinRlsTransactionAsync`: the owner did not select it. With (A), reads don't need
+  it, and its "commit only if owned" semantics duplicate EF's transaction ownership with a
+  second ambiguous owner.
+- Prefixing each command with `set_config`: the interceptor would rewrite SQL. The package
+  rewrites no SQL or results.
+- Session setup on caller-supplied open connections: the package can't observe the connection's
+  lifetime or reset.
+- `ConnectionClosing` `RESET` as the primary guarantee: it can fail or be cancelled without a
+  supported way to discard the connection.
+
+### G4: same-setting, same-tenant adoption
+
+`UseRls<TContext>(provider, adoption: RlsAdoption.SameSettingAndTenant)` opts in. The default,
+`RlsAdoption.Reject`, keeps today's behavior. With the opt-in, `TransactionUsed`/`Async` reads
+the adopting context's own setting with `current_setting(setting, true)` on the adopted
+transaction. It accepts the transaction only when the value equals the operation tenant. An
+empty value, another tenant, or a transaction carrying only a different setting name is
+rejected, as is a transaction begun by an unselected context without setup. Once adopted, the
+transaction is the owning transaction for the command guard. Savepoint rollback in the adopting
+context keeps the tenant. Ambient transactions stay rejected.
+
+The check reads only the effective value, so it can't tell a session value from a
+transaction-local one. Under G3, a transaction begun by an unselected context on a connection
+that was initialized for the session passes the check. This is accepted: the effective tenant
+and setting are the ones the adopting context requires for the whole transaction.
+
+There's no adoption API. The adopting context is built on the shared connection with
+`UseNpgsql(connection).UseRls<TContext>(provider, adoption: ...)`. Building options by hand
+without `UseRls` is unsupported, as today.
+
+Rejected alternative: a second transaction-local marker setting, or a cross-context registry, to
+prove local provenance. Either adds state but no isolation, because the tenant already matches,
+and the marker can be forged like the tenant setting.
+
+### G2a: policy-only tables and a deployed-policy verifier
+
+`entity.WithRlsPolicy(propertyName, settingName)` works on any `EntityTypeBuilder`. A consumer
+applies it to entities that other Gloaming packages configure: audit history, agent checkpoints,
+agent history and conversation entries. Those packages gain no dependency on the RLS package.
+The declaration doesn't require `HasTenantOwnership`. The column may be `text`, `varchar` or
+`uuid`, and may be nullable. Rows with NULL are invisible, and inserting NULL is rejected.
+
+A policy-only table participates in the one-setting rule. It also selects the context for
+runtime setup, like `WithRls`, so a context that has only policy-only tables fails closed on
+reads without setup instead of returning no rows.
+
+`TenantRowSecurityInventory.VerifyAsync<TContext>(context, runtimeConnection, cancellationToken)`
+is read-only and runs with the restricted runtime login. For every table selected or declared
+policy-only, it checks:
+
+- `relrowsecurity` and `relforcerowsecurity`;
+- exactly the expected `gloaming_tenant` policy for the column, setting and type;
+- no other permissive policy except the G5 exempt policy. Restrictive policies only narrow
+  access, so it reports them without failing.
+
+Expressions from `pg_get_expr` are compared structurally (column, setting, cast), not as exact
+text, because deparse output varies across PostgreSQL versions. For the runtime role, the
+verifier checks that it is not a superuser, not `BYPASSRLS`, not the table owner or a member of
+the owner, has no schema `CREATE`, and sees an empty setting baseline. Every failure names the
+table or role and the rule it violates. The verifier certifies only declared tables. Classifying
+every table as selected or deliberately global stays a consumer model test.
+
+Rejected alternative: comparing against a reference policy created in a temporary table on the
+same server. That needs DDL rights the runtime login must not have.
+
+### G2b: model-derived policy scaffolding
+
+The opt-in `UseTenantRowSecurityMigrations()` scaffolds policies from the model. Selection
+stores one Gloaming table annotation carrying the column, setting, column type and exempt roles
+(G5). An `NpgsqlAnnotationProvider` override exposes it on the relational table. EF's own model
+differ then emits `CreateTable`, `AlterTable` and `DropTable` operations carrying the old and new
+annotation, and the snapshot records it. An `NpgsqlMigrationsSqlGenerator` override turns those
+operations into policy SQL. This is the mechanism Npgsql uses for its own table features.
+
+- Adding a table, or adding the annotation, emits ENABLE, FORCE and the policies. This also
+  works in a squashed initial migration.
+- Changing the column, type, setting or exempt roles drops and recreates the policies.
+- Removing the annotation drops the policies, NO FORCE, then DISABLE. Dropping a table needs no
+  extra SQL.
+- PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses, so the generator drops the
+  policies, alters the column, and recreates them.
+- `HasPendingModelChanges()` is false after migrations are applied.
+
+The `gloaming_tenant` and `gloaming_tenant_exempt` policy names are reserved for the library.
+Scaffolded SQL replaces them in place, so tables whose policies came from the explicit helpers
+can adopt scaffolding. The explicit helpers remain for hand-written migrations. `EnsureCreated`
+policy creation stays unsupported unless proven.
+
+The SQL is generated when a migration is applied, not when it is scaffolded. A design-time or
+migration-applying host that omits `UseTenantRowSecurityMigrations()` applies the table changes
+silently, without policies. The verifier is the deployment gate for that failure.
+
+Rejected alternatives:
+
+- Replacing EF's internal `IMigrationsModelDiffer`: it is internal and would couple the package
+  to EF's diff implementation.
+- Generating explicit helper calls into migration files through a design-time code generator:
+  migrations would no longer need the override, but snapshot diffing would still need the
+  annotation, so the design-time surface doubles. The owner chose the generator mechanism.
+
+### G5: tenantless lanes with exempt-role policies
+
+A lane is a distinct DbContext type for deliberate
+[tenantless execution](../../CONTEXT.md). It uses a separate login that belongs to an exempt
+role.
+
+- `exemptRoles` on `WithRls`, `WithRlsPolicy` and the migration helpers adds one more permissive
+  policy, `gloaming_tenant_exempt ... FOR ALL TO <roles> USING (true) WITH CHECK (true)`. The
+  verifier reports every exempt role per table and fails when the ordinary runtime login is a
+  member (`pg_has_role(..., 'MEMBER')`) of any exempt role. A login that isn't a member can't
+  `SET ROLE` to it.
+- `AddPostgresRowSecurityLane<TLane>()` and `UseRlsLane<TLane>(provider, exemptRole)` install a
+  lane interceptor. It sets no tenant setting. On each connection EF opens, and on each
+  transaction the lane begins, it asserts that `current_user` holds the role's privileges
+  (`pg_has_role(current_user, role, 'USAGE')`, which is how PostgreSQL applies `TO <role>`
+  policies) and is neither a superuser nor `BYPASSRLS`. Commands on a connection the lane hasn't
+  verified are rejected. A misconfigured login therefore fails, instead of silently reading
+  nothing or writing nothing under the tenant policy.
+- The lane requires an established `TenantContext.Tenantless()`. A selected tenant or an
+  uninitialized context is rejected, so a tenant request scope can't use a lane by accident.
+- The consumer binds connections. Gloaming doesn't take a connection name or own connection
+  strings.
+
+**Tenantless execution, ownership filters and save validation.** A lane model must not declare
+tenant ownership or tenant selection. `UseRlsLane` rejects a model with any
+`HasTenantOwnership` declaration (found with the public `FindTenantOwnershipProperty`) or any
+`WithRls`/`WithRlsPolicy` selection. One context type can't install both `UseRls` and
+`UseRlsLane`. The lane therefore maps the same tables without ownership filters or
+ownership-validated saves, and the exempt policy is its only database authority. The lane maps
+those tables with `ExcludeFromMigrations()`, so the tenant context's migrations remain the only
+schema owner. Tenant contexts are unchanged. Their filters and validators still call
+`RequireTenant()` and fail on a tenantless context.
+
+**No core Persistence or Tenancy change is required.** The exclusivity check uses an existing
+public API, and `TenantContext.Tenantless()` already exists.
+
+Rejected alternatives:
+
+- `BYPASSRLS`: it applies to every table in the database, including tables with policies
+  Gloaming doesn't own, and per-table policies can't express or audit it.
+- Tenantless-aware ownership filters in core (for example `context.IsTenantless ||
+  owner == tenant`), with validation skipped when tenantless: this couples every ordinary
+  context to a fail-open runtime switch, and contradicts the glossary rule that tenantless
+  isn't unrestricted.
+- One context type with a per-call `IgnoreQueryFilters` and unregistered validation: every query
+  site would need the bypass, and the context type would no longer identify the lane.
+- Connection-name binding in `AddPostgresRowSecurityLane`: this is consumer configuration.
+
+## Consumer obligations
+
+- Deploy policies, and provision the restricted runtime login, migration authority, exempt
+  roles, the lane login and grants. Run `VerifyAsync` with the runtime login after migrations
+  are applied, at deployment or startup.
+- When a uuid table shares the setting, write exactly the canonical "D" tenant to every text
+  column under that setting, including Gloaming audit `tenant_key` and agent or conversation
+  `PartitionKey`. Gloaming treats `PartitionKey` as opaque and can't check it. Existing audit
+  rows with NULL `tenant_key` become invisible.
+- Connection mode needs reset-enabled, non-multiplexed Npgsql. It is unsupported behind
+  transaction-mode or statement-mode external poolers, which would leak session settings and
+  which Gloaming can't detect. Budget the extra round trip per EF-opened connection.
+- Build adopting contexts with `UseRls(..., adoption: ...)` on the shared connection.
+- With scaffolding, install `UseTenantRowSecurityMigrations()` in both design-time and
+  migration-applying options. Avoid other `ReplaceService` registrations for the same EF
+  services.
+- Lane code is privileged maintenance. Lanes don't validate ownership, so lane code must set
+  ownership explicitly and is the only place a tenant transfer can happen. Map lane tables
+  without ownership, exclude them from migrations, and establish a tenantless context.
+
+## Consequences
+
+The package contract will state connection mode, adoption, policy-only selection, scaffolding
+and lanes as optional modes over the unchanged transaction-local default. The only new runtime
+state is the per-open-connection record from G3. Tenancy and base Persistence keep their
+interfaces. Umbrine can adopt RLS without wrapping every read in a transaction, while keeping
+atomic cross-module writes and model-derived policies. Its future cross-organization work gets a
+lane whose authority is visible in deployed policies and checked by the verifier.
