@@ -26,6 +26,7 @@ completion into the outbox and PostgreSQL inbox/outbox readback.
 
 This is a breaking admission change. Before 1.0 no retained-data compatibility or migration is
 supplied; an over-budget row can only exist through direct SQL. Workflow ledgers, contribution
-values, events and audit JSON are separate payload types and remain consumer-bounded. Raw
+values and audit JSON are separate payload types and remain consumer-bounded. Event payloads
+follow the same rule at append since [0042](0042-event-payload-admission.md). Raw
 transport body limits remain consumer-owned. See the
 [message contract](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission).

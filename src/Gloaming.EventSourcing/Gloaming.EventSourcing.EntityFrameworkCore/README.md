@@ -19,7 +19,8 @@ PK/FK, unique per-stream positions and native Version/ConcurrencyStamp concurren
 An overload accepts native composite key expressions for tenant-owned rows. Configure payload
 as JSONB in your PostgreSQL consumer. JsonElement is the durable envelope payload, not the
 shape of a domain event: heterogeneous concrete event types serialize into separate envelopes.
-The library clones payloads before tracking; consumers select aliases, schemas and decoding.
+The library admits and clones payloads before tracking (see [payload admission](#payload-admission));
+consumers select aliases, schemas and decoding.
 
 Map one IInlineStateRecord row per complete stream key, its Version as a native concurrency
 token, and its RecordedAt. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
@@ -154,6 +155,23 @@ JsonElement.Clone gives an envelope payload an independent JSON document lifetim
 control EF tracking or make JSON mutable. One append per loaded aggregate is supported: pending
 facts remain on the aggregate, so a second append through the same observation is rejected even
 after SaveChanges. Discard the context and aggregate after rollback or faults.
+
+## Payload admission
+
+Each event payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576
+bytes) of canonical JSON, the same rule as
+[message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission).
+Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
+so numbers count in full positional notation and input whitespace does not count.
+`AppendAsync` rejects a violation with `JsonException` while it encodes the batch, before
+anything is tracked, even when the mapping's serializer or parser allowed more. The limit is a
+fixed constant, not an option.
+
+The bound keeps every appended payload readable by the
+[committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).
+It covers the payload only: other envelope columns, rows written outside `AppendAsync` and
+stored rows read by history, rebuild or regeneration are not checked. Consumers still bound
+their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md).
 
 ## Executable examples
 

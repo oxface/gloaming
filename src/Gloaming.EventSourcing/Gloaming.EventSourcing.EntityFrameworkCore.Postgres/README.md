@@ -67,7 +67,7 @@ change the feed's stored format without reading feed rows stored by an earlier G
 ```csharp
 // The factory establishes required operation context before resolving ReportingDatabase.
 var feed = new PostgresEventFeed<ReportingDatabase>(scopeFactory, location);
-var limits = new FeedLimits(128, 1_048_576);
+var limits = new FeedLimits(128, 2 * 1024 * 1024);
 var page = await feed.ReadAsync(FeedCursor.Start(location.FeedId), limits, token);
 // Persist page.Next.Value only after the consuming operation has accepted this page.
 
@@ -91,9 +91,15 @@ An oversized first event throws `FeedEventTooLargeException` with its retained i
 size and no progress. Key/protocol metadata, database CPU/memory and callback duration are separate
 from that output bound. Captured envelopes and JSON-text output comparison support at most
 65 nested containers: a 64-level payload plus its whole-row wrapper. Deeper retained values
-fail with `JsonException`; the caller must select compatible source/output payloads. Consumer
-payload readers and projection serializers retain their own limits. The page byte budget is
-independent of this nesting bound.
+fail with `JsonException`. The page byte budget is independent of this nesting bound.
+
+`EventStore.AppendAsync` [admits](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
+only payloads of at most 64 containers and 1 MiB of canonical JSON, so its rows always fit the
+nesting bound. An envelope adds the row's other columns to the payload, so choose a byte limit
+above 1 MiB for those sources: 2 MiB suffices for the supplied `StoredEventRecord` envelope; add
+the size of any consumer envelope columns. Other native writers are not admitted; the producer
+must keep their payloads and columns within the same bounds, or one row stops every projection
+at that entry. Consumer payload readers and projection serializers retain their own limits.
 A page can split one original source transaction; projection atomicity belongs to the selected page.
 
 Every projection turn owns a fresh scope/context and native ReadCommitted transaction. Ambient

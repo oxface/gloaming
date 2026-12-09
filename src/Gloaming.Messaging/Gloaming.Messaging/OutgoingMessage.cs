@@ -50,7 +50,7 @@ public sealed class OutgoingMessage
         MessageName = messageName;
         SchemaVersion = schemaVersion;
         // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = MessagePayload.Admit(payload);
+        Payload = CanonicalJson.Admit(payload, "message payload");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;

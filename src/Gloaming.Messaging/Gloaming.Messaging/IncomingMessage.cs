@@ -49,7 +49,7 @@ public sealed class IncomingMessage
         ProducerKey = producerKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        Payload = MessagePayload.Admit(payload);
+        Payload = CanonicalJson.Admit(payload, "message payload");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
