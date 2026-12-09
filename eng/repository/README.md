@@ -10,7 +10,8 @@ npm --prefix eng/repository run check
 ```
 
 `check` verifies TypeScript types, tooling formatting, local references, that every
-third-party action in a workflow is pinned to a full commit SHA, and the release workflow's
+third-party action in a workflow is pinned to a full commit SHA, that every job and service
+container image is pinned as `name:tag@sha256:digest`, and the release workflow's
 tag selection. It also checks that every test project in `Gloaming.slnx` is an Nx project
 with a `test` target that matches exactly one suite name pattern; that case needs the root
 Nx install (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
@@ -67,6 +68,15 @@ published skill package. Nx packages update together; other minor and patch upda
 Dependabot ignores CSharpier. A formatter version bump reformats sources, which selects
 affected tests, so upgrade it deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
+
+Dependabot does not update workflow service container images. Each one keeps its readable
+tag with the image index digest, so the runner pulls the same image even if the tag moves.
+To move an image, choose the tag, take the `Digest` line from the following command, and
+replace the tag and digest together:
+
+```sh
+docker buildx imagetools inspect postgres:18.6
+```
 
 Library project declarations describe the packages their code uses. Review a bot-added
 PackageReference against that contract rather than widening architecture assertions to accept
