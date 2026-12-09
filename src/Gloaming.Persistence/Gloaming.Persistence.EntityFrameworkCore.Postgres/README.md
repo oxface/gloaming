@@ -226,11 +226,13 @@ login and every direct or transitive role membership (`pg_has_role(..., 'MEMBER'
 membership does not confer `INHERIT` or `SET`. PostgreSQL 16 narrowed `CREATEROLE`, but the
 verifier rejects role administration on every version because the runtime login does not need it.
 
-The login must not own the connected database or any selected table or be a member of their
-owner roles. PostgreSQL makes the database owner the implicit member of `pg_database_owner`;
-database ownership does not itself bypass RLS on separately owned tables, but confers database
-administration outside the runtime contract. The login must also have no `CREATE` on the selected
-tables' schemas and see an empty setting baseline, such as no `ALTER ROLE ... SET`.
+The login must not own the connected database, any selected table or that table's schema, or be
+a member of their owner roles. PostgreSQL makes the database owner the implicit member of
+`pg_database_owner`; database ownership does not itself bypass RLS on separately owned tables, but
+confers database administration outside the runtime contract. A schema owner can drop any table in
+its schema and grant itself `CREATE` again, so schema ownership fails even when `CREATE` has been
+revoked. The login must also have no `CREATE` on the selected tables' schemas and see an empty
+setting baseline, such as no `ALTER ROLE ... SET`.
 A failure throws one `InvalidOperationException` naming the affected table or role and the rule
 it violated. A context that selects no tables is refused.
 

@@ -13,9 +13,10 @@ public static class TenantRowSecurityInventory
     /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
     /// permissive policy. It also certifies that the login, directly or through role membership,
     /// has no <c>SUPERUSER</c>, <c>BYPASSRLS</c>, <c>CREATEROLE</c>, <c>REPLICATION</c> or server
-    /// file or program role, and does not own the database or a selected table. The login must
-    /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline. Run it after
-    /// migrations, at deployment or startup. Tables the model doesn't select are not checked.</summary>
+    /// file or program role, and does not own the database, a selected table or that table's
+    /// schema. The login must have no <c>CREATE</c> on selected schemas and see an empty setting
+    /// baseline. Run it after migrations, at deployment or startup. Tables the model doesn't
+    /// select are not checked.</summary>
     /// <returns>The verified tables, with restrictive policies reported for review.</returns>
     /// <exception cref="InvalidOperationException">The context selects no tables, or the deployment
     /// violates a rule; the message names each table or role and the rule it violates.</exception>
@@ -188,8 +189,12 @@ public static class TenantRowSecurityInventory
                     has_schema_privilege(current_user, n.oid, 'CREATE'), n.nspname::text,
                     c.relkind IN ('r', 'p'), format_type(a.atttypid, NULL),
                     CASE WHEN @uuid THEN a.atttypid = 'uuid'::regtype
-                        ELSE a.atttypid IN ('text'::regtype, 'varchar'::regtype) END
+                        ELSE a.atttypid IN ('text'::regtype, 'varchar'::regtype) END,
+                    schema_owner.rolname::text, schema_owner.oid = r.oid,
+                    NOT r.rolsuper AND pg_has_role(r.oid, schema_owner.oid, 'MEMBER')
                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_roles schema_owner ON schema_owner.oid = n.nspowner
+                JOIN pg_roles r ON r.rolname = current_user
                 LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
                     AND NOT a.attisdropped AND a.attname = @column
                 WHERE n.nspname::text = ANY(@schemas) AND c.relname = @table
@@ -230,6 +235,16 @@ public static class TenantRowSecurityInventory
             if (reader.GetBoolean(3))
                 violations.Add(
                     $"{table}: runtime role {role} owns it or is a member of its owner."
+                );
+
+            // A schema owner can grant itself CREATE again and drop or rename objects in the
+            // schema, so ownership fails whatever CREATE it currently holds. Superusers appear
+            // to be members of every role; their own attribute is reported instead.
+            if (reader.GetBoolean(10))
+                violations.Add($"role {role}: owns schema {deployedSchema}.");
+            else if (reader.GetBoolean(11))
+                violations.Add(
+                    $"role {role}: is a member of the owner role {Identifier(reader.GetString(9))} of schema {deployedSchema}."
                 );
 
             if (reader.GetBoolean(4))

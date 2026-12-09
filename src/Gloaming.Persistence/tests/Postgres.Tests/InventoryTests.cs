@@ -302,6 +302,57 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
         );
     }
 
+    // A schema owner can grant CREATE back to itself, so revoking it doesn't make ownership safe.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RejectsOwnershipOfASelectedTablesSchemaWhateverItsCreatePrivilege(
+        bool throughMembership,
+        bool createRevoked
+    )
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        string owner = proof.Role;
+        if (throughMembership)
+        {
+            owner += "_schema_owner";
+            string group = proof.Role + "_group";
+            await proof.AdminSqlAsync(
+                $"""
+                CREATE ROLE {owner} NOLOGIN;
+                CREATE ROLE {group} NOLOGIN;
+                GRANT {owner} TO {group};
+                GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
+                """,
+                Token
+            );
+        }
+
+        await proof.AdminSqlAsync($"ALTER SCHEMA workspace OWNER TO {owner}", Token);
+        if (createRevoked)
+            await proof.AdminSqlAsync($"REVOKE CREATE ON SCHEMA workspace FROM {owner}", Token);
+
+        await using var model = Ledger(proof);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.Contains(
+            throughMembership
+                ? $"role {proof.Role}: is a member of the owner role {owner} of schema workspace."
+                : $"role {proof.Role}: owns schema workspace.",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        if (createRevoked || throughMembership)
+            Assert.DoesNotContain(
+                "has CREATE on schema",
+                failure.Message,
+                StringComparison.Ordinal
+            );
+    }
+
     private static async Task AssertRoleViolationAsync(ProofDatabase proof, string reason)
     {
         await using var model = Ledger(proof);

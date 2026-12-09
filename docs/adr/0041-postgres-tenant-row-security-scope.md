@@ -174,8 +174,8 @@ runtime login:
 - connects as itself and sees an empty setting baseline;
 - has none of `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, and no membership in
   `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`;
-- does not own the connected database or a selected table, and has no `CREATE` on selected
-  tables' schemas.
+- does not own the connected database, a selected table or that table's schema, and has no
+  `CREATE` on selected tables' schemas.
 
 Attribute, predefined-role and ownership checks include direct and transitive membership,
 regardless of `INHERIT` and `SET`. The same rule applies on every version: `SUPERUSER` and
@@ -185,7 +185,9 @@ broader authority before [PostgreSQL 16](https://www.postgresql.org/docs/16/rele
 runtime login needs no role administration on any version. The database owner is the implicit member
 of [`pg_database_owner`](https://www.postgresql.org/docs/18/predefined-roles.html). Database
 ownership is not a blanket RLS bypass, but its administrative rights are incompatible with the
-restricted runtime login even when selected tables have a different owner.
+restricted runtime login even when selected tables have a different owner. A schema owner can
+[drop any table](https://www.postgresql.org/docs/18/sql-droptable.html) in its schema and grant
+itself `CREATE` again, so schema ownership fails whatever `CREATE` the login holds.
 
 Every table or role violation names the object and the rule. The verifier certifies only
 declared tables. Classifying every table as selected or deliberately global stays a consumer
