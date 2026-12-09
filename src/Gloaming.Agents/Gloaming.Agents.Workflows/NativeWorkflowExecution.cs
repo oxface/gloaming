@@ -52,6 +52,33 @@ public static class NativeWorkflowExecution
         return await Drain(run, observe, cancellationToken);
     }
 
+    /// <summary>
+    /// Starts with the declared input type without checkpointing and drains through the native pending-request halt.
+    /// </summary>
+    /// <remarks>
+    /// Pending requests are not answered or retained. Cancellation requests native run cancellation;
+    /// disposal can still wait for executors that do not cooperate. Native workflow failures propagate.
+    /// </remarks>
+    public static async Task<IReadOnlyList<WorkflowEvent>> StartWithoutCheckpointsAsync<TInput>(
+        Workflow graph,
+        TInput input,
+        Action<WorkflowEvent>? observe = null,
+        CancellationToken cancellationToken = default
+    )
+        where TInput : notnull
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(input);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await using var run = await InProcessExecution.RunStreamingAsync(
+            graph,
+            input,
+            cancellationToken: cancellationToken
+        );
+        return await Drain(run, observe, cancellationToken);
+    }
+
     /// <summary>Restores the selected checkpoint, answers only the matching native typed request and returns continuation events.</summary>
     public static async Task<IReadOnlyList<WorkflowEvent>> ResumeAsync<TRequest, TResponse>(
         Workflow graph,

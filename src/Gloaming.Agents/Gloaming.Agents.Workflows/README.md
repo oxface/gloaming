@@ -13,6 +13,17 @@ var continued = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewR
     observe: Observe, cancellationToken: token);
 ```
 
+The [evaluation example](../../Gloaming.Evaluations/samples/WorkflowEvaluationDemo/README.md)
+uses the same event drain without a checkpoint store:
+
+```csharp
+var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
+    graph, typedInput, observe: Observe, cancellationToken: token);
+```
+
+Use this entry point for a single turn. It does not answer pending requests or retain
+checkpoints for resumption.
+
 Start preserves the declared generic input type; avoid erasing it to `object`. Resume requires
 the selected native request ID and exact declared request/response types. It checks native
 port type identities because restored JSON can be structurally deserializable into unrelated
