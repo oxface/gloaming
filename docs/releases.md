@@ -54,6 +54,24 @@ For a deliberate next version, use Release Please's `Release-As` override. The d
 Actions token can open release PRs and create tags when allowed by repository settings. An
 optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publishing credentials.
 
+## Changelog selection
+
+The [NuGet changelog](../CHANGELOG.md) describes changes relevant to package consumers.
+The root component in [Release Please's config](../release-please-config.json) excludes
+GitHub automation, repository checks, application patterns, and standalone sample, test, and
+benchmark directories. Add new standalone sample, test, and benchmark directories alongside
+libraries to the exclusion list. The npm component has its own selection.
+
+The path filter skips a commit only when all its changed files are in excluded directories.
+A mixed commit that also changes library source, a central dependency pin, or the
+[pack arguments](../eng/release/pack.rsp) stays eligible. Keep artifact-defining settings in
+these shared package inputs, not in the workflow that calls the pack command.
+
+The filter matches directories, not individual files or commit scopes. For repository-only
+changes outside the exclusions (such as root npm tooling pins), use a non-releasing type
+such as `chore`, `ci`, `docs`, or `test`. For package changes, write release-facing subjects
+that describe what consumers need to know.
+
 ## Configure publishing
 
 1. In GitHub, open **Settings → Environments**. For `nuget` and `npm`, set **Deployment
