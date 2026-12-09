@@ -99,7 +99,8 @@ pack an actual tarball, and install/test that tarball in separate temporary cons
 To keep the tested tarball, run `npm --prefix modular-monolith-patterns run pack:check -- DIRECTORY`
 with an absolute, empty output directory. This is also the release workflow's preparation command.
 It refuses an output path containing a symbolic link, a directory owned by another user (root may
-own ancestors) or a directory that other users can write without the sticky bit. The build reads
+own ancestors) or a directory that other users can write without the sticky bit, and it checks
+the output directory again before copying the tested tarball into it. The build reads
 only regular files as package documents and license, and replaces the copied `LICENSE` instead of
 writing through an existing link.
 The package contains no runtime npm dependencies or install lifecycle hooks. Local bundles
