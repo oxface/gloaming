@@ -26,6 +26,7 @@ internal sealed class RecurrenceStorage
 
         PostgresRecurrenceConfiguration.Identifier(schema, nameof(schema));
         PostgresRecurrenceConfiguration.Identifier(table, nameof(table));
+
         var store = StoreObjectIdentifier.Table(table, schema);
         string[] names =
         [

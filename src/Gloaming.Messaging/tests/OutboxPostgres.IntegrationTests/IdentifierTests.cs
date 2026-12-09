@@ -9,12 +9,12 @@ namespace Gloaming.Messaging.Tests;
 public sealed class IdentifierTests
 {
     private const string Rule =
-        "Use a PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.";
+        "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.";
 
     public static TheoryData<string> Accepted => [new string('a', 63), new string('é', 31) + "a"];
 
     public static TheoryData<string> Rejected =>
-        [new string('a', 64), new string('é', 32), "intents\0shadow"];
+        [new string('a', 64), new string('é', 32), "intents\0shadow", "", "   ", "\t\u00A0"];
 
     [Theory]
     [MemberData(nameof(Accepted))]
@@ -63,7 +63,7 @@ public sealed class IdentifierTests
 
     [Theory]
     [MemberData(nameof(Rejected))]
-    public void MappingsRejectLongerOrNulNamesWithTheRuleForThatParameter(string name)
+    public void MappingsRejectInvalidNamesWithTheRuleForThatParameter(string name)
     {
         AssertRule("schema", m => m.ConfigurePostgresDueIntents(name));
         AssertRule("table", m => m.ConfigurePostgresDueIntents("timers", name));
@@ -74,6 +74,20 @@ public sealed class IdentifierTests
         );
         AssertRule("schema", m => m.ConfigurePostgresRecurrence(name));
         AssertRule("table", m => m.ConfigurePostgresRecurrence("timers", name));
+    }
+
+    [Fact]
+    public void MappingsRejectNullSchemasWithTheirParameterName()
+    {
+        Assert.Throws<ArgumentNullException>("schema", () =>
+            new ModelBuilder().ConfigurePostgresDueIntents(null!)
+        );
+        Assert.Throws<ArgumentNullException>("schema", () =>
+            new ModelBuilder().ConfigurePostgresContributions(null!)
+        );
+        Assert.Throws<ArgumentNullException>("schema", () =>
+            new ModelBuilder().ConfigurePostgresRecurrence(null!)
+        );
     }
 
     private static IMutableEntityType Map<TRecord>(Action<ModelBuilder> configure)

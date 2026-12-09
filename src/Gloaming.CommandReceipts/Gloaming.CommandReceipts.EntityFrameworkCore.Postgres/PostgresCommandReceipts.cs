@@ -65,6 +65,7 @@ public sealed class PostgresCommandReceipts<TContext>
 
             CommandReceiptConfiguration.ValidateIdentifier(schema, nameof(schema));
             CommandReceiptConfiguration.ValidateIdentifier(table, nameof(table));
+
             scope.Acquired = true;
             scope.Transaction = database.Database.CurrentTransaction;
             long lockKey = LockKey(schema, table, key);

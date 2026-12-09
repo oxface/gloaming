@@ -135,6 +135,7 @@ internal sealed class ContributionStorage
 
         PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
         PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
+
         var store = StoreObjectIdentifier.Table(table, schema);
         if (
             entity.BaseType is not null
