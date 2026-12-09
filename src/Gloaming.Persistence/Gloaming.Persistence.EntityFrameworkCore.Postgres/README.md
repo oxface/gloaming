@@ -26,15 +26,13 @@ notes.HasTenantOwnership(
 `RequiredPartition` reads the same operation's
 `ITenantContextAccessor.Current.RequireTenant().Value`. One context uses one explicit,
 qualified lowercase setting name. Supported mappings are ordinary unshared single tables
-with either unconverted PostgreSQL `text` or `character varying` (`varchar`) `string`
-ownership, or unconverted `Guid` ownership on EF's default `uuid` column. Blank-padded
-`character` remains unsupported; exact trailing spaces distinguish keys. Nullable `Guid`,
-`Guid`↔`string` converters and `Guid` on any non-`uuid` column are rejected. Named EF
-filters, ownership concurrency and tracked-write validation stay in place. Static model
-validation is cached per completed model; tenant values and services are resolved from the
-runtime scope.
+with unconverted `string` ownership on PostgreSQL `text` or `character varying` (`varchar`),
+or unconverted `Guid` ownership on `uuid`. Blank-padded `character` remains unsupported;
+exact trailing spaces distinguish keys. Named EF filters, ownership concurrency and
+tracked-write validation stay in place. Static model validation is cached per completed
+model; tenant values and services are resolved from the runtime scope.
 
-For `Guid` ownership, the consumer parses the operation tenant in its own key expression:
+For `Guid` ownership, parse the operation tenant in the key expression:
 
 ```csharp
 internal Guid RequiredTenant => Guid.Parse(tenancy.Current.RequireTenant().Value);
@@ -42,14 +40,6 @@ internal Guid RequiredTenant => Guid.Parse(tenancy.Current.RequireTenant().Value
 ledger.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
     .WithRls(settingName: "consumer.tenant_id");
 ```
-
-When any table selected by the context has `uuid` ownership, transaction setup accepts only the
-canonical `Guid` "D" spelling as the tenant: lowercase, hyphenated, without braces or
-whitespace (`Guid.TryParseExact(value, "D", out var g) && value == g.ToString("D")`). Any
-other value, including an uppercase or braced spelling of a valid `Guid`, fails setup and rolls
-back the native transaction before business SQL runs. The rule exists because one setting also
-serves the context's text tables (see [mixed contexts](#one-setting-for-uuid-and-text-tables)).
-Contexts without `uuid` ownership keep accepting any opaque tenant key.
 
 An ordinary selected entity may contain native EF scalar/nested/optional complex values in
 ordinary columns alongside JSON complex values/collections on its own table. Complex-only
@@ -144,8 +134,8 @@ inserts and ownership changes. Exact `C` comparison preserves opaque tenant dist
 on case-insensitive columns. These policies apply to bulk/raw SQL and native commands using
 the same transaction, including when EF filters are disabled. Ownership stays consumer-populated.
 
-The helper cannot infer the column type from the model, so pass `TenantColumnType.Uuid` for a
-`uuid` ownership column (the default is `TenantColumnType.Text`):
+For a `uuid` ownership column, pass `TenantColumnType.Uuid`; the helper cannot infer the type
+from the model and defaults to `TenantColumnType.Text`:
 
 ```csharp
 migrationBuilder.EnableTenantRowSecurity(
@@ -154,30 +144,24 @@ migrationBuilder.EnableTenantRowSecurity(
     columnType: TenantColumnType.Uuid);
 ```
 
-The `uuid` policy casts the setting instead of the column, so the column's index stays usable,
-and has no `COLLATE` clause, which PostgreSQL rejects on `uuid`:
+Both clauses then cast the setting, not the column, so the column's index stays usable, and
+omit `COLLATE`, which PostgreSQL rejects on `uuid`:
 
 ```sql
 USING ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid)
-WITH CHECK ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid)
 ```
 
-A missing or empty setting still denies every row and rejects writes. A setting that is not a
-`uuid` makes the cast, and therefore the statement, fail; Gloaming's own setup never writes one
-because it requires the canonical tenant. `DisableTenantRowSecurity` reverses either shape.
+A missing or empty setting denies every row and rejects writes. A tenant that is not a `Guid`
+fails the cast on the first protected statement, which aborts the transaction.
+`DisableTenantRowSecurity` reverses either shape.
 
-### One setting for uuid and text tables
-
-A context may mix `uuid`-owned tables with tables protected by a `text` policy under its one
-setting, for example a `uuid`-owned module table next to a text audit `tenant_key` column. The
-`uuid` policy matches every spelling that casts to the same `Guid`, while the `text` policy
-matches only the exact string. The canonical-tenant rule makes both agree. The consumer must
-therefore write exactly the canonical "D" tenant to every text column under that setting;
-rows holding another spelling, or NULL, are invisible and cannot be written by the runtime.
-
-The tenant-ownership save validator takes one key type per context. A context with `Guid`
-ownership registers `AddTenantOwnershipValidation<TContext, Guid>`; its `text` policy tables are
-protected by their deployed policies, not by `HasTenantOwnership`.
+One setting may protect both `uuid`-owned tables and `text`-policy tables, such as an audit
+`tenant_key`. The `uuid` policy matches any spelling of the same `Guid`; the `text` policy
+matches only the exact string, so rows under another spelling are hidden, not leaked. Admit one
+spelling per tenant, for example `Guid.ToString("D")`, and write exactly that value to
+text-policy columns. The ownership save validator takes one key type per context
+(`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables rely on their deployed
+policies, not `HasTenantOwnership`.
 
 `WithRls` selects runtime setup; it does not scaffold/deploy policies. Migrations enable table RLS
 permanently; the interceptor supplies the current transaction's tenant, without runtime DDL.

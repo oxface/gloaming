@@ -10,7 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.Persistence.Postgres.Tests;
 
 // Executable mixed consumer: EF-default Guid -> uuid ownership plus a text-policy table, such as
-// an audit tenant key, under one setting. Tenants are canonical "D" Guid strings.
+// an audit tenant key, under one setting. The consumer admits one tenant spelling, Guid "D", and
+// writes exactly that value to the text column.
 internal sealed class LedgerDatabase(
     DbContextOptions<LedgerDatabase> options,
     ITenantContextAccessor tenancy
@@ -40,7 +41,7 @@ internal sealed class LedgerDatabase(
             .WithRls(Setting);
 
         // Not tenant-owned in EF: like Gloaming audit history, only its deployed text policy
-        // scopes it. Rows must carry the canonical tenant spelling; NULL rows are invisible.
+        // scopes it. It matches only the exact tenant spelling; NULL rows are invisible.
         var audits = modelBuilder.Entity<LedgerAudit>();
         audits.ToTable("ledger_audit", "workspace");
         audits.HasKey(row => row.Id);
@@ -89,8 +90,8 @@ internal sealed class LedgerDatabase(
         )
             await database.Database.EnsureCreatedAsync(token);
 
-        // Provisioning lane, no runtime interceptors. The uppercase and NULL audit keys show
-        // text rows that a uuid-equal but differently spelled tenant would silently miss.
+        // Provisioning lane, no runtime interceptors. The uppercase and NULL audit keys are text
+        // rows hidden from Alpha: another spelling is a different text key, not a leak.
         await proof.AdminSqlAsync(
             $"""
             INSERT INTO workspace."Ledger Entries" (id, "Owner""Id", body) VALUES

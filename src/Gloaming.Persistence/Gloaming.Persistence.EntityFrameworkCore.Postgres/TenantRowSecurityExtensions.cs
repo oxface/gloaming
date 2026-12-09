@@ -16,9 +16,7 @@ public static class TenantRowSecurityExtensions
     private const string Policy = "gloaming_tenant";
     private static readonly ConditionalWeakTable<IModel, Selection> Selections = new();
 
-    // RequiresCanonicalGuid: a uuid-owned table shares the setting, so the tenant must be the
-    // canonical "D" Guid that text tables under the same setting compare exactly.
-    internal sealed record Selection(string? Setting, bool RequiresCanonicalGuid);
+    private sealed record Selection(string? Setting);
 
     /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
     /// a <c>string</c> on <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>.
@@ -66,18 +64,18 @@ public static class TenantRowSecurityExtensions
         ArgumentNullException.ThrowIfNull(migration);
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantColumn);
         ValidateSetting(settingName);
-        if (!Enum.IsDefined(columnType))
-            throw new ArgumentOutOfRangeException(nameof(columnType));
 
         string target = Table(table, schema);
         using var identifiers = new NpgsqlCommandBuilder();
         string column = identifiers.QuoteIdentifier(tenantColumn);
         string current = $"NULLIF(current_setting('{settingName}', true), '')";
-        // PostgreSQL rejects COLLATE on uuid; comparing uuid values keeps the column's index usable.
-        string predicate =
-            columnType == TenantColumnType.Uuid
-                ? $"{column} = {current}::uuid"
-                : $"{column} COLLATE \"C\" = {current}";
+        string predicate = columnType switch
+        {
+            TenantColumnType.Text => $"{column} COLLATE \"C\" = {current}",
+            // PostgreSQL rejects COLLATE on uuid; casting the setting keeps the column's index usable.
+            TenantColumnType.Uuid => $"{column} = {current}::uuid",
+            _ => throw new ArgumentOutOfRangeException(nameof(columnType)),
+        };
         migration.Sql(
             $"""
             ALTER TABLE {target} ENABLE ROW LEVEL SECURITY;
@@ -109,22 +107,18 @@ public static class TenantRowSecurityExtensions
         return migration;
     }
 
-    internal static Selection Select(IModel model) => Selections.GetValue(model, ValidateModel);
+    internal static string? Setting(IModel model) =>
+        Selections.GetValue(model, value => new Selection(ValidateModel(value))).Setting;
 
-    internal static bool IsCanonicalGuid(string value) =>
-        Guid.TryParseExact(value, "D", out var parsed) && value == parsed.ToString("D");
-
-    private static Selection ValidateModel(IModel model)
+    private static string? ValidateModel(IModel model)
     {
         string? setting = null;
-        bool requiresCanonicalGuid = false;
         foreach (var entity in model.GetEntityTypes())
         {
             if (entity.FindAnnotation(SettingAnnotation)?.Value is not string selected)
                 continue;
 
-            requiresCanonicalGuid |=
-                ValidateOwnership(entity, runtime: true) == TenantColumnType.Uuid;
+            ValidateOwnership(entity, runtime: true);
             ValidateSetting(selected);
             if (setting is not null && setting != selected)
                 throw new InvalidOperationException(
@@ -134,13 +128,10 @@ public static class TenantRowSecurityExtensions
             setting = selected;
         }
 
-        return new Selection(setting, requiresCanonicalGuid);
+        return setting;
     }
 
-    private static TenantColumnType ValidateOwnership(
-        IReadOnlyEntityType entity,
-        bool runtime = false
-    )
+    private static void ValidateOwnership(IReadOnlyEntityType entity, bool runtime = false)
     {
         var property = entity.FindTenantOwnershipProperty();
         if (
@@ -157,25 +148,18 @@ public static class TenantRowSecurityExtensions
                 "RLS requires HasTenantOwnership on an ordinary, unshared text-key or uuid-key table without converters."
             );
 
-        var columnType =
-            property.ClrType == typeof(Guid) ? TenantColumnType.Uuid : TenantColumnType.Text;
         if (!runtime)
-            return columnType;
+            return;
 
         string store = property.GetRelationalTypeMapping().StoreTypeNameBase;
-        if (
-            property.GetTypeMapping().Converter is not null
-            || !(
-                columnType == TenantColumnType.Uuid
-                    ? store is "uuid"
-                    : store is "text" or "character varying" or "varchar"
-            )
-        )
+        bool supportedColumn =
+            property.ClrType == typeof(Guid)
+                ? store is "uuid"
+                : store is "text" or "character varying" or "varchar";
+        if (property.GetTypeMapping().Converter is not null || !supportedColumn)
             throw new InvalidOperationException(
                 "RLS supports only unconverted PostgreSQL text or character varying string ownership, or uuid Guid ownership."
             );
-
-        return columnType;
     }
 
     private static string Table(string table, string? schema)
