@@ -57,7 +57,10 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 2. Configure trusted publishing on both registries for GitHub owner `oxface`, repository
    `gloaming`, and workflow filename `release.yml` (not the Actions display name).
    - **NuGet.org → account menu → Trusted Publishing**: add the policy under the owner of the
-     Gloaming packages with environment `nuget`, covering the released packages.
+     Gloaming packages with environment `nuget`, covering the released packages. Before merging
+     a release PR that adds a new package ID, verify the policy allows first-time publishing
+     for that ID. The first release containing [`Gloaming.Json`](../src/Gloaming.Json/README.md)
+     needs this scope because Messaging and EF event storage depend on it.
    - **npmjs.com → `@oxface/modular-monolith-patterns` → Settings → Trusted Publisher**:
      use GitHub Actions with environment `npm` and allow direct `npm publish`.
 

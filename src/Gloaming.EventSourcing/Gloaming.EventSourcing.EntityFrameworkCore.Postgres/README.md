@@ -98,8 +98,10 @@ only payloads of at most 64 containers and 1 MiB of canonical JSON, so its rows 
 nesting bound. An envelope adds the row's other columns to the payload, so choose a byte limit
 above 1 MiB for those sources: 2 MiB suffices for the supplied `StoredEventRecord` envelope; add
 the size of any consumer envelope columns. Other native writers are not admitted; the producer
-must keep their payloads and columns within the same bounds, or one row stops every projection
-at that entry. Consumer payload readers and projection serializers retain their own limits.
+must keep their payloads within the same bounds, which
+[`JsonAdmission.Admit`](../../Gloaming.Json/README.md) applies, and bound their other columns,
+or one row stops every projection at that entry. Consumer payload readers and projection
+serializers retain their own limits.
 A page can split one original source transaction; projection atomicity belongs to the selected page.
 
 Every projection turn owns a fresh scope/context and native ReadCommitted transaction. Ambient

@@ -304,6 +304,20 @@ public sealed class AssemblyDependencyTests
     }
 
     [Fact]
+    public void JsonAdmissionReferencesOnlyTheRuntimeAndNoGloamingLibrary()
+    {
+        // Messaging and event storage share this package, so it must stay a dependency-free leaf.
+        Assert.All(
+            typeof(Gloaming.Json.JsonAdmission).Assembly.GetReferencedAssemblies(),
+            reference =>
+                Assert.True(
+                    reference.Name!.StartsWith("System.", StringComparison.Ordinal),
+                    reference.FullName
+                )
+        );
+    }
+
+    [Fact]
     public void EventSerializationUsesNoOtherSegmentsOrConsumerTypes()
     {
         foreach (
