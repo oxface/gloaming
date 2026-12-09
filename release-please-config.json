@@ -21,6 +21,10 @@
         {
           "type": "generic",
           "path": "src/Version.props"
+        },
+        {
+          "type": "generic",
+          "path": "README.md"
         }
       ]
     },

@@ -27,12 +27,17 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 
 ## Use Gloaming
 
-Select the independently needed packages from NuGet.org and pin the version used by the
-application. The first public version is planned as 0.1.0:
+Select the independently needed packages from NuGet.org and pin one Gloaming version for all
+of them. [Package compatibility](docs/compatibility.md) covers versioning, and the
+[changelog](CHANGELOG.md) lists each release's changes. To install from the current release:
+
+<!-- x-release-please-start-version -->
 
 ```sh
-dotnet add package Gloaming.ActorIdentity --version 0.1.0
+dotnet add package Gloaming.ActorIdentity --version 0.3.0
 ```
+
+<!-- x-release-please-end -->
 
 The [development guide](docs/development.md) covers native builds and tests. The
 [package smoke consumer](tests/PackageSmoke/README.md) restores and runs unpublished SDK-packed

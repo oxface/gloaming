@@ -39,7 +39,8 @@ PR is labeled `autorelease: tagged` as soon as its tags exist.
 
 Release Please updates the shared [manifest](../.release-please-manifest.json) and the
 component's own version: `VersionPrefix` in [src/Version.props](../src/Version.props)
-or the npm [package.json](../modular-monolith-patterns/package.json) and lockfile.
+and the marked install command in the root [README](../README.md), or the npm
+[package.json](../modular-monolith-patterns/package.json) and lockfile.
 The grouped PR title names the release branch (`chore: release main`); the PR body lists
 the selected component versions. One grouped PR can contain two different versions.
 The .NET version marker preserves XML formatting and the independent CLR AssemblyVersion.
