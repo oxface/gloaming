@@ -63,8 +63,9 @@ with `InvalidOperationException` before resolution or endpoint work:
 - **Short-circuit endpoints.** Native `ShortCircuit()` endpoints execute inside routing, before
   this middleware. Selecting one whose effective requirement is `Required`, whether declared
   or the default, throws. Declare `AllowTenantless()` to short-circuit an endpoint, including
-  `MapShortCircuit()` prefixes under a required default. It then runs without resolution
-  and without a published tenant, so tenant reads throw.
+  `MapShortCircuit()` prefixes under a required default. It then runs without resolving or
+  publishing a tenant. A fresh request scope has no tenant context; re-execution does not clear
+  context already established in that scope.
 
 The policy runs during native route matching, including in branches that do not use the
 middleware. It does not detect complete middleware omission for ordinary endpoints. In that
