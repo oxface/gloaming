@@ -106,10 +106,11 @@ publication. It rejects principal replacement during resolution. Keep the princi
 routing/host information stable throughout the operation. Failed resolution publishes no
 tenant and invokes no endpoint work; an actor already established by another adapter remains
 published until the host aborts/disposes that request scope. Publication is not atomic across
-segments. Unmatched requests skip tenant establishment. When re-executing middleware registered
-before routing, such as `UseStatusCodePagesWithReExecute()`, routes one to an endpoint, that
-endpoint is established normally. Repeated middleware execution and
-route re-execution do not reset/rebind the core's single-assignment context.
+segments. Unmatched requests skip tenant establishment. If re-executing middleware registered
+before routing, such as `UseStatusCodePagesWithReExecute()`, routes an unmatched request to an
+ordinary endpoint, the tenant middleware establishes context normally. A permitted native
+short circuit follows the rules under [Pipeline order](#pipeline-order). Repeated middleware
+execution and route re-execution do not reset or rebind the core's single-assignment context.
 
 ## Requirements and overrides
 
@@ -128,11 +129,13 @@ endpoint metadata selects the most significant declaration: inner groups/actions
 override outer declarations, and later metadata at the same level wins. There is no separate
 precedence engine.
 
-`AllowTenantless()` still resolves and retains a valid supplied tenant. `AllowAnonymous()`
-does not relax tenancy; named/default/fallback authorization policies cannot remove the
-independent requirement. Explicit tenantless results on required endpoints propagate the
-core `TenantRequiredException` before publication. Keep tenant guards at capability entry
-points for calls that bypass HTTP.
+On ordinary endpoints, `AllowTenantless()` still resolves and retains a valid supplied tenant.
+Permitted native short circuits do not run tenant resolution or publish a tenant.
+
+`AllowAnonymous()` does not relax tenancy; named/default/fallback authorization policies
+cannot remove the independent requirement. Explicit tenantless results on required endpoints
+propagate the core `TenantRequiredException` before publication. Keep tenant guards at
+capability entry points for calls that bypass HTTP.
 
 ## Optional selection utilities
 

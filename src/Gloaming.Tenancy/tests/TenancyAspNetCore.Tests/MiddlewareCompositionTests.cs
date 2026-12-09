@@ -91,6 +91,35 @@ public sealed class MiddlewareCompositionTests
     }
 
     [Fact]
+    public async Task NativeMiddlewareAdmitsTenantWithHostInsertedRouting()
+    {
+        const string path = "/regular/acme";
+        var observations = new RequestObservations();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton(observations);
+        builder.Services.AddHttpTenantContext();
+        builder.Services.AddScoped<IHttpTenantContextResolver, FixedTenantResolver>();
+
+        await using var app = builder.Build();
+        app.UseMiddleware<TenantContextMiddleware>();
+        app.MapGet(path, (ITenantContextAccessor accessor) =>
+        {
+            observations.EndpointCalls.AddOrUpdate(path, 1, (_, count) => count + 1);
+            return TestApplication.Snapshot(accessor);
+        });
+
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        using var client = app.GetTestClient();
+        Assert.Equal(
+            "tenant-alpha",
+            await client.GetStringAsync(path, TestContext.Current.CancellationToken)
+        );
+        Assert.Equal(1, observations.MappingCalls[path]);
+        Assert.Equal(1, observations.EndpointCalls[path]);
+    }
+
+    [Fact]
     public void RepeatedRegistrationAddsOnlyOneMatcherPolicy()
     {
         var services = new ServiceCollection();
