@@ -71,8 +71,9 @@ function markdownProse(source: string): string {
         comment = !line.includes("-->");
         return line;
       }
-      const opening = fence ? undefined : /^ {0,3}<!--/.exec(line);
-      if (opening && !line.includes("-->", opening[0].length)) {
+      const opening = fence ? undefined : /^ {0,3}<!--/.test(line);
+      // The closing `-->` may overlap the opener, as in `<!-->`.
+      if (opening && !line.includes("-->")) {
         comment = true;
         return line;
       }
@@ -96,7 +97,9 @@ function markdownProse(source: string): string {
       return blankCodeSpans(line);
     })
     .join("\n")
-    .replace(/<!--[\s\S]*?-->/g, (match) => match.replace(/[^\n]/g, " "));
+    .replace(/<!--(?:-?>|[\s\S]*?-->)/g, (match) =>
+      match.replace(/[^\n]/g, " "),
+    );
 }
 
 function markdownReferences(source: string): Reference[] {
