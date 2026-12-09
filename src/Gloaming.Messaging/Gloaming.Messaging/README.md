@@ -69,7 +69,11 @@ Transport adapters that parse a body into `IncomingMessage` see the same `JsonEx
 for excess depth; classify it as an invalid envelope before acknowledging.
 
 The budget applies wherever an envelope is constructed, including due-intent release,
-contribution completion and PostgreSQL inbox/outbox readback.
+contribution completion and PostgreSQL inbox/outbox readback. PostgreSQL
+[inbox recovery](../docs/inbox-recovery.md) and [outbox recovery](../docs/outbox-recovery.md)
+can stop an unreadable retained row without processing or publishing it.
+[Due-intent suppression](../docs/due-intents.md#eligibility-suppression-and-handoff) does not
+need a valid envelope. These recovery paths do not relax admission or migrate retained data.
 
 ## Observability
 

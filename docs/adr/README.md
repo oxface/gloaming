@@ -44,5 +44,6 @@ Family-local contracts define current public interfaces, setup and supported lim
 | [0040 Canonical message payload budget](0040-canonical-message-payload-budget.md) | Envelope admission bounds the PostgreSQL JSONB rendering at 1 MiB; enforced at every envelope construction, including readback; no retained-data migration pre-1.0. |
 | [0041 PostgreSQL tenant row security scope](0041-postgres-tenant-row-security-scope.md) | Accepted for v0.4.0, not yet implemented: transaction-local default retained; uuid ownership, opt-in connection reads, same-tenant adoption, verifier, scaffolding and exempt-role lanes; no core Tenancy change. |
 | [0042 Event payload admission](0042-event-payload-admission.md) | Event store append applies the message depth and 1 MiB canonical budget before tracking, so every admitted payload stays readable by the committed feed; shared internal source, no new public API. |
+| [0043 Unreadable retained envelopes](0043-unreadable-retained-envelope-recovery.md) | Inbox policy and outbox fencing account for rebuild errors; due handoff skips invalid candidates and supports suppression by key. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.

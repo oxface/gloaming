@@ -13,7 +13,8 @@ public interface IOutboxDispatcher<TDbContext>
     /// Publication and storage failures propagate; acceptance may already have occurred when storage fails.
     /// Unconfirmed completion after normal publication return throws OutboxCompletionException,
     /// including completion-stage cancellation. Its InnerException preserves the original error.
-    /// Publisher exceptions whose failure accounting is unconfirmed throw OutboxFailureAccountingException.
+    /// Envelope rebuild failures are fenced and dead-lettered without invoking the publisher or its policy.
+    /// Rebuild or publisher exceptions whose failure accounting is unconfirmed throw OutboxFailureAccountingException.
     /// </remarks>
     Task<OutboxDispatchResult> DispatchNextAsync(CancellationToken cancellationToken = default);
 }

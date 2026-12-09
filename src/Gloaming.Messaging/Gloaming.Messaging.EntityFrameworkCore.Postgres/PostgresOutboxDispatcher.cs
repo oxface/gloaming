@@ -11,6 +11,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispatcher<TDbContext>
     where TDbContext : DbContext
 {
+    private const string MaterializationFailed = "materialization-failed";
     private readonly TDbContext database;
     private readonly IMessagePublisher publisher;
     private readonly OutboxDispatchOptions options;
@@ -55,9 +56,20 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
     {
         cancellationToken.ThrowIfCancellationRequested();
         storage.RequireIndependentOperation();
-        var claim = await ClaimAsync(cancellationToken);
-        if (claim is null)
+        var retained = await ClaimAsync(cancellationToken);
+        if (retained is null)
             return OutboxDispatchResult.NoWork;
+
+        Claim claim;
+        try
+        {
+            claim = new(retained.Rebuild(), retained.Token);
+        }
+        catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
+        {
+            await DeadLetterUnreadableAsync(retained, rebuildFailure, cancellationToken);
+            throw;
+        }
 
         using var attempt = new MessagingTelemetry.Attempt(
             "dispatch",
@@ -140,7 +152,7 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
         ILogger logger,
         string operation,
         Guid messageId,
-        Exception failure
+        Exception? failure
     );
 
     internal static void ValidateOptions(OutboxDispatchOptions options)
@@ -164,7 +176,7 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
     internal static void ValidateModel(DbContext database) =>
         PostgresOutboxStorage.ValidateModel(database);
 
-    private async Task<Claim?> ClaimAsync(CancellationToken cancellationToken)
+    private async Task<RetainedClaim?> ClaimAsync(CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
@@ -195,31 +207,74 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
         if (routeKeys is not null)
             PostgresOutboxStorage.Parameter(command, "routeKeys", routeKeys);
 
-        Claim? claim = null;
+        RetainedClaim? claim = null;
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
             if (await reader.ReadAsync(cancellationToken))
-            {
-                using var payload = JsonDocument.Parse(reader.GetString(4));
                 claim = new(
-                    new OutgoingMessage(
-                        reader.GetGuid(0),
-                        reader.GetString(1),
-                        reader.GetString(2),
-                        reader.GetInt32(3),
-                        payload.RootElement,
-                        reader.IsDBNull(5) ? null : reader.GetString(5),
-                        reader.IsDBNull(6) ? null : reader.GetString(6),
-                        reader.IsDBNull(7) ? null : reader.GetString(7),
-                        reader.IsDBNull(8) ? null : reader.GetString(8),
-                        reader.IsDBNull(9) ? null : reader.GetString(9)
-                    ),
-                    token
+                    token,
+                    reader.GetGuid(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.GetInt32(3),
+                    reader.GetString(4),
+                    reader.IsDBNull(5) ? null : reader.GetString(5),
+                    reader.IsDBNull(6) ? null : reader.GetString(6),
+                    reader.IsDBNull(7) ? null : reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9)
                 );
-            }
         }
+
+        // Commit the lease before rebuilding the envelope. A retained row that current admission
+        // rejects is then charged under its fence instead of rolling back at the queue head.
         await transaction.CommitAsync(cancellationToken);
         return claim;
+    }
+
+    private async Task DeadLetterUnreadableAsync(
+        RetainedClaim claim,
+        Exception rebuildFailure,
+        CancellationToken cancellationToken
+    )
+    {
+        using var attempt = new MessagingTelemetry.Attempt(
+            "dispatch",
+            claim.MessageId,
+            null,
+            null,
+            null,
+            null
+        );
+        try
+        {
+            // No envelope exists for the consumer policy to classify, and the same retained
+            // values fail again on every claim. Stop the row with a fixed technical code.
+            await RecordFailureAsync(
+                claim.MessageId,
+                claim.Token,
+                (_, _) => new OutboxFailureDecision.DeadLetter(MaterializationFailed),
+                cancellationToken
+            );
+        }
+        catch (Exception storageFailure)
+        {
+            var failure = new OutboxFailureAccountingException(
+                claim.MessageId,
+                rebuildFailure,
+                storageFailure
+            );
+            attempt.Fail(failure);
+            if (logger is not null)
+                AttemptFailed(logger, "dispatch", claim.MessageId, null);
+
+            throw failure;
+        }
+
+        attempt.Fail(rebuildFailure);
+        // Validation messages can describe retained values; log the identity only.
+        if (logger is not null)
+            AttemptFailed(logger, "dispatch", claim.MessageId, null);
     }
 
     private async Task<bool> CompleteAsync(Claim claim, CancellationToken cancellationToken)
@@ -267,9 +322,27 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
         return changed == 1;
     }
 
-    private async Task RecordFailureAsync(
+    private Task RecordFailureAsync(
         Claim claim,
         Exception publicationFailure,
+        CancellationToken cancellationToken
+    ) =>
+        RecordFailureAsync(
+            claim.Message.MessageId,
+            claim.Token,
+            (failureCount, failuresSinceRedrive) =>
+                failurePolicy is null
+                    ? new OutboxFailureDecision.RetryAfter(options.RetryDelay, "publication-failed")
+                    : failurePolicy.Decide(
+                        new(claim.Message, publicationFailure, failureCount, failuresSinceRedrive)
+                    ),
+            cancellationToken
+        );
+
+    private async Task RecordFailureAsync(
+        Guid messageId,
+        Guid token,
+        Func<long, long, OutboxFailureDecision> decide,
         CancellationToken cancellationToken
     )
     {
@@ -292,8 +365,8 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             )
         )
         {
-            PostgresOutboxStorage.Parameter(select, "id", claim.Message.MessageId);
-            PostgresOutboxStorage.Parameter(select, "token", claim.Token);
+            PostgresOutboxStorage.Parameter(select, "id", messageId);
+            PostgresOutboxStorage.Parameter(select, "token", token);
             await using var reader = await select.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken))
                 return;
@@ -302,11 +375,7 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             failuresSinceRedrive = checked(reader.GetInt64(1) + 1);
         }
 
-        var decision = failurePolicy is null
-            ? new OutboxFailureDecision.RetryAfter(options.RetryDelay, "publication-failed")
-            : failurePolicy.Decide(
-                new(claim.Message, publicationFailure, failureCount, failuresSinceRedrive)
-            );
+        var decision = decide(failureCount, failuresSinceRedrive);
         (string code, TimeSpan? delay) = decision switch
         {
             OutboxFailureDecision.RetryAfter retry when retry.Delay >= TimeSpan.Zero => (
@@ -337,8 +406,8 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
               AND dead_lettered_at IS NULL AND lease_until > clock_timestamp()
             """
         );
-        PostgresOutboxStorage.Parameter(command, "id", claim.Message.MessageId);
-        PostgresOutboxStorage.Parameter(command, "token", claim.Token);
+        PostgresOutboxStorage.Parameter(command, "id", messageId);
+        PostgresOutboxStorage.Parameter(command, "token", token);
         PostgresOutboxStorage.Parameter(command, "code", code);
         PostgresOutboxStorage.Parameter(command, "deadLetter", delay is null);
         PostgresOutboxStorage.Parameter(command, "delay", delay ?? TimeSpan.Zero);
@@ -348,4 +417,37 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
     }
 
     private sealed record Claim(OutgoingMessage Message, Guid Token);
+
+    // Committed claim values; rebuilding repeats current envelope admission.
+    private sealed record RetainedClaim(
+        Guid Token,
+        Guid MessageId,
+        string RouteKey,
+        string MessageName,
+        int SchemaVersion,
+        string Payload,
+        string? TenantKey,
+        string? CorrelationId,
+        string? CausationId,
+        string? TraceParent,
+        string? TraceState
+    )
+    {
+        internal OutgoingMessage Rebuild()
+        {
+            using var payload = JsonDocument.Parse(Payload);
+            return new(
+                MessageId,
+                RouteKey,
+                MessageName,
+                SchemaVersion,
+                payload.RootElement,
+                TenantKey,
+                CorrelationId,
+                CausationId,
+                TraceParent,
+                TraceState
+            );
+        }
+    }
 }
