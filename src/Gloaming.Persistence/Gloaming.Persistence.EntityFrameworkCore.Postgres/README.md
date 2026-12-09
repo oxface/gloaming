@@ -1,15 +1,16 @@
 # Gloaming.Persistence.EntityFrameworkCore.Postgres
 
-Optional transaction-local PostgreSQL RLS context for tenant-owned tables. It reads the
-already established Gloaming Tenancy scope. Core Tenancy and ownership remain independent
-of this package, PostgreSQL and consumer Access/FGA policy.
+Optional PostgreSQL RLS context for tenant-owned tables: transaction-local by default, with
+opt-in connection scope for commands outside a transaction. It reads the already established
+Gloaming Tenancy scope. Core Tenancy and ownership remain independent of this package,
+PostgreSQL and consumer Access/FGA policy.
 
 [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
-transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1) is
-implemented and described below. The other extensions, opt-in connection-scoped reads,
-same-tenant adoption, a deployed-policy verifier, policy scaffolding and exempt-role lanes, are
-not yet; until they ship, this README describes the current behavior, including the statements
-below that the ADR reverses.
+transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1) and
+opt-in connection scope (G3, variant A) are implemented and described below. The other
+extensions, same-tenant adoption, a deployed-policy verifier, policy scaffolding and
+exempt-role lanes, are not yet; until they ship, this README describes the current behavior,
+including the statements below that the ADR reverses.
 
 ## Setup once
 
@@ -65,10 +66,13 @@ services.AddDbContext<NotesContext>((provider, options) =>
     options.UseNpgsql(runtimeConnection).UseRls<NotesContext>(provider));
 ```
 
-`UseRls` installs one scoped interceptor implementing EF's transaction and command interfaces.
-It also installs the existing shared save coordinator, so a separate
+`UseRls` installs one scoped interceptor implementing EF's transaction, connection and command
+interfaces. It also installs the existing shared save coordinator, so a separate
 `ConfigureGloamingCapabilities` call is unnecessary here. Registration and installation are
-idempotent. There is no general native-interceptor registry or connection-lease state machine.
+idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
+[connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Every
+context of one type within an operation scope uses the same value. There is no general
+native-interceptor registry or connection-lease state machine.
 
 ## Existing operation owner begins the transaction
 
@@ -94,20 +98,76 @@ The command guard checks transaction presence and exact connection/transaction i
 performs no setup and rewrites no SQL/results. The existing save capability rejects saves
 without a caller transaction before EF can choose an implicit save-only transaction.
 
-**All EF commands on a selected context require a transaction**, including reads, bulk/raw SQL
-and queries of its global tables. Reads without a transaction fail instead of silently returning
-no rows. Unselected models require neither tenancy nor a transaction. If a protected request
-currently has no transaction, its existing operation owner must begin one once around the work.
+**By default, all EF commands on a selected context require a transaction**, including reads,
+bulk/raw SQL and queries of its global tables. Reads without a transaction fail instead of
+silently returning no rows. Unselected models require neither tenancy nor a transaction. If a
+protected request currently has no transaction, its existing operation owner must begin one
+once around the work, or the context opts in to connection scope.
 
-Commit/full rollback ends local context immediately, even on an open connection. Each new
+Commit/full rollback ends local context immediately, even on an open connection; in connection
+scope, the session value set at open remains. Each new
 transaction establishes it again. Ordinary savepoints are created after setup, so rolling back
 to them retains the tenant. Retry the whole failed attempt from fresh database state; do not
-change tenancy or the setting behind EF. There is no in-memory readiness flag or tenant rebinding.
+change tenancy or the setting behind EF. Apart from connection scope's per-open-connection
+record, there is no in-memory readiness flag or tenant rebinding.
 
 The [explicit utility](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
 remains independently usable for manually integrated consumers. The interceptor performs the
 same local-setting primitive with EF's callback transaction; the DbContext extension cannot
 be called unchanged in that callback because `CurrentTransaction` is not assigned yet.
+
+## Opt-in connection scope
+
+A context whose reads run outside a transaction can opt in per context type:
+
+```csharp
+services.AddDbContext<NotesContext>((provider, options) =>
+    options.UseNpgsql(runtimeConnection)
+        .UseRls<NotesContext>(provider, RlsScope.TransactionOrConnection));
+
+// No transaction: EF opens the connection, the tenant is set for that open lifetime.
+var notes = await database.Notes.ToArrayAsync(cancellationToken);
+```
+
+When EF opens the context's connection itself (`ConnectionOpened`/async), the interceptor runs
+a separate parameterized `set_config(setting, tenant, false)`. As in transaction setup, it
+refuses a nonempty baseline and verifies the returned tenant. Only then does it record that
+this open connection belongs to the operation tenant. The record ends when the connection
+leaves the Open state, including a close outside EF; a reopen outside EF is not initialized. If
+setup fails or is cancelled, the interceptor closes the connection before the failed open
+returns, so the context cannot use an unverified session.
+
+The command guard then accepts reads, bulk statements and raw SQL on that connection without
+a transaction. Policies apply to them exactly as in a transaction. Saves still require the
+caller's transaction. A transaction begun on an initialized connection sets and verifies the
+transaction-local value as usual; it accepts the session value as baseline only when this
+interceptor set it for the same tenant, and refuses any other. Committing or rolling back ends
+only the local value, so the session keeps the same tenant until the connection closes.
+
+**Cost and boundaries:**
+
+- One extra round trip per EF-opened connection. In autocommit, EF opens a connection for each
+  query, so that is one extra round trip per query. A context opened once with
+  `OpenConnection` pays it once.
+- Only connections EF opens qualify. A connection supplied with `UseNpgsql(connection)`
+  already open produces no open callback, so it stays transaction-only, and commands on it
+  without the context's own transaction are rejected. A supplied connection that is still
+  closed is opened by EF and qualifies.
+- Every EF open on a selected context requires the operation tenant. A tenantless or
+  uninitialized tenancy context fails at the open instead of the first command.
+- Adopted and ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an
+  ambient transaction or an unsafe pool mode fails at the open.
+
+Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
+`DISCARD ALL`, or its prepared-statement-preserving reset when automatic preparation is on, and
+sends it before the next lease's first statement. Together with the empty-baseline refusal, a
+reused physical connection either starts clean or fails setup; it never inherits another
+tenant. The session value does remain on the idle backend until the next lease. The interceptor
+sends no `RESET` on close, and Gloaming makes no promise to discard a physical connection whose
+reset fails. The [connection-scope proofs](../tests/Postgres.Tests/ConnectionScopeTests.cs)
+interleave tenants, tenantless and unselected contexts on one pooled backend and assert
+`pg_backend_pid` reuse and the setting after each close, including after cancelled commands and
+cancelled setup.
 
 ## Versioned policies protect reads and writes
 
@@ -164,7 +224,8 @@ text-policy columns. The ownership save validator takes one key type per context
 policies, not `HasTenantOwnership`.
 
 `WithRls` selects runtime setup; it does not scaffold/deploy policies. Migrations enable table RLS
-permanently; the interceptor supplies the current transaction's tenant, without runtime DDL.
+permanently; the interceptor supplies the current transaction's or connection's tenant, without
+runtime DDL.
 Automatic model-diff/snapshot scaffolding and EnsureCreated policy creation remain deferred.
 The Down helper disables table RLS, so review any additional policies before using it.
 
@@ -181,10 +242,13 @@ An already-open connection is supported when this context begins the transaction
 transactions and ambient transactions are rejected; DbContext pooling, singleton/cross-operation
 options, other transaction interceptors replacing/altering setup, and provider failover/execution-
 strategy recovery have no support guarantee. External transaction poolers need a separate real
-proxy proof; transaction-local lifetime alone is not a tested deployment guarantee.
+proxy proof; transaction-local lifetime alone is not a tested deployment guarantee. Connection
+scope is unsupported behind transaction-mode or statement-mode external poolers: they would
+carry the session setting to other clients, and Gloaming cannot detect them.
 
-Direct ADO.NET commands are not intercepted: use the initialized native transaction and do not
-alter its setting or lifetime behind EF. A credential holder can forge the mutable custom GUC.
+Direct ADO.NET commands are not intercepted: use the initialized native transaction or
+connection and do not alter its setting or lifetime behind EF. A credential holder can forge
+the mutable custom GUC.
 This is tenant isolation, not tenant authentication, membership admission, within-tenant
 permissions, ownership stamping, tenant transfer or relationship enforcement. Global/transport
 work needs a separately authorized context/lane.
@@ -199,7 +263,8 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 [mixed uuid/text consumer](../tests/Postgres.Tests/LedgerDatabase.cs),
 [policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
 [text](../tests/Postgres.Tests/RowSecurityTests.cs) and
-[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership exercise this without
+[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership and
+[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs) exercise this without
 Wholesale, Access or HTTP dependencies. Run from the repository root:
 
 ```bash
