@@ -139,28 +139,58 @@ public sealed class RowSecurityRuntimeTests
             );
             Assert.Equal(true, await deniedSchema.ExecuteScalarAsync(cancellation));
 
-            await using var membershipPrivileges = new NpgsqlCommand(
+            (string Table, string[] WritableColumns)[] admission =
+            [
+                ("access.external_identities", []),
+                ("access.organizations", ["id"]),
+                ("access.memberships", ["revision", "status"]),
+            ];
+            foreach (var (table, writableColumns) in admission)
+            {
+                await using var privileges = new NpgsqlCommand(
+                    """
+                    SELECT has_table_privilege(current_user, @table, 'SELECT'),
+                        has_table_privilege(current_user, @table, 'UPDATE'),
+                        ARRAY(SELECT attname::text FROM pg_attribute
+                            WHERE attrelid = CAST(@table AS regclass) AND attnum > 0 AND NOT attisdropped
+                                AND has_column_privilege(current_user, attrelid, attnum, 'UPDATE')
+                            ORDER BY attname)
+                    """,
+                    accessConnection
+                );
+                privileges.Parameters.AddWithValue("table", table);
+                await using var reader = await privileges.ExecuteReaderAsync(cancellation);
+                Assert.True(await reader.ReadAsync(cancellation));
+                Assert.True(reader.GetBoolean(0), $"Missing table SELECT on {table}.");
+                Assert.False(reader.GetBoolean(1), $"Unexpected table UPDATE on {table}.");
+                Assert.Equal<string>(writableColumns, reader.GetFieldValue<string[]>(2));
+            }
+
+            await using var auditPrivileges = new NpgsqlCommand(
                 """
-                SELECT has_column_privilege(current_user, 'access.organizations', 'id', 'UPDATE')
-                    AND has_column_privilege(current_user, 'access.memberships', 'status', 'UPDATE')
-                    AND has_column_privilege(current_user, 'access.memberships', 'revision', 'UPDATE')
-                    AND has_table_privilege(current_user, 'access.audit_entries', 'INSERT')
+                SELECT has_table_privilege(current_user, 'access.audit_entries', 'INSERT')
                     AND has_table_privilege(current_user, 'access.audit_entries', 'SELECT')
                 """,
                 accessConnection
             );
-            Assert.Equal(true, await membershipPrivileges.ExecuteScalarAsync(cancellation));
+            Assert.Equal(true, await auditPrivileges.ExecuteScalarAsync(cancellation));
 
-            await using var historyPrivileges = new NpgsqlCommand(
-                """
-                SELECT NOT has_table_privilege(current_user, 'access."__EFMigrationsHistory"',
-                        'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-                    AND NOT has_any_column_privilege(current_user, 'access."__EFMigrationsHistory"',
-                        'SELECT,INSERT,UPDATE,REFERENCES')
-                """,
-                accessConnection
-            );
-            Assert.Equal(true, await historyPrivileges.ExecuteScalarAsync(cancellation));
+            foreach (string table in new[] { "access.users", "access.\"__EFMigrationsHistory\"" })
+            {
+                await using var privileges = new NpgsqlCommand(
+                    """
+                    SELECT has_table_privilege(current_user, @table,
+                            'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+                        OR has_any_column_privilege(current_user, @table, 'SELECT,INSERT,UPDATE,REFERENCES')
+                    """,
+                    accessConnection
+                );
+                privileges.Parameters.AddWithValue("table", table);
+                Assert.False(
+                    (bool)(await privileges.ExecuteScalarAsync(cancellation))!,
+                    $"Unexpected table or column privileges on {table}."
+                );
+            }
 
             foreach (
                 string sql in new[]
