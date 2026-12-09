@@ -22,12 +22,60 @@ type ReferenceIssue = {
   reason: string;
 };
 
+// Blank CommonMark code spans in linear time. An opening backtick run closes on the
+// next run of exactly its length; a backslash escapes the first backtick of an opener.
+function blankCodeSpans(line: string): string {
+  const runs = [...line.matchAll(/`+/g)].map((run) => ({
+    start: run.index,
+    end: run.index + run[0].length,
+  }));
+  const byLength = new Map<number, { runs: number[]; next: number }>();
+  runs.forEach(({ start, end }, index) => {
+    const closers = byLength.get(end - start) ?? { runs: [], next: 0 };
+    closers.runs.push(index);
+    byLength.set(end - start, closers);
+  });
+  let output = "";
+  let copied = 0;
+  for (let index = 0; index < runs.length; index++) {
+    let { start, end } = runs[index]!;
+    let escapes = 0;
+    while (line[start - escapes - 1] === "\\") escapes++;
+    if (escapes % 2 === 1) start++;
+    const closers = byLength.get(end - start);
+    if (!closers) continue;
+    while (
+      closers.next < closers.runs.length &&
+      closers.runs[closers.next]! <= index
+    )
+      closers.next++;
+    if (closers.next === closers.runs.length) continue;
+    index = closers.runs[closers.next]!;
+    end = runs[index]!.end;
+    output += line.slice(copied, start) + " ".repeat(end - start);
+    copied = end;
+  }
+  return output + line.slice(copied);
+}
+
 // Preserve line numbers while removing examples that do not declare live links.
 function markdownProse(source: string): string {
   let fence: { marker: string; length: number } | undefined;
+  let comment = false;
   return source
     .split("\n")
     .map((line) => {
+      // A fence marker inside a block-level HTML comment is comment text; the
+      // comment itself is blanked after the lines are joined.
+      if (comment) {
+        comment = !line.includes("-->");
+        return line;
+      }
+      const opening = fence ? undefined : /^ {0,3}<!--/.exec(line);
+      if (opening && !line.includes("-->", opening[0].length)) {
+        comment = true;
+        return line;
+      }
       const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
       if (fence) {
         if (
@@ -45,11 +93,7 @@ function markdownProse(source: string): string {
         fence = { marker: marker[1]![0]!, length: marker[1]!.length };
         return "";
       }
-      // A code span closes only on a backtick run of exactly its opening length.
-      return line.replace(
-        /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g,
-        (match: string) => " ".repeat(match.length),
-      );
+      return blankCodeSpans(line);
     })
     .join("\n")
     .replace(/<!--[\s\S]*?-->/g, (match) => match.replace(/[^\n]/g, " "));
