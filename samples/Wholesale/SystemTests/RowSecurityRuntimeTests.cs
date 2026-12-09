@@ -138,6 +138,45 @@ public sealed class RowSecurityRuntimeTests
                 accessConnection
             );
             Assert.Equal(true, await deniedSchema.ExecuteScalarAsync(cancellation));
+
+            await using var membershipPrivileges = new NpgsqlCommand(
+                """
+                SELECT has_column_privilege(current_user, 'access.organizations', 'id', 'UPDATE')
+                    AND has_column_privilege(current_user, 'access.memberships', 'status', 'UPDATE')
+                    AND has_column_privilege(current_user, 'access.memberships', 'revision', 'UPDATE')
+                    AND has_table_privilege(current_user, 'access.audit_entries', 'INSERT')
+                    AND has_table_privilege(current_user, 'access.audit_entries', 'SELECT')
+                """,
+                accessConnection
+            );
+            Assert.Equal(true, await membershipPrivileges.ExecuteScalarAsync(cancellation));
+
+            await using var historyPrivileges = new NpgsqlCommand(
+                """
+                SELECT NOT has_table_privilege(current_user, 'access."__EFMigrationsHistory"',
+                        'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+                    AND NOT has_any_column_privilege(current_user, 'access."__EFMigrationsHistory"',
+                        'SELECT,INSERT,UPDATE,REFERENCES')
+                """,
+                accessConnection
+            );
+            Assert.Equal(true, await historyPrivileges.ExecuteScalarAsync(cancellation));
+
+            foreach (
+                string sql in new[]
+                {
+                    "UPDATE access.audit_entries SET details = details WHERE FALSE",
+                    "DELETE FROM access.audit_entries WHERE FALSE",
+                    "SELECT * FROM access.\"__EFMigrationsHistory\" WHERE FALSE",
+                }
+            )
+            {
+                await using var forbidden = new NpgsqlCommand(sql, accessConnection);
+                var denied = await Assert.ThrowsAsync<PostgresException>(() =>
+                    forbidden.ExecuteNonQueryAsync(cancellation)
+                );
+                Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+            }
         }
 
         await using (var runtime = new NpgsqlConnection(salesSettings.ConnectionString))
