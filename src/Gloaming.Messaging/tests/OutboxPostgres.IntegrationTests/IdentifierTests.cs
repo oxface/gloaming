@@ -1,0 +1,93 @@
+using System.Text;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+
+namespace Gloaming.Messaging.Tests;
+
+public sealed class IdentifierTests
+{
+    private const string Rule =
+        "Use a PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.";
+
+    public static TheoryData<string> Accepted => [new string('a', 63), new string('é', 31) + "a"];
+
+    public static TheoryData<string> Rejected =>
+        [new string('a', 64), new string('é', 32), "intents\0shadow"];
+
+    [Theory]
+    [MemberData(nameof(Accepted))]
+    public void MappingsKeepSchemaAndTableNamesOfAtMost63Utf8BytesUnchanged(string name)
+    {
+        Assert.Equal(63, Encoding.UTF8.GetByteCount(name));
+
+        Assert.Equal(
+            name,
+            Map<DueIntentRecord>(m => m.ConfigurePostgresDueIntents(name)).GetSchema()
+        );
+        Assert.Equal(
+            name,
+            Map<DueIntentRecord>(m => m.ConfigurePostgresDueIntents("timers", name)).GetTableName()
+        );
+        Assert.Equal(
+            name,
+            Map<ContributionSetRecord>(m => m.ConfigurePostgresContributions(name)).GetSchema()
+        );
+        Assert.Equal(
+            name,
+            Map<ContributionRecord>(m => m.ConfigurePostgresContributions(name)).GetSchema()
+        );
+        Assert.Equal(
+            name,
+            Map<ContributionSetRecord>(m => m.ConfigurePostgresContributions("joining", name))
+                .GetTableName()
+        );
+        Assert.Equal(
+            name,
+            Map<ContributionRecord>(m =>
+                    m.ConfigurePostgresContributions("joining", "contribution_sets", name)
+                )
+                .GetTableName()
+        );
+        Assert.Equal(
+            name,
+            Map<RecurringIntentRecord>(m => m.ConfigurePostgresRecurrence(name)).GetSchema()
+        );
+        Assert.Equal(
+            name,
+            Map<RecurringIntentRecord>(m => m.ConfigurePostgresRecurrence("timers", name))
+                .GetTableName()
+        );
+    }
+
+    [Theory]
+    [MemberData(nameof(Rejected))]
+    public void MappingsRejectLongerOrNulNamesWithTheRuleForThatParameter(string name)
+    {
+        AssertRule("schema", m => m.ConfigurePostgresDueIntents(name));
+        AssertRule("table", m => m.ConfigurePostgresDueIntents("timers", name));
+        AssertRule("schema", m => m.ConfigurePostgresContributions(name));
+        AssertRule("setsTable", m => m.ConfigurePostgresContributions("joining", name));
+        AssertRule("contributionsTable", m =>
+            m.ConfigurePostgresContributions("joining", "contribution_sets", name)
+        );
+        AssertRule("schema", m => m.ConfigurePostgresRecurrence(name));
+        AssertRule("table", m => m.ConfigurePostgresRecurrence("timers", name));
+    }
+
+    private static IMutableEntityType Map<TRecord>(Action<ModelBuilder> configure)
+    {
+        var model = new ModelBuilder();
+        configure(model);
+
+        return model.Model.FindEntityType(typeof(TRecord))!;
+    }
+
+    private static void AssertRule(string parameter, Action<ModelBuilder> configure)
+    {
+        var error = Assert.Throws<ArgumentException>(() => configure(new ModelBuilder()));
+        Assert.Equal(parameter, error.ParamName);
+        Assert.Equal(new ArgumentException(Rule, parameter).Message, error.Message);
+    }
+}

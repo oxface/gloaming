@@ -15,8 +15,9 @@ model.ConfigurePostgresOutbox("personnel", "outgoing");
 model.ConfigurePostgresDueIntents("personnel", "due_intents");
 ```
 
-Consumer migrations create both tables. Schema/table identifiers must fit PostgreSQL's 63-byte
-limit without truncation. Keep the provided complete key, columns, JSONB, ordinal `C` scope,
+Consumer migrations create both tables. Schema and table names follow the package's
+[identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers).
+Keep the provided complete key, columns, JSONB, ordinal `C` scope,
 state concurrency token, unconditional unique MessageId and microsecond timestamp mapping.
 Additional filters/RLS and native indexes are consumer-owned. Converted keys, extra mapped
 properties, inheritance, owned/split/view mappings and reduced due-time precision are unsupported.

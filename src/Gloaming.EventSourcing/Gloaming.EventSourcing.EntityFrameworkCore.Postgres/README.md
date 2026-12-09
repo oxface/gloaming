@@ -15,8 +15,11 @@ in-flight writer finishes before the migration proceeds. Existing binaries need 
 the database trigger captures their subsequent inserts too. Startup never installs SQL.
 
 Supported sources are ordinary append-only tables without inheritance, partitioning, RLS or rewrite
-rules. Explicit source/column/schema identifiers use ASCII letters/digits/underscores, starting with
-a letter/underscore, at most 63 bytes. One to 32 distinct source bindings each select one to 8 complete
+rules. The feed schema and each source name, schema, table and column must be an identifier of at
+most 63 ASCII letters, digits or underscores that does not start with a digit; `EventFeedLocation`
+and `EventFeedSource` reject any other value with an `ArgumentException` for that parameter. This
+is narrower than PostgreSQL's quoted-identifier grammar.
+One to 32 distinct source bindings each select one to 8 complete
 stream-key columns, a positive native integer version and the **complete native primary key in its
 declared order**. Keys are nonnullable native text/UUID/integer values. Baseline history must begin
 at 1 without per-stream gaps/duplicates. Producers retain responsibility for valid live stream order

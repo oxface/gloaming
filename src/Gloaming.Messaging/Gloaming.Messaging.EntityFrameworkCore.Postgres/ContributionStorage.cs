@@ -133,8 +133,8 @@ internal sealed class ContributionStorage
                 "ConfigurePostgresContributions must map both provided records."
             );
 
-        PostgresDueIntentConfiguration.ValidateIdentifier(schema);
-        PostgresDueIntentConfiguration.ValidateIdentifier(table);
+        PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
+        PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
         var store = StoreObjectIdentifier.Table(table, schema);
         if (
             entity.BaseType is not null
