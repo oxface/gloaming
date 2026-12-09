@@ -159,17 +159,26 @@ runtime setup, like `WithRls`, so a context that has only policy-only tables fai
 reads without setup instead of returning no rows.
 
 `TenantRowSecurityInventory.VerifyAsync<TContext>(context, runtimeConnection, cancellationToken)`
-is read-only and runs with the restricted runtime login. For every table selected or declared
-policy-only, it checks:
+checks the deployment with the restricted runtime login. In a read-only transaction, for every
+table selected or declared policy-only it checks:
 
 - `relrowsecurity` and `relforcerowsecurity`;
 - exactly the expected `gloaming_tenant` policy for the column, setting and type;
 - no other permissive policy except the G5 exempt policy. Restrictive policies only narrow
   access, so it reports them without failing.
 
-Expressions from `pg_get_expr` are compared structurally (column, setting, cast), not as exact
-text, because deparse output varies across PostgreSQL versions. The verifier checks that the
-runtime login:
+PostgreSQL deparses the deployed clauses and the migration helper's expected predicate with
+`pg_get_expr` under `SET LOCAL search_path = pg_catalog`. It renders the expected predicate by
+creating policies on temporary tables with the deployed columns' exact names, types and
+collations. That probe runs in one separate read-write transaction on the same connection and
+is always rolled back: PostgreSQL refuses `CREATE` in the read-only catalog transaction even
+for temporary tables. Both deployed clauses must match the server's rendering exactly. The
+verifier also checks operator dependencies because the deparser does not show which equality
+operator backs `NULLIF`. The runtime login needs `TEMPORARY` on the connected database;
+without it the verifier refuses to certify the deployment and names the missing privilege and
+the database. This is a verification prerequisite, not a violation on a selected table.
+
+The verifier checks that the runtime login:
 
 - connects as itself and sees an empty setting baseline;
 - has none of `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, and no membership in

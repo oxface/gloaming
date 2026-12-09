@@ -1,7 +1,10 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
@@ -69,6 +72,156 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
         await using var model = Ledger(proof);
         var tables = await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(["narrow"], tables.Single(table => table.Table == Audit).RestrictivePolicies);
+    }
+
+    // PostgreSQL renders the migration's own predicate on a temporary copy of each column; the
+    // deployed clauses must equal it exactly. The text column's case-insensitive collation and
+    // the varchar length modifier are copied too.
+    [Fact]
+    public async Task MatchesTheRenderedPredicateExactlyForEachColumnType()
+    {
+        await using var proof = await ProofDatabase.CreateAsync(
+            postgres,
+            ColumnTypesDatabase.ProvisionAsync,
+            ColumnTypesDatabase.Tables,
+            Token
+        );
+        await using var model = ColumnTypesDatabase.Create(proof.Admin);
+        var tables = await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+        Assert.Equal(
+            [
+                ("workspace.\"Varchar Keys\"", "Tenant Key", TenantColumnType.Text),
+                ("workspace.text_keys", "tenant_key", TenantColumnType.Text),
+                ("workspace.uuid_keys", "Tenant\"Id", TenantColumnType.Uuid),
+            ],
+            tables.Select(table => (table.Table, table.Column, table.ColumnType)).Order()
+        );
+        Assert.Equal(
+            "character varying(200) COLLATE default, uuid, text COLLATE case_insensitive",
+            await proof.AdminScalarAsync<string>(
+                """
+                SELECT string_agg(format_type(a.atttypid, a.atttypmod)
+                    || coalesce(' COLLATE ' || c.collname, ''), ', ' ORDER BY a.attname COLLATE "C")
+                FROM pg_attribute a LEFT JOIN pg_collation c ON c.oid = a.attcollation
+                WHERE a.attname IN ('Tenant Key', 'tenant_key', 'Tenant"Id')
+                """,
+                Token
+            )
+        );
+
+        await proof.AdminSqlAsync(
+            Replace(
+                "workspace.\"Varchar Keys\"",
+                "\"Tenant Key\" COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '') OR true"
+            ),
+            Token
+        );
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.Contains(
+            "workspace.\"Varchar Keys\": policy gloaming_tenant USING",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "is not the text predicate on column \"Tenant Key\" for setting 'consumer.tenant_id'.",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("text_keys", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("uuid_keys", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALoginWithoutTemporaryFailsClosedNamingThePrivilegeAndDatabase()
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        string database = new NpgsqlConnectionStringBuilder(proof.Admin).Database!;
+        await proof.AdminSqlAsync($"REVOKE TEMPORARY ON DATABASE {database} FROM PUBLIC", Token);
+        await using var model = Ledger(proof);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.StartsWith(
+            $"PostgreSQL tenant row security verification requires the TEMPORARY privilege on database {database} for role {proof.Role}.",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("verification failed", failure.Message, StringComparison.Ordinal);
+
+        // Granting it to the runtime login alone restores verification.
+        await proof.AdminSqlAsync($"GRANT TEMPORARY ON DATABASE {database} TO {proof.Role}", Token);
+        Assert.Equal(
+            2,
+            (await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)).Count
+        );
+    }
+
+    [Fact]
+    public async Task LeavesNoProbeTablesAfterPassingOrFailingVerification()
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        await using var model = Ledger(proof);
+        const string Relations = """
+            SELECT format('%s relations, %s temporary, %s schemas',
+                (SELECT count(*) FROM pg_class),
+                (SELECT count(*) FROM pg_class WHERE relpersistence = 't'),
+                (SELECT count(*) FROM pg_namespace))
+            """;
+        string before = await proof.AdminScalarAsync<string>(Relations, Token);
+        Assert.Contains(" 0 temporary,", before, StringComparison.Ordinal);
+
+        await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+        Assert.Equal(before, await proof.AdminScalarAsync<string>(Relations, Token));
+
+        await proof.AdminSqlAsync(
+            $"ALTER POLICY gloaming_tenant ON {Audit} WITH CHECK (true)",
+            Token
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.Equal(before, await proof.AdminScalarAsync<string>(Relations, Token));
+    }
+
+    // The catalog checks run in the transaction that starts READ ONLY. The probe's DDL comes only
+    // in a later command that sets READ WRITE, which PostgreSQL refuses inside a read-only
+    // transaction or after its first query, so the probe can't share that transaction.
+    [Fact]
+    public async Task RunsCatalogChecksReadOnlyAndTheProbeInItsOwnTransaction()
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        string database = new NpgsqlConnectionStringBuilder(proof.Runtime).Database!;
+        var commands = new ConcurrentQueue<string>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (
+                    activity.GetTagItem("db.namespace") as string == database
+                    && activity.GetTagItem("db.query.text") is string text
+                )
+                    commands.Enqueue(text);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using var model = Ledger(proof);
+        await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+
+        string[] sent = [.. commands];
+        Assert.StartsWith("SET TRANSACTION READ ONLY;", sent[0], StringComparison.Ordinal);
+        Assert.Contains(sent[1..^1], command =>
+            command.Contains("FROM pg_policy p WHERE", StringComparison.Ordinal)
+        );
+        Assert.All(sent[..^1], command =>
+            Assert.DoesNotContain("CREATE TEMPORARY", command, StringComparison.Ordinal)
+        );
+        Assert.StartsWith("SET TRANSACTION READ WRITE;", sent[^1], StringComparison.Ordinal);
+        Assert.Equal(2, sent[^1].Split("CREATE TEMPORARY TABLE pg_temp.").Length - 1);
     }
 
     public static TheoryData<string, string> Faults =>
@@ -139,6 +292,35 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
             {
                 $"ALTER POLICY gloaming_tenant ON {Audit} WITH CHECK (true)",
                 $"{Audit}: policy gloaming_tenant WITH CHECK"
+            },
+            {
+                $"""
+                DROP POLICY gloaming_tenant ON {Audit};
+                CREATE POLICY gloaming_tenant ON {Audit} FOR ALL TO PUBLIC
+                    USING (tenant_key COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
+                """,
+                $"{Audit}: policy gloaming_tenant WITH CHECK (none) is not the text predicate"
+            },
+            {
+                Replace(
+                    Audit,
+                    "tenant_key COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '') OR true"
+                ),
+                $"{Audit}: policy gloaming_tenant USING"
+            },
+            {
+                Replace(
+                    Entries,
+                    "\"Owner\"\"Id\" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid OR true"
+                ),
+                $"{Entries}: policy gloaming_tenant USING"
+            },
+            {
+                Replace(
+                    Audit,
+                    "tenant_key COLLATE \"POSIX\" = NULLIF(current_setting('consumer.tenant_id', true), '')"
+                ),
+                "is not the text predicate on column tenant_key"
             },
             // Same text without COLLATE "C": case-insensitive columns would match other tenants.
             {
@@ -440,6 +622,60 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
             failure.Message,
             StringComparison.Ordinal
         );
+    }
+
+    private sealed class ColumnTypesDatabase(DbContextOptions<ColumnTypesDatabase> options)
+        : DbContext(options)
+    {
+        private const string Setting = "consumer.tenant_id";
+        internal const string Tables =
+            "workspace.\"Varchar Keys\", workspace.text_keys, workspace.uuid_keys";
+
+        internal static ColumnTypesDatabase Create(string connection) =>
+            new(new DbContextOptionsBuilder<ColumnTypesDatabase>().UseNpgsql(connection).Options);
+
+        internal static async Task ProvisionAsync(ProofDatabase proof, CancellationToken token)
+        {
+            await proof.AdminSqlAsync(
+                """
+                CREATE SCHEMA workspace;
+                CREATE COLLATION workspace.case_insensitive
+                    (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+                CREATE TABLE workspace."Varchar Keys" (id uuid, "Tenant Key" varchar(200));
+                CREATE TABLE workspace.text_keys (id uuid, tenant_key text COLLATE workspace.case_insensitive);
+                CREATE TABLE workspace.uuid_keys (id uuid, "Tenant""Id" uuid);
+                """,
+                token
+            );
+            var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
+            migration.EnableTenantRowSecurity("Varchar Keys", "Tenant Key", Setting, "workspace");
+            migration.EnableTenantRowSecurity("text_keys", "tenant_key", Setting, "workspace");
+            migration.EnableTenantRowSecurity(
+                "uuid_keys",
+                "Tenant\"Id",
+                Setting,
+                "workspace",
+                TenantColumnType.Uuid
+            );
+            await proof.ApplyAsync(migration, token);
+        }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var varchar = modelBuilder
+                .SharedTypeEntity<LedgerAudit>("Varchar")
+                .ToTable("Varchar Keys", "workspace");
+            varchar.Property(row => row.TenantKey).HasColumnName("Tenant Key").HasMaxLength(200);
+            varchar.WithRlsPolicy(nameof(LedgerAudit.TenantKey), Setting);
+            var text = modelBuilder
+                .SharedTypeEntity<LedgerAudit>("Text")
+                .ToTable("text_keys", "workspace");
+            text.Property(row => row.TenantKey).HasColumnName("tenant_key");
+            text.WithRlsPolicy(nameof(LedgerAudit.TenantKey), Setting);
+            var uuid = modelBuilder.Entity<LedgerEntry>().ToTable("uuid_keys", "workspace");
+            uuid.Property(row => row.Owner).HasColumnName("Tenant\"Id");
+            uuid.WithRlsPolicy(nameof(LedgerEntry.Owner), Setting);
+        }
     }
 
     private sealed class UnqualifiedDatabase(DbContextOptions<UnqualifiedDatabase> options)

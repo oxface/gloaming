@@ -127,6 +127,14 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         await command.ExecuteNonQueryAsync(token);
     }
 
+    internal async Task<T> AdminScalarAsync<T>(string sql, CancellationToken token)
+    {
+        await using var connection = new NpgsqlConnection(Admin);
+        await connection.OpenAsync(token);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (T)(await command.ExecuteScalarAsync(token))!;
+    }
+
     internal Task AuthorizingRoleDefaultAsync(CancellationToken token) =>
         AdminSqlAsync($"ALTER ROLE \"{Role}\" SET {Setting} = 'unsafe-default'", token);
 

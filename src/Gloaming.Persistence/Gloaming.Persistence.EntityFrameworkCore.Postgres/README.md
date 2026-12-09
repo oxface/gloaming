@@ -261,8 +261,8 @@ additional policies before using it.
 
 ## Verify the deployment
 
-After migrations are applied, at deployment or startup, run the read-only verifier with the
-restricted runtime login. The context supplies only the model; build it however the host does:
+After migrations are applied, at deployment or startup, run the verifier with the restricted
+runtime login. The context supplies only the model; build it however the host does:
 
 ```csharp
 IReadOnlyList<TenantRowSecurityTable> verified =
@@ -272,15 +272,22 @@ IReadOnlyList<TenantRowSecurityTable> verified =
 For every table selected with `WithRls` or `WithRlsPolicy`, it checks that the table and policy
 column exist, the column has the expected PostgreSQL type, RLS is enabled and forced, and
 exactly one `gloaming_tenant` policy is permissive `FOR ALL TO PUBLIC` with USING and WITH CHECK
-matching the model's column, setting and policy shape. Expressions from `pg_get_expr` are
-compared by tokens, allowing the grouping parentheses, `::text` casts and identifier quoting
-PostgreSQL adds when it deparses. The verifier deparses with only `pg_catalog` on the search path
-so non-built-in functions, operators and collations stay qualified and don't match. It also
-checks the policy's catalog dependencies for unexpected operators, including operators the
-rendered expression doesn't show. Other permissive policies fail verification; restrictive
-policies are returned in `RestrictivePolicies`.
+matching the model's column, setting and policy shape. Catalog checks run in a read-only
+transaction. In a separate read-write transaction on the same connection, the verifier creates
+temporary tables with each supported policy column's deployed name, type (including length)
+and collation. It applies the same predicate as the migration helper and rolls back all
+probe DDL. Both phases use `pg_get_expr` under `SET LOCAL search_path = pg_catalog`, so
+non-built-in functions, operators and collations stay qualified. The resulting expressions
+must match exactly for both clauses. The verifier also checks policy catalog dependencies for
+unexpected operators, including operators the rendered expression doesn't show. Other
+permissive policies fail verification; restrictive policies are returned in `RestrictivePolicies`.
 Unqualified tables resolve in the runtime connection's original search path. Use the same
 database, login and search path that the application uses.
+
+The restricted runtime login must have `TEMPORARY` on the connected database for the probe.
+If the host revokes it from `PUBLIC`, grant `TEMPORARY` on that database to the runtime login;
+no additional permanent-schema privileges are needed. If the privilege is missing, verification
+fails with an `InvalidOperationException` naming the database and privilege, not a table violation.
 
 The runtime login must connect as itself, not switch roles with `SET ROLE`. The verifier rejects
 `SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `REPLICATION` and the predefined roles

@@ -80,13 +80,11 @@ public static class TenantRowSecurityExtensions
         ValidateSetting(settingName);
 
         string target = Table(table, schema);
-        string predicate = Predicate(tenantColumn, settingName, columnType);
         migration.Sql(
             $"""
             ALTER TABLE {target} ENABLE ROW LEVEL SECURITY;
             ALTER TABLE {target} FORCE ROW LEVEL SECURITY;
-            CREATE POLICY {Policy} ON {target} FOR ALL TO PUBLIC
-                USING ({predicate}) WITH CHECK ({predicate});
+            {CreatePolicy(target, Predicate(tenantColumn, settingName, columnType))}
             """
         );
         return migration;
@@ -116,7 +114,15 @@ public static class TenantRowSecurityExtensions
 
     internal static IReadOnlyList<PolicyTarget> Targets(IModel model) => Selected(model).Targets;
 
-    // Both policy clauses use this predicate; the verifier compares deployed policies with it.
+    // The migration statement. The verifier also creates it on a temporary probe table, so that
+    // PostgreSQL deparses the expected policy the same way it deparses the deployed one.
+    internal static string CreatePolicy(string target, string predicate) => $"""
+        CREATE POLICY {Policy} ON {target} FOR ALL TO PUBLIC
+            USING ({predicate}) WITH CHECK ({predicate});
+        """;
+
+    // Both policy clauses use this predicate. The setting name is validated and the column is
+    // quoted, so the text is safe to embed in DDL.
     internal static string Predicate(string tenantColumn, string settingName, TenantColumnType type)
     {
         using var identifiers = new NpgsqlCommandBuilder();
