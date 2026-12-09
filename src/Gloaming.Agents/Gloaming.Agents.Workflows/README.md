@@ -1,7 +1,7 @@
 # Native workflow turns
 
-Thin helpers over MAF Workflows 1.28.0, with no EF dependency. Adopt them with an independent
-native checkpoint store or the separately selected [EF store](../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md).
+Thin helpers over MAF Workflows 1.28.0, with no EF dependency. For checkpointed turns, use an
+independent native checkpoint store or the separately selected [EF store](../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md).
 
 ```csharp
 var checkpoints = NativeWorkflowExecution.Checkpoints(store);
@@ -22,7 +22,8 @@ var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
 ```
 
 Use this entry point for a single turn. It does not answer pending requests or retain
-checkpoints for resumption.
+checkpoints for resumption. If draining and run disposal both fail, it propagates the drain
+failure. A disposal failure after a successful drain still fails the turn.
 
 Start preserves the declared generic input type; avoid erasing it to `object`. Resume requires
 the selected native request ID and exact declared request/response types. It checks native
