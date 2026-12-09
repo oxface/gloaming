@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.Tenancy.AspNetCore;
 
@@ -83,6 +85,9 @@ public static class HttpTenantContextExtensions
         );
         services.AddScoped<ITenantContextInitializer>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
+        );
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<MatcherPolicy, TenantEstablishmentMatcherPolicy>()
         );
         var options = services.AddOptions<HttpTenantContextOptions>();
         if (configure is not null)
