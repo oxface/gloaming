@@ -160,10 +160,9 @@ Test inputs are deliberately narrow:
 - [`src/Version.props`](../../src/Version.props) is excluded, so the version-only commit
   after a release merge selects no tests.
 - The plugin does not report linked `None` items outside a project. Projects that read such
-  files declare them in their `project.json`: the EventCodecDemo payloads used by Wholesale
-  integration, the project declarations Architecture.Tests reads and the Wholesale AppHost
-  inputs of the system tests. A new linked file outside the project root needs the same
-  declaration.
+  files declare them in their `project.json`, such as the project declarations
+  Architecture.Tests reads and the Wholesale AppHost inputs of the system tests. A new
+  linked file outside the project root needs the same declaration.
 
 Tests always execute freshly (`cache: false`); inferred build outputs may be reused from
 the local `.nx` cache. Nx runs up to two tasks concurrently by default; CI runs three.

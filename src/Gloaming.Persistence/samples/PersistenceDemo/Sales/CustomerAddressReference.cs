@@ -1,4 +1,4 @@
-namespace Gloaming.Samples.Wholesale.PersistenceDemo.Sales;
+namespace Gloaming.Samples.PersistenceDemo.Sales;
 
 public sealed class CustomerAddressReference
 {
