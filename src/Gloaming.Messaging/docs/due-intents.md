@@ -15,8 +15,10 @@ model.ConfigurePostgresOutbox("personnel", "outgoing");
 model.ConfigurePostgresDueIntents("personnel", "due_intents");
 ```
 
-Consumer migrations create both tables. Schema and table names follow the package's
-[identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers).
+Consumer migrations create both tables. `ConfigurePostgresDueIntents` enforces the package's
+[quoted-identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers)
+for its schema and table names. `ConfigurePostgresOutbox` does not use that guard; choose outbox
+schema and table names within PostgreSQL's 63-byte identifier limit to avoid truncation.
 Keep the provided complete key, columns, JSONB, ordinal `C` scope,
 state concurrency token, unconditional unique MessageId and microsecond timestamp mapping.
 Additional filters/RLS and native indexes are consumer-owned. Converted keys, extra mapped
