@@ -183,6 +183,44 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         await native.RollbackAsync(Token);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEndedTransactionCannotAuthorizeCommandsOrAdoptionOnAnOpenConnection(
+        bool commit
+    )
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await using var operation = new AdoptionOperation(
+            proof,
+            ProofDatabase.Alpha,
+            RlsScope.TransactionOrConnection
+        );
+        var notes = operation.Notes;
+        await notes.Database.OpenConnectionAsync(Token);
+        await using var transaction = await notes.Database.BeginTransactionAsync(Token);
+        var connection = notes.Database.GetDbConnection();
+        var native = transaction.GetDbTransaction();
+        await using var journal = operation.Adopting<JournalDatabase>(connection);
+        await journal.Database.UseTransactionAsync(native, Token);
+        Assert.Equal(1, await journal.Entries.IgnoreQueryFilters().CountAsync(Token));
+        if (commit)
+            await transaction.CommitAsync(Token);
+        else
+            await transaction.RollbackAsync(Token);
+
+        // The open session still has the same effective value, but the verified transaction ended.
+        Assert.Equal(1, await notes.Notes.IgnoreQueryFilters().CountAsync(Token));
+        var command = await Record.ExceptionAsync(() => journal.Entries.CountAsync(Token));
+        await using var other = operation.Adopting<JournalDatabase>(connection);
+        var adoption = await Record.ExceptionAsync(() =>
+            other.Database.UseTransactionAsync(native, Token)
+        );
+        Assert.IsType<InvalidOperationException>(command);
+        Assert.IsType<InvalidOperationException>(adoption);
+        Assert.Null(other.Database.CurrentTransaction);
+    }
+
     [Fact]
     public async Task CancelledAdoptionDoesNotPublishOrEndTheOwnerTransaction()
     {
