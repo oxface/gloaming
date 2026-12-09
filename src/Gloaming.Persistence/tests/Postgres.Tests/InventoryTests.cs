@@ -163,11 +163,19 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
             { "ALTER ROLE {role} REPLICATION", "role {role}: has REPLICATION." },
             {
                 "CREATE ROLE {role}_bypass NOLOGIN BYPASSRLS; GRANT {role}_bypass TO {role}",
-                "role {role}: is a member of privileged role {role}_bypass."
+                "role {role}: is a member of privileged role {role}_bypass (has BYPASSRLS)."
+            },
+            {
+                "GRANT pg_execute_server_program TO {role}",
+                "role {role}: is a member of privileged role pg_execute_server_program (is a server file or program role)."
             },
             {
                 "GRANT pg_read_server_files TO {role}",
-                "role {role}: is a member of privileged role pg_read_server_files."
+                "role {role}: is a member of privileged role pg_read_server_files (is a server file or program role)."
+            },
+            {
+                "GRANT pg_write_server_files TO {role}",
+                "role {role}: is a member of privileged role pg_write_server_files (is a server file or program role)."
             },
             {
                 $"ALTER TABLE {Audit} OWNER TO {{role}}",
@@ -205,6 +213,102 @@ public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<P
             failure.Message,
             StringComparison.Ordinal
         );
+    }
+
+    [Theory]
+    [InlineData("SUPERUSER", "is a superuser")]
+    [InlineData("BYPASSRLS", "has BYPASSRLS")]
+    [InlineData("CREATEROLE", "has CREATEROLE")]
+    [InlineData("REPLICATION", "has REPLICATION")]
+    public async Task RejectsTransitiveMembershipInARoleWithAPrivilegedAttribute(
+        string attribute,
+        string reason
+    )
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        string privileged = proof.Role + "_privileged";
+        string group = proof.Role + "_group";
+        await proof.AdminSqlAsync(
+            $"""
+            CREATE ROLE {privileged} NOLOGIN {attribute};
+            CREATE ROLE {group} NOLOGIN;
+            GRANT {privileged} TO {group};
+            GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
+            """,
+            Token
+        );
+        await AssertRoleViolationAsync(
+            proof,
+            $"is a member of privileged role {privileged} ({reason})."
+        );
+    }
+
+    [Theory]
+    [InlineData("pg_execute_server_program")]
+    [InlineData("pg_read_server_files")]
+    [InlineData("pg_write_server_files")]
+    public async Task RejectsTransitiveMembershipInAServerFileOrProgramRole(string privileged)
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        string group = proof.Role + "_group";
+        await proof.AdminSqlAsync(
+            $"""
+            CREATE ROLE {group} NOLOGIN;
+            GRANT {privileged} TO {group};
+            GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
+            """,
+            Token
+        );
+        await AssertRoleViolationAsync(
+            proof,
+            $"is a member of privileged role {privileged} (is a server file or program role)."
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectsOwnershipOfTheConnectedDatabaseApartFromTableOwnership(
+        bool throughMembership
+    )
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        using var identifiers = new NpgsqlCommandBuilder();
+        string database = identifiers.QuoteIdentifier(
+            new NpgsqlConnectionStringBuilder(proof.Admin).Database!
+        );
+        string owner = proof.Role;
+        if (throughMembership)
+        {
+            owner += "_db_owner";
+            string group = proof.Role + "_group";
+            await proof.AdminSqlAsync(
+                $"""
+                CREATE ROLE {owner} NOLOGIN;
+                CREATE ROLE {group} NOLOGIN;
+                GRANT {owner} TO {group};
+                GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
+                """,
+                Token
+            );
+        }
+
+        await proof.AdminSqlAsync($"ALTER DATABASE {database} OWNER TO {owner}", Token);
+        await AssertRoleViolationAsync(
+            proof,
+            throughMembership
+                ? $"is a member of the owner role {owner} of database {database.Trim('"')}."
+                : $"owns database {database.Trim('"')}."
+        );
+    }
+
+    private static async Task AssertRoleViolationAsync(ProofDatabase proof, string reason)
+    {
+        await using var model = Ledger(proof);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.Contains($"role {proof.Role}: {reason}", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -168,11 +168,28 @@ policy-only, it checks:
   access, so it reports them without failing.
 
 Expressions from `pg_get_expr` are compared structurally (column, setting, cast), not as exact
-text, because deparse output varies across PostgreSQL versions. For the runtime role, the
-verifier checks that it is not a superuser, not `BYPASSRLS`, not the table owner or a member of
-the owner, has no schema `CREATE`, and sees an empty setting baseline. Every failure names the
-table or role and the rule it violates. The verifier certifies only declared tables. Classifying
-every table as selected or deliberately global stays a consumer model test.
+text, because deparse output varies across PostgreSQL versions. The verifier checks that the
+runtime login:
+
+- connects as itself and sees an empty setting baseline;
+- has none of `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, and no membership in
+  `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`;
+- does not own the connected database or a selected table, and has no `CREATE` on selected
+  tables' schemas.
+
+Attribute, predefined-role and ownership checks include direct and transitive membership,
+regardless of `INHERIT` and `SET`. The same rule applies on every version: `SUPERUSER` and
+`BYPASSRLS` bypass RLS directly, physical replication operates outside row policies, and
+PostgreSQL reserves server file and program roles for trusted administrators. `CREATEROLE` had
+broader authority before [PostgreSQL 16](https://www.postgresql.org/docs/16/release-16.html); the
+runtime login needs no role administration on any version. The database owner is the implicit member
+of [`pg_database_owner`](https://www.postgresql.org/docs/18/predefined-roles.html). Database
+ownership is not a blanket RLS bypass, but its administrative rights are incompatible with the
+restricted runtime login even when selected tables have a different owner.
+
+Every table or role violation names the object and the rule. The verifier certifies only
+declared tables. Classifying every table as selected or deliberately global stays a consumer
+model test.
 
 Rejected alternative: comparing against a reference policy created in a temporary table on the
 same server. That needs DDL rights the runtime login must not have.
@@ -252,10 +269,9 @@ Rejected alternatives:
 
 - `BYPASSRLS`: it applies to every table in the database, including tables with policies
   Gloaming doesn't own, and per-table policies can't express or audit it.
-- Tenantless-aware ownership filters in core (for example `context.IsTenantless ||
-  owner == tenant`), with validation skipped when tenantless: this couples every ordinary
-  context to a fail-open runtime switch, and contradicts the glossary rule that tenantless
-  isn't unrestricted.
+- Tenantless-aware ownership filters in core, such as `context.IsTenantless || owner == tenant`,
+  with validation skipped when tenantless: this couples every ordinary context to a fail-open
+  runtime switch and contradicts the glossary rule that tenantless isn't unrestricted.
 - One context type with a per-call `IgnoreQueryFilters` and unregistered validation: every query
   site would need the bypass, and the context type would no longer identify the lane.
 - Connection-name binding in `AddPostgresRowSecurityLane`: this is consumer configuration.

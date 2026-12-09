@@ -219,14 +219,20 @@ policies are returned in `RestrictivePolicies`.
 Unqualified tables resolve in the runtime connection's original search path. Use the same
 database, login and search path that the application uses.
 
-For the login, it checks that it is not a superuser or `BYPASSRLS` and holds no `CREATEROLE`,
-`REPLICATION` or server file or program role (`pg_execute_server_program`,
-`pg_read_server_files`, `pg_write_server_files`), directly or through role membership. It also
-checks that the login connected as itself rather than switched with `SET ROLE`, is not the owner
-of a selected table or a member of its owner, has no `CREATE` on their schemas, and sees an
-empty setting baseline, such as no `ALTER ROLE ... SET`. A failure throws one
-`InvalidOperationException` listing every violation, each naming the table or role and the rule.
-A context that selects no tables is refused.
+The runtime login must connect as itself, not switch roles with `SET ROLE`. The verifier rejects
+`SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `REPLICATION` and the predefined roles
+`pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files`. It checks both the
+login and every direct or transitive role membership (`pg_has_role(..., 'MEMBER')`), even when a
+membership does not confer `INHERIT` or `SET`. PostgreSQL 16 narrowed `CREATEROLE`, but the
+verifier rejects role administration on every version because the runtime login does not need it.
+
+The login must not own the connected database or any selected table or be a member of their
+owner roles. PostgreSQL makes the database owner the implicit member of `pg_database_owner`;
+database ownership does not itself bypass RLS on separately owned tables, but confers database
+administration outside the runtime contract. The login must also have no `CREATE` on the selected
+tables' schemas and see an empty setting baseline, such as no `ALTER ROLE ... SET`.
+A failure throws one `InvalidOperationException` naming the affected table or role and the rule
+it violated. A context that selects no tables is refused.
 
 The verifier certifies only the tables the model selects. Classifying every table in the
 database as selected or deliberately global stays a consumer model test, as do grants, other

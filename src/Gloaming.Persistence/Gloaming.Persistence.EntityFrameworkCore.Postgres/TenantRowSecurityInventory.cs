@@ -11,10 +11,10 @@ public static class TenantRowSecurityInventory
     /// <summary>Connects with the restricted runtime login and certifies every table the context
     /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: RLS enabled and forced, exactly the
     /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
-    /// permissive policy. It also certifies that the login is not a superuser or <c>BYPASSRLS</c>
-    /// and holds no <c>CREATEROLE</c>, <c>REPLICATION</c> or server file or program role, directly
-    /// or through membership, does not own a selected table or belong to its owner, has
-    /// no <c>CREATE</c> on their schemas, and sees an empty setting baseline. Run it after
+    /// permissive policy. It also certifies that the login, directly or through role membership,
+    /// has no <c>SUPERUSER</c>, <c>BYPASSRLS</c>, <c>CREATEROLE</c>, <c>REPLICATION</c> or server
+    /// file or program role, and does not own the database or a selected table. The login must
+    /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline. Run it after
     /// migrations, at deployment or startup. Tables the model doesn't select are not checked.</summary>
     /// <returns>The verified tables, with restrictive policies reported for review.</returns>
     /// <exception cref="InvalidOperationException">The context selects no tables, or the deployment
@@ -101,50 +101,66 @@ public static class TenantRowSecurityInventory
         CancellationToken cancellationToken
     )
     {
-        // CREATEROLE could grant the owner's role before PostgreSQL 16; REPLICATION reads WAL
-        // outside RLS; the server file and program roles reach superuser-level access.
+        // MEMBER includes all direct and transitive grants, regardless of INHERIT and SET.
+        // Superusers appear to be members of every role; report their own attributes instead.
         await using var command = new NpgsqlCommand(
             """
-            SELECT current_user::text, session_user::text, r.rolsuper, r.rolbypassrls,
-                r.rolcreaterole, r.rolreplication,
-                ARRAY(SELECT g.rolname::text FROM pg_roles g WHERE g.oid <> r.oid
-                    AND (g.rolsuper OR g.rolbypassrls OR g.rolcreaterole OR g.rolreplication
-                        OR g.rolname IN ('pg_execute_server_program', 'pg_read_server_files',
-                            'pg_write_server_files'))
-                    AND pg_has_role(r.oid, g.oid, 'MEMBER') ORDER BY g.rolname),
-                NULLIF(current_setting(@setting, true), '') IS NOT NULL
-            FROM pg_roles r WHERE r.rolname = current_user
+            SELECT current_user::text, session_user::text,
+                NULLIF(current_setting(@setting, true), '') IS NOT NULL,
+                d.datname::text, owner.rolname::text, r.oid = d.datdba,
+                NOT r.rolsuper AND pg_has_role(r.oid, d.datdba, 'MEMBER'),
+                ARRAY(
+                    SELECT CASE WHEN g.oid = r.oid THEN privilege.reason
+                        ELSE format('is a member of privileged role %I (%s)', g.rolname, privilege.reason)
+                        END
+                    FROM pg_roles g
+                    CROSS JOIN LATERAL (VALUES
+                        (g.rolsuper, 'is a superuser'),
+                        (g.rolbypassrls, 'has BYPASSRLS'),
+                        (g.rolcreaterole, 'has CREATEROLE'),
+                        (g.rolreplication, 'has REPLICATION'),
+                        (g.rolname IN ('pg_execute_server_program', 'pg_read_server_files',
+                            'pg_write_server_files'), 'is a server file or program role')
+                    ) AS privilege(enabled, reason)
+                    WHERE privilege.enabled
+                        AND (g.oid = r.oid OR (NOT r.rolsuper AND pg_has_role(r.oid, g.oid, 'MEMBER')))
+                    ORDER BY g.rolname, privilege.reason
+                )
+            FROM pg_roles r
+            JOIN pg_database d ON d.datname = current_database()
+            JOIN pg_roles owner ON owner.oid = d.datdba
+            WHERE r.rolname = current_user
             """,
             transaction.Connection,
             transaction
         );
         command.Parameters.AddWithValue("setting", setting);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException(
+                "PostgreSQL tenant row security verification failed: runtime role or database owner not found."
+            );
+
         string role = Identifier(reader.GetString(0));
         if (reader.GetString(1) != reader.GetString(0))
             violations.Add(
                 $"role {role}: the session user {Identifier(reader.GetString(1))} switched to it; connect as the runtime login."
             );
 
-        if (reader.GetBoolean(2))
-            violations.Add($"role {role}: is a superuser.");
+        foreach (string reason in reader.GetFieldValue<string[]>(7))
+            violations.Add($"role {role}: {reason}.");
 
-        if (reader.GetBoolean(3))
-            violations.Add($"role {role}: has BYPASSRLS.");
-
-        if (reader.GetBoolean(4))
-            violations.Add($"role {role}: has CREATEROLE.");
-
+        // Check ownership independently of the selected schemas. PostgreSQL makes the database
+        // owner the implicit member of pg_database_owner, not a row in pg_auth_members.
+        string database = Identifier(reader.GetString(3));
         if (reader.GetBoolean(5))
-            violations.Add($"role {role}: has REPLICATION.");
-
-        foreach (string privileged in reader.GetFieldValue<string[]>(6))
+            violations.Add($"role {role}: owns database {database}.");
+        else if (reader.GetBoolean(6))
             violations.Add(
-                $"role {role}: is a member of privileged role {Identifier(privileged)}."
+                $"role {role}: is a member of the owner role {Identifier(reader.GetString(4))} of database {database}."
             );
 
-        if (reader.GetBoolean(7))
+        if (reader.GetBoolean(2))
             violations.Add($"role {role}: setting '{setting}' has a non-empty baseline.");
 
         return role;
