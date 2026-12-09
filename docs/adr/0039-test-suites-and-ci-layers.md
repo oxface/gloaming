@@ -1,6 +1,6 @@
 # 0039: Test suites and CI layers
 
-Date: 2026-12-08. Status: Accepted.
+Date: 2026-12-08. Status: Implemented.
 
 CI had grown layers by appending: a path map and scope job choosing among `off`, `fast`,
 `affected` and `full` native modes, smoke and full Wholesale modes, package proof modes, a

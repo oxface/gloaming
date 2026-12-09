@@ -1,6 +1,6 @@
 # 0002: Establish HTTP actors after effective native authentication
 
-Status: accepted and implemented, 2026-10-05.
+Date: 2026-10-05. Status: Implemented.
 
 ## Context
 

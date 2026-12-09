@@ -1,6 +1,6 @@
 # 0032: Typed evaluation execution with native metrics
 
-Date: 2026-10-29. Status: implemented for owner interface/implementation review.
+Date: 2026-10-29. Status: Implemented.
 
 Evaluation suites should compare the same workflow cases across ordinary code, native
 workflows and agent implementations, and score retained output independently of generation.

@@ -1,6 +1,7 @@
 # 0035: Native package delivery
 
-Date: 2026-11-28. Status: native packaging and same-run artifact handoff retained.
+Date: 2026-11-28. Status: Implemented. Native packaging and same-run artifact handoff remain
+in effect.
 
 Release Please again owns tags and draft releases; see
 [publish on release PR merge](0038-publish-on-release-merge.md) and

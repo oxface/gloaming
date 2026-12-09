@@ -1,6 +1,6 @@
 # 0038: Publish on release PR merge
 
-Date: 2026-12-07. Status: implemented for owner review.
+Date: 2026-12-07. Status: Implemented.
 
 The release flow ran the full suites twice: on the release PR, then again after its merge
 before any tag existed. When the second run failed, Release Please kept the merged PR

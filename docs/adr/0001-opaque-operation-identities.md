@@ -1,5 +1,7 @@
 # Use opaque application keys for operation context
 
+Date: 2026-10-03. Status: Implemented.
+
 Operation context uses distinct tenant and actor identities carrying opaque string keys,
 with actor kind distinguishing human and system identities; this supports consumer-owned
 identity schemes without spreading generic key parameters through dependent libraries.

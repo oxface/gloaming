@@ -1,6 +1,6 @@
 # 0042: Event payload admission
 
-Date: 2026-12-09. Status: accepted; implemented for owner review.
+Date: 2026-12-09. Status: Implemented.
 
 The committed feed captures each source row as JSONB, parses at most 65 nested containers and
 returns at most 16 MiB of envelope text per page ([0028](0028-committed-feed-and-projection-generations.md),

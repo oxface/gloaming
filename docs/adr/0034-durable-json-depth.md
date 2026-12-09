@@ -1,6 +1,6 @@
 # 0034: JSON depth at durable boundaries
 
-Date: 2026-11-28. Status: implemented for owner review.
+Date: 2026-11-28. Status: Implemented.
 
 Messaging envelopes and contribution values admit at most 64 nested JSON containers before
 staging. A producer's larger parser/serializer setting must not admit a value that the

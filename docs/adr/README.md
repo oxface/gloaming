@@ -1,8 +1,20 @@
 # Architecture decisions
 
 These records explain architectural choices implemented in code or application guidance, or
-accepted for an upcoming release. Each record states its review and implementation status.
-Family-local contracts define current public interfaces, setup and supported limits.
+accepted for an upcoming release. Family-local contracts define current public interfaces,
+setup and supported limits.
+
+Each record opens with `Date: YYYY-MM-DD. Status: <status>.`, where the date is when the
+decision was accepted and the status is one of:
+
+- **Accepted**: the maintainer approved the decision; its implementation has not shipped.
+- **Implemented**: the decision is in effect in the libraries, the samples or application
+  guidance.
+- **Superseded by NNNN**: a later record replaces the whole decision. The record stays for
+  reference.
+
+A record that a later decision narrows or extends keeps its status and links that record after
+the status line.
 
 | Decision | Owning boundary |
 | --- | --- |
@@ -12,7 +24,7 @@ Family-local contracts define current public interfaces, setup and supported lim
 | [0004 Module Contracts](0004-module-contracts-and-native-composition.md) | Sample business-call isolation and native host composition. |
 | [0005 Aggregate write contract](0005-aggregate-write-contract-and-native-append.md) | Package-free bookkeeping; original prepared append surface superseded by 0008. |
 | [0006 Required inline aggregate](0006-transactional-main-inline-state.md) | Same-transaction event/header/main-state participation. |
-| [0008 Native optimistic rebuilding](0008-native-optimistic-aggregate-rebuilding.md) | Direct staging, header stamps and separate full replay; supersedes 0007. |
+| [0008 Native optimistic rebuilding](0008-native-optimistic-aggregate-rebuilding.md) | Direct staging, header stamps and separate full replay; replaces cooperative pre-read admission. |
 | [0009 Transactional outbox](0009-module-owned-transactional-outbox.md) | Caller-owned intent and separately fenced publication. |
 | [0010 Durable inbox](0010-durable-inbox-local-processing.md) | Retained intake and bounded local processing; failure path refined by 0018. |
 | [0011 Explicit audit](0011-explicit-transactional-audit.md) | Selected accepted-change participation; native provider configuration. |

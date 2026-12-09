@@ -1,6 +1,6 @@
 # 0041: PostgreSQL tenant row security scope
 
-Date: 2026-12-09. Status: accepted by the maintainer; implementation pending for v0.4.0.
+Date: 2026-12-09. Status: Accepted. Implementation is pending for v0.4.0.
 
 ## Context
 

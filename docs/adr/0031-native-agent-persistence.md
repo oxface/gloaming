@@ -1,6 +1,6 @@
 # 0031: Native MAF state and visible conversation persistence
 
-Date: 2026-10-29. Status: implemented for owner interface/implementation review.
+Date: 2026-10-29. Status: Implemented.
 
 Provide optional native MAF persistence rather than adapting its graph/session protocol to
 Gloaming's existing durable continuations. Checkpoints, working history and visible entries

@@ -1,6 +1,6 @@
 # ADR 0018: Serialized inbox failure accounting and conditional operator retry
 
-Status: accepted and implemented, 2026-10-18; supervision and dead-letter refinements
+Date: 2026-10-18. Status: Implemented. Supervision and dead-letter refinements
 follow the same protocol. Receipt-generation refinement is in
 [ADR 0020](0020-inbox-expiry-and-receipt-generations.md).
 See the [current contract](../../src/Gloaming.Messaging/docs/inbox-recovery.md).

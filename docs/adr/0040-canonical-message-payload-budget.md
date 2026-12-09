@@ -1,6 +1,6 @@
 # 0040: Canonical message payload budget
 
-Date: 2026-12-08. Status: accepted; implemented for owner review.
+Date: 2026-12-08. Status: Implemented.
 
 PostgreSQL JSONB stores a JSON number as `numeric` and renders it in full positional form.
 A raw payload such as `[1e131000, ...]` is small at intake and compact in storage, yet every
