@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging.EntityFrameworkCore;
 
-/// <summary>Publication threw and its durable failure accounting was not confirmed.</summary>
-/// <remarks>Transport acceptance or an accounting commit may already have occurred. Inspect fresh storage.</remarks>
+/// <summary>Dispatch failed during envelope rebuild or publication and durable failure accounting was not confirmed.</summary>
+/// <remarks>After a publisher error, transport acceptance may have occurred. Accounting commit may have occurred for either failure. Inspect fresh storage.</remarks>
 public sealed class OutboxFailureAccountingException : AggregateException
 {
     /// <summary>Preserves message identity and both errors without retaining the envelope.</summary>
@@ -11,7 +11,7 @@ public sealed class OutboxFailureAccountingException : AggregateException
         Exception accountingFailure
     )
         : base(
-            "Outbox publication failed and failure accounting was not confirmed.",
+            "Outbox dispatch failed and failure accounting was not confirmed.",
             publicationFailure,
             accountingFailure
         )
@@ -24,7 +24,7 @@ public sealed class OutboxFailureAccountingException : AggregateException
     /// <summary>The retained outgoing identity.</summary>
     public Guid MessageId { get; }
 
-    /// <summary>The original publisher error, which does not prove transport rejection.</summary>
+    /// <summary>The original envelope rebuild or publisher error. A publisher error does not prove transport rejection.</summary>
     public Exception PublicationFailure { get; }
 
     /// <summary>The accounting lock, policy, SQL or commit error.</summary>
