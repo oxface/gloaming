@@ -14,7 +14,11 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
 
 1. Merge ordinary PRs after their CI passes. On each `main` push,
    [Release](../.github/workflows/release.yml) runs Release Please, which opens or refreshes
-   the rolling release PR, even when the release notes have not changed.
+   the rolling release PR, even when the release notes have not changed. Release Please
+   builds the notes from the conventional commit subjects on `main`. The repository checks
+   lint each PR commit and the PR title, which becomes the subject when a multi-commit PR is
+   squash-merged; see [commit messages](../eng/repository/README.md#commit-messages). Keep
+   that subject when squash-merging; an edited one is linted only after it reaches `main`.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for the
    same-repository Release Please PR into `main`, **Repository integrity** requires the
@@ -39,7 +43,8 @@ PR is labeled `autorelease: tagged` as soon as its tags exist.
 
 Release Please updates the shared [manifest](../.release-please-manifest.json) and the
 component's own version: `VersionPrefix` in [src/Version.props](../src/Version.props)
-or the npm [package.json](../modular-monolith-patterns/package.json) and lockfile.
+and the marked install command in the root [README](../README.md), or the npm
+[package.json](../modular-monolith-patterns/package.json) and lockfile.
 The grouped PR title names the release branch (`chore: release main`); the PR body lists
 the selected component versions. One grouped PR can contain two different versions.
 The .NET version marker preserves XML formatting and the independent CLR AssemblyVersion.
@@ -57,7 +62,10 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 2. Configure trusted publishing on both registries for GitHub owner `oxface`, repository
    `gloaming`, and workflow filename `release.yml` (not the Actions display name).
    - **NuGet.org → account menu → Trusted Publishing**: add the policy under the owner of the
-     Gloaming packages with environment `nuget`, covering the released packages.
+     Gloaming packages with environment `nuget`, covering the released packages. Before merging
+     a release PR that adds a new package ID, verify the policy allows first-time publishing
+     for that ID. The first release containing [`Gloaming.Json`](../src/Gloaming.Json/README.md)
+     needs this scope because Messaging and EF event storage depend on it.
    - **npmjs.com → `@oxface/modular-monolith-patterns` → Settings → Trusted Publisher**:
      use GitHub Actions with environment `npm` and allow direct `npm publish`.
 

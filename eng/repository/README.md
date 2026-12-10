@@ -11,10 +11,11 @@ npm --prefix eng/repository run check
 
 `check` verifies TypeScript types, tooling formatting, local references, that every
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
-container image is pinned as `name:tag@sha256:digest`, and the release workflow's
-tag selection. It also checks that every test project in `Gloaming.slnx` is an Nx project
-with a `test` target that matches exactly one suite name pattern; that case needs the root
-Nx install (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
+container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection
+and the pull-request [title check](#commit-messages). It also checks that every test project
+in `Gloaming.slnx` is an Nx project with a `test` target that matches exactly one suite name
+pattern; that case needs the root Nx install (`npm ci --ignore-scripts`) and is skipped
+outside CI when it is missing, as in
 the pre-commit snapshot. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
 workflow and tooling inputs. The tag-selection case runs the workflow's shell with Bash and
@@ -112,6 +113,28 @@ expressions, metadata and globs are counted as skipped; conditions and imports a
 executed. Native restore/build and package README adoption remain separate checks. Historical
 Git links are verified against local objects when introduced, not fetched during each check.
 
+The Markdown pass blanks fences and code spans line by line, then removes HTML comments
+across the whole file; it does not parse inline content left to right as CommonMark does.
+In these accepted cases a link that renders live is not checked, or is checked under the
+wrong target, so a broken link can pass. Review link changes in these forms by reading them:
+
+- A `<!--` hides everything up to the next `-->` in the file, even when the opener is
+  escaped (`\<!--`) or the closer is in a later paragraph.
+- A `-->` inside a code span does not close a comment, although CommonMark closes an inline
+  comment there: in ``text <!-- `-->` [x](missing.md) -->`` the link is live.
+- Comment syntax inside a destination is removed, so `[x](ok.md<!--c-->)` and
+  `[x](ok.md<!-->)` are checked as `ok.md`.
+- Code spans pair only within one line. When a span crosses a line ending, its closing
+  backtick can pair with a later backtick on that line and hide the text between them.
+- A backtick inside a destination pairs with a later backtick and truncates the target:
+  `` [x](miss`ing.md) and `y` `` is checked as `miss`.
+- Reference definitions are recognized only at the start of a line, so a definition inside
+  a block quote (`> [a]: missing.md`) or a list item is not checked.
+
+Two inputs take quadratic time. Each unclosed `<!--` rescans the rest of the file, so 280 KB
+of them takes about 2 seconds. Each link's line number is counted from the start of its file,
+so one file with 40,000 links takes about a minute. Current documentation is far smaller.
+
 Regression tests create disposable Git repositories under the system temporary directory and
 exercise both valid consumers and actionable failures, including deletion, untracked docs,
 ignored output, linked fixtures and command exit status. They remove their fixtures on exit.
@@ -123,6 +146,15 @@ optional scope and nonempty subject. Subject capitalization is unrestricted, so 
 `chore: bump dependencies` and `chore: Bump dependencies` pass. Other rules from
 `@commitlint/config-conventional` remain enabled. CI and the commit hook use the same
 configuration; dependency bots receive no validation bypass.
+
+On a pull request, `Repository checks` lints each commit and the title, both alone and as
+the squash subject `<title> (#<number>)`. The repository's squash default uses the title as
+the subject on `main` when the PR has more than one commit, and the number counts toward the
+header length limit. The title is read from the event that started the run, and a re-run
+reuses that event, so after retitling push a commit or convert the PR to draft and mark it
+ready again. A `main` push lints its last commit, which is the only check of a subject edited
+in the merge dialog. [`pull-request-title.test.ts`](pull-request-title.test.ts) runs the
+workflow step against accepted and rejected titles.
 
 ## Nx task graph and test selection
 

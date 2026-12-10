@@ -5,7 +5,7 @@ selected sequential workers. Transport configuration and business contracts belo
 
 | Package | Responsibility |
 | --- | --- |
-| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface and internal native trace/metric instrumentation. BCL only. |
+| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface and internal native trace/metric instrumentation. References only Gloaming.Json for payload admission. |
 | [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | Provided records, mapping/save guards, typed callable roles and keyed handlers; no worker/Hosting dependency. |
 | [Gloaming.Messaging.EntityFrameworkCore.Hosting](Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md) | Optional sequential workers, polling options, fresh scopes and native host supervision. |
 | [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | JSONB/database-time mapping, outbox leases, inbox deduplication, locked local processing, finite due-time handoff and [technical contribution sets](docs/contributions.md). |

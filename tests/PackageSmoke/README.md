@@ -11,7 +11,8 @@ maps `Gloaming.*` to `.artifacts/packages` only and everything else to NuGet.org
 
 The program checks that each restored Gloaming assembly keeps `AssemblyVersion` 1.0.0.0,
 composes a native DI container with the PostgreSQL outbox and its save validation, and
-round-trips one outbox message through a temporary database that it creates and drops.
+round-trips one outbox message through a temporary database that it creates and drops. It
+calls `Gloaming.Json` directly to admit the payload before handing it to the message envelope.
 
 ## Run
 

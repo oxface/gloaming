@@ -28,28 +28,34 @@ public static class PostgresTenantRegistration
         );
     }
 
-    /// <summary>Installs the native transaction/command interceptor and existing save capabilities.
-    /// Use scoped, unpooled DbContext options with the operation's provider.</summary>
+    /// <summary>Installs the native transaction/connection/command interceptor and existing save
+    /// capabilities. Use scoped, unpooled DbContext options with the operation's provider.</summary>
+    /// <param name="options">The context's scoped options.</param>
+    /// <param name="provider">The operation's scoped service provider.</param>
+    /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
+    /// for this context. Every context of one type within an operation scope uses the same value.</param>
     public static DbContextOptionsBuilder UseRls<TContext>(
         this DbContextOptionsBuilder options,
-        IServiceProvider provider
+        IServiceProvider provider,
+        RlsScope scope = RlsScope.Transaction
     )
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(provider);
+        if (!Enum.IsDefined(scope))
+            throw new ArgumentOutOfRangeException(nameof(scope), scope, "Unknown RLS scope.");
 
         options.ConfigureGloamingCapabilities<TContext>(provider);
+        var interceptor = provider.GetRequiredService<PostgresTenantInterceptor<TContext>>();
+        interceptor.Use(scope);
         if (
             options
                 .Options.FindExtension<CoreOptionsExtension>()
-                ?.Interceptors?.Any(interceptor =>
-                    interceptor is PostgresTenantInterceptor<TContext>
-                ) != true
+                ?.Interceptors?.Any(installed => installed is PostgresTenantInterceptor<TContext>)
+            != true
         )
-            options.AddInterceptors(
-                provider.GetRequiredService<PostgresTenantInterceptor<TContext>>()
-            );
+            options.AddInterceptors(interceptor);
 
         return options;
     }
