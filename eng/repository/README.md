@@ -67,6 +67,10 @@ dependency above a consumer's central pin. The AI Evaluation packages also updat
 in a group declared before the broader Microsoft.Extensions servicing rule. These groups cover
 minor and patch updates; major updates retain individual review.
 
+The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` depends on exact
+versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support
+libraries reference those two directly, so all three central pins must move as one.
+
 One npm update entry covers the root Nx manifest, the repository tool package and the
 published skill package. Nx packages update together; other minor and patch updates share one PR, and
 `@types/node` stays on the supported Node 24 line.
@@ -212,10 +216,11 @@ Test inputs are deliberately narrow:
   referenced project, so its changes reach consumers through the build graph.
 - [`src/Version.props`](../../src/Version.props) is excluded, so the version-only commit
   after a release merge selects no tests.
-- The plugin does not report linked `None` items outside a project. Projects that read such
-  files declare them in their `project.json`, such as the project declarations
-  Architecture.Tests reads and the Wholesale AppHost inputs of the system tests. A new
-  linked file outside the project root needs the same declaration.
+- The plugin does not report files a project reads from outside its root. Such projects
+  declare them in their `project.json`, such as the project declarations Architecture.Tests
+  reads and the Wholesale AppHost inputs of the system tests. Projects do not link files
+  from other projects; a data fixture belongs to one project and reaches its consumers as
+  that project's copied content.
 
 Tests always execute freshly (`cache: false`); inferred build outputs may be reused from
 the local `.nx` cache. Nx runs up to two tasks concurrently by default; CI runs three.

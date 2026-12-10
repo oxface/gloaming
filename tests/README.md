@@ -19,8 +19,9 @@ do not start with `Gloaming.`, the prefix that makes a project under `src/` a pa
 
 A family fixture that several of its suites use is its own project under the family's
 `tests/Fixtures` (consumer proofs) or `tests/TestSupport` (test helpers). A data fixture
-belongs to one project: the referencing suite reads it from that project's copied output
-or from its own folder.
+belongs to one project, which copies it to its output. A suite reads its own data fixtures
+from its output; a suite that references a fixture project receives that project's copied
+data in its output too.
 
 ## Suites
 
