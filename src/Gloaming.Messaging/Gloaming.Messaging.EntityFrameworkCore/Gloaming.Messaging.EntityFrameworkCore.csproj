@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Transactional outbox and inbox records, save guards, typed callable roles and keyed handlers for EF Core, without a hosted worker.</Description>
+    <PackageTags>messaging;outbox;inbox;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />

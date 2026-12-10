@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Native Microsoft Agent Framework ICheckpointStore that retains opaque workflow checkpoint JSON through EF Core Relational.</Description>
+    <PackageTags>agents;agent-framework;workflows;checkpoints;efcore</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />

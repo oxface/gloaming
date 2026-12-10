@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PostgreSQL committed event feed with bounded transactional secondary and multi-stream projections and conditional generation cutover.</Description>
+    <PackageTags>event-sourcing;projections;postgresql;efcore</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />

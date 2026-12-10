@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Stages explicitly selected audit entries in the same EF Core context and transaction as the business change.</Description>
+    <PackageTags>auditing;audit-log;efcore</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Gloaming.ActorIdentity/Gloaming.ActorIdentity/Gloaming.ActorIdentity.csproj" />

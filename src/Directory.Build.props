@@ -13,7 +13,7 @@
          before changing this identity; package and informational versions remain independent. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <Authors>oxface</Authors>
-    <Description>Independently adoptable $(MSBuildProjectName) capabilities for native .NET applications.</Description>
+    <!-- Each package project sets its own capability-specific Description and PackageTags. -->
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/oxface/gloaming</PackageProjectUrl>
     <RepositoryUrl>https://github.com/oxface/gloaming</RepositoryUrl>

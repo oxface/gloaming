@@ -45,7 +45,7 @@ jobs:
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
         run: |
-          version=$(dotnet msbuild src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj -getProperty:Version -nologo)
+          version=$(dotnet msbuild src/Version.props -getProperty:VersionPrefix -nologo)
           if [[ -n "$EXPECTED_VERSION" && "$version" != "$EXPECTED_VERSION" ]]; then
             printf '::error::Committed version %s does not match the release version %s.\n' "$version" "$EXPECTED_VERSION"
             exit 1

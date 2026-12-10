@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Optional sequential polling workers for the EF Core outbox and inbox roles, with fresh scopes and native host supervision.</Description>
+    <PackageTags>messaging;outbox;inbox;efcore;hosting</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
