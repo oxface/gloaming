@@ -12,6 +12,19 @@ public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
 
+    [Fact]
+    public void InstallationRejectsAnEmptyOrDuplicatedSourceSelection() =>
+        Assert.All(new EventFeedSource[][] { [], [Sources[0], Sources[0]] }, selection =>
+            Assert.Equal(
+                "Select one to 32 distinct source names and tables.",
+                Assert
+                    .Throws<ArgumentException>(() =>
+                        EventFeedInstallation.Create(Location, selection)
+                    )
+                    .Message
+            )
+        );
+
     [Theory]
     [InlineData(63, true)]
     [InlineData(64, true)]
@@ -210,8 +223,13 @@ public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         await using var services = Services(connection);
         var feed = Feed(services);
         var cursor = FeedCursor.Start(Location.FeedId);
-        await Assert.ThrowsAsync<FeedEventTooLargeException>(() =>
+        var tooLarge = await Assert.ThrowsAsync<FeedEventTooLargeException>(() =>
             feed.ReadAsync(cursor, new(2, 1), Token)
+        );
+        Assert.Equal("ledger", tooLarge.SourceName);
+        Assert.Equal(
+            $"Feed event at position {tooLarge.Position} in ledger requires {tooLarge.Bytes} JSON bytes.",
+            tooLarge.Message
         );
         var observed = new List<long>();
         FeedPage page;
