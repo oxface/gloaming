@@ -96,10 +96,10 @@ JSONB value ([canonical payload budget](adr/0040-canonical-message-payload-budge
 store appends apply the same depth and size limits to event payloads
 ([event payload admission](adr/0042-event-payload-admission.md)), and audit entries to their
 details ([audit details admission](adr/0045-audit-details-admission.md)). `Gloaming.Messaging`,
-`Gloaming.EventSourcing.EntityFrameworkCore` and `Gloaming.Auditing.EntityFrameworkCore` now
-restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
-as a dependency without changing those limits or stored JSON
-([ADR 0044](adr/0044-json-admission-package.md)). No retained-data migration is supplied before
+`Gloaming.EventSourcing.EntityFrameworkCore` and `Gloaming.Auditing.EntityFrameworkCore`
+restore [`Gloaming.Json`](../src/Gloaming.Json/README.md) as a dependency; it implements these
+limits and does not rewrite stored JSON ([ADR 0044](adr/0044-json-admission-package.md)).
+No retained-data migration is supplied before
 1.0. Update exact package versions, feed configuration, locks, adoption metadata and
 documentation together.
 
