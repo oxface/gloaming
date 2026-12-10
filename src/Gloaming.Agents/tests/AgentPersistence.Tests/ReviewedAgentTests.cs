@@ -1,4 +1,7 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
@@ -69,6 +72,107 @@ public sealed class ReviewedAgentTests
                 error.Message
             );
             Assert.Equal(3, client.Inputs.Count);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoredCheckpoint_UsesNativeCamelCasePropertyNames(bool callerNamingPolicy)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "reviewed-agent-naming-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var store = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
+            var options = callerNamingPolicy
+                ? new JsonSerializerOptions
+                {
+                    TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+                    PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseUpper,
+                }
+                : null;
+            var events = await NativeWorkflowExecution.StartAsync(
+                Build(new ScriptedClient()),
+                new Input("original"),
+                NativeWorkflowExecution.Checkpoints(store, options),
+                cancellationToken: Token
+            );
+
+            var head = Head(events);
+            var stored = await store.RetrieveCheckpointAsync(head.SessionId, head);
+            var pending = Assert.Single(
+                stored.GetProperty("runnerData").GetProperty("outstandingRequests").EnumerateArray()
+            );
+            Assert.Equal(Request(events).RequestId, pending.GetProperty("requestId").GetString());
+            Assert.Equal(
+                """{"proposal":"Draft: original"}""",
+                pending.GetProperty("data").GetProperty("value").GetRawText()
+            );
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RetainedCheckpoint_RestoresReorderedMetadataOnlyWhenAllowed()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "reviewed-agent-metadata-" + Guid.NewGuid()
+        );
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var client = new ScriptedClient();
+            using var files = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
+            var store = new MetadataLastStore(files);
+            var first = await NativeWorkflowExecution.StartAsync(
+                Build(client),
+                new Input("original"),
+                NativeWorkflowExecution.Checkpoints(store),
+                cancellationToken: Token
+            );
+
+            var head = Head(first);
+            var edge = (await files.RetrieveCheckpointAsync(head.SessionId, head))
+                .GetProperty("workflow")
+                .GetProperty("edges")
+                .GetProperty("consumer-input")[0];
+            Assert.Equal("$type", edge.EnumerateObject().Last().Name);
+
+            var strictOrder = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+            };
+            var error = await Assert.ThrowsAsync<JsonException>(() =>
+                NativeWorkflowExecution.ResumeAsync<Review, Response>(
+                    Build(client),
+                    head,
+                    NativeWorkflowExecution.Checkpoints(store, strictOrder),
+                    Request(first).RequestId,
+                    new("accept"),
+                    cancellationToken: Token
+                )
+            );
+            Assert.EndsWith(".$type", error.Path, StringComparison.Ordinal);
+
+            var accepted = await NativeWorkflowExecution.ResumeAsync<Review, Response>(
+                Build(client),
+                head,
+                NativeWorkflowExecution.Checkpoints(store),
+                Request(first).RequestId,
+                new("accept"),
+                cancellationToken: Token
+            );
+            Assert.Equal("accepted:Draft: original", Output(accepted));
+            Assert.Single(client.Inputs);
         }
         finally
         {
@@ -341,6 +445,59 @@ public sealed class ReviewedAgentTests
                     break;
                 default:
                     throw new InvalidOperationException("Unsupported consumer decision.");
+            }
+        }
+    }
+
+    // Moves each `$type` after its sibling properties, as a reordering document store would.
+    private sealed class MetadataLastStore(ICheckpointStore<JsonElement> inner)
+        : ICheckpointStore<JsonElement>
+    {
+        public ValueTask<IEnumerable<CheckpointInfo>> RetrieveIndexAsync(
+            string sessionId,
+            CheckpointInfo? withParent = null
+        ) => inner.RetrieveIndexAsync(sessionId, withParent);
+
+        public ValueTask<CheckpointInfo> CreateCheckpointAsync(
+            string sessionId,
+            JsonElement value,
+            CheckpointInfo? parent = null
+        )
+        {
+            var node = JsonNode.Parse(value.GetRawText());
+            MoveMetadataLast(node);
+            return inner.CreateCheckpointAsync(
+                sessionId,
+                JsonSerializer.SerializeToElement(node),
+                parent
+            );
+        }
+
+        public ValueTask<JsonElement> RetrieveCheckpointAsync(
+            string sessionId,
+            CheckpointInfo key
+        ) => inner.RetrieveCheckpointAsync(sessionId, key);
+
+        private static void MoveMetadataLast(JsonNode? node)
+        {
+            switch (node)
+            {
+                case JsonArray array:
+                    foreach (var item in array)
+                        MoveMetadataLast(item);
+
+                    break;
+                case JsonObject value:
+                    foreach (var property in value)
+                        MoveMetadataLast(property.Value);
+
+                    if (value.TryGetPropertyValue("$type", out var type))
+                    {
+                        value.Remove("$type");
+                        value.Add("$type", type);
+                    }
+
+                    break;
             }
         }
     }
