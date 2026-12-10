@@ -271,7 +271,8 @@ owner's transaction ends, an adopting context that still holds the object is rej
 any SQL, even when the object carries a newer transaction. Savepoints the adopting context
 creates come after the setting, so rolling back to them keeps the tenant. A rejected, failed or
 cancelled adoption check records nothing and never ends or disposes the transaction; its owner
-rolls it back as usual.
+rolls it back as usual. Cancelling during the check cancels that statement on the server, which
+aborts the transaction like any other cancelled statement, so the owner can only roll it back.
 
 Limits:
 
