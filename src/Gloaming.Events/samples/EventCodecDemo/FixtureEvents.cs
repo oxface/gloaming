@@ -6,7 +6,7 @@ namespace Gloaming.Samples.EventCodecDemo;
 // The caller owns parsing and envelope extraction; the codec sees only identity and payload.
 public static class FixtureEvents
 {
-    public static IEnumerable<TEvent> Read<TEvent>(
+    internal static IEnumerable<TEvent> Read<TEvent>(
         JsonEventCodec<TEvent> codec,
         params string[] paths
     )
