@@ -11,13 +11,13 @@ dotnet run --project src/Gloaming.Events/samples/EventCodecDemo/EventCodecDemo.c
 Expected output: `receipt: v1=10.125, v2=10.125, write-schema=2`.
 
 [CodecExample](CodecExample.cs) supplies its DTO, native JSON options and `quantity` →
-`receivedQuantity` step. The alias stays `inventory.stock-position.received`; the v1/v2
-[literal files](Fixtures/Inventory) remain unchanged. The consumer parses its envelopes
-before decoding. Upcasting applies on reads; serialization writes the declared current shape,
-without changing the original stored envelope.
+`receivedQuantity` step. Both [literal files](Fixtures/Receipt) use the alias
+`receiving.receipt-recorded`. The consumer parses its envelopes before decoding. Upcasting
+applies on reads; serialization writes the declared current shape without changing the
+original stored envelope.
 
-The literal paths/provenance remain in [Fixtures](Fixtures/README.md), including payloads
-linked into Wholesale tests. The library's [codec](../../tests/EventSerialization.Tests/CodecTests.cs),
+See [Fixtures](Fixtures/README.md) for the literal envelope shapes. The library's
+[codec](../../tests/EventSerialization.Tests/CodecTests.cs),
 [upcasting](../../tests/EventSerialization.Tests/UpcastingTests.cs) and
 [history](../../tests/EventHistory.Tests/HistoryTests.cs) suites own the unknown/invalid schema,
 renamed-field, chained-upcast and range-integrity proofs. For native JSON behavior and

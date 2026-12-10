@@ -25,8 +25,9 @@ internal sealed class DueIntentStorage
                 "ConfigurePostgresDueIntents must map the provided occurrence record."
             );
 
-        PostgresDueIntentConfiguration.ValidateIdentifier(schema);
-        PostgresDueIntentConfiguration.ValidateIdentifier(table);
+        PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
+        PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
+
         var store = StoreObjectIdentifier.Table(table, schema);
         Dictionary<string, string> columns = new(StringComparer.Ordinal)
         {

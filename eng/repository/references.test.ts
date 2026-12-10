@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -13,6 +14,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { checkRepository } from "./references.ts";
+
+function writeFiles(root: string, files: Record<string, string>) {
+  for (const [path, contents] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), contents);
+  }
+}
 
 function repository(
   files: Record<string, string>,
@@ -26,15 +34,28 @@ function repository(
       ["config", "core.hooksPath", join(root, ".git/no-hooks")],
       { cwd: root },
     );
-    for (const [path, contents] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), contents);
-    }
+    writeFiles(root, files);
     run(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+// A directory beside the repository, standing in for files outside the checkout.
+function outsideDirectory(
+  files: Record<string, string>,
+  run: (outside: string) => void,
+) {
+  const outside = mkdtempSync(join(tmpdir(), "gloaming-references-outside-"));
+  try {
+    writeFiles(outside, files);
+    run(outside);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+}
+
+const unreadSource = "source is not a regular file inside the repository";
 
 test("checks inline links, images and reference definitions with encoded or escaped paths", () => {
   repository(
@@ -95,11 +116,10 @@ test("ignores fenced examples, inline code and comments while preserving failure
 function brokenTargets(markdown: string) {
   let issues: { line: number; target: string; reason: string }[] = [];
   repository({ "README.md": markdown, "ok.md": "" }, (root) => {
-    issues = checkRepository(root).issues.map(({ line, target, reason }) => ({
-      line,
-      target,
-      reason,
-    }));
+    issues = checkRepository(root).issues.map((issue) => {
+      assert.ok("line" in issue, issue.reason);
+      return { line: issue.line, target: issue.target, reason: issue.reason };
+    });
   });
   return issues;
 }
@@ -238,6 +258,127 @@ test("checks literal solution, project, imported props and linked fixture paths 
           reason: "target does not exist",
         },
       ]);
+    },
+  );
+});
+
+test("reports a linked source without reading it, wherever the link resolves", () => {
+  outsideDirectory(
+    {
+      "notes.md": "[x](missing.md)",
+      "Shared.props": '<Project><Import Project="missing.props" /></Project>',
+    },
+    (outside) => {
+      repository({ "README.md": "[ok](ok.md)", "ok.md": "" }, (root) => {
+        symlinkSync(join(outside, "notes.md"), join(root, "notes.md"));
+        symlinkSync(join(outside, "Shared.props"), join(root, "Shared.props"));
+        symlinkSync("README.md", join(root, "alias.md"));
+        symlinkSync("absent.md", join(root, "dangling.md"));
+        const result = checkRepository(root);
+        assert.deepEqual(result.issues, [
+          { file: "Shared.props", reason: unreadSource },
+          { file: "alias.md", reason: unreadSource },
+          { file: "dangling.md", reason: unreadSource },
+          { file: "notes.md", reason: unreadSource },
+        ]);
+        assert.equal(result.markdownTargets, 1);
+        assert.equal(result.projectTargets, 0);
+
+        const run = spawnSync(
+          process.execPath,
+          [fileURLToPath(new URL("check-references.ts", import.meta.url))],
+          { cwd: root, encoding: "utf8" },
+        );
+        assert.equal(run.status, 1);
+        assert.match(
+          run.stderr,
+          new RegExp(`^notes\\.md: ${unreadSource}$`, "m"),
+        );
+        assert.match(run.stdout, /4 broken references/);
+      });
+    },
+  );
+});
+
+test("rejects a linked target that resolves outside the repository or to unowned output", () => {
+  outsideDirectory(
+    { "secret.txt": "", "data.json": "{}", "shared/a.txt": "" },
+    (outside) => {
+      repository(
+        {
+          ".gitignore": "obj/\n",
+          "obj/generated.txt": "",
+          "README.md": [
+            "[outside](outside.txt)",
+            "[generated](generated.txt)",
+            "[dangling](dangling.txt)",
+            "[shared](shared/)",
+          ].join("\n"),
+          "Example.csproj": '<Project><None Include="data.json" /></Project>',
+        },
+        (root) => {
+          symlinkSync(join(outside, "secret.txt"), join(root, "outside.txt"));
+          symlinkSync(join(outside, "data.json"), join(root, "data.json"));
+          symlinkSync(join(outside, "shared"), join(root, "shared"));
+          symlinkSync("obj/generated.txt", join(root, "generated.txt"));
+          symlinkSync("absent.txt", join(root, "dangling.txt"));
+          assert.deepEqual(checkRepository(root).issues, [
+            {
+              file: "Example.csproj",
+              line: 1,
+              target: "data.json",
+              reason: "target resolves outside the repository",
+            },
+            {
+              file: "README.md",
+              line: 1,
+              target: "outside.txt",
+              reason: "target resolves outside the repository",
+            },
+            {
+              file: "README.md",
+              line: 2,
+              target: "generated.txt",
+              reason: "target has no tracked or non-ignored source",
+            },
+            {
+              file: "README.md",
+              line: 3,
+              target: "dangling.txt",
+              reason: "target does not exist",
+            },
+            {
+              file: "README.md",
+              line: 4,
+              target: "shared/",
+              reason: "target resolves outside the repository",
+            },
+          ]);
+        },
+      );
+    },
+  );
+});
+
+test("accepts ordinary targets and linked targets that resolve to owned files inside the repository", () => {
+  repository(
+    {
+      "README.md": [
+        "[alias](data/alias.json)",
+        "[guide](docs/guide.md)",
+        "[docs](docs/)",
+      ].join("\n"),
+      "docs/guide.md": "[payload](../data/payload.json)",
+      "data/payload.json": "{}",
+      "src/Example.csproj":
+        '<Project><None Include="../data/alias.json;../data/payload.json" /></Project>',
+    },
+    (root) => {
+      symlinkSync("payload.json", join(root, "data/alias.json"));
+      const result = checkRepository(root);
+      assert.deepEqual(result.issues, []);
+      assert.equal(result.markdownTargets, 4);
+      assert.equal(result.projectTargets, 2);
     },
   );
 });

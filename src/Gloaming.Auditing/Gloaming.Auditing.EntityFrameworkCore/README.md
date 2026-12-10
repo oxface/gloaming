@@ -10,8 +10,8 @@ library. ActorContext is an explicitly supplied immutable value, not an authoriz
 
 For [shared save composition](../../Gloaming.EntityFrameworkCore/README.md), ConfigureAudit declares
 the audit model requirement. Register AddAuditValidation<TDbContext>() and install
-ConfigureGloamingCapabilities<TDbContext>(provider) in native scoped options. It runs the existing
-ValidateAuditChanges after preparation. Explicit validator overrides below remain a supported
+ConfigureGloamingCapabilities<TDbContext>(provider) in native scoped options. It runs audit
+validation after preparation. Explicit validator overrides below remain a supported
 alternative. Audit staging still requires its existing explicit transaction and actor values.
 
 ## Consumer setup
@@ -44,8 +44,9 @@ index. It selects no query filter, database-time default, ownership policy or re
 Configure those yourself when needed. TenantKey is an optional exact opaque string;
 the technical envelope does not interpret null as access to all tenants.
 
-Explicitly call `this.ValidateAuditChanges()` before the base call in **both**
-`SaveChanges(bool)` and `SaveChangesAsync(bool, CancellationToken)` overrides.
+For explicit overrides, call `this.ValidateAuditChanges()` before the base call in
+`SaveChanges(bool)`. In `SaveChangesAsync(bool, CancellationToken)`, await
+`this.ValidateAuditChangesAsync(cancellationToken)` before the base call.
 The guard validates tracked audit participation, not all business writes. Native EF bulk/raw
 SQL bypasses it. Context construction, connection, migrations and final save/commit stay yours.
 
@@ -172,17 +173,23 @@ audit codec, upcasting registry or automatic payload rewrite is added by this ca
 AuditStageRegistry attaches one Registration to each AuditRecord instance through a
 ConditionalWeakTable. Its key is the row object, not its GUID or the DbContext. The value
 contains the ContextId (including pool lease), original immutable AuditEntry and exact native
-transaction wrapper. Find reads this in-memory evidence only when the requesting ContextId
-matches; the save guard then compares the active transaction by reference and checks the
-envelope. A copied/materialized/unstaged row has no evidence; detach/reattach to another
-context or lease does not establish it.
+transaction wrapper. The save guard requires that lease and the active transaction wrapper to
+match and checks the tracked envelope. A copied/materialized/unstaged row has no evidence;
+detach/reattach to another context or lease does not establish it.
 
 The table does not keep the row alive. While a caller or tracker holds the row, the value
 retains the transaction wrapper and may retain related managed objects. It neither opens
 nor disposes a transaction; commit/rollback/disposal stay native caller obligations. Once
 external row references are gone, the row/evidence graph can be garbage-collected. This is
-not eviction at commit and not transaction reuse. Already-saved unchanged rows are skipped;
-a failed/rolled-back operation still needs the documented fresh-context recovery.
+not eviction at commit and not transaction reuse.
+
+An `Unchanged` staged row costs one native key lookup per save in the original transaction.
+`GetDatabaseValues` ignores EF query filters but honors database permissions and row-level
+security. The writer must be able to read the staged rows to save again. For stored values,
+the guard compares JSON structurally, including JSONB's last-value rule for duplicate object
+keys, and accepts Npgsql's default microsecond timestamp representation. Custom mappings
+must preserve the envelope within these comparison rules. Unstaged `Unchanged` query results
+cause no lookup.
 
 OutboxEnqueueRegistry uses the same row/context/transaction association. The event-sourcing
 maintenance registry instead attaches evidence to a DbContext instance for its exact native
@@ -192,8 +199,9 @@ by durable name/version, which must remain strongly held for decoding historical
 ## Errors and supported contract
 
 Missing model configuration, missing/ended native transaction, changed transaction, unstaged
-record insertion, staged-envelope changes and tracked audit updates/deletes fail with
-InvalidOperationException. Invalid envelope inputs use native argument exceptions.
+record insertion, staged-envelope changes, missing or mismatched stored envelopes, and tracked
+audit updates/deletes fail with InvalidOperationException. Invalid envelope inputs use native
+argument exceptions.
 EF/provider/concurrency failures propagate; no business fault classification is installed.
 
 Multiple explicit saves are supported in the original transaction. Cancellation/failure

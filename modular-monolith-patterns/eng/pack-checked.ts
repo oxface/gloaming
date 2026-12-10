@@ -3,13 +3,15 @@ import { execFileSync } from "node:child_process";
 import {
   constants,
   copyFileSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   rmSync,
+  type Stats,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, parse, resolve, sep } from "node:path";
 
 const [destination, ...extra] = process.argv.slice(2);
 assert(
@@ -37,8 +39,42 @@ if (process.env.GITHUB_ACTIONS === "true") {
 
 const run = (...args: string[]) =>
   execFileSync(process.execPath, [npm, ...args], { stdio: "inherit" });
+
+// Every existing component of the destination path must be a real directory that only the
+// current user (or root, for ancestors) can change, so the checked path cannot be redirected.
+function trustedDirectory(path: string) {
+  const uid = process.getuid?.();
+  const { root } = parse(path);
+  let current = root;
+  let status: Stats | undefined;
+  for (const part of ["", ...path.slice(root.length).split(sep)]) {
+    current = join(current, part);
+    try {
+      status = lstatSync(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    }
+    assert(!status.isSymbolicLink(), `${current} is a symbolic link.`);
+    assert(status.isDirectory(), `${current} is not a directory.`);
+    if (uid === undefined) continue;
+    assert(
+      status.uid === uid || (status.uid === 0 && current !== path),
+      `${current} is owned by another user.`,
+    );
+    assert(
+      (status.mode & 0o002) === 0 || (status.mode & 0o1000) !== 0,
+      `${current} is writable by other users.`,
+    );
+  }
+  return status;
+}
+
 const output = resolve(destination);
+trustedDirectory(output);
 mkdirSync(output, { recursive: true });
+const created = trustedDirectory(output);
+assert(created);
 assert.deepEqual(
   readdirSync(output),
   [],
@@ -65,6 +101,11 @@ try {
     env: { ...process.env, GLOAMING_SKILL_PACK_MANIFEST: manifest },
     stdio: "inherit",
   });
+  const final = trustedDirectory(output);
+  assert(
+    final?.dev === created.dev && final.ino === created.ino,
+    "The output directory changed while packing.",
+  );
   copyFileSync(
     join(staging, filename),
     join(output, filename),

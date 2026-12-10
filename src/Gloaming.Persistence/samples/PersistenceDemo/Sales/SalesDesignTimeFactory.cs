@@ -2,7 +2,7 @@ using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
-namespace Gloaming.Samples.Wholesale.PersistenceDemo.Sales;
+namespace Gloaming.Samples.PersistenceDemo.Sales;
 
 public sealed class SalesDesignTimeFactory : IDesignTimeDbContextFactory<SalesDbContext>
 {
@@ -11,7 +11,7 @@ public sealed class SalesDesignTimeFactory : IDesignTimeDbContextFactory<SalesDb
         var options = new DbContextOptionsBuilder<SalesDbContext>();
         SalesDatabase.Configure(
             options,
-            Environment.GetEnvironmentVariable("WHOLESALE_DEMO_CONNECTION_STRING")
+            Environment.GetEnvironmentVariable(DemoComposition.ConnectionStringVariable)
                 ?? "Host=localhost;Database=not_opened;Username=not_used;Password=not_used"
         );
         return new SalesDbContext(options.Options, new TenantContextAccessor());
