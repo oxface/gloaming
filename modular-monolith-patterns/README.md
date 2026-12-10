@@ -18,9 +18,14 @@ npx --yes @oxface/modular-monolith-patterns@VERSION install
 Installation creates `.agents/skills/modular-monolith-patterns/` with `SKILL.md` and all
 supporting documents. `--target PATH` selects another explicit skill directory. `--update`
 replaces an unchanged managed installation after review; edited, unmanaged or additional files
-are preserved through a conflict. Symlink destinations/ancestors are rejected. Dry runs create
-no destination folders. The installer changes no project manifests, agent instructions or
-Git index. Reload the consuming agent's skill discovery when needed.
+are preserved through a conflict. Symlink destinations/ancestors are rejected. Before creating
+anything, including in a dry run, the installer also refuses a destination parent owned by another
+user (root may own it) or writable by other users without the sticky bit; group write is accepted
+only for the user's primary group, such as a per-user private group. It then creates missing
+parent folders one at a time and checks each one. Where the primary group is shared, keep the
+destination's parents free of group write. Dry runs create no destination folders. The installer
+changes no project manifests, agent instructions or Git index. Reload the consuming agent's skill
+discovery when needed.
 
 The bundle is built from these source documents, with repository links pinned to its source
 revision. Installation performs no network fetch; npm obtains the package first. Node24 is
