@@ -209,12 +209,14 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
                 "An RLS lane needs a native PostgreSQL connection."
             );
 
+        // Every name is qualified, including the operator, so the login's search path can't
+        // substitute its own objects.
         var command = new NpgsqlCommand(
             """
             SELECT r.rolname::text, r.rolsuper, r.rolbypassrls,
                 pg_catalog.to_regrole(@role) IS NOT NULL,
                 COALESCE(pg_catalog.pg_has_role(r.oid, pg_catalog.to_regrole(@role), 'USAGE'), false)
-            FROM pg_catalog.pg_roles r WHERE r.rolname = current_user
+            FROM pg_catalog.pg_roles r WHERE r.rolname OPERATOR(pg_catalog.=) current_user
             """,
             npgsql,
             (NpgsqlTransaction?)transaction
