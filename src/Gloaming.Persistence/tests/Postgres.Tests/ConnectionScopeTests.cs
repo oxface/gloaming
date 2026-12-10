@@ -15,7 +15,6 @@ namespace Gloaming.Persistence.Postgres.Tests;
 // connections EF opened. ProofDatabase pools one physical connection, so every step below that
 // opens a connection leases the same backend, and Npgsql's reset-on-close runs between leases.
 public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private const string ProbeSql = """
         SELECT pg_backend_pid() AS "Pid",
@@ -350,6 +349,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("adopted")]
     [InlineData("ambient")]
+    [InlineData("ambient after open")]
     [InlineData("reset")]
     [InlineData("multiplex")]
     public async Task AdoptedAndAmbientTransactionsAndUnsafePoolModesStayRejected(string mode)
@@ -382,14 +382,30 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 return;
             }
 
-            using var ambient =
-                mode == "ambient"
-                    ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
-                    : null;
-            var failure = await Record.ExceptionAsync(() =>
+            if (mode == "ambient after open")
+            {
+                // The initialized session reads until an ambient transaction is current.
+                await database.Database.OpenConnectionAsync(Token);
+                Assert.Equal(1, await database.Notes.IgnoreQueryFilters().CountAsync(Token));
+            }
+
+            using var ambient = mode.StartsWith("ambient", StringComparison.Ordinal)
+                ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
+                : null;
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 database.Notes.IgnoreQueryFilters().CountAsync(Token)
             );
-            Assert.True(failure is InvalidOperationException or NotSupportedException);
+            Assert.Equal(
+                mode switch
+                {
+                    "ambient" =>
+                        "RLS connection scope needs a native PostgreSQL connection that EF opened; ambient transactions are unsupported.",
+                    "ambient after open" =>
+                        "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
+                    _ => "Use reset-enabled, non-multiplexed Npgsql connections.",
+                },
+                failure.Message
+            );
             Assert.Null(database.Database.CurrentTransaction);
         }
         finally

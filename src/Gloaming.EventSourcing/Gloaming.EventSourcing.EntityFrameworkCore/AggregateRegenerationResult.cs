@@ -26,6 +26,10 @@ public enum AggregateRegenerationStatus
 /// A terminal operation outcome after cleanup. CapturedHead alone does not establish commit.
 /// Error may include cleanup failure without changing an acknowledged Completed outcome.
 /// </summary>
+/// <param name="Status">The terminal outcome.</param>
+/// <param name="Attempts">Attempts started, including the last; zero when cancellation preceded the first.</param>
+/// <param name="CapturedHead">The event head replayed by the last attempt, or null when it found no stream or did not finish replay.</param>
+/// <param name="Error">The terminal failure combined with any cleanup failure; null when neither occurred.</param>
 public sealed record AggregateRegenerationResult(
     AggregateRegenerationStatus Status,
     int Attempts,

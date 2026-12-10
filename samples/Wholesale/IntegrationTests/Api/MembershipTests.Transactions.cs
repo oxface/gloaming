@@ -378,7 +378,7 @@ public sealed partial class CompositionTests
         {
             await connection.OpenAsync(Token);
             string fixture = await File.ReadAllTextAsync(
-                Path.Combine(AppContext.BaseDirectory, "Fixtures", "Access-20a02be.sql"),
+                Path.Combine(AppContext.BaseDirectory, "Api", "Fixtures", "Access-20a02be.sql"),
                 Token
             );
             await using var command = new NpgsqlCommand(

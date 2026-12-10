@@ -1,6 +1,6 @@
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Configured persistence encoding and consumer row fields for one explicit stream stream type.</summary>
+/// <summary>Configured persistence encoding and consumer row fields for one explicit stream type.</summary>
 public abstract class EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord>
     where TEvent : class
     where TStreamRecord : class, IEventStreamRecord

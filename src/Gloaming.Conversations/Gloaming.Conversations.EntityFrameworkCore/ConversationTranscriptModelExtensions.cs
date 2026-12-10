@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -6,7 +7,8 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 /// <summary>Explicit module-owned mapping and tracked-save validation.</summary>
 public static class ConversationTranscriptModelExtensions
 {
-    /// <summary>Maps this capability independently into the consumer's schema.</summary>
+    /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
+    /// <remarks>Partition and conversation key columns hold at most 200 characters.</remarks>
     public static EntityTypeBuilder<ConversationEntry> ConfigureConversationTranscript(
         this ModelBuilder model,
         string schema,
@@ -17,6 +19,7 @@ public static class ConversationTranscriptModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
+        model.RequireGloamingCapability(ConversationTranscriptRules.CapabilityKey);
         var row = model.Entity<ConversationEntry>();
         row.ToTable(table, schema);
         row.HasKey(x => new
@@ -25,8 +28,8 @@ public static class ConversationTranscriptModelExtensions
             x.ConversationKey,
             x.Id,
         });
-        row.Property(x => x.PartitionKey).HasMaxLength(200);
-        row.Property(x => x.ConversationKey).HasMaxLength(200);
+        row.Property(x => x.PartitionKey).HasMaxLength(ConversationTranscriptRules.MaxKeyLength);
+        row.Property(x => x.ConversationKey).HasMaxLength(ConversationTranscriptRules.MaxKeyLength);
         row.HasIndex(x => new
             {
                 x.PartitionKey,
@@ -41,25 +44,19 @@ public static class ConversationTranscriptModelExtensions
     }
 
     /// <summary>Rejects retained-record mutation and foreign-partition inserts in every native save path.</summary>
+    /// <remarks>
+    /// Call from both native SaveChanges overrides of a context that does not register
+    /// <see cref="ConversationTranscriptCapabilityRegistration.AddConversationTranscriptValidation{TContext}" />.
+    /// </remarks>
     public static void ValidateConversationTranscriptChanges(
         this DbContext database,
         string partitionKey
     )
     {
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentException.ThrowIfNullOrWhiteSpace(partitionKey);
+        ConversationTranscriptRules.RequireKey(partitionKey, nameof(partitionKey));
 
         database.ChangeTracker.DetectChanges();
-        foreach (var entry in database.ChangeTracker.Entries<ConversationEntry>())
-        {
-            if (entry.State is EntityState.Modified or EntityState.Deleted)
-                throw new InvalidOperationException("Retained records are immutable.");
-
-            if (
-                entry.State == EntityState.Added
-                && !string.Equals(entry.Entity.PartitionKey, partitionKey, StringComparison.Ordinal)
-            )
-                throw new InvalidOperationException("The record belongs to another partition.");
-        }
+        ConversationTranscriptRules.ValidateTracked(database, () => partitionKey);
     }
 }

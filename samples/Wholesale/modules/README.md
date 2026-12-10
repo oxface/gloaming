@@ -13,7 +13,9 @@ their project layout, business policy or Contracts.
 Each implementation references its own Contracts and communicates with peers through Contracts.
 It never references a peer implementation or host. Contracts expose plain business values and
 results, without EF, HTTP or Gloaming execution contexts. Sales.Contracts explicitly references
-Inventory.Contracts for Inventory-owned outcomes. These boundaries are checked by
+Inventory.Contracts for Inventory-owned outcomes. Sales and Inventory reference Access.Contracts
+for the host-configured [admitted Organizations](Access/README.md#admitted-organizations). These
+boundaries are checked by
 [architecture tests](../../../tests/Architecture.Tests/SampleModuleBoundaryTests.cs).
 
 The [API composition](../Api/DemoComposition.cs) selects native contexts/providers, module
@@ -77,7 +79,8 @@ records append/rebuild validation and limitations; migrations do not populate ex
 
 ## Inventory durable incoming stock commands
 
-Inventory explicitly admits its configured producer and Organization, establishes fresh context
+Inventory explicitly admits its configured producer and an Organization from the deployment's
+[admitted Organizations](Access/README.md#admitted-organizations), establishes fresh context
 and invokes the existing business command. Accepted facts/state, audit, reply and inbox completion
 share the processor's selected native transaction. Business refusal completes with a decline;
 technical/admission failure follows the caller-selected retry policy. Deduplication grants no

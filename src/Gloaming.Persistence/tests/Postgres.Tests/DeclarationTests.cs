@@ -219,20 +219,6 @@ public sealed class DeclarationTests
         Assert.Equal(System.Data.ConnectionState.Closed, connection.State);
     }
 
-    [Fact]
-    public void UnselectedModelDoesNotResolveOrRequireTenancy()
-    {
-        var services = new ServiceCollection();
-        services.AddPostgresTenantRowSecurity<Probe>();
-        using var provider = services.BuildServiceProvider();
-        var options = new DbContextOptionsBuilder<Probe>().UseNpgsql(
-            "Host=localhost;Database=unused"
-        );
-        options.UseRls<Probe>(provider);
-        using var context = new Probe(options.Options);
-        Assert.Empty(context.Model.GetEntityTypes());
-    }
-
     [Theory]
     [InlineData(nameof(PolicyRow.Text), true)]
     [InlineData(nameof(PolicyRow.MaybeText), true)]
@@ -310,9 +296,6 @@ public sealed class DeclarationTests
     private sealed class Probe : DbContext
     {
         internal Probe() { }
-
-        internal Probe(DbContextOptions<Probe> options)
-            : base(options) { }
 
         internal string Partition { get; } = "selected";
         internal Guid Key { get; } = Guid.NewGuid();

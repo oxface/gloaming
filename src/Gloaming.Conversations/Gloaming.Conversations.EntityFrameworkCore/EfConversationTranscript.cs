@@ -15,10 +15,8 @@ public sealed class EfConversationTranscript<TContext>
     public EfConversationTranscript(TContext database, string partitionKey, string conversationKey)
     {
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentException.ThrowIfNullOrWhiteSpace(partitionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(conversationKey);
-        if (partitionKey.Length > 200 || conversationKey.Length > 200)
-            throw new ArgumentException("Storage keys must not exceed 200 characters.");
+        ConversationTranscriptRules.RequireKey(partitionKey, nameof(partitionKey));
+        ConversationTranscriptRules.RequireKey(conversationKey, nameof(conversationKey));
 
         this.database = database;
         this.partitionKey = partitionKey;

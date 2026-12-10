@@ -8,7 +8,6 @@ namespace Gloaming.Persistence.Postgres.Tests;
 
 // uuid ownership (ADR 0041, G1) through the same transaction-local setup as RowSecurityTests.
 public sealed class UuidRowSecurityTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static readonly string Alpha = LedgerDatabase.Alpha.ToString("D");
     private static readonly string Beta = LedgerDatabase.Beta.ToString("D");

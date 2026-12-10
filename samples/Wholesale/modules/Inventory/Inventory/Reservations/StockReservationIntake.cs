@@ -1,13 +1,17 @@
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Inventory.Reservations;
 
-internal sealed class StockReservationIntake(IServiceScopeFactory scopes) : IStockReservationIntake
+internal sealed class StockReservationIntake(
+    IServiceScopeFactory scopes,
+    AdmittedOrganizations organizations
+) : IStockReservationIntake
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -46,7 +50,7 @@ internal sealed class StockReservationIntake(IServiceScopeFactory scopes) : ISto
             delivery.TraceParent,
             delivery.TraceState
         );
-        StockReservationAdmission.Validate(message);
+        StockReservationAdmission.Validate(message, organizations);
         await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(token);

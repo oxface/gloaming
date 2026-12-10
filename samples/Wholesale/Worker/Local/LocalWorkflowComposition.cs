@@ -1,6 +1,7 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Local.Delivery;
@@ -15,9 +16,13 @@ public static class LocalWorkflowComposition
         this IServiceCollection services,
         string salesConnection,
         string inventoryConnection,
+        AdmittedOrganizations organizations,
         TimeSpan? leaseDuration = null
     )
     {
+        ArgumentNullException.ThrowIfNull(organizations);
+
+        services.AddSingleton(organizations);
         services.AddScoped<TenantContextAccessor>();
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()

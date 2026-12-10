@@ -563,33 +563,26 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NativeTemplateValidationFailsAtRegistrationBeforeAnyContributionsCanAccumulate(
-        bool scalarNul
-    )
+    public async Task TemplatesPostgresCannotStoreAreRejectedBeforeRegistration(bool scalarNul)
     {
         string connection = await SetupAsync(false);
         using var number = JsonDocument.Parse("1e1000000");
-        var completion = new OutgoingMessage(
-            Guid.NewGuid(),
-            scalarNul ? "bad\0route" : "route",
-            "complete",
-            1,
-            scalarNul ? JsonSerializer.SerializeToElement(new { valid = true }) : number.RootElement
-        );
-        var key = new ContributionSetKey("invalid-template", Guid.NewGuid(), Guid.NewGuid());
-        await using (var database = Open(connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            new PostgresContributionSets<ContributionDatabase>(database).Register(
-                key,
-                new(AllExpected, 2, completion, null)
+        // Envelope construction rejects a completion PostgreSQL cannot store, so no such
+        // template reaches registration or SaveChanges.
+        if (scalarNul)
+            Assert.Throws<ArgumentException>(() =>
+                new OutgoingMessage(
+                    Guid.NewGuid(),
+                    "bad\0route",
+                    "complete",
+                    1,
+                    JsonSerializer.SerializeToElement(new { valid = true })
+                )
             );
-            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                database.SaveChangesAsync(Token)
+        else
+            Assert.ThrowsAny<JsonException>(() =>
+                new OutgoingMessage(Guid.NewGuid(), "route", "complete", 1, number.RootElement)
             );
-            _ = Assert.IsType<PostgresException>(failure.InnerException);
-            await transaction.RollbackAsync(Token);
-        }
 
         await ExpectedAsync(connection, ContributionSetState.Open, 0, 0, false);
         await using var read = Open(connection);

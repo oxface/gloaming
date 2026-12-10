@@ -1,8 +1,8 @@
 # Outbox dead letters and operator retry
 
-PostgreSQL dispatch records publisher-exception observations durably and supports
-consumer-selected dead letters. An independently registered store provides bounded metadata
-inspection and revision-conditional retry of the same retained message. Publication still
+PostgreSQL dispatch durably accounts for publisher and retained-envelope rebuild failures.
+An independently registered store provides bounded metadata inspection and
+revision-conditional retry of the same retained message. Publication still
 runs outside the database transaction. Dead letters stop future claims; they cannot retract
 acceptance or cancel an obsolete publisher still running after lease expiry.
 
@@ -27,7 +27,7 @@ Null/invalid decisions, policy exceptions and overflow fail accounting. These ar
 consumer-code obligations, not a sandbox against database misuse.
 
 Omission retains indefinite retry by the existing nonnegative OutboxDispatchOptions.RetryDelay,
-with code `publication-failed` and durable observations. There is no library poison threshold.
+with code `publication-failed` and durable observations. There is no default publisher-failure threshold.
 [Exports' policy](../tests/Fixtures/OutboxHost/ExportOutboxFailurePolicy.cs) illustrates consumer
 HTTP classification and a three-observation cycle budget; it does not govern RabbitMQ.
 Direct construction can append the named `failurePolicy:` argument; existing three/four-argument
@@ -38,7 +38,7 @@ calls remain valid.
 | Field | Meaning |
 | --- | --- |
 | Attempts | Committed claims, including abandoned claims and acceptance followed by completion failure. |
-| FailureCount | Lifetime committed observations of publisher exceptions under a valid claim. |
+| FailureCount | Lifetime committed observations of publisher exceptions and envelope rebuild failures under a valid claim. |
 | FailuresSinceRedrive | Those observations since the latest applied operator retry. |
 | Revision | Advances with committed claim, completion, failure accounting and operator retry. |
 | RedriveCount | Applied operator retries; does not count repeated stale requests. |
@@ -48,14 +48,21 @@ before its response is lost. Claims abandoned by death/cancellation, stale publi
 unconfirmed accounting need not increment failures. A consumer budget caps recorded
 observations, not all executions or accepted deliveries.
 
-Dispatch commits an eligible row's fresh token, expiry, Attempts and Revision before
-publication. It holds no database transaction/row lock across transport work. After a
-publisher exception, a short ReadCommitted transaction locks the still-current unexpired
-claim, reads counts and invokes policy. The final UPDATE rechecks identity, token,
+Dispatch commits an eligible row's fresh token, expiry, Attempts and Revision before rebuilding
+the envelope. If the retained values fail JSON decoding or current OutgoingMessage admission,
+the dispatcher does not call the publisher or publication policy. It uses the same fenced
+accounting transaction to dead-letter the row with `materialization-failed` and rethrows the
+original error. Provider or commit faults while claiming are not rebuild failures. Redriving an
+unrepaired envelope repeats current validation and can dead-letter it again; a corrupt route
+that cannot be selected by the operator store requires native repair.
+
+Dispatch holds no database transaction/row lock across transport work. After a publisher
+exception, a short ReadCommitted transaction locks the still-current unexpired claim, reads
+counts and invokes policy. The final UPDATE for either failure path rechecks identity, token,
 undispatched/non-dead-lettered state and database-clock expiry. Lock acquisition does not
 renew the lease. It increments failure counts/revision, records safe code/database time,
 sets delayed availability or dead-letter time, and clears the lease atomically. Lost or
-expired claims make no accounting change. The original publication exception still throws.
+expired claims make no accounting change. Ordinary recorded failures still throw.
 
 After normal publication return, completion locks the current row and rechecks the same
 fence at its final write. Published requires observed completion commit; zero changed rows
@@ -82,8 +89,9 @@ release a claim early or change this accounting/completion protocol.
 
 Lock/read, policy/validation, metadata SQL or accounting-commit failure throws
 OutboxFailureAccountingException, derived from AggregateException. MessageId identifies the
-retained work; PublicationFailure and AccountingFailure preserve both original errors,
-also in that order in InnerExceptions. Accounting is unconfirmed, not necessarily uncommitted.
+retained work; PublicationFailure preserves the original publisher or rebuild error, and
+AccountingFailure preserves the accounting error, also in that order in InnerExceptions.
+Accounting is unconfirmed, not necessarily uncommitted.
 The operation disposes its transaction/context without a second accounting attempt or
 unconditional lease release.
 

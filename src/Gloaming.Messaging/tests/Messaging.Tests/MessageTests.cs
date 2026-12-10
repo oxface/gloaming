@@ -261,16 +261,19 @@ public sealed class MessageTests
             traceParent: "invalid-parent",
             traceState: "opaque-state"
         );
+        Assert.Null(supplied.TraceParent);
+        Assert.Null(supplied.TraceState);
+        const string parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
         var incoming = new IncomingMessage(
             supplied.MessageId,
             "p",
             "m",
             1,
             supplied.Payload,
-            traceParent: supplied.TraceParent,
-            traceState: supplied.TraceState
+            traceParent: parent,
+            traceState: "opaque-state"
         );
-        Assert.Equal("invalid-parent", incoming.TraceParent);
+        Assert.Equal(parent, incoming.TraceParent);
         Assert.Equal("opaque-state", incoming.TraceState);
     }
 
