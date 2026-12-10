@@ -8,7 +8,7 @@ public sealed class EventFeedLocation
     /// <summary>Selects a trusted native schema and immutable nonempty feed identity.</summary>
     public EventFeedLocation(string schema, Guid feedId)
     {
-        Identifier(schema);
+        Identifier(schema, nameof(schema));
         ArgumentOutOfRangeException.ThrowIfEqual(feedId, Guid.Empty);
 
         Schema = schema;
@@ -26,16 +26,19 @@ public sealed class EventFeedLocation
     internal static string Quote(string identifier) =>
         "\"" + identifier.Replace("\"", "\"\"") + "\"";
 
-    internal static void Identifier(string value)
+    internal static void Identifier(string value, string paramName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        ArgumentNullException.ThrowIfNull(value, paramName);
+
         if (
-            Encoding.UTF8.GetByteCount(value) > 63
+            string.IsNullOrWhiteSpace(value)
+            || Encoding.UTF8.GetByteCount(value) > 63
             || !(char.IsAsciiLetter(value[0]) || value[0] == '_')
             || value.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')
         )
             throw new ArgumentException(
-                "Use an ASCII letter/underscore identifier followed by letters, digits or underscores, at most63 bytes."
+                "Use a nonblank identifier of at most 63 ASCII letters, digits or underscores, starting with a letter or underscore.",
+                paramName
             );
     }
 }
@@ -53,17 +56,17 @@ public sealed class EventFeedSource
         IEnumerable<string> eventKeyColumns
     )
     {
-        EventFeedLocation.Identifier(name);
-        EventFeedLocation.Identifier(schema);
-        EventFeedLocation.Identifier(table);
-        EventFeedLocation.Identifier(versionColumn);
+        EventFeedLocation.Identifier(name, nameof(name));
+        EventFeedLocation.Identifier(schema, nameof(schema));
+        EventFeedLocation.Identifier(table, nameof(table));
+        EventFeedLocation.Identifier(versionColumn, nameof(versionColumn));
 
         Name = name;
         Schema = schema;
         Table = table;
-        StreamKeyColumns = Columns(streamKeyColumns);
+        StreamKeyColumns = Columns(streamKeyColumns, nameof(streamKeyColumns));
         VersionColumn = versionColumn;
-        EventKeyColumns = Columns(eventKeyColumns);
+        EventKeyColumns = Columns(eventKeyColumns, nameof(eventKeyColumns));
     }
 
     /// <summary>Stable ordinal source identity retained in captured entries.</summary>
@@ -85,19 +88,21 @@ public sealed class EventFeedSource
     public IReadOnlyList<string> EventKeyColumns { get; }
 
     private static System.Collections.ObjectModel.ReadOnlyCollection<string> Columns(
-        IEnumerable<string> columns
+        IEnumerable<string> columns,
+        string paramName
     )
     {
-        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(columns, paramName);
+
         string[] copy = columns.ToArray();
         if (
             copy.Length is < 1 or > 8
             || copy.Distinct(StringComparer.Ordinal).Count() != copy.Length
         )
-            throw new ArgumentException("Use one to eight distinct native key columns.");
+            throw new ArgumentException("Use one to eight distinct native key columns.", paramName);
 
         foreach (string column in copy)
-            EventFeedLocation.Identifier(column);
+            EventFeedLocation.Identifier(column, paramName);
 
         return Array.AsReadOnly(copy);
     }
