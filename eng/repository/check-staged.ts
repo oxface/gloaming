@@ -1,7 +1,8 @@
 // Pre-commit checks for exactly the staged snapshot.
 // The index is materialized into scratch storage and every check runs there, so partially
-// staged files are judged by their staged content and the checks cannot change the working
-// tree, the index or Git configuration. Run from the repository root, as Git hooks are.
+// staged files are judged by their staged content. This script writes only that scratch
+// storage. The snapshot is not a sandbox: its staged tooling runs with the committer's
+// account. Run from the repository root, as Git hooks are.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,8 +60,9 @@ function run(label: string, cwd: string, command: string, args: string[]) {
 }
 
 const root = git(["rev-parse", "--show-toplevel"]).trim();
+// A type change (`T`), such as a file replaced by a symlink, changes the content at its path.
 const changed = nul(
-  git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]),
+  git(["diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z"]),
 );
 // Renames remove a source path too. Disable rename detection for this read so both
 // removals and renamed-away reference targets select the repository check.

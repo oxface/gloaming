@@ -1,4 +1,4 @@
-namespace Gloaming.Samples.Wholesale.EventCodecDemo.Purchasing;
+namespace Gloaming.Events.Benchmarks.Purchasing;
 
 internal interface IPurchaseOrderEvent;
 
