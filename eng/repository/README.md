@@ -103,18 +103,25 @@ The supported checks are deliberately bounded:
   comments, URI schemes and fragment-only links. Paths stay portable inside the repository.
   Fences and code spans follow CommonMark's backtick rules: a backtick in a fence's info
   string does not open a fence, a code span closes only on a backtick run of its exact
-  length, and an escaped backtick does not open one. A fence marker inside a block-level
+  length, and an escaped backtick does not open one. Lines end at LF, CRLF or CR, and only
+  spaces and tabs may follow a closing fence marker. A fence marker inside a block-level
   HTML comment is comment text. A definition destination may start on the next line; a
   definition without one is reported.
+  A local destination containing a character reference such as `&amp;` or `&#46;` is
+  reported as unsupported rather than checked, unless a backslash escapes its `&`.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
-  including semicolon lists and linked fixtures. Normalize native backslashes.
+  including semicolon lists and linked fixtures. Normalize native backslashes. A start tag
+  ends after its quoted attributes, so a quoted `>` does not end it and an element name
+  inside a quoted value is not a tag; a start tag that does not match that form is
+  reported. Attribute values decode the five predefined XML entities; a value with any
+  other `&` is reported as unsupported.
 - Symbolic links: read a source only when it is a regular file whose resolved path is inside
   the repository. Report a linked source without reading it, even when it points to an owned
   file or to nothing. A target may be a link, but it must resolve inside the repository, and
   both the referenced path and the file it resolves to must be tracked or non-ignored.
-- Report file and line for each missing/nonportable/unowned target and the file of each
-  unread source, and exit unsuccessfully.
+- Report file and line for each missing/nonportable/unowned/unsupported target and the file
+  of each unread source, and exit unsuccessfully.
 
 This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
 interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
