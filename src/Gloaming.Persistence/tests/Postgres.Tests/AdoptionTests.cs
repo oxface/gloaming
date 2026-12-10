@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Transactions;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
@@ -10,13 +11,18 @@ using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
 
-// RlsAdoption.SameSettingAndTenant: a selected context joins, through UseTransaction, a native
-// transaction that another selected context began on the shared connection.
+// RlsAdoption.SameSettingAndTenant: a selected context joins, through UseTransaction, the open
+// transaction that another selected context in the same operation scope began on the shared
+// connection, and only for that owner's observed lifetime.
 public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     private const string SettingSql = """
         SELECT NULLIF(current_setting('consumer.partition_key', true), '') AS "Value"
         """;
+
+    private const string Unobserved = "in this operation scope began";
+    private const string Ended = "no longer its owner's open lifetime";
+    private const string Unset = "must already carry";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -90,7 +96,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
             else
                 await transaction.RollbackAsync(Token);
 
-            // The adopted transaction ended with its owner; the guard no longer accepts it.
+            // The adopted transaction ended with its owner, which closed the connection it had
+            // opened; EF drops the adopter's transaction when it reopens, and the guard rejects.
             var ended = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 journal.Entries.CountAsync(Token)
             );
@@ -104,17 +111,30 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         Assert.Equal(commit ? 1L : 0L, await AdminCountAsync(proof, "journal", "text", "Joined"));
     }
 
+    // Each mode produces a transaction that must not be adopted:
+    // default: the adopting context did not opt in;
+    // raw: the caller began it on the connection, so no owner initialized it;
+    // session: like raw, but on a connection-scope session that already carries the tenant;
+    // unselected: a context without an RLS selection began it, so no setup ran;
+    // foreign: a selected owner began it in another operation scope, for another tenant;
+    // setting: the adopting context uses a different setting name;
+    // empty, tenant: the owner's transaction setting was cleared, or set to another tenant;
+    // ambient: a System.Transactions scope is active.
     [Theory]
     [InlineData("default", true)]
-    [InlineData("unset", true)]
+    [InlineData("raw", true)]
+    [InlineData("raw", false)]
+    [InlineData("session", true)]
+    [InlineData("unselected", true)]
+    [InlineData("foreign", true)]
+    [InlineData("foreign", false)]
+    [InlineData("setting", true)]
     [InlineData("empty", true)]
     [InlineData("empty", false)]
     [InlineData("tenant", true)]
     [InlineData("tenant", false)]
-    [InlineData("setting", true)]
-    [InlineData("unselected", true)]
     [InlineData("ambient", true)]
-    public async Task OnlyATransactionCarryingTheAdoptingSettingForTheOperationTenantIsAdopted(
+    public async Task OnlyAnOpenObservedTransactionForTheSettingAndTenantIsAdopted(
         string mode,
         bool asynchronous
     )
@@ -122,31 +142,32 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var owner = new AdoptionOperation(
             proof,
-            mode == "tenant" ? ProofDatabase.Beta : ProofDatabase.Alpha
+            mode == "foreign" ? ProofDatabase.Beta : ProofDatabase.Alpha,
+            mode == "session" ? RlsScope.TransactionOrConnection : RlsScope.Transaction
         );
-        await using var adopter =
-            mode == "tenant" ? new AdoptionOperation(proof, ProofDatabase.Alpha) : null;
-        var operation = adopter ?? owner;
+        await using var foreign =
+            mode == "foreign" ? new AdoptionOperation(proof, ProofDatabase.Alpha) : null;
+        var operation = foreign ?? owner;
 
         await owner.Notes.Database.OpenConnectionAsync(Token);
         var connection = (NpgsqlConnection)owner.Notes.Database.GetDbConnection();
-        await using var plain = operation.Adopting<PlainDatabase>(connection);
+        await using var plain = owner.Adopting<PlainDatabase>(connection);
         await using var begun = mode switch
         {
-            "unset" => null,
+            "raw" or "session" => null,
             "unselected" => await plain.Database.BeginTransactionAsync(Token),
             _ => await owner.Notes.Database.BeginTransactionAsync(Token),
         };
-        await using var unset = begun is null
+        await using var unobserved = begun is null
             ? await connection.BeginTransactionAsync(Token)
             : null;
-        var native = begun?.GetDbTransaction() ?? unset!;
-        if (mode == "empty")
-            await ExecuteAsync(
-                $"SELECT set_config('{ProofDatabase.Setting}', '', true)",
-                connection,
-                native
-            );
+        var native = begun?.GetDbTransaction() ?? unobserved!;
+        if (mode is "empty" or "tenant")
+            await SetAsync(connection, native, mode == "empty" ? "" : ProofDatabase.Beta);
+
+        // The session case carries the adopting tenant, so only the missing lifetime rejects it.
+        if (mode == "session")
+            Assert.Equal(ProofDatabase.Alpha, await SettingAsync(connection, native));
 
         DbContext adopting = mode switch
         {
@@ -171,8 +192,15 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
                         adopting.Database.UseTransaction(native);
                 });
                 Assert.IsType<InvalidOperationException>(failure);
-                if (mode is not ("default" or "ambient"))
-                    Assert.Contains("operation tenant", failure.Message, StringComparison.Ordinal);
+                string? expected = mode switch
+                {
+                    "default" => "RlsAdoption.SameSettingAndTenant",
+                    "empty" or "tenant" => Unset,
+                    "ambient" => null,
+                    _ => Unobserved,
+                };
+                if (expected is not null)
+                    Assert.Contains(expected, failure.Message, StringComparison.Ordinal);
             }
 
             Assert.Null(adopting.Database.CurrentTransaction);
@@ -184,45 +212,148 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AnEndedTransactionCannotAuthorizeCommandsOrAdoptionOnAnOpenConnection(
-        bool commit
+    [InlineData("commit", true)]
+    [InlineData("commit", false)]
+    [InlineData("rollback", true)]
+    [InlineData("dispose", true)]
+    [InlineData("dispose", false)]
+    public async Task ATransactionItsOwnerEndedCannotBeAdopted(string end, bool asynchronous)
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
+        var notes = operation.Notes;
+        await notes.Database.OpenConnectionAsync(Token);
+        var connection = notes.Database.GetDbConnection();
+        var transaction = await notes.Database.BeginTransactionAsync(Token);
+        var native = transaction.GetDbTransaction();
+        await EndAsync(transaction, end);
+
+        await using var journal = operation.Adopting<JournalDatabase>(connection);
+        var failure = await Record.ExceptionAsync(async () =>
+        {
+            if (asynchronous)
+                await journal.Database.UseTransactionAsync(native, Token);
+            else
+                journal.Database.UseTransaction(native);
+        });
+        Assert.IsType<InvalidOperationException>(failure);
+        Assert.Contains(Unobserved, failure.Message, StringComparison.Ordinal);
+        Assert.Null(journal.Database.CurrentTransaction);
+    }
+
+    // The reuse case: Npgsql gives a new transaction on the same connection the same native
+    // object, so a retained adopter's wrapper would otherwise reach the replacement. The guard
+    // rejects saves, queries, savepoints, commit and rollback before any of them reach the server;
+    // without a replacement, Npgsql itself already refuses a query on the completed object.
+    // Connection scope is on, so even the raw replacement carries the operation tenant.
+    [Theory]
+    [InlineData("commit", "none", true)]
+    [InlineData("commit", "owner", true)]
+    [InlineData("commit", "owner", false)]
+    [InlineData("commit", "raw", true)]
+    [InlineData("rollback", "none", true)]
+    [InlineData("rollback", "owner", true)]
+    [InlineData("rollback", "raw", true)]
+    [InlineData("dispose", "none", true)]
+    [InlineData("dispose", "owner", true)]
+    [InlineData("dispose", "raw", true)]
+    [InlineData("dispose", "raw", false)]
+    public async Task ARetainedAdopterIsRejectedOnceItsOwnerEndsEvenIfTheNativeObjectIsReused(
+        string end,
+        string replacement,
+        bool asynchronous
     )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
-        await using var operation = new AdoptionOperation(
-            proof,
-            ProofDatabase.Alpha,
-            RlsScope.TransactionOrConnection
-        );
-        var notes = operation.Notes;
-        await notes.Database.OpenConnectionAsync(Token);
-        await using var transaction = await notes.Database.BeginTransactionAsync(Token);
-        var connection = notes.Database.GetDbConnection();
-        var native = transaction.GetDbTransaction();
-        await using var journal = operation.Adopting<JournalDatabase>(connection);
-        await journal.Database.UseTransactionAsync(native, Token);
-        Assert.Equal(1, await journal.Entries.IgnoreQueryFilters().CountAsync(Token));
-        if (commit)
-            await transaction.CommitAsync(Token);
-        else
-            await transaction.RollbackAsync(Token);
+        await using (
+            var operation = new AdoptionOperation(
+                proof,
+                ProofDatabase.Alpha,
+                RlsScope.TransactionOrConnection
+            )
+        )
+        {
+            var notes = operation.Notes;
+            await notes.Database.OpenConnectionAsync(Token);
+            var connection = (NpgsqlConnection)notes.Database.GetDbConnection();
+            var transaction = await notes.Database.BeginTransactionAsync(Token);
+            var native = transaction.GetDbTransaction();
+            await using var journal = operation.Adopting<JournalDatabase>(connection);
+            await journal.Database.UseTransactionAsync(native, Token);
+            var adopted = journal.Database.CurrentTransaction!;
+            journal.Entries.Add(
+                new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Joined" }
+            );
+            await journal.SaveChangesAsync(Token);
+            await EndAsync(transaction, end);
 
-        // The open session still has the same effective value, but the verified transaction ended.
-        Assert.Equal(1, await notes.Notes.IgnoreQueryFilters().CountAsync(Token));
-        var command = await Record.ExceptionAsync(() => journal.Entries.CountAsync(Token));
-        await using var other = operation.Adopting<JournalDatabase>(connection);
-        var adoption = await Record.ExceptionAsync(() =>
-            other.Database.UseTransactionAsync(native, Token)
+            var successor =
+                replacement == "owner" ? await notes.Database.BeginTransactionAsync(Token) : null;
+            var raw = replacement == "raw" ? await connection.BeginTransactionAsync(Token) : null;
+            if (replacement != "none")
+                Assert.Same(native, successor?.GetDbTransaction() ?? raw);
+
+            Assert.Same(adopted, journal.Database.CurrentTransaction);
+            Assert.Same(native, adopted.GetDbTransaction());
+            journal.Entries.Add(
+                new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Stale" }
+            );
+            var completed = replacement == "none";
+            if (asynchronous)
+            {
+                AssertEnded(await Record.ExceptionAsync(() => journal.SaveChangesAsync(Token)));
+                AssertEnded(
+                    await Record.ExceptionAsync(() => journal.Entries.CountAsync(Token)),
+                    completed
+                );
+                AssertEnded(
+                    await Record.ExceptionAsync(() => adopted.CreateSavepointAsync("stale", Token))
+                );
+                AssertEnded(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
+                AssertEnded(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
+            }
+            else
+            {
+                AssertEnded(Record.Exception(() => journal.SaveChanges()));
+                AssertEnded(Record.Exception(() => journal.Entries.Count()), completed);
+                AssertEnded(Record.Exception(() => adopted.CreateSavepoint("stale")));
+                AssertEnded(Record.Exception(adopted.Commit));
+                AssertEnded(Record.Exception(adopted.Rollback));
+            }
+
+            // The rejected operations left any replacement open and unchanged for its owner.
+            if (successor is not null)
+            {
+                // The successor is a new observed lifetime that a fresh adoption can join.
+                await using var renewed = operation.Adopting<JournalDatabase>(connection);
+                await renewed.Database.UseTransactionAsync(native, Token);
+                renewed.Entries.Add(
+                    new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Renewed" }
+                );
+                await renewed.SaveChangesAsync(Token);
+                await successor.CommitAsync(Token);
+            }
+
+            if (raw is not null)
+            {
+                Assert.Equal(ProofDatabase.Alpha, await SettingAsync(connection, raw));
+                await raw.CommitAsync(Token);
+            }
+        }
+
+        Assert.Equal(
+            end == "commit" ? 1L : 0L,
+            await AdminCountAsync(proof, "journal", "text", "Joined")
         );
-        Assert.IsType<InvalidOperationException>(command);
-        Assert.IsType<InvalidOperationException>(adoption);
-        Assert.Null(other.Database.CurrentTransaction);
+        Assert.Equal(0L, await AdminCountAsync(proof, "journal", "text", "Stale"));
+        Assert.Equal(
+            replacement == "owner" ? 1L : 0L,
+            await AdminCountAsync(proof, "journal", "text", "Renewed")
+        );
     }
 
     [Fact]
-    public async Task CancelledAdoptionDoesNotPublishOrEndTheOwnerTransaction()
+    public async Task CancellationBeforeTheAdoptionCheckDoesNotPublishOrEndTheOwnerTransaction()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
@@ -246,48 +377,57 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         await transaction.RollbackAsync(Token);
     }
 
-    [Theory]
-    [InlineData("reset")]
-    [InlineData("multiplex")]
-    public async Task UnsafePoolModesStayRejectedEvenWhenTheValueMatches(string mode)
+    [Fact]
+    public async Task CancellationDuringTheAdoptionCheckDoesNotPublishOrEndTheOwnerTransaction()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
-        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
-        {
-            NoResetOnClose = mode == "reset",
-            Multiplexing = mode == "multiplex",
-        };
-        try
-        {
-            await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
-            await using var connection = new NpgsqlConnection(settings.ConnectionString);
-            await connection.OpenAsync(Token);
-            await using var native = await connection.BeginTransactionAsync(Token);
-            await using (
-                var setup = new NpgsqlCommand(
-                    "SELECT set_config('consumer.partition_key', @tenant, true)",
-                    connection,
-                    native
-                )
-            )
-            {
-                setup.Parameters.AddWithValue("tenant", ProofDatabase.Alpha);
-                await setup.ExecuteScalarAsync(Token);
-            }
 
-            await using var journal = operation.Adopting<JournalDatabase>(connection);
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                journal.Database.UseTransactionAsync(native, Token)
-            );
-            Assert.Contains("reset-enabled", failure.Message, StringComparison.Ordinal);
-            Assert.Null(journal.Database.CurrentTransaction);
-            await native.RollbackAsync(Token);
-        }
-        finally
-        {
-            using var pool = new NpgsqlConnection(settings.ConnectionString);
-            NpgsqlConnection.ClearPool(pool);
-        }
+        // A sleeping current_setting(text, boolean) that only this transaction's search_path
+        // resolves, so the cancellation arrives while the adoption check runs on the server.
+        await proof.AdminSqlAsync(
+            """
+            CREATE FUNCTION public.current_setting(text, boolean) RETURNS text
+                LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM pg_catalog.pg_sleep(30);
+                RETURN pg_catalog.current_setting($1, $2);
+            END $$;
+            """,
+            Token
+        );
+        await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
+        var notes = operation.Notes;
+        await notes.Database.OpenConnectionAsync(Token);
+        var connection = (NpgsqlConnection)notes.Database.GetDbConnection();
+        var transaction = await notes.Database.BeginTransactionAsync(Token);
+        var native = transaction.GetDbTransaction();
+        await ExecuteAsync("SET LOCAL search_path = public, pg_catalog", connection, native);
+        await using var journal = operation.Adopting<JournalDatabase>(connection);
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var elapsed = Stopwatch.StartNew();
+        var adoption = journal.Database.UseTransactionAsync(native, cancellation.Token);
+        await SleepingAsync(proof, connection.ProcessID);
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adoption);
+        Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(20), "The check was not interrupted.");
+
+        Assert.Null(journal.Database.CurrentTransaction);
+        Assert.Same(transaction, notes.Database.CurrentTransaction);
+
+        // The cancelled statement aborted the transaction on the server. Its owner still holds
+        // it and rolls it back; no adoption was recorded, and the next lifetime adopts normally.
+        var aborted = await Assert.ThrowsAsync<PostgresException>(() =>
+            ExecuteAsync("SELECT 1", connection, native)
+        );
+        Assert.Equal(PostgresErrorCodes.InFailedSqlTransaction, aborted.SqlState);
+        await transaction.RollbackAsync(Token);
+        await transaction.DisposeAsync();
+
+        await using var next = await notes.Database.BeginTransactionAsync(Token);
+        await journal.Database.UseTransactionAsync(next.GetDbTransaction(), Token);
+        Assert.Equal(1, await journal.Entries.IgnoreQueryFilters().CountAsync(Token));
+        await next.RollbackAsync(Token);
     }
 
     [Theory]
@@ -353,27 +493,40 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         Assert.Equal(1L, await AdminCountAsync(proof, "journal", "text", "Kept"));
     }
 
-    [Fact]
-    public async Task TheCheckReadsTheEffectiveValueSoAConnectionScopeSessionTenantIsAdopted()
+    // An owner can't begin on an unsafe pool mode (setup rejects it), so a matching value set by
+    // the caller is never an observed lifetime; RequireResetOnClose stays as a second check.
+    [Theory]
+    [InlineData("reset")]
+    [InlineData("multiplex")]
+    public async Task UnsafePoolModesStayRejectedEvenWhenTheValueMatches(string mode)
     {
-        // Accepted in ADR 0041: a transaction without a local value, begun on a connection that
-        // connection scope initialized for the same tenant, runs under that tenant throughout.
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
-        await using var operation = new AdoptionOperation(
-            proof,
-            ProofDatabase.Alpha,
-            RlsScope.TransactionOrConnection
-        );
-        await operation.Notes.Database.OpenConnectionAsync(Token);
-        var connection = (NpgsqlConnection)operation.Notes.Database.GetDbConnection();
-        await using var native = await connection.BeginTransactionAsync(Token);
-        await using var journal = operation.Adopting<JournalDatabase>(connection);
-        await journal.Database.UseTransactionAsync(native, Token);
-        Assert.Equal(
-            ["Alpha"],
-            await journal.Entries.IgnoreQueryFilters().Select(row => row.Text).ToArrayAsync(Token)
-        );
-        await native.RollbackAsync(Token);
+        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
+        {
+            NoResetOnClose = mode == "reset",
+            Multiplexing = mode == "multiplex",
+        };
+        try
+        {
+            await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
+            await using var connection = new NpgsqlConnection(settings.ConnectionString);
+            await connection.OpenAsync(Token);
+            await using var native = await connection.BeginTransactionAsync(Token);
+            await SetAsync(connection, native, ProofDatabase.Alpha);
+
+            await using var journal = operation.Adopting<JournalDatabase>(connection);
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                journal.Database.UseTransactionAsync(native, Token)
+            );
+            Assert.Contains(Unobserved, failure.Message, StringComparison.Ordinal);
+            Assert.Null(journal.Database.CurrentTransaction);
+            await native.RollbackAsync(Token);
+        }
+        finally
+        {
+            using var pool = new NpgsqlConnection(settings.ConnectionString);
+            NpgsqlConnection.ClearPool(pool);
+        }
     }
 
     [Fact]
@@ -399,6 +552,81 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
                 adoption: (RlsAdoption)0
             )
         );
+    }
+
+    // Without a replacement, Npgsql itself refuses to attach the completed native transaction to
+    // a new command, before EF's command interceptors run; either way no SQL is sent.
+    private static void AssertEnded(Exception? failure, bool completed = false)
+    {
+        Assert.IsType<InvalidOperationException>(failure);
+        if (!completed || failure.Message != "Transaction is already completed")
+            Assert.Contains(Ended, failure.Message, StringComparison.Ordinal);
+    }
+
+    private static async Task EndAsync(IDbContextTransaction transaction, string end)
+    {
+        switch (end)
+        {
+            case "commit":
+                await transaction.CommitAsync(Token);
+                break;
+            case "rollback":
+                await transaction.RollbackAsync(Token);
+                break;
+            default:
+                await transaction.DisposeAsync();
+                break;
+        }
+    }
+
+    // Waits until the connection's backend is inside pg_sleep, as seen by the admin.
+    private static async Task SleepingAsync(ProofDatabase proof, int backend)
+    {
+        await using var connection = new NpgsqlConnection(proof.Admin);
+        await connection.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE pid = @pid AND wait_event = 'PgSleep'",
+            connection
+        );
+        command.Parameters.AddWithValue("pid", backend);
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(10); )
+        {
+            if ((long)(await command.ExecuteScalarAsync(Token))! == 1)
+                return;
+
+            await Task.Delay(50, Token);
+        }
+
+        Assert.Fail("The adoption check did not reach pg_sleep.");
+    }
+
+    private static async Task SetAsync(
+        NpgsqlConnection connection,
+        DbTransaction transaction,
+        string value
+    )
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT set_config(@setting, @value, true)",
+            connection,
+            (NpgsqlTransaction)transaction
+        );
+        command.Parameters.AddWithValue("setting", ProofDatabase.Setting);
+        command.Parameters.AddWithValue("value", value);
+        await command.ExecuteScalarAsync(Token);
+    }
+
+    private static async Task<string?> SettingAsync(
+        NpgsqlConnection connection,
+        DbTransaction transaction
+    )
+    {
+        await using var command = new NpgsqlCommand(
+            SettingSql,
+            connection,
+            (NpgsqlTransaction)transaction
+        );
+        return await command.ExecuteScalarAsync(Token) as string;
     }
 
     private static async Task<int> ExecuteAsync(

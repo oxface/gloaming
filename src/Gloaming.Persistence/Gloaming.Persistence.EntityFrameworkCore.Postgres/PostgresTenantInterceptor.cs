@@ -16,8 +16,11 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 // transaction for protected commands. With RlsScope.TransactionOrConnection it also initializes
 // each connection EF opens and records that open lifetime's tenant until the connection leaves
 // the Open state. That record is the only connection state; there is no lease state machine.
-// With RlsAdoption.SameSettingAndTenant, an adopted transaction is accepted after one read of
-// its effective setting; EF then publishes it as CurrentTransaction, and no state is recorded.
+// Every initialized transaction is recorded in the scope's RlsTransactionLifetimes. With
+// RlsAdoption.SameSettingAndTenant, an adopted transaction is accepted only while such a record
+// is open for the same setting and tenant, and the adopting context stays bound to that one
+// record: once the owner's lifetime ends, the adopter's commands and transaction operations are
+// rejected even if Npgsql reuses the native object for a new transaction.
 // Disposing the operation scope unsubscribes from connections that are still open, so a
 // connection that outlives the scope does not keep the interceptor or its provider alive.
 internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provider)
@@ -28,7 +31,13 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     where TContext : DbContext
 {
     private readonly ConditionalWeakTable<DbConnection, string> _sessions = new();
+
+    // Adopting context -> the EF transaction id EF gave the adopted wrapper and the owner
+    // lifetime it joined. Replaced only by a later successful adoption.
+    private readonly ConditionalWeakTable<DbContext, Adoption> _adopted = new();
     private (RlsScope Scope, RlsAdoption Adoption)? _selected;
+
+    private sealed record Adoption(Guid TransactionId, RlsTransactionLifetime Lifetime);
 
     public void Dispose()
     {
@@ -102,6 +111,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
             using var command = Setup(connection, result, setting);
             Verify(command.ExecuteScalar());
+            Began(eventData, result, setting);
             return result;
         }
         catch
@@ -128,6 +138,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
             await using var command = Setup(connection, result, setting);
             Verify(await command.ExecuteScalarAsync(cancellationToken));
+            Began(eventData, result, setting);
             return result;
         }
         catch
@@ -148,8 +159,10 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         if (Setting(eventData.Context) is not { } setting)
             return result;
 
-        using var command = AdoptionCheck(connection, result, setting);
+        var lifetime = Adoptable(connection, result, setting);
+        using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
         VerifyAdoption(command.ExecuteScalar());
+        _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
         return result;
     }
 
@@ -163,9 +176,170 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         if (Setting(eventData.Context) is not { } setting)
             return result;
 
-        await using var command = AdoptionCheck(connection, result, setting);
+        var lifetime = Adoptable(connection, result, setting);
+        await using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
         VerifyAdoption(await command.ExecuteScalarAsync(cancellationToken));
+        _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
         return result;
+    }
+
+    // An adopting context may commit, roll back or use savepoints only within the lifetime it
+    // joined; the owner keeps its unchanged path. These run before EF touches the native object.
+    public override InterceptionResult TransactionCommitting(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return ValueTask.FromResult(result);
+    }
+
+    public override InterceptionResult TransactionRollingBack(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult> TransactionRollingBackAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return ValueTask.FromResult(result);
+    }
+
+    public override InterceptionResult CreatingSavepoint(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult> CreatingSavepointAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return ValueTask.FromResult(result);
+    }
+
+    public override InterceptionResult RollingBackToSavepoint(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult> RollingBackToSavepointAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return ValueTask.FromResult(result);
+    }
+
+    public override InterceptionResult ReleasingSavepoint(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult> ReleasingSavepointAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default
+    )
+    {
+        RequireJoined(eventData, transaction);
+        return ValueTask.FromResult(result);
+    }
+
+    // Commit or rollback by the owner or a bound adopter ends the recorded lifetime.
+    public override void TransactionCommitted(
+        DbTransaction transaction,
+        TransactionEndEventData eventData
+    ) => Ended(eventData, transaction);
+
+    public override Task TransactionCommittedAsync(
+        DbTransaction transaction,
+        TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        Ended(eventData, transaction);
+        return Task.CompletedTask;
+    }
+
+    public override void TransactionRolledBack(
+        DbTransaction transaction,
+        TransactionEndEventData eventData
+    ) => Ended(eventData, transaction);
+
+    public override Task TransactionRolledBackAsync(
+        DbTransaction transaction,
+        TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        Ended(eventData, transaction);
+        return Task.CompletedTask;
+    }
+
+    // A failed commit or rollback leaves the outcome unknown, so the lifetime ends there too.
+    // A stale adopter's commit or rollback is rejected before this and ends nothing.
+    public override void TransactionFailed(
+        DbTransaction transaction,
+        TransactionErrorEventData eventData
+    )
+    {
+        if (eventData.Action is "Commit" or "Rollback")
+            Ended(eventData, transaction);
+    }
+
+    public override Task TransactionFailedAsync(
+        DbTransaction transaction,
+        TransactionErrorEventData eventData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        TransactionFailed(transaction, eventData);
+        return Task.CompletedTask;
     }
 
     internal void ValidateSave(TContext context)
@@ -208,12 +382,13 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // the context's own connection session when no transaction is current.
     private void Check(DbContext? context, DbCommand? command = null)
     {
-        if (Setting(context) is null)
+        if (Setting(context) is not { } setting)
             return;
 
         string tenant = Tenant;
         var connection = context!.Database.GetDbConnection();
-        var current = context.Database.CurrentTransaction?.GetDbTransaction();
+        var wrapper = context.Database.CurrentTransaction;
+        var current = wrapper?.GetDbTransaction();
         if (
             command is not null
             && current is null
@@ -222,6 +397,9 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             && IsSession(connection, tenant)
         )
             return;
+
+        if (wrapper is not null)
+            RequireJoined(context, wrapper.TransactionId, current!, setting);
 
         RequireTransaction(connection, current);
         if (
@@ -282,9 +460,25 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         return command;
     }
 
-    // Reads only the effective value: a session value on the connection is indistinguishable from
-    // a transaction-local one. Either way the transaction runs under this tenant and setting.
-    private NpgsqlCommand AdoptionCheck(
+    private RlsTransactionLifetimes Lifetimes =>
+        provider.GetRequiredService<RlsTransactionLifetimes>();
+
+    // Records the EF transaction this interceptor just initialized as one owner lifetime.
+    private void Began(TransactionEndEventData eventData, DbTransaction native, string setting) =>
+        Lifetimes.Began(
+            new(
+                native,
+                eventData.TransactionId,
+                eventData.Context!.GetService<IRelationalConnection>(),
+                setting,
+                Tenant
+            )
+        );
+
+    // Adoption needs the opt-in and an open lifetime that a selected context in this operation
+    // scope began and initialized for this setting and tenant. A native transaction that no such
+    // owner began, including one begun on an initialized session, has no lifetime and is rejected.
+    private RlsTransactionLifetime Adoptable(
         DbConnection connection,
         DbTransaction transaction,
         string setting
@@ -295,9 +489,74 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
                 "Begin the RLS transaction through this DbContext; adopted transactions are unsupported without RlsAdoption.SameSettingAndTenant."
             );
 
+        if (Lifetimes.Find(transaction) is not { } lifetime || !IsJoinable(lifetime, setting))
+            throw new InvalidOperationException(
+                "Adopt only an open RLS transaction that a selected context in this operation scope began for this context's setting and the operation tenant."
+            );
+
         RequireTransaction(connection, transaction);
         RequireResetOnClose(connection);
-        string tenant = Tenant;
+        return lifetime;
+    }
+
+    private void Ended(TransactionEventData eventData, DbTransaction transaction)
+    {
+        if (Lifetimes.Find(transaction) is not { } lifetime)
+            return;
+
+        if (
+            lifetime.TransactionId == eventData.TransactionId
+            || (
+                eventData.Context is { } context
+                && _adopted.TryGetValue(context, out var adoption)
+                && adoption.TransactionId == eventData.TransactionId
+                && ReferenceEquals(adoption.Lifetime, lifetime)
+            )
+        )
+            Lifetimes.Ended(lifetime);
+    }
+
+    private bool IsJoinable(RlsTransactionLifetime lifetime, string setting) =>
+        Lifetimes.IsOpen(lifetime) && lifetime.Setting == setting && lifetime.Tenant == Tenant;
+
+    private void RequireJoined(TransactionEventData eventData, DbTransaction transaction)
+    {
+        if (eventData.Context is { } context && Setting(context) is { } setting)
+            RequireJoined(context, eventData.TransactionId, transaction, setting);
+    }
+
+    // Applies only to a transaction this context adopted; EF gives each adopted wrapper its own
+    // transaction id. The joined lifetime must still be the open one on the same native object.
+    private void RequireJoined(
+        DbContext context,
+        Guid transactionId,
+        DbTransaction transaction,
+        string setting
+    )
+    {
+        if (
+            _adopted.TryGetValue(context, out var adoption)
+            && adoption.TransactionId == transactionId
+            && (
+                !ReferenceEquals(adoption.Lifetime.Native, transaction)
+                || !IsJoinable(adoption.Lifetime, setting)
+            )
+        )
+            throw new InvalidOperationException(
+                "The adopted RLS transaction is no longer its owner's open lifetime for this setting and tenant; adopt the owner's open transaction again."
+            );
+    }
+
+    // Reads only the effective value, which can't tell session from transaction-local. It is a
+    // second check: the observed owner lifetime already established the tenant, and this rejects
+    // a transaction whose setting was changed or cleared after setup.
+    private static NpgsqlCommand AdoptionCheck(
+        DbConnection connection,
+        DbTransaction transaction,
+        string setting,
+        string tenant
+    )
+    {
         var command = new NpgsqlCommand(
             """SELECT current_setting(@setting, true) COLLATE "C" = @tenant""",
             (NpgsqlConnection)connection,

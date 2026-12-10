@@ -18,6 +18,7 @@ public static class PostgresTenantRegistration
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddScoped<PostgresTenantInterceptor<TContext>>();
+        services.TryAddScoped<RlsTransactionLifetimes>();
         return services.TryAddGloamingCapability<TContext>(
             TenantRowSecurityExtensions.Capability,
             CapabilityPhase.Validate,
@@ -35,9 +36,10 @@ public static class PostgresTenantRegistration
     /// <param name="provider">The operation's scoped service provider.</param>
     /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
     /// for this context. Every context of one type within an operation scope uses the same value.</param>
-    /// <param name="adoption">Whether this context may adopt, through <c>UseTransaction</c>, a native
-    /// transaction that already carries its setting for the operation tenant. Every context of one
-    /// type within an operation scope uses the same value.</param>
+    /// <param name="adoption">Whether this context may adopt, through <c>UseTransaction</c>, an open
+    /// transaction that another selected context in the same operation scope began and initialized
+    /// for this context's setting and the operation tenant. Every context of one type within an
+    /// operation scope uses the same value.</param>
     public static DbContextOptionsBuilder UseRls<TContext>(
         this DbContextOptionsBuilder options,
         IServiceProvider provider,
