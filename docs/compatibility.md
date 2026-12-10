@@ -22,9 +22,9 @@ repair. Consumers own their migrations and decide whether to migrate, drain or d
 
 | Dependency | Repository pin and package-smoke baseline |
 | --- | --- |
-| .NET SDK / target | SDK 10.0.404 with patch roll-forward / net10.0 |
+| .NET SDK / target | SDK 10.0.405 with patch roll-forward / net10.0 |
 | MAF AI, Abstractions and Workflows | 1.28.0 |
-| EF Core and Relational | 10.0.15 |
+| EF Core and Relational | 10.0.16 |
 | Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
 | Microsoft AI Evaluation / Reporting | See the `Microsoft.Extensions.AI.Evaluation` and `Microsoft.Extensions.AI.Evaluation.Reporting` pins at the release tag |
 | PostgreSQL provider proofs | 18.6 |

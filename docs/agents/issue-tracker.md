@@ -64,8 +64,9 @@ security diff review on the exact candidate and include the findings or explain 
 the scan did not run. Send fixes back to the implementer, then verify the revised
 candidate.
 
-For authorized PR delivery, hand off a reviewed draft PR with local evidence and link the
-source issue if there is one. Record the PR and head on the card. If CI is deferred or
+For authorized PR delivery, hand off a reviewed draft PR as a
+[review package](owner-collaboration.md#review-package) and link the source issue if there is
+one. Record the PR and head on the card. If CI is deferred or
 pending, explicitly hand off the remaining action instead of polling or marking Done.
 After the maintainer marks it ready, verify the required check on the current head before
 completing the card. For local-only work, hand off the tested, uncommitted diff. Follow the
