@@ -2,8 +2,9 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging.Tests;
 
-// PostgreSQL text cannot store NUL. Business metadata is rejected at construction; diagnostic
-// trace context is omitted instead, so it never rejects otherwise valid work.
+// PostgreSQL text cannot store NUL, and providers cannot encode an unpaired surrogate as UTF-8.
+// Business metadata is rejected at construction; diagnostic trace context is omitted instead, so
+// it never rejects otherwise valid work.
 public sealed class EnvelopeTextTests
 {
     private const string Parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
@@ -55,6 +56,127 @@ public sealed class EnvelopeTextTests
             )
         );
         Assert.Equal(field, rejection.ParamName);
+    }
+
+    // Npgsql encodes text parameters as strict UTF-8, which has no encoding for a surrogate that
+    // is not part of a high-low pair. Cases are named so theory data stays well-formed itself.
+    private static readonly Dictionary<string, string> UnpairedSurrogates = new()
+    {
+        ["lone high"] = "ab\ud800cd",
+        ["trailing high"] = "abc\udbff",
+        ["lone low"] = "ab\udc00cd",
+        ["leading low"] = "\udfffabc",
+        ["reversed pair"] = "ab\udc00\ud800cd",
+        ["low before low"] = "a\udc00\udc00b",
+        ["high before high"] = "a\ud83d\ud83d\ude00b",
+    };
+
+    public static TheoryData<string, string> IncomingUnpairedSurrogateText =>
+        FieldCases("producerKey", "messageName", "tenantKey", "correlationId", "causationId");
+
+    public static TheoryData<string, string> OutgoingUnpairedSurrogateText =>
+        FieldCases("routeKey", "messageName", "tenantKey", "correlationId", "causationId");
+
+    [Theory]
+    [MemberData(nameof(IncomingUnpairedSurrogateText))]
+    public void IncomingIdentityTextWithAnUnpairedSurrogateIsRejectedAtConstruction(
+        string field,
+        string surrogate
+    )
+    {
+        string bad = UnpairedSurrogates[surrogate];
+        var rejection = Assert.Throws<ArgumentException>(() =>
+            new IncomingMessage(
+                Guid.NewGuid(),
+                field == "producerKey" ? bad : "exports",
+                field == "messageName" ? bad : "render",
+                1,
+                Payload,
+                field == "tenantKey" ? bad : "alpha",
+                field == "correlationId" ? bad : "conversation",
+                field == "causationId" ? bad : "cause"
+            )
+        );
+        Assert.Equal(field, rejection.ParamName);
+        Assert.StartsWith("Envelope text cannot contain an unpaired surrogate", rejection.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(OutgoingUnpairedSurrogateText))]
+    public void OutgoingIdentityTextWithAnUnpairedSurrogateIsRejectedAtConstruction(
+        string field,
+        string surrogate
+    )
+    {
+        string bad = UnpairedSurrogates[surrogate];
+        var rejection = Assert.Throws<ArgumentException>(() =>
+            OutgoingMessage.FromPayload(
+                Guid.NewGuid(),
+                field == "routeKey" ? bad : "exports",
+                field == "messageName" ? bad : "render",
+                1,
+                new { a = 1 },
+                new JsonSerializerOptions(),
+                field == "tenantKey" ? bad : "alpha",
+                field == "correlationId" ? bad : "conversation",
+                field == "causationId" ? bad : "cause"
+            )
+        );
+        Assert.Equal(field, rejection.ParamName);
+        Assert.StartsWith("Envelope text cannot contain an unpaired surrogate", rejection.Message);
+    }
+
+    [Fact]
+    public void IdentityTextWithSurrogatePairsIsRetainedUnchanged()
+    {
+        // U+1F600 and U+10FFFF, including a pair at each end of the value.
+        const string paired = "\ud83d\ude00a\udbff\udfffb\ud83d\ude00";
+        var incoming = new IncomingMessage(
+            Guid.NewGuid(),
+            paired,
+            paired,
+            1,
+            Payload,
+            paired,
+            paired,
+            paired
+        );
+        var outgoing = new OutgoingMessage(
+            Guid.NewGuid(),
+            paired,
+            paired,
+            1,
+            Payload,
+            paired,
+            paired,
+            paired
+        );
+
+        Assert.All(
+            new[]
+            {
+                incoming.ProducerKey,
+                incoming.MessageName,
+                incoming.TenantKey,
+                incoming.CorrelationId,
+                incoming.CausationId,
+                outgoing.RouteKey,
+                outgoing.MessageName,
+                outgoing.TenantKey,
+                outgoing.CorrelationId,
+                outgoing.CausationId,
+            },
+            value => Assert.Equal(paired, value)
+        );
+    }
+
+    private static TheoryData<string, string> FieldCases(params string[] fields)
+    {
+        var cases = new TheoryData<string, string>();
+        foreach (string field in fields)
+        foreach (string surrogate in UnpairedSurrogates.Keys)
+            cases.Add(field, surrogate);
+        return cases;
     }
 
     public static TheoryData<string, string?, bool> UnusableTraceContext =>

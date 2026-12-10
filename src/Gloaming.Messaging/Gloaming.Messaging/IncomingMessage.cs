@@ -8,8 +8,9 @@ public sealed class IncomingMessage
 {
     /// <summary>Captures a delivery and clones its payload independently of the transport buffer/document.</summary>
     /// <remarks>
-    /// Business text containing NUL is rejected with <see cref="ArgumentException"/>, because
-    /// PostgreSQL text cannot store it. Unusable trace context is omitted instead of rejected.
+    /// Business text containing NUL or an unpaired UTF-16 surrogate is rejected with
+    /// <see cref="ArgumentException"/>, because PostgreSQL text cannot store it. Unusable trace
+    /// context is omitted instead of rejected.
     /// </remarks>
     /// <param name="messageId">Stable delivery identity retained across retries.</param>
     /// <param name="producerKey">Stable producer namespace assigned by the trusted receiving adapter.</param>

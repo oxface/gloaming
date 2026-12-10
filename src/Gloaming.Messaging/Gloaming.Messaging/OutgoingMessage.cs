@@ -8,8 +8,9 @@ public sealed class OutgoingMessage
 {
     /// <summary>Creates an immutable wire envelope and clones its JSON payload.</summary>
     /// <remarks>
-    /// Business text containing NUL is rejected with <see cref="ArgumentException"/>, because
-    /// PostgreSQL text cannot store it. Unusable trace context is omitted instead of rejected.
+    /// Business text containing NUL or an unpaired UTF-16 surrogate is rejected with
+    /// <see cref="ArgumentException"/>, because PostgreSQL text cannot store it. Unusable trace
+    /// context is omitted instead of rejected.
     /// </remarks>
     /// <param name="messageId">Delivery identity retained unchanged across publication retries.</param>
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>

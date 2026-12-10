@@ -14,8 +14,9 @@ var message = OutgoingMessage.FromPayload(
 Consumers choose stable delivery IDs, logical RouteKey values, exact durable names/schema
 versions, explicit JSON policy and optional opaque TenantKey/CorrelationId/CausationId. IDs must be nonempty, names/routes
 nonblank, schema positive and payload defined/non-null. Optional metadata must be nonblank
-when supplied. Names, routes, producer keys and optional metadata cannot contain NUL, which
-PostgreSQL text cannot store; constructors reject it with `ArgumentException`.
+when supplied. Names, routes, producer keys and optional metadata cannot contain NUL or an
+unpaired UTF-16 surrogate, which PostgreSQL text cannot store; constructors reject them with
+`ArgumentException`.
 Accepted strings are preserved. The constructor clones JSON; the source JsonDocument may
 then be disposed. Get-only properties prevent mutation through record `with` syntax.
 

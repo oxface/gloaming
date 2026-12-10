@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -104,6 +105,118 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
 
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, Envelope()));
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+    }
+
+    // Npgsql writes text parameters as strict UTF-8, which cannot encode an unpaired surrogate.
+    // Cases are named so the theory data itself stays well-formed.
+    private static readonly Dictionary<string, string> UnpairedSurrogates = new()
+    {
+        ["lone high"] = "ab\ud800cd",
+        ["lone low"] = "ab\udc00cd",
+        ["reversed pair"] = "ab\udc00\ud800cd",
+    };
+
+    public static TheoryData<string, string> UnpairedSurrogateIdentityText()
+    {
+        var cases = new TheoryData<string, string>();
+        foreach (
+            string field in new[]
+            {
+                "producerKey",
+                "messageName",
+                "tenantKey",
+                "correlationId",
+                "causationId",
+            }
+        )
+        foreach (string surrogate in UnpairedSurrogates.Keys)
+            cases.Add(field, surrogate);
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(UnpairedSurrogateIdentityText))]
+    public async Task IdentityTextWithAnUnpairedSurrogateIsRejectedBeforeIntake(
+        string field,
+        string surrogate
+    )
+    {
+        string connection = await DatabaseAsync(fixture);
+        await using var provider = Provider(connection);
+        string bad = UnpairedSurrogates[surrogate];
+        // The driver itself cannot send this text, so a retained receipt could never exist.
+        await Assert.ThrowsAsync<EncoderFallbackException>(() =>
+            ScalarAsync<string>(connection, "CAST(@value AS text)", bad)
+        );
+
+        var rejection = Assert.Throws<ArgumentException>(() =>
+            Envelope(
+                producer: field == "producerKey" ? bad : "exports",
+                name: field == "messageName" ? bad : "exports.render",
+                tenant: field == "tenantKey" ? bad : "alpha",
+                correlation: field == "correlationId" ? bad : "conversation",
+                causation: field == "causationId" ? bad : "parent"
+            )
+        );
+        Assert.Equal(field, rejection.ParamName);
+
+        var later = Envelope();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, later));
+        await using (var read = Context(connection))
+            Assert.Equal(
+                later.MessageId,
+                (await read.Set<InboxMessageRecord>().SingleAsync(Token)).MessageId
+            );
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+    }
+
+    [Fact]
+    public async Task IdentityTextWithSurrogatePairsRoundTripsThroughIntakeAndProcessing()
+    {
+        string connection = await DatabaseAsync(fixture);
+        // U+1F600 and U+10FFFF, with a pair at each end of the value.
+        const string paired = "\ud83d\ude00a\udbff\udfffb\ud83d\ude00";
+        var handled = new List<IncomingMessage>();
+        await using var provider = Provider(
+            connection,
+            new HandlerScenario
+            {
+                OnHandle = (database, message, _) =>
+                {
+                    handled.Add(message);
+                    database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                    return Task.CompletedTask;
+                },
+            }
+        );
+        var message = Envelope(
+            producer: paired,
+            name: "exports.render",
+            tenant: paired,
+            correlation: paired,
+            causation: paired
+        );
+
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
+        await using (var read = Context(connection))
+        {
+            var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+            Assert.Equal(paired, row.ProducerKey);
+            Assert.Equal(paired, row.TenantKey);
+            Assert.Equal(paired, row.CorrelationId);
+            Assert.Equal(paired, row.CausationId);
+        }
+        // The server stores four-byte UTF-8 sequences, not CESU-8 or replacement characters.
+        Assert.Equal(
+            "f09f9880" + "61" + "f48fbfbf" + "62" + "f09f9880",
+            await ScalarAsync<string>(connection, "encode(convert_to(producer_key, 'UTF8'), 'hex')")
+        );
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        var processed = Assert.Single(handled);
+        Assert.Equal(paired, processed.ProducerKey);
+        Assert.Equal(paired, processed.TenantKey);
+        Assert.Equal(paired, processed.CorrelationId);
+        Assert.Equal(paired, processed.CausationId);
     }
 
     [Theory]

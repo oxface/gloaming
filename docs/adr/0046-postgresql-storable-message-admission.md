@@ -5,12 +5,13 @@ Date: 2026-12-10. Status: accepted; implemented for owner review.
 The PostgreSQL inbox casts each payload to JSONB and binds envelope text to text columns.
 Admission ([0040](0040-canonical-message-payload-budget.md), [0044](0044-json-admission-package.md))
 bounded depth and canonical size only. A JSON number outside the PostgreSQL `numeric` range, a
-`\u0000` or unpaired surrogate escape, or NUL in envelope text therefore passed construction and
-failed later at the inbox insert as a storage error. A receiver cannot distinguish that error
-from an outage: the Delivery sample stopped its intake worker and left the delivery to be
-redelivered, so the same message stopped intake again. Optional trace context reached the same
-insert unvalidated, although [0012](0012-durable-diagnostic-context-and-native-telemetry.md)
-says malformed diagnostic parents cannot reject business work.
+`\u0000` or unpaired surrogate escape, or NUL or an unpaired surrogate in envelope text therefore
+passed construction and failed later at the inbox insert as a storage error. A receiver cannot
+distinguish that error from an outage: the Delivery sample stopped its intake worker and left
+the delivery to be redelivered, so the same message stopped intake again. Optional trace context
+reached the same insert unvalidated, although
+[0012](0012-durable-diagnostic-context-and-native-telemetry.md) says malformed diagnostic
+parents cannot reject business work.
 
 ## Decision
 
@@ -29,9 +30,12 @@ Message envelopes therefore reject such payloads at construction, as a permanent
 like excess depth or size. Event appends inherit the same rule.
 
 `IncomingMessage` and `OutgoingMessage` reject producer keys, routes, message names, tenant keys,
-correlation IDs and causation IDs containing NUL with `ArgumentException`. These are business
-metadata, so they are rejected rather than rewritten. This follows the existing NUL checks on
-other PostgreSQL-stored identifiers in Gloaming.
+correlation IDs and causation IDs containing NUL or an unpaired surrogate with
+`ArgumentException`. Npgsql sends text as strict UTF-8, which cannot encode a surrogate outside
+a high-low pair, so such text fails at the insert just as NUL does. These are business
+metadata, so they are rejected rather than rewritten. The NUL rule follows the existing checks
+on other PostgreSQL-stored identifiers in Gloaming; the surrogate rule matches the escaped-text
+rule for payloads.
 
 Both envelopes omit unusable trace context instead of rejecting the message. A trace parent is
 kept only in the 55-character lowercase W3C form, a subset of what `ActivityContext.TryParse`

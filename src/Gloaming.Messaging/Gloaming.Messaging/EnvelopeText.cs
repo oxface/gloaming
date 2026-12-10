@@ -8,16 +8,55 @@ internal static class EnvelopeText
     // W3C requires vendors to propagate at least this much tracestate.
     private const int MaximumTraceStateLength = 512;
 
+    private const char SurrogateFirst = '\ud800';
+    private const char SurrogateLast = '\udfff';
+
     private static readonly SearchValues<char> LowerHex = SearchValues.Create("0123456789abcdef");
 
-    // Business metadata is never rewritten: text that PostgreSQL cannot store is rejected.
+    // Business metadata is never rewritten: text that PostgreSQL cannot store is rejected. Text
+    // columns cannot hold NUL, and providers send text as strict UTF-8, which has no encoding
+    // for a surrogate outside a high-low pair.
     internal static void RequireStorable(string? value, string parameterName)
     {
-        if (value is not null && value.Contains('\0', StringComparison.Ordinal))
+        if (value is null)
+            return;
+
+        if (value.Contains('\0', StringComparison.Ordinal))
             throw new ArgumentException(
                 "Envelope text cannot contain NUL characters, which PostgreSQL text cannot store.",
                 parameterName
             );
+
+        if (!IsWellFormed(value))
+            throw new ArgumentException(
+                "Envelope text cannot contain an unpaired surrogate, which has no UTF-8 encoding for PostgreSQL text.",
+                parameterName
+            );
+    }
+
+    // Well-formed UTF-16: every high surrogate is immediately followed by a low surrogate, and
+    // no low surrogate appears on its own.
+    private static bool IsWellFormed(string value)
+    {
+        int index = value.AsSpan().IndexOfAnyInRange(SurrogateFirst, SurrogateLast);
+        if (index < 0)
+            return true;
+
+        for (; index < value.Length; index++)
+        {
+            char character = value[index];
+            if (!char.IsSurrogate(character))
+                continue;
+            if (
+                !char.IsHighSurrogate(character)
+                || index + 1 == value.Length
+                || !char.IsLowSurrogate(value[index + 1])
+            )
+                return false;
+            index++;
+        }
+
+        return true;
     }
 
     // Diagnostic context never rejects business work. A parent is kept only in the 55-character
