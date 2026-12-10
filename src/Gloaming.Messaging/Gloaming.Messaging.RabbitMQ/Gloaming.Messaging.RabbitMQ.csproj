@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Native RabbitMQ connection and channel ownership with phase timeouts, terminal shutdown observation and safe cleanup.</Description>
+    <PackageTags>messaging;rabbitmq;amqp</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="RabbitMQ.Client" />

@@ -28,11 +28,9 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     )
     {
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentException.ThrowIfNullOrWhiteSpace(partitionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(conversationKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(agentKey);
-        if (partitionKey.Length > 200 || conversationKey.Length > 200 || agentKey.Length > 200)
-            throw new ArgumentException("Storage keys must not exceed 200 characters.");
+        AgentHistoryRules.RequireKey(partitionKey, nameof(partitionKey));
+        AgentHistoryRules.RequireKey(conversationKey, nameof(conversationKey));
+        AgentHistoryRules.RequireKey(agentKey, nameof(agentKey));
 
         this.database = database;
         this.partitionKey = partitionKey;
@@ -51,7 +49,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
         CancellationToken cancellationToken = default
-    ) => await ReadAsync(state.GetOrInitializeState(context.Session), cancellationToken);
+    ) => await ReadAsync(Restore(context.Session), cancellationToken);
 
     /// <inheritdoc />
     protected override async ValueTask StoreChatHistoryAsync(
@@ -62,7 +60,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         if (database.Database.CurrentTransaction is null)
             throw new InvalidOperationException("History writes require the caller's transaction.");
 
-        var current = state.GetOrInitializeState(context.Session);
+        var current = Restore(context.Session);
         var messages = await ReadAsync(current, cancellationToken);
         messages.AddRange(context.RequestMessages);
         messages.AddRange(context.ResponseMessages ?? []);
@@ -85,6 +83,14 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         await database.SaveChangesAsync(cancellationToken);
         current.Head = id;
         state.SaveState(context.Session, current);
+    }
+
+    // Native session state is restored from caller-supplied serialized sessions.
+    private HistoryState Restore(AgentSession? session)
+    {
+        var current = state.GetOrInitializeState(session);
+        AgentHistoryRules.RequireKey(current.SessionKey, nameof(session));
+        return current;
     }
 
     private async Task<List<ChatMessage>> ReadAsync(

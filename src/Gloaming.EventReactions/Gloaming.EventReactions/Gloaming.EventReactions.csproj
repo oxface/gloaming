@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Platform-only local event buffers, typed reactions, a registry and ordered dispatch, with no EF, messaging or DI dependency.</Description>
+    <PackageTags>events;domain-events;event-reactions</PackageTags>
+  </PropertyGroup>
+</Project>

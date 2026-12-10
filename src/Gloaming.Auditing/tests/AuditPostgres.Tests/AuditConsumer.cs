@@ -106,4 +106,18 @@ internal static class AuditConsumer
             details ?? JsonSerializer.SerializeToElement(new { Version = 4 }),
             reasonCode: reasonCode
         );
+
+    // Parsed with a larger depth limit than the retained readers use, as a producer may allow.
+    internal static JsonElement NestedArrays(int depth)
+    {
+        using var document = JsonDocument.Parse(
+            new string('[', depth) + new string(']', depth),
+            new JsonDocumentOptions { MaxDepth = 128 }
+        );
+        return document.RootElement.Clone();
+    }
+
+    // PostgreSQL renders {"text": "x…x"} as the text plus 12 bytes of punctuation and name.
+    internal static JsonElement CanonicalBytes(int bytes) =>
+        JsonSerializer.SerializeToElement(new { text = new string('x', bytes - 12) });
 }

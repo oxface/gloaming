@@ -6,8 +6,9 @@
 
 1. Consumer creates the scope/context, trusts attribution, authorizes work and begins its
    native EF transaction. An inbox processor may already own that transaction.
-2. Consumer explicitly constructs AuditEntry, directly or through its own contextual wrapper. Validation and JSON cloning finish before
-   Stage tracks a provided AuditRecord. No clock, identity, tenant or classification fallback.
+2. Consumer explicitly constructs AuditEntry, directly or through its own contextual wrapper.
+   Validation and [Details admission](#details-admission) finish before Stage tracks a provided
+   AuditRecord. No clock, identity, tenant or classification fallback.
 3. Stage associates that row object with its exact context lease and native transaction.
    Install shared capability save composition or explicitly validate both native save overrides
    as documented in the package setup. Both paths validate added row/envelope/transaction
@@ -25,6 +26,22 @@ tracked-write protocol; it does not authorize arbitrary SQL or enforce all produ
 Do not use a DbContext concurrently, rebind actor/tenant within an operation, or nest/replace
 the transaction around staged entries. Sharing a connection across modules needs separate
 proof and is not supported by this capability.
+
+## Details admission
+
+The AuditEntry constructor admits Details with
+[`JsonAdmission`](../../Gloaming.Json/README.md#admission-rule), the rule that message envelopes
+and event store appends apply: at most 64 nested JSON containers and 1 MiB (1,048,576 bytes)
+of canonical JSON, counted as PostgreSQL renders the stored JSONB value. The limits hold even
+when the producer's parser or serializer allowed more depth; they are fixed, not options.
+A violation throws `JsonException` before the entry exists, so nothing is staged and the
+owning transaction is unaffected. JSON `null` and undefined values remain argument errors.
+The entry keeps an owned copy with the original JSON text.
+
+Admission bounds what every later read of the row materializes. It does not decide which
+fields are safe to retain; consumers still classify and minimize details. Rows written through
+native SQL or other sessions are not admitted, and stored rows are not re-admitted when read.
+See [ADR 0045](../../../docs/adr/0045-audit-details-admission.md).
 
 ## Consumer-owned selection and policy
 

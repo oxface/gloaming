@@ -3,7 +3,8 @@
 Admission of JSON values for durable storage as PostgreSQL JSONB. The package references only
 the .NET runtime libraries. [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission)
 and [event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
-apply it to every payload; consumers can apply the same bound to their own writers.
+apply it to every payload, and [audit entries](../Gloaming.Auditing/docs/transactional-audit.md#details-admission)
+to their details; consumers can apply the same bound to their own writers.
 
 ```csharp
 using System.Text.Json;
@@ -74,4 +75,5 @@ compares the counted renderings with an actual PostgreSQL server, and its
 [storability proofs](../Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/StorabilityTests.cs)
 check that the server stores the admitted limits and refuses representative rejected values. The Messaging
 and EventSourcing provider suites prove that inbox intake, outbox staging and event appends
-reject inadmissible payloads before writing them.
+reject inadmissible payloads before writing them. The audit suite proves that audit entries reject
+inadmissible details before staging.

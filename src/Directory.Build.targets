@@ -15,6 +15,18 @@
       />
     </ItemGroup>
   </Target>
+  <!-- NuGet search and package pages show this metadata; a missing value would publish the SDK's
+       generic "Package Description" or no tags. Checked on every build so CI rejects it early. -->
+  <Target
+    Name="RequireGloamingPackageMetadata"
+    BeforeTargets="BeforeBuild;GenerateNuspec"
+    Condition="'$(IsGloamingPackage)' == 'true' and '$(IsPackable)' == 'true'"
+  >
+    <Error
+      Condition="'$(Description)' == '' or '$(PackageTags)' == ''"
+      Text="$(MSBuildProjectFile) must set a capability-specific Description and PackageTags."
+    />
+  </Target>
   <!-- Repository-only pack preparation; this task is not included in consumer packages. -->
   <UsingTask
     TaskName="RenderGloamingPackageReadme"

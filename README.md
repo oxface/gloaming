@@ -22,7 +22,7 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 | [Events](src/Gloaming.Events/README.md) | Independent JSON serialization/upcasting and event-history utilities. |
 | [EventReactions](src/Gloaming.EventReactions/README.md) | Local event buffers, ordered reactions and optional EF preparation. |
 | [EventSourcing](src/Gloaming.EventSourcing/README.md) | Aggregate bookkeeping, optional native EF write/rebuild operations and PostgreSQL committed feed/secondary projection generations. |
-| [Json](src/Gloaming.Json/README.md) | Depth and PostgreSQL JSONB size admission for durable JSON values, shared by Messaging and event storage. |
+| [Json](src/Gloaming.Json/README.md) | Depth and PostgreSQL JSONB size admission for durable JSON values, shared by Messaging, event storage and Auditing. |
 | [Auditing](src/Gloaming.Auditing/README.md) | Explicit accepted-change envelopes and transactional EF staging. |
 | [Messaging](src/Gloaming.Messaging/README.md) | Incoming/outgoing envelopes, callable inbox/outbox roles, optional polling hosts, PostgreSQL delivery and bounded continuations. |
 
@@ -47,7 +47,7 @@ candidates before release; [release operations](docs/releases.md) covers publica
 [Modular monolith patterns](modular-monolith-patterns/README.md) describe how to initialize
 or adapt an application and add named modules, state-stored or event-sourced aggregates,
 identity setup and durable handoff. Give an agent that folder and the requested module map;
-the documents supply the workflow and completion checks. 
+the documents supply the workflow and completion checks.
 
 ## Examples and proofs
 

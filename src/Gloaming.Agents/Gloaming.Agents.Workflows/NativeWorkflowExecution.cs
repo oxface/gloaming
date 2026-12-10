@@ -9,7 +9,34 @@ namespace Gloaming.Agents.Workflows;
 /// <summary>Bounded native in-process turns; graph, admission, head selection and transaction remain caller-owned.</summary>
 public static class NativeWorkflowExecution
 {
-    /// <summary>Constructs MAF's JSON checkpoint manager without changing native serialization or routing.</summary>
+    /// <summary>Constructs MAF's JSON checkpoint manager over the selected native store.</summary>
+    /// <remarks>
+    /// <para>
+    /// MAF 1.28.0 writes the checkpoint with its own serializer options: camelCase property names,
+    /// case-insensitive property matching, null values omitted and numbers readable from strings.
+    /// When <see cref="JsonSerializer.IsReflectionEnabledByDefault"/> is <see langword="true"/>,
+    /// those options also resolve consumer messages, request and response payloads and executor
+    /// state; the selected options are not consulted for them and do not change stored names.
+    /// </para>
+    /// <para>
+    /// MAF uses the selected options only for types its own options cannot resolve, and applies
+    /// their <see cref="JsonSerializerOptions.AllowOutOfOrderMetadataProperties"/> value to its
+    /// own reader. When <paramref name="serializerOptions"/> is <see langword="null"/>, the selected
+    /// options are <see cref="JsonSerializerDefaults.Web"/> with
+    /// <see cref="DefaultJsonTypeInfoResolver"/> metadata and out-of-order metadata allowed.
+    /// </para>
+    /// <para>
+    /// Restore retained checkpoints with options compatible with those that wrote them. Without
+    /// out-of-order metadata, MAF rejects a checkpoint whose <c>$type</c> property is no longer
+    /// first. For types the selected options serialize, a different naming policy or converter
+    /// changes the stored form.
+    /// </para>
+    /// </remarks>
+    /// <param name="store">The native checkpoint store.</param>
+    /// <param name="serializerOptions">
+    /// MAF's custom serializer options, or <see langword="null"/> for the defaults above.
+    /// </param>
+    /// <returns>A native checkpoint manager.</returns>
     public static CheckpointManager Checkpoints(
         ICheckpointStore<JsonElement> store,
         JsonSerializerOptions? serializerOptions = null
