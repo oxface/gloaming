@@ -44,15 +44,19 @@ The differences that change a guarantee:
 - Recurrence, receipts and, for non-JSON values, workflows compare with CLR `Equals`. This is
   exact for their current columns, but would drift from the others for a JSON or timestamp
   column.
-- Row-keyed evidence is released with the row. A staged audit or outbox row detached before
-  saving is not verified; the context-keyed scopes reject a detached proposal.
+- Row-keyed guards visit only rows the context still tracks. A staged audit or outbox row
+  detached before saving is never verified, and its evidence lives as long as the row object;
+  the context-keyed scopes reject a detached proposal.
 - Recurrence carries a copy of the due-intent transaction check because
   `Gloaming.Messaging.EntityFrameworkCore.Postgres` grants it no internal access.
 
 Related verifiers stay outside this decision. The committed feed's projection writes verify
 rows after a save the feed itself owns, so no staged evidence crosses a caller's save. Inbox,
 tenant ownership, event-stream append and event-reaction guards validate tracked state without
-staged evidence; the append guard reads stored timestamps only for omitted append times.
+staged evidence; the append guard reads stored timestamps only for omitted append times. The
+Agents and Conversations EF stores (`EfChatHistoryProvider`, `EfCheckpointStore`,
+`EfConversationTranscript`) require the caller's transaction and save their own rows inside
+it, so they keep no staged evidence.
 
 ## Decision
 
@@ -78,7 +82,9 @@ The module owns:
   Stored verification always compares every mapped property.
 - **Stored verification.** Every `Unchanged` participant must match native stored values in
   the original transaction. Sync saves use native synchronous key reads; async saves use
-  cancellable async reads.
+  cancellable async reads. Reads happen only for `Unchanged` participants, which in a correct
+  flow an earlier save in the same transaction wrote. Each read selects every mapped column,
+  so the saving role needs `SELECT` on all of them, including the key.
 
 These checks stay at save time, not only at staging, because the caller owns the transaction
 between the two. It can commit and begin another transaction, possibly at another isolation
@@ -192,13 +198,37 @@ requirement rejects exactly what the relational extension methods reject today.
 implementation above, and to its coordinator test suite `Capability.Tests`. Each friend package
 declares a direct, exact-version dependency on `Gloaming.EntityFrameworkCore`, and the
 architecture tests list every grant. Two friend packages that require different versions then
-fail restore. A consumer who references another `Gloaming.EntityFrameworkCore` version directly
-gets NuGet's `NU1608` warning, and that combination is unsupported.
+fail restore. A consumer who references an older `Gloaming.EntityFrameworkCore` directly fails
+restore with `NU1605`, which the .NET SDK treats as an error by default. One who references a
+newer version gets only NuGet's `NU1608` warning, and that combination is unsupported.
+
+The runtime does not reject that combination. Every Gloaming assembly keeps `AssemblyVersion`
+1.0.0.0 ([0033](0033-compatible-library-assembly-identities.md)), so a friend from one release
+binds to the module from another without a load error. An internal member whose signature
+changed fails at run time when the friend first reaches it, typically on the first staging
+operation or save, with `MissingMethodException` or `TypeLoadException`. An internal member
+whose behavior changed under the same signature fails silently: the friend runs the other
+release's rules, and a save guard can accept what its own release would reject.
+
+Accepting that risk on the strength of `NU1608` is not chosen, because the silent case defeats
+the guarantee the module exists to keep. Each friend package therefore carries a release
+check. Before it first reaches its grantor's internals, it compares its own
+`AssemblyInformationalVersion`, without build metadata, with the grantor's, read through the
+grantor's public metadata. When they differ it throws `InvalidOperationException` naming both
+versions. The check runs from code that references no internal member, so a mismatched
+install fails with that message before it stages or verifies anything. It identifies
+releases, not builds: builds of unreleased commits all carry the last release's version, so
+mixing them passes the check.
+
+The check is deliberately duplicated in each friend package, a few lines each. A shared copy
+would live in the grantor, so a friend would run the other release's check, which is the
+binding this check exists to refuse.
 
 Friend access already carries the internal telemetry mechanism from `Gloaming.Messaging` to its
 PostgreSQL package ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)). This
 decision grants the same access from `Gloaming.EntityFrameworkCore`, and requires exact-version
-dependencies for every friend pair, including the two existing ones.
+dependencies and the friend-side release check for every friend pair, including the two
+existing ones.
 
 A public seam is not chosen. No consumer has shown a need for it
 ([library design conventions](../conventions/library-design.md)). The types would publish EF
@@ -224,6 +254,8 @@ Its proofs:
 
 - connection-free lease replacement, latch and comparison cases in the coordinator suite
   `Capability.Tests`;
+- in each pilot package's suite, its release check rejecting a differing grantor version, and
+  running on every entry path before the package's first internal call;
 - the existing PostgreSQL contracts in `OutboxPostgres.IntegrationTests` for due intents,
   contributions and recurrence (premature acceptance, savepoint rollback, repeated saves,
   native async reads), passing without edits to their assertions;
@@ -231,7 +263,12 @@ Its proofs:
   another lease, a save in the same lease under a replaced transaction with no earlier
   failure, and a failed operation followed by a save in the same transaction;
 - mutations in the module that remove the lease reset, the pin, the latch or the stored read.
-  Each must fail at least one contract test for each of the three capabilities.
+  Each must fail at least one contract test for each of the three capabilities, in a case only
+  that capability's participants can fail. The existing recurrence premature-acceptance and
+  savepoint cases also stage a due intent, so they pass even when recurrence's own participant
+  is not verified. For the stored read, recurrence's isolating case is the `progress` fault.
+  New recurrence cases for the other mutations must fault only the recurrence participant or
+  stage no finite occurrence.
 
 If the pilot needs capability hooks beyond a proposal, a tracked-rule callback, a generated-value
 filter and a property comparison override, the module is not deep enough. In that case, stop and
@@ -242,10 +279,10 @@ keep the per-family implementations, and record their differences in each contra
 Each step is one reviewable change. The family's existing suites pass, and the change notes
 name any tightened guarantee.
 
-1. Before the pilot, friend-coupled packages carry exact-version dependencies, and the
-   architecture tests list every friend grant. That includes the two existing pairs:
-   `Gloaming.Messaging` to `Gloaming.Messaging.EntityFrameworkCore.Postgres`, and
-   `Gloaming.Persistence.EntityFrameworkCore` to its PostgreSQL package.
+1. Before the pilot, friend-coupled packages carry exact-version dependencies and their own
+   release checks, and the architecture tests list every friend grant. That includes the two
+   existing pairs: `Gloaming.Messaging` to `Gloaming.Messaging.EntityFrameworkCore.Postgres`,
+   and `Gloaming.Persistence.EntityFrameworkCore` to its PostgreSQL package.
 2. Messaging due intents, contributions and recurrence: the pilot.
 3. Command receipts (`NativeReadCommitted`). Acquisition, retention and save reject an enlisted
    transaction, and a failed save-time check latches the scope.
@@ -262,14 +299,42 @@ name any tightened guarantee.
    pending check and its row association.
 7. Outbox (`Pinned`): staging and save also require a connected transaction. It keeps its
    field and exact payload-text checks and its row association. Verifying `Unchanged` rows
-   staged by `IOutbox.Enqueue` is a separate behavior decision: it adds a key read per row and
-   save, and requires producer read access to the outbox table.
+   staged by `IOutbox.Enqueue` is a separate decision, described below.
+
+### Outbox `Enqueue` verification
+
+Verifying `Unchanged` rows staged by `IOutbox.Enqueue` would close the outbox gap above, but
+the stored read has a privilege cost. It selects every mapped column, once for each earlier
+saved row on each later save in the transaction. A producer that saves again after enqueueing
+would therefore need `SELECT` on every outbox column, including `message_id` and the payload.
+The documented restricted producer reads only the six generated-default columns and
+deliberately has no payload `SELECT`
+([outbox recovery](../../src/Gloaming.Messaging/docs/outbox-recovery.md),
+[Wholesale RLS](../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md)). The outgoing rows
+that due intents, contributions and workflows verify already carry this cost on a repeated
+save.
+
+A narrower check reads the row by key and compares only the generated columns. It still
+detects premature acceptance and an undone savepoint, because both leave no stored row. The
+tracked guard already rejects later edits, so only raw SQL or bulk writes, which no capability
+covers, could change the stored payload. The narrower check still needs `SELECT` on
+`message_id`, which under the sample's global read policy exposes every queued tenant's
+message identifiers. It also needs a column-limited stored read, which the module does not
+offer; choosing it amends the module's stored-verification rule.
+
+The options are full verification with payload `SELECT`, the narrower check with key `SELECT`
+and a column-limited read, or no verification. This decision chooses none of them. Until a
+later decision does, the outbox gap recorded in Context remains.
 
 ## Consequences
 
 `Gloaming.EntityFrameworkCore` gains friend grants to seven packages and one test suite, and
-the seven packages pin its exact version. Gloaming's NuGet packages release as one train, so
-packages from one release always share a version and satisfy every exact dependency.
+the seven packages pin its exact version and check its release. Gloaming's NuGet packages
+release as one train, so packages from one release always share a version and pass both. A
+newer consumer override, which NuGet only warns about, fails at the release check before
+anything is staged, instead of binding silently across releases under the fixed
+`AssemblyVersion` ([0033](0033-compatible-library-assembly-identities.md)). The check costs
+one metadata comparison per friend assembly, at first use.
 
 This amends [0008](0008-native-optimistic-aggregate-rebuilding.md): the maintenance association
 moves into the internal module, while proposal validation and conflict identity stay together
@@ -277,7 +342,8 @@ in the event-sourcing package. No public bypass or permit framework is introduce
 
 This amends [0044](0044-json-admission-package.md), which allows a mechanism shared between
 packages only in a focused public package or as deliberate duplication. An internal module
-reached through reviewed friend access with exact-version dependencies is a third form.
+reached through reviewed friend access with exact-version dependencies and a release check is
+a third form.
 
 A fix to lease, transaction, latch or stored-verification rules lands once. Capability rules,
 proposal shapes and messages remain local. Raw SQL, bulk writes, omitted staging and omitted
