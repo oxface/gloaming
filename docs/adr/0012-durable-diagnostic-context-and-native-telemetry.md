@@ -15,6 +15,8 @@ Retain explicitly supplied optional W3C TraceParent/TraceState on incoming/outgo
 and provided durable rows. These are diagnostic metadata, separate from business identities
 and admission. Core remains BCL-only; no ambient capture or mandatory OTel runtime is added.
 Malformed diagnostic parents cannot reject otherwise valid business work.
+[0046](0046-postgresql-storable-message-admission.md) narrows retention to trace context that
+native diagnostics can use and PostgreSQL can store; other values are omitted.
 
 Exclude diagnostic context from inbox duplicate comparison and keep the first committed
 intake's context. Include it in immutable outgoing-envelope validation. Consumers apply

@@ -45,5 +45,6 @@ Family-local contracts define current public interfaces, setup and supported lim
 | [0041 PostgreSQL tenant row security scope](0041-postgres-tenant-row-security-scope.md) | Accepted for v0.4.0, not yet implemented: transaction-local default retained; uuid ownership, opt-in connection reads, same-tenant adoption, verifier, scaffolding and exempt-role lanes; no core Tenancy change. |
 | [0042 Event payload admission](0042-event-payload-admission.md) | Event store append applies the message depth and 1 MiB canonical budget before tracking, so every admitted payload stays readable by the committed feed; no new event-store API. |
 | [0044 JSON admission package](0044-json-admission-package.md) | One public `JsonAdmission` in a dependency-free `Gloaming.Json` package, referenced by Messaging and event storage; library packages do not share linked source. |
+| [0046 PostgreSQL-storable message admission](0046-postgresql-storable-message-admission.md) | Admission rejects numbers and string escapes JSONB cannot store and envelope text with NUL; unusable trace context is omitted, not rejected. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.

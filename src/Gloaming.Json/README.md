@@ -17,14 +17,23 @@ using (var document = JsonDocument.Parse(json))
 
 ## Admission rule
 
-`JsonAdmission.Admit(value, subject)` accepts at most 64 nested JSON containers and at most
-1 MiB (1,048,576 bytes) of canonical JSON. It rejects either violation with `JsonException`,
-even when the producer's parser or serializer options allowed more. The limits are fixed
-constants, not options. The returned copy keeps the original JSON text; admission does not
-canonicalize or rewrite it. JSON `null` is admitted; callers that require a value check
-for it themselves. An undefined `JsonElement` or a blank subject throws `ArgumentException`.
-The subject names the value in the rejection message, such as
-`The receipt payload exceeds 1048576 bytes of canonical JSON.`
+`JsonAdmission.Admit(value, subject)` accepts at most 64 nested JSON containers, at most
+1 MiB (1,048,576 bytes) of canonical JSON, and only numbers and strings that PostgreSQL JSONB
+can store. It rejects any violation with `JsonException`, even when the producer's parser or
+serializer options allowed more. The limits are fixed constants, not options. The returned
+copy keeps the original JSON text; admission does not canonicalize or rewrite it. JSON `null`
+is admitted; callers that require a value check for it themselves. An undefined `JsonElement`
+or a blank subject throws `ArgumentException`. The subject names the value in the rejection
+message, such as `The receipt payload exceeds 1048576 bytes of canonical JSON.` Rejection
+messages never include the value.
+
+JSONB stores each number as PostgreSQL `numeric`, which holds at most 131,072 digits before
+the decimal point and 16,383 after it. Admission applies both limits to the number's
+positional form: `1e131071` and `1e-16383` are admitted, while `1e131072`, `1e-16384` and
+`0e-16384` are rejected. JSONB strings are PostgreSQL text, which cannot hold NUL, and JSONB
+accepts an escaped surrogate only as a high-low pair. Admission therefore rejects `\u0000`
+and unpaired surrogate escapes such as `\ud800` in strings and property names. Raw control
+characters and invalid UTF-8 are already invalid JSON.
 
 Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
 which every retained reader materializes. It is computed from the parsed tokens, without
@@ -40,22 +49,26 @@ expanding numbers:
   approximation never undercounts. The count assumes a UTF-8 database encoding.
 
 Raw input whitespace is not counted, so consumers still bound raw transport bodies, request
-sizes and collection counts. Admission does not validate PostgreSQL's numeric range or string
-restrictions and checks no other column. Values written through native SQL or other sessions
-are not admitted unless their writer calls it.
-See [ADR 0040](../../docs/adr/0040-canonical-message-payload-budget.md) for the budget and
-[ADR 0044](../../docs/adr/0044-json-admission-package.md) for the package.
+sizes and collection counts. Admission assumes a UTF-8 database encoding; another encoding can
+reject escaped characters it cannot represent. Admission checks no other column. Values written
+through native SQL or other sessions are not admitted unless their writer calls it.
+See [ADR 0040](../../docs/adr/0040-canonical-message-payload-budget.md) for the budget,
+[ADR 0044](../../docs/adr/0044-json-admission-package.md) for the package and
+[ADR 0046](../../docs/adr/0046-postgresql-storable-message-admission.md) for the storable values.
 
 ## Tests
 
 The [admission suite](tests/Json.Tests/Json.Tests.csproj) checks depth, ownership, argument
-errors and the size arithmetic at the budget boundary. It needs no infrastructure:
+errors, the size arithmetic at the budget boundary and each numeric and string limit edge. It
+needs no infrastructure:
 
 ```sh
 dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj
 ```
 
 The [inbox provider suite](../Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/PayloadBudgetTests.cs)
-compares the counted renderings with an actual PostgreSQL server. The Messaging and
-EventSourcing provider suites prove that inbox intake, outbox staging and event appends reject
-inadmissible payloads before writing them.
+compares the counted renderings with an actual PostgreSQL server, and its
+[storability proofs](../Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/StorabilityTests.cs)
+check that the server stores the admitted limits and refuses representative rejected values. The Messaging
+and EventSourcing provider suites prove that inbox intake, outbox staging and event appends
+reject inadmissible payloads before writing them.

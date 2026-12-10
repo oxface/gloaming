@@ -7,16 +7,20 @@ namespace Gloaming.Messaging;
 public sealed class IncomingMessage
 {
     /// <summary>Captures a delivery and clones its payload independently of the transport buffer/document.</summary>
+    /// <remarks>
+    /// Business text containing NUL is rejected with <see cref="ArgumentException"/>, because
+    /// PostgreSQL text cannot store it. Unusable trace context is omitted instead of rejected.
+    /// </remarks>
     /// <param name="messageId">Stable delivery identity retained across retries.</param>
     /// <param name="producerKey">Stable producer namespace assigned by the trusted receiving adapter.</param>
     /// <param name="messageName">Stable wire-contract alias.</param>
     /// <param name="schemaVersion">Positive wire-contract version.</param>
-    /// <param name="payload">Non-null JSON value with at most 64 nested containers and 1 MiB of canonical PostgreSQL jsonb text, decoded later using consumer policy.</param>
+    /// <param name="payload">Non-null JSON value admitted by <see cref="JsonAdmission"/>: at most 64 nested containers, 1 MiB of canonical PostgreSQL jsonb text and only values jsonb can store; decoded later using consumer policy.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata; grants no authority.</param>
     /// <param name="correlationId">Optional conversation identity; not a delivery identity.</param>
     /// <param name="causationId">Optional identity of the immediate cause.</param>
-    /// <param name="traceParent">Optional explicitly supplied W3C upstream context; invalid values do not reject business work.</param>
-    /// <param name="traceState">Optional opaque W3C vendor state; not an identity or admission credential.</param>
+    /// <param name="traceParent">Optional explicitly supplied W3C upstream context, retained only in the 55-character lowercase W3C form; any other value is omitted, so invalid values do not reject business work.</param>
+    /// <param name="traceState">Optional opaque W3C vendor state, retained only with a retained parent and when it is at most 512 printable ASCII or tab characters; otherwise omitted. Not an identity or admission credential.</param>
     public IncomingMessage(
         Guid messageId,
         string producerKey,
@@ -45,6 +49,11 @@ public sealed class IncomingMessage
             ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
         if (causationId is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(causationId);
+        EnvelopeText.RequireStorable(producerKey, nameof(producerKey));
+        EnvelopeText.RequireStorable(messageName, nameof(messageName));
+        EnvelopeText.RequireStorable(tenantKey, nameof(tenantKey));
+        EnvelopeText.RequireStorable(correlationId, nameof(correlationId));
+        EnvelopeText.RequireStorable(causationId, nameof(causationId));
 
         MessageId = messageId;
         ProducerKey = producerKey;
@@ -54,8 +63,7 @@ public sealed class IncomingMessage
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
-        TraceParent = traceParent;
-        TraceState = traceState;
+        (TraceParent, TraceState) = EnvelopeText.TraceContext(traceParent, traceState);
     }
 
     /// <summary>Delivery identity within its producer namespace.</summary>

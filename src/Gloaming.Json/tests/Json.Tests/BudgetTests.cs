@@ -69,6 +69,7 @@ public sealed class BudgetTests
         Assert.Equal(eight, JsonAdmission.Admit(document.RootElement, "value").GetRawText());
     }
 
+    // These renderings exceed the budget, and the numeric range rejects each number first.
     [Theory]
     [InlineData("1e1048576")]
     [InlineData("-1e1048575")]
@@ -82,10 +83,11 @@ public sealed class BudgetTests
         AssertRejected(json);
     }
 
+    // A single number within the numeric range renders below the budget; zero renders as "0"
+    // for any positive exponent.
     [Theory]
-    [InlineData("1e1048575")]
-    [InlineData("-1e1048574")]
-    [InlineData("1e-1048574")]
+    [InlineData("1e131071")]
+    [InlineData("-1e-16383")]
     [InlineData("0e99999999999999999999999999999999")]
     public void CompactNumbersRenderingWithinTheBudgetAreAccepted(string json)
     {

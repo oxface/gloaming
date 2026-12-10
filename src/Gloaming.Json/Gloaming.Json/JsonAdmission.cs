@@ -17,17 +17,22 @@ public static class JsonAdmission
     // Any larger exponent renders far beyond the budget; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
+    // PostgreSQL numeric limits, which jsonb applies to every JSON number it stores.
+    private const long MaximumIntegerDigits = 131_072;
+    private const long MaximumFractionDigits = 16_383;
+
     /// <summary>
     /// Admits a value of at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes)
     /// of canonical JSON: the UTF-8 length of the text PostgreSQL renders from the stored JSONB
-    /// value. The limits are fixed.
+    /// value. Numbers and strings must also be values PostgreSQL JSONB can store. The limits are
+    /// fixed.
     /// </summary>
     /// <param name="value">
     /// A defined JSON value, possibly from a parser or serializer that allowed more depth. JSON
     /// <c>null</c> is admitted; reject it in the caller when the value is required.
     /// </param>
     /// <param name="subject">
-    /// The caller-supplied label for an over-budget value, such as "message payload". Do not
+    /// The caller-supplied label for a rejected value, such as "message payload". Do not
     /// include the payload or other sensitive data in this label.
     /// </param>
     /// <returns>
@@ -39,12 +44,14 @@ public static class JsonAdmission
     /// </exception>
     /// <exception cref="JsonException">
     /// <paramref name="value"/> nests more than 64 containers, exceeds the canonical size budget,
-    /// or cannot be parsed as standard JSON.
+    /// contains a number with more than 131,072 integer digits or 16,383 fraction digits in
+    /// positional notation, contains an escaped NUL (<c>\u0000</c>) or unpaired surrogate in a
+    /// string or property name, or cannot be parsed as standard JSON.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
     /// <remarks>
-    /// Counts duplicate object members conservatively. This is not a check of PostgreSQL's
-    /// numeric range or string restrictions, nor a limit on the length of raw input.
+    /// Counts duplicate object members conservatively. This is not a limit on the length of raw
+    /// input. Admission assumes a UTF-8 database encoding.
     /// </remarks>
     public static JsonElement Admit(JsonElement value, string subject)
     {
@@ -59,7 +66,7 @@ public static class JsonAdmission
             utf8,
             new JsonDocumentOptions { MaxDepth = MaximumDepth }
         );
-        if (CanonicalLength(utf8) > MaximumBytes)
+        if (CanonicalLength(utf8, subject) > MaximumBytes)
             throw new JsonException(
                 $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
             );
@@ -70,8 +77,9 @@ public static class JsonAdmission
     // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
     // Duplicate object keys all count, although jsonb keeps only the last one. Counting stops
-    // once the budget is exceeded, so huge renderings are never materialized.
-    private static long CanonicalLength(ReadOnlySpan<byte> utf8)
+    // once the budget is exceeded, so huge renderings are never materialized. A number or
+    // string that jsonb cannot store throws when the count reaches it.
+    private static long CanonicalLength(ReadOnlySpan<byte> utf8, string subject)
     {
         var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = MaximumDepth });
         // One entry per open container: whether a later item needs a ", " separator.
@@ -99,9 +107,9 @@ public static class JsonAdmission
             length += token switch
             {
                 JsonTokenType.StartObject or JsonTokenType.StartArray => 2,
-                JsonTokenType.PropertyName => StringLength(reader.ValueSpan) + 2,
-                JsonTokenType.String => StringLength(reader.ValueSpan),
-                JsonTokenType.Number => NumberLength(reader.ValueSpan),
+                JsonTokenType.PropertyName => StringLength(reader.ValueSpan, subject) + 2,
+                JsonTokenType.String => StringLength(reader.ValueSpan, subject),
+                JsonTokenType.Number => NumberLength(reader.ValueSpan, subject),
                 JsonTokenType.True or JsonTokenType.Null => 4,
                 JsonTokenType.False => 5,
                 _ => 0,
@@ -114,8 +122,9 @@ public static class JsonAdmission
     }
 
     // Unescaped UTF-8 is emitted unchanged. Escapes are decoded; jsonb output then escapes
-    // quote, backslash and control characters (\b \f \n \r \t, otherwise \u00XX).
-    private static long StringLength(ReadOnlySpan<byte> escaped)
+    // quote, backslash and control characters (\b \f \n \r \t, otherwise \u00XX). PostgreSQL
+    // text cannot hold NUL, and jsonb accepts an escaped surrogate only as a high-low pair.
+    private static long StringLength(ReadOnlySpan<byte> escaped, string subject)
     {
         long length = 2;
         for (int index = 0; index < escaped.Length; index++)
@@ -148,13 +157,17 @@ public static class JsonAdmission
                 continue;
             }
 
+            if (unit is 0 or (>= 0xD800 and <= 0xDFFF))
+                throw new JsonException(
+                    $"The {subject} contains an escaped NUL or unpaired surrogate, which PostgreSQL text cannot store."
+                );
+
             length += unit switch
             {
                 '\b' or '\f' or '\n' or '\r' or '\t' or '"' or '\\' => 2,
                 < 0x20 => 6,
                 < 0x80 => 1,
                 < 0x800 => 2,
-                // Includes unpaired surrogates, which PostgreSQL rejects at intake.
                 _ => 3,
             };
         }
@@ -181,8 +194,9 @@ public static class JsonAdmission
 
     // PostgreSQL numeric output is positional: '-' for nonzero negative values, integer digits
     // without leading zeros (at least "0"), then the input scale after a point. That scale is
-    // the mantissa's fraction digit count minus the exponent, and at least zero.
-    private static long NumberLength(ReadOnlySpan<byte> number)
+    // the mantissa's fraction digit count minus the exponent, and at least zero. numeric stores
+    // at most 131,072 integer digits and a scale of at most 16,383, even for zero.
+    private static long NumberLength(ReadOnlySpan<byte> number, string subject)
     {
         bool negative = number[0] == (byte)'-';
         int index = negative ? 1 : 0;
@@ -221,7 +235,13 @@ public static class JsonAdmission
         }
 
         long scale = Math.Max(0, fractionDigits - exponent);
-        long rendered = firstNonZero < 0 ? 1 : Math.Max(1, integerDigits + exponent - firstNonZero);
+        long integerPart = firstNonZero < 0 ? 0 : integerDigits + exponent - firstNonZero;
+        if (integerPart > MaximumIntegerDigits || scale > MaximumFractionDigits)
+            throw new JsonException(
+                $"The {subject} contains a number outside PostgreSQL's numeric range: more than {MaximumIntegerDigits} integer digits or {MaximumFractionDigits} fraction digits."
+            );
+
+        long rendered = Math.Max(1, integerPart);
         if (negative && firstNonZero >= 0)
             rendered++;
 

@@ -1,0 +1,55 @@
+# 0046: PostgreSQL-storable message admission
+
+Date: 2026-12-10. Status: accepted; implemented for owner review.
+
+The PostgreSQL inbox casts each payload to JSONB and binds envelope text to text columns.
+Admission ([0040](0040-canonical-message-payload-budget.md), [0044](0044-json-admission-package.md))
+bounded depth and canonical size only. A JSON number outside the PostgreSQL `numeric` range, a
+`\u0000` or unpaired surrogate escape, or NUL in envelope text therefore passed construction and
+failed later at the inbox insert as a storage error. A receiver cannot distinguish that error
+from an outage: the Delivery sample stopped its intake worker and left the delivery to be
+redelivered, so the same message stopped intake again. Optional trace context reached the same
+insert unvalidated, although [0012](0012-durable-diagnostic-context-and-native-telemetry.md)
+says malformed diagnostic parents cannot reject business work.
+
+## Decision
+
+`JsonAdmission.Admit` also rejects, with `JsonException`, values that PostgreSQL JSONB cannot
+store in a UTF-8 database:
+
+- a number whose positional form has more than 131,072 integer digits or more than 16,383
+  fraction digits, the limits of `numeric`, computed from the digits and exponent without
+  expanding them;
+- a string or property name with an escaped NUL or an escaped surrogate that is not part of a
+  high-low pair.
+
+Message envelopes therefore reject such payloads at construction, as a permanent input error,
+like excess depth or size. Event appends inherit the same rule.
+
+`IncomingMessage` and `OutgoingMessage` reject producer keys, routes, message names, tenant keys,
+correlation IDs and causation IDs containing NUL with `ArgumentException`. These are business
+metadata, so they are rejected rather than rewritten. This follows the existing NUL checks on
+other PostgreSQL-stored identifiers in Gloaming.
+
+Both envelopes omit unusable trace context instead of rejecting the message. A trace parent is
+kept only in the 55-character lowercase W3C form that `ActivityContext.TryParse` accepts, with a
+version other than `ff` and nonzero trace and span IDs. Trace state is kept only with a kept
+parent, and only when it has at most 512 characters of printable ASCII or tab. That is the
+length W3C requires vendors to propagate. Anything else becomes `null`; the stored state remains
+otherwise opaque.
+
+## Consequences
+
+Transport adapters that already classify `JsonException` and `ArgumentException` from envelope
+construction as invalid envelopes reject these deliveries without retrying them. An admitted
+envelope's inbox insert then fails only for storage, transaction or receipt-conflict reasons.
+Raw diagnostic strings are no longer retained when they are unusable; they never produced a
+native link. A future-version or hierarchical trace parent is omitted, as is longer trace
+state.
+
+This is a breaking admission change. Before 1.0 no retained-data compatibility is supplied.
+PostgreSQL could not have stored the newly rejected payloads or business text, and retained
+trace context that is now unusable is omitted when the envelope is rebuilt. A non-UTF-8
+database can still reject escaped characters it cannot represent; consumers using one bound
+their payloads themselves. See the [admission rule](../../src/Gloaming.Json/README.md#admission-rule)
+and [diagnostic context](../../src/Gloaming.Messaging/docs/observability.md).

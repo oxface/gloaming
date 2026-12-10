@@ -34,11 +34,18 @@ diagnostic context**. Publication retries can carry different send spans. The fi
 intake retains its context; equivalent redelivery does not overwrite it. Changed payload,
 contract, tenant, correlation or cause still conflicts under the existing rules.
 
-Raw diagnostic strings are retained without rejecting otherwise valid work. Native
-`ActivityContext.TryParse` creates links only for a valid parent. Missing/malformed parents
-produce no link; tracestate remains opaque to that native API. The adapter should ignore
-wrong diagnostic header types and apply its own size limits. Business metadata admission
-can remain strict. There is no baggage or automatic identity propagation.
+Envelopes retain only diagnostic context that native diagnostics can use and PostgreSQL text
+can store, without rejecting otherwise valid work. A trace parent is retained only in the
+55-character W3C `version-trace-id-span-id-flags` form in lowercase hex, with a version other
+than `ff` and nonzero trace and span IDs; any other value, including a future-version or
+malformed header, is omitted. Trace state is retained only with a retained parent, when it is
+at most 512 characters (the length W3C requires vendors to propagate) of printable ASCII or
+tab; otherwise it is omitted. Retained trace state stays opaque. Native
+`ActivityContext.TryParse` creates links only for a valid parent; missing parents produce no
+link. The adapter should still ignore wrong diagnostic header types and bound raw header
+sizes. Business metadata admission remains strict: names, keys, tenant, correlation and
+causation text containing NUL are rejected. There is no baggage or automatic identity
+propagation. See [ADR 0046](../../../docs/adr/0046-postgresql-storable-message-admission.md).
 
 ## Activities and logs
 
