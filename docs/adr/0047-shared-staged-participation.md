@@ -1,4 +1,4 @@
-# 0045: Shared staged participation
+# 0047: Shared staged participation
 
 Date: 2026-12-10. Status: Proposed.
 
