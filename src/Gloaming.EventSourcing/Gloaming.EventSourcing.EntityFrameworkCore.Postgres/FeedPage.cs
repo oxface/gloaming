@@ -132,6 +132,12 @@ public sealed class FeedLimits
 }
 
 /// <summary>Immutable native source-row copy; the consumer owns payload names, schemas and readers.</summary>
+/// <param name="Position">The retained feed position; rows captured in one source transaction share it.</param>
+/// <param name="Source">The configured source binding name.</param>
+/// <param name="StreamKey">The complete native stream key as a JSON array in configured column order.</param>
+/// <param name="Version">The native stream version of the captured row.</param>
+/// <param name="EventKey">The complete native primary key as a JSON array in declared order.</param>
+/// <param name="Envelope">The entire captured source row as JSON.</param>
 public sealed record FeedEvent(
     long Position,
     string Source,
@@ -142,6 +148,10 @@ public sealed record FeedEvent(
 );
 
 /// <summary>A bounded committed page, retained continuation and observed committed head.</summary>
+/// <param name="Events">Committed events after the read cursor in feed order, within the page limits.</param>
+/// <param name="Next">The continuation to persist once the page is accepted: after the last event when <paramref name="HasMore"/> is true, otherwise a fence at <paramref name="ObservedHead"/>.</param>
+/// <param name="ObservedHead">The committed feed head position in this read's snapshot.</param>
+/// <param name="HasMore">Whether the page limits held back an event at or before <paramref name="ObservedHead"/>.</param>
 public sealed record FeedPage(
     IReadOnlyList<FeedEvent> Events,
     FeedCursor Next,
