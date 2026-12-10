@@ -263,21 +263,21 @@ transaction left untouched:
 - an owner transaction that was committed, rolled back or disposed;
 - ambient transactions, `Multiplexing` and `NoResetOnClose`.
 
-The adopting context stays bound to the one lifetime it joined. Its commands, saves, commit,
-rollback and savepoints are accepted only while that lifetime is open on the same native
-object. Npgsql reuses the native transaction object for the next transaction on the same
-physical connection; once the owner's transaction ends, an adopting context that still holds
-the object is rejected before any SQL, even when the object carries a newer transaction.
-Commit or rollback by the adopting context also ends the lifetime for every other adopter.
-Savepoints the adopting context creates come after the setting, so rolling back to them keeps
-the tenant. A rejected, failed or cancelled adoption check records nothing and never ends or
-disposes the transaction; its owner rolls it back as usual.
+The adopting context stays bound to the one lifetime it joined, and only the owner ends it: the
+adopting context's commit and rollback are always rejected. Its commands, saves and savepoints
+are accepted only while that lifetime is open on the same native object. Npgsql reuses the
+native transaction object for the next transaction on the same physical connection; once the
+owner's transaction ends, an adopting context that still holds the object is rejected before
+any SQL, even when the object carries a newer transaction. Savepoints the adopting context
+creates come after the setting, so rolling back to them keeps the tenant. A rejected, failed or
+cancelled adoption check records nothing and never ends or disposes the transaction; its owner
+rolls it back as usual.
 
 Limits:
 
 - Gloaming observes the lifetime through EF. Commit, roll back and dispose the transaction
-  through the owner, or through an adopting context bound to it, and never directly on the
-  native transaction or through an unselected context.
+  only through the owner, never directly on the native transaction, with transaction-control
+  SQL, or through an unselected context.
 - The owner and the adopting contexts share one operation scope and its tenant. This is the
   owner's lifetime only; there is no join count or coordinated commit across participants.
 - The adopting context receives the connection already open, so connection scope doesn't
@@ -287,12 +287,12 @@ Limits:
 - Adoption across databases or connections is unsupported.
 
 The [adoption proofs](../tests/Postgres.Tests/AdoptionTests.cs) commit and roll back both
-contexts' writes together under their policies, exercise sync and async adoption and every
-rejection above, roll back a savepoint in the adopting context, and cancel adoption before and
-during the check. They end the owner's transaction by commit, rollback and dispose, reuse the
-native object for a new owner or caller transaction, and show that the retained adopting
-context's saves, queries, savepoints, commit and rollback are rejected while the replacement
-stays usable.
+contexts' writes together under their policies, reject the adopting context's commit and
+rollback, exercise sync and async adoption and every rejection above, roll back a savepoint in
+the adopting context, and cancel adoption before and during the check. They end the owner's
+transaction by commit, rollback and dispose, reuse the native object for a new owner or caller
+transaction, and show that the retained adopting context's saves, queries, savepoints, commit
+and rollback are rejected while the replacement stays usable.
 
 ## Versioned policies protect reads and writes
 

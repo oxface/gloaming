@@ -183,15 +183,16 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         return result;
     }
 
-    // An adopting context may commit, roll back or use savepoints only within the lifetime it
-    // joined; the owner keeps its unchanged path. These run before EF touches the native object.
+    // Only the owner ends the transaction: its EF connection then drops it, which the lifetime
+    // check observes. An adopting context's commit or rollback would end the native transaction
+    // behind the owner's back, so both are rejected before EF touches the native object.
     public override InterceptionResult TransactionCommitting(
         DbTransaction transaction,
         TransactionEventData eventData,
         InterceptionResult result
     )
     {
-        RequireJoined(eventData, transaction);
+        RejectAdopterEnding(eventData);
         return result;
     }
 
@@ -202,7 +203,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         CancellationToken cancellationToken = default
     )
     {
-        RequireJoined(eventData, transaction);
+        RejectAdopterEnding(eventData);
         return ValueTask.FromResult(result);
     }
 
@@ -212,7 +213,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         InterceptionResult result
     )
     {
-        RequireJoined(eventData, transaction);
+        RejectAdopterEnding(eventData);
         return result;
     }
 
@@ -223,10 +224,12 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         CancellationToken cancellationToken = default
     )
     {
-        RequireJoined(eventData, transaction);
+        RejectAdopterEnding(eventData);
         return ValueTask.FromResult(result);
     }
 
+    // An adopting context may use savepoints only within the lifetime it joined; the owner keeps
+    // its unchanged path.
     public override InterceptionResult CreatingSavepoint(
         DbTransaction transaction,
         TransactionEventData eventData,
@@ -290,7 +293,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         return ValueTask.FromResult(result);
     }
 
-    // Commit or rollback by the owner or a bound adopter ends the recorded lifetime.
+    // Commit or rollback by the owner ends the recorded lifetime.
     public override void TransactionCommitted(
         DbTransaction transaction,
         TransactionEndEventData eventData
@@ -322,7 +325,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     }
 
     // A failed commit or rollback leaves the outcome unknown, so the lifetime ends there too.
-    // A stale adopter's commit or rollback is rejected before this and ends nothing.
+    // An adopting context's commit or rollback is rejected before this and ends nothing.
     public override void TransactionFailed(
         DbTransaction transaction,
         TransactionErrorEventData eventData
@@ -501,19 +504,23 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
     private void Ended(TransactionEventData eventData, DbTransaction transaction)
     {
-        if (Lifetimes.Find(transaction) is not { } lifetime)
-            return;
-
         if (
-            lifetime.TransactionId == eventData.TransactionId
-            || (
-                eventData.Context is { } context
-                && _adopted.TryGetValue(context, out var adoption)
-                && adoption.TransactionId == eventData.TransactionId
-                && ReferenceEquals(adoption.Lifetime, lifetime)
-            )
+            Lifetimes.Find(transaction) is { } lifetime
+            && lifetime.TransactionId == eventData.TransactionId
         )
             Lifetimes.Ended(lifetime);
+    }
+
+    private void RejectAdopterEnding(TransactionEventData eventData)
+    {
+        if (
+            eventData.Context is { } context
+            && _adopted.TryGetValue(context, out var adoption)
+            && adoption.TransactionId == eventData.TransactionId
+        )
+            throw new InvalidOperationException(
+                "An adopting context can't commit or roll back the adopted RLS transaction; its owner ends it."
+            );
     }
 
     private bool IsJoinable(RlsTransactionLifetime lifetime, string setting) =>

@@ -6,8 +6,8 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 
 // Scoped with the interceptors: the EF transactions that selected contexts in this operation
 // scope began and initialized, keyed by native transaction. Each record covers exactly one
-// owner-observed EF transaction lifetime. Commit, rollback or a failed commit/rollback through
-// the owner or an adopter bound to it removes it, and a new begin on the same native object
+// owner-observed EF transaction lifetime. Commit, rollback or a failed commit/rollback by the
+// owner removes it; adopting contexts can't end it. A new begin on the same native object
 // replaces it, so a record held by an adopter stops matching even though Npgsql reuses the
 // native object. The owner's EF connection is also consulted, which observes dispose and
 // owner-context disposal. This is per-owner lifetime state only, not lifecycle state shared

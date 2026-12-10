@@ -23,6 +23,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     private const string Unobserved = "in this operation scope began";
     private const string Ended = "no longer its owner's open lifetime";
     private const string Unset = "must already carry";
+    private const string CannotEnd = "can't commit or roll back the adopted RLS transaction";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -109,6 +110,53 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
             await AdminCountAsync(proof, "\"Owned Notes\"", "body", "Decision")
         );
         Assert.Equal(commit ? 1L : 0L, await AdminCountAsync(proof, "journal", "text", "Joined"));
+    }
+
+    // Only the owner ends the transaction. An adopting context's commit or rollback would leave
+    // the owner holding a native object that a later transaction can reuse, so both are rejected
+    // and the owner's lifetime stays open for both contexts.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAdoptingContextCannotCommitOrRollBackTheOwnersTransaction(bool asynchronous)
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await using (var operation = new AdoptionOperation(proof, ProofDatabase.Alpha))
+        {
+            var notes = operation.Notes;
+            await using var transaction = await notes.Database.BeginTransactionAsync(Token);
+            await using var journal = operation.Adopting<JournalDatabase>(
+                notes.Database.GetDbConnection()
+            );
+            await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), Token);
+            var adopted = journal.Database.CurrentTransaction!;
+            journal.Entries.Add(
+                new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Joined" }
+            );
+            await journal.SaveChangesAsync(Token);
+
+            if (asynchronous)
+            {
+                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
+                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
+            }
+            else
+            {
+                AssertCannotEnd(Record.Exception(adopted.Commit));
+                AssertCannotEnd(Record.Exception(adopted.Rollback));
+            }
+
+            Assert.Same(transaction, notes.Database.CurrentTransaction);
+            Assert.Same(adopted, journal.Database.CurrentTransaction);
+            journal.Entries.Add(
+                new JournalEntry { Partition = ProofDatabase.Alpha, Text = "After" }
+            );
+            await journal.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        Assert.Equal(1L, await AdminCountAsync(proof, "journal", "text", "Joined"));
+        Assert.Equal(1L, await AdminCountAsync(proof, "journal", "text", "After"));
     }
 
     // Each mode produces a transaction that must not be adopted:
@@ -309,16 +357,16 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
                 AssertEnded(
                     await Record.ExceptionAsync(() => adopted.CreateSavepointAsync("stale", Token))
                 );
-                AssertEnded(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
-                AssertEnded(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
+                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
+                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
             }
             else
             {
                 AssertEnded(Record.Exception(() => journal.SaveChanges()));
                 AssertEnded(Record.Exception(() => journal.Entries.Count()), completed);
                 AssertEnded(Record.Exception(() => adopted.CreateSavepoint("stale")));
-                AssertEnded(Record.Exception(adopted.Commit));
-                AssertEnded(Record.Exception(adopted.Rollback));
+                AssertCannotEnd(Record.Exception(adopted.Commit));
+                AssertCannotEnd(Record.Exception(adopted.Rollback));
             }
 
             // The rejected operations left any replacement open and unchanged for its owner.
@@ -552,6 +600,12 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
                 adoption: (RlsAdoption)0
             )
         );
+    }
+
+    private static void AssertCannotEnd(Exception? failure)
+    {
+        Assert.IsType<InvalidOperationException>(failure);
+        Assert.Contains(CannotEnd, failure.Message, StringComparison.Ordinal);
     }
 
     // Without a replacement, Npgsql itself refuses to attach the completed native transaction to
