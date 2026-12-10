@@ -55,6 +55,31 @@ public sealed class MessageTests
         Assert.Equal(json, outgoing.Payload.GetRawText());
     }
 
+    // The canonical size arithmetic is owned by the Gloaming.Json suite; this checks that every
+    // envelope construction path applies the 1 MiB budget: brackets and quotes plus padding.
+    [Theory]
+    [InlineData(1_048_572, true)]
+    [InlineData(1_048_573, false)]
+    public void PayloadBudgetAppliesToEveryEnvelopeConstruction(int padding, bool admitted)
+    {
+        using var document = JsonDocument.Parse($"[\"{new string('x', padding)}\"]");
+        var element = document.RootElement;
+        Action[] constructions =
+        [
+            () => _ = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, element),
+            () => _ = new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, element),
+            () => _ = OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, element, new()),
+        ];
+
+        foreach (var construct in constructions)
+        {
+            if (admitted)
+                construct();
+            else
+                Assert.ThrowsAny<JsonException>(construct);
+        }
+    }
+
     [Fact]
     public void IncomingPayloadOutlivesTransportDocumentAndRetainsIndependentIdentityMetadata()
     {

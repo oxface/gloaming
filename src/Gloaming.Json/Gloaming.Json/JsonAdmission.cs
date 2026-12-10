@@ -1,27 +1,64 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Gloaming;
+namespace Gloaming.Json;
 
-// Shared by source link into each assembly that admits durable JSON payloads; not public API.
-internal static class CanonicalJson
+/// <summary>
+/// Admits a JSON value for durable storage as PostgreSQL JSONB, within the depth that retained
+/// readers parse and a fixed budget on the text PostgreSQL renders from the stored value.
+/// </summary>
+public static class JsonAdmission
 {
+    private const int MaximumDepth = 64;
+
     // Canonical size: the UTF-8 length of PostgreSQL's jsonb text rendering, not the raw input.
-    internal const int MaximumBytes = 1024 * 1024;
+    private const int MaximumBytes = 1024 * 1024;
 
     // Any larger exponent renders far beyond the budget; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
-    /// <summary>Admits a new durable payload within reader depth and the canonical size budget.</summary>
-    /// <param name="payload">The caller's JSON value, possibly from a deeper parser or serializer.</param>
-    /// <param name="subject">The payload kind named in the rejection, such as "message payload".</param>
-    /// <returns>An independently owned copy of the payload.</returns>
-    internal static JsonElement Admit(JsonElement payload, string subject)
+    /// <summary>
+    /// Admits a value of at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes)
+    /// of canonical JSON: the UTF-8 length of the text PostgreSQL renders from the stored JSONB
+    /// value. The limits are fixed.
+    /// </summary>
+    /// <param name="value">
+    /// A defined JSON value, possibly from a parser or serializer that allowed more depth. JSON
+    /// <c>null</c> is admitted; reject it in the caller when the value is required.
+    /// </param>
+    /// <param name="subject">
+    /// The caller-supplied label for an over-budget value, such as "message payload". Do not
+    /// include the payload or other sensitive data in this label.
+    /// </param>
+    /// <returns>
+    /// An independently owned copy with the original JSON text. The source document may be
+    /// disposed after this call.
+    /// </returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
+    /// </exception>
+    /// <exception cref="JsonException">
+    /// <paramref name="value"/> nests more than 64 containers, exceeds the canonical size budget,
+    /// or cannot be parsed as standard JSON.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
+    /// <remarks>
+    /// Counts duplicate object members conservatively. This is not a check of PostgreSQL's
+    /// numeric range or string restrictions, nor a limit on the length of raw input.
+    /// </remarks>
+    public static JsonElement Admit(JsonElement value, string subject)
     {
-        byte[] utf8 = Encoding.UTF8.GetBytes(payload.GetRawText());
+        ArgumentException.ThrowIfNullOrWhiteSpace(subject);
+        if (value.ValueKind == JsonValueKind.Undefined)
+            throw new ArgumentException("Supply a defined JSON value.", nameof(value));
+
+        byte[] utf8 = Encoding.UTF8.GetBytes(value.GetRawText());
         // Match the retained readers' default 64-container depth even when the producer
-        // parsed or serialized its document with a larger limit. Reject before staging.
-        using var document = JsonDocument.Parse(utf8);
+        // parsed or serialized its document with a larger limit.
+        using var document = JsonDocument.Parse(
+            utf8,
+            new JsonDocumentOptions { MaxDepth = MaximumDepth }
+        );
         if (CanonicalLength(utf8) > MaximumBytes)
             throw new JsonException(
                 $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
@@ -36,7 +73,7 @@ internal static class CanonicalJson
     // once the budget is exceeded, so huge renderings are never materialized.
     private static long CanonicalLength(ReadOnlySpan<byte> utf8)
     {
-        var reader = new Utf8JsonReader(utf8);
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = MaximumDepth });
         // One entry per open container: whether a later item needs a ", " separator.
         var hasItems = new Stack<bool>();
         bool afterPropertyName = false;

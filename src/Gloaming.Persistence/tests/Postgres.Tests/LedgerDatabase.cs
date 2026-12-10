@@ -41,13 +41,15 @@ internal sealed class LedgerDatabase(
             .WithRls(Setting);
 
         // Not tenant-owned in EF: like Gloaming audit history, only its deployed text policy
-        // scopes it. It matches only the exact tenant spelling; NULL rows are invisible.
+        // scopes it, which WithRlsPolicy declares for the verifier. It matches only the exact
+        // tenant spelling; NULL rows are invisible.
         var audits = modelBuilder.Entity<LedgerAudit>();
         audits.ToTable("ledger_audit", "workspace");
         audits.HasKey(row => row.Id);
         audits.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         audits.Property(row => row.TenantKey).HasColumnName("tenant_key");
         audits.Property(row => row.Action).HasColumnName("action");
+        audits.WithRlsPolicy(nameof(LedgerAudit.TenantKey), Setting);
     }
 
     internal static Task<ProofDatabase> CreateProofAsync(

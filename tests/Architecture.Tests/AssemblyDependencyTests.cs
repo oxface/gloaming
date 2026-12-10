@@ -68,9 +68,9 @@ public sealed class AssemblyDependencyTests
             typeof(Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedCursor).Assembly,
             typeof(IEventSourcedAggregate<>).Assembly,
             typeof(Samples.EventStorageDemo.CounterCommands).Assembly,
-            typeof(Samples.Wholesale.EventCodecDemo.CodecExample).Assembly,
+            typeof(Samples.EventCodecDemo.CodecExample).Assembly,
             typeof(Samples.Wholesale.Worker.Maintenance.StockRegeneration).Assembly,
-            typeof(Samples.Wholesale.PersistenceDemo.DemoComposition).Assembly,
+            typeof(Samples.PersistenceDemo.DemoComposition).Assembly,
             typeof(Samples.Wholesale.Api.DemoComposition).Assembly
         )
         .Build();
@@ -300,6 +300,20 @@ public sealed class AssemblyDependencyTests
             assembly =>
                 assembly.Name!.StartsWith("Npgsql", StringComparison.Ordinal)
                 || assembly.Name.StartsWith("RabbitMQ", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void JsonAdmissionReferencesOnlyTheRuntimeAndNoGloamingLibrary()
+    {
+        // Messaging and event storage share this package, so it must stay a dependency-free leaf.
+        Assert.All(
+            typeof(Gloaming.Json.JsonAdmission).Assembly.GetReferencedAssemblies(),
+            reference =>
+                Assert.True(
+                    reference.Name!.StartsWith("System.", StringComparison.Ordinal),
+                    reference.FullName
+                )
         );
     }
 

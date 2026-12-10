@@ -2,7 +2,7 @@
 
 #nullable disable
 
-namespace Gloaming.Samples.Wholesale.PersistenceDemo.Sales.Migrations;
+namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations;
 
 /// <inheritdoc />
 public partial class CustomerVersions : Migration

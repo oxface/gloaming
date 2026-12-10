@@ -138,6 +138,75 @@ public sealed class RowSecurityRuntimeTests
                 accessConnection
             );
             Assert.Equal(true, await deniedSchema.ExecuteScalarAsync(cancellation));
+
+            (string Table, string[] WritableColumns)[] admission =
+            [
+                ("access.external_identities", []),
+                ("access.organizations", ["id"]),
+                ("access.memberships", ["revision", "status"]),
+            ];
+            foreach (var (table, writableColumns) in admission)
+            {
+                await using var privileges = new NpgsqlCommand(
+                    """
+                    SELECT has_table_privilege(current_user, @table, 'SELECT'),
+                        has_table_privilege(current_user, @table, 'UPDATE'),
+                        ARRAY(SELECT attname::text FROM pg_attribute
+                            WHERE attrelid = CAST(@table AS regclass) AND attnum > 0 AND NOT attisdropped
+                                AND has_column_privilege(current_user, attrelid, attnum, 'UPDATE')
+                            ORDER BY attname)
+                    """,
+                    accessConnection
+                );
+                privileges.Parameters.AddWithValue("table", table);
+                await using var reader = await privileges.ExecuteReaderAsync(cancellation);
+                Assert.True(await reader.ReadAsync(cancellation));
+                Assert.True(reader.GetBoolean(0), $"Missing table SELECT on {table}.");
+                Assert.False(reader.GetBoolean(1), $"Unexpected table UPDATE on {table}.");
+                Assert.Equal<string>(writableColumns, reader.GetFieldValue<string[]>(2));
+            }
+
+            await using var auditPrivileges = new NpgsqlCommand(
+                """
+                SELECT has_table_privilege(current_user, 'access.audit_entries', 'INSERT')
+                    AND has_table_privilege(current_user, 'access.audit_entries', 'SELECT')
+                """,
+                accessConnection
+            );
+            Assert.Equal(true, await auditPrivileges.ExecuteScalarAsync(cancellation));
+
+            foreach (string table in new[] { "access.users", "access.\"__EFMigrationsHistory\"" })
+            {
+                await using var privileges = new NpgsqlCommand(
+                    """
+                    SELECT has_table_privilege(current_user, @table,
+                            'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
+                        OR has_any_column_privilege(current_user, @table, 'SELECT,INSERT,UPDATE,REFERENCES')
+                    """,
+                    accessConnection
+                );
+                privileges.Parameters.AddWithValue("table", table);
+                Assert.False(
+                    (bool)(await privileges.ExecuteScalarAsync(cancellation))!,
+                    $"Unexpected table or column privileges on {table}."
+                );
+            }
+
+            foreach (
+                string sql in new[]
+                {
+                    "UPDATE access.audit_entries SET details = details WHERE FALSE",
+                    "DELETE FROM access.audit_entries WHERE FALSE",
+                    "SELECT * FROM access.\"__EFMigrationsHistory\" WHERE FALSE",
+                }
+            )
+            {
+                await using var forbidden = new NpgsqlCommand(sql, accessConnection);
+                var denied = await Assert.ThrowsAsync<PostgresException>(() =>
+                    forbidden.ExecuteNonQueryAsync(cancellation)
+                );
+                Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+            }
         }
 
         await using (var runtime = new NpgsqlConnection(salesSettings.ConnectionString))

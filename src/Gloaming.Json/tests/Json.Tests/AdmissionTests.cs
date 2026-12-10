@@ -1,0 +1,64 @@
+using System.Text.Json;
+
+namespace Gloaming.Json.Tests;
+
+public sealed class AdmissionTests
+{
+    [Theory]
+    [InlineData(64)]
+    [InlineData(65)]
+    public void DepthMatchesRetainedReadersEvenWhenTheProducerAllowedMore(int depth)
+    {
+        string json = new string('[', depth) + "1" + new string(']', depth);
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
+
+        if (depth > 64)
+        {
+            Assert.ThrowsAny<JsonException>(() =>
+                JsonAdmission.Admit(document.RootElement, "value")
+            );
+            return;
+        }
+
+        Assert.Equal(json, JsonAdmission.Admit(document.RootElement, "value").GetRawText());
+    }
+
+    [Fact]
+    public void AdmittedValueKeepsItsTextAndOutlivesTheSourceDocument()
+    {
+        const string json = "{\"quantity\":2.5,\"items\":[1,-2,3.0e1],\"name\":\"résumé\"}";
+        var document = JsonDocument.Parse(json);
+
+        var admitted = JsonAdmission.Admit(document.RootElement, "value");
+        document.Dispose();
+
+        Assert.Equal(json, admitted.GetRawText());
+        Assert.Equal(2.5m, admitted.GetProperty("quantity").GetDecimal());
+    }
+
+    [Fact]
+    public void JsonNullIsAdmittedForCallersThatAllowIt()
+    {
+        using var document = JsonDocument.Parse("null");
+
+        Assert.Equal(
+            JsonValueKind.Null,
+            JsonAdmission.Admit(document.RootElement, "value").ValueKind
+        );
+    }
+
+    [Fact]
+    public void UndefinedValueOrBlankSubjectIsRejectedAsAnArgument()
+    {
+        using var document = JsonDocument.Parse("{}");
+
+        Assert.Equal(
+            "value",
+            Assert.Throws<ArgumentException>(() => JsonAdmission.Admit(default, "value")).ParamName
+        );
+        Assert.Throws<ArgumentNullException>(() =>
+            JsonAdmission.Admit(document.RootElement, null!)
+        );
+        Assert.Throws<ArgumentException>(() => JsonAdmission.Admit(document.RootElement, " "));
+    }
+}

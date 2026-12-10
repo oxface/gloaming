@@ -233,9 +233,12 @@ public sealed class AdoptionDependencyTests
             Path.Combine(AppContext.BaseDirectory, "ProjectDeclarations", library + ".csproj")
         );
         Assert.Equal(
-            library == "Gloaming.Persistence.EntityFrameworkCore"
-                ? ["Gloaming.EntityFrameworkCore"]
-                : [],
+            library switch
+            {
+                "Gloaming.Persistence.EntityFrameworkCore" => ["Gloaming.EntityFrameworkCore"],
+                "Gloaming.Messaging" => ["Gloaming.Json"],
+                _ => [],
+            },
             declaration
                 .Descendants("ProjectReference")
                 .Select(reference =>
@@ -251,7 +254,7 @@ public sealed class AdoptionDependencyTests
     }
 
     [Fact]
-    public void EventAdapterDeclaresAggregateCoreHistoryIntegrityNativeEfAndDiAbstractions()
+    public void EventAdapterDeclaresAggregateCoreHistoryIntegrityJsonAdmissionNativeEfAndDiAbstractions()
     {
         XDocument declaration = XDocument.Load(
             Path.Combine(
@@ -261,7 +264,12 @@ public sealed class AdoptionDependencyTests
             )
         );
         Assert.Equal(
-            ["Gloaming.EntityFrameworkCore", "Gloaming.EventSourcing", "Gloaming.Events.History"],
+            [
+                "Gloaming.EntityFrameworkCore",
+                "Gloaming.EventSourcing",
+                "Gloaming.Events.History",
+                "Gloaming.Json",
+            ],
             declaration
                 .Descendants("ProjectReference")
                 .Select(reference =>

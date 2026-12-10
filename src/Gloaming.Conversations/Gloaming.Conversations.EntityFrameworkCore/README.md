@@ -1,7 +1,7 @@
 # Ordered visible entries
 
 `EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
-EF context. This .NET 10/EF Relational 10.0.15 package has no agent framework or model vendor.
+EF context. This .NET 10/EF Relational 10.0.16 package has no agent framework or model vendor.
 
 ```csharp
 modelBuilder.ConfigureConversationTranscript("documents");

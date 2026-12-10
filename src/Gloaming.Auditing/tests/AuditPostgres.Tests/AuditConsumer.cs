@@ -1,16 +1,26 @@
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Auditing.Tests;
 
 // An ordinary tenantless EF consumer with its own business table and custom audit mapping.
 // No module layout, Ownership, Events, Messaging, host or runtime initializer is needed.
-internal sealed class AuditDatabase(DbContextOptions<AuditDatabase> options) : DbContext(options)
+internal sealed class AuditDatabase(
+    DbContextOptions<AuditDatabase> options,
+    bool useExplicitValidation = true
+) : DbContext(options)
 {
-    internal static AuditDatabase Open(string connection) =>
-        new(new DbContextOptionsBuilder<AuditDatabase>().UseNpgsql(connection).Options);
+    internal static AuditDatabase Open(string connection, IServiceProvider? capabilities = null)
+    {
+        var options = new DbContextOptionsBuilder<AuditDatabase>().UseNpgsql(connection);
+        if (capabilities is not null)
+            options.ConfigureGloamingCapabilities<AuditDatabase>(capabilities);
+
+        return new(options.Options, useExplicitValidation: capabilities is null);
+    }
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -27,17 +37,21 @@ internal sealed class AuditDatabase(DbContextOptions<AuditDatabase> options) : D
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        this.ValidateAuditChanges();
+        if (useExplicitValidation)
+            this.ValidateAuditChanges();
+
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
-    public override Task<int> SaveChangesAsync(
+    public override async Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default
     )
     {
-        this.ValidateAuditChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (useExplicitValidation)
+            await this.ValidateAuditChangesAsync(cancellationToken);
+
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }
 
@@ -59,13 +73,13 @@ internal sealed class AlternateAuditDatabase(DbContextOptions<AlternateAuditData
         audit.Property(row => row.Id).HasColumnName("audit_id");
     }
 
-    public override Task<int> SaveChangesAsync(
+    public override async Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default
     )
     {
-        this.ValidateAuditChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await this.ValidateAuditChangesAsync(cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }
 
@@ -75,11 +89,13 @@ internal static class AuditConsumer
         Guid? id = null,
         ActorContext? attribution = null,
         string? subjectKey = "document:9",
-        string? reasonCode = null
+        string? reasonCode = null,
+        DateTimeOffset? occurredAt = null,
+        JsonElement? details = null
     ) =>
         new(
             id ?? Guid.NewGuid(),
-            new DateTimeOffset(2026, 10, 9, 10, 30, 0, TimeSpan.FromHours(3)),
+            occurredAt ?? new DateTimeOffset(2026, 10, 9, 10, 30, 0, TimeSpan.FromHours(3)),
             attribution ?? new ActorContext(Actor.Human(new ActorId("person:7"))),
             "documents",
             "document.changed",
@@ -87,7 +103,7 @@ internal static class AuditConsumer
             subjectKey,
             "accepted",
             2,
-            JsonSerializer.SerializeToElement(new { Version = 4 }),
+            details ?? JsonSerializer.SerializeToElement(new { Version = 4 }),
             reasonCode: reasonCode
         );
 }

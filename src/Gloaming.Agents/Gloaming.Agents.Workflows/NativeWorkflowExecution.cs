@@ -52,6 +52,60 @@ public static class NativeWorkflowExecution
         return await Drain(run, observe, cancellationToken);
     }
 
+    /// <summary>
+    /// Starts with the declared input type without checkpointing and drains through the native pending-request halt.
+    /// </summary>
+    /// <remarks>
+    /// Pending requests are not answered or retained. A failed or cancelled drain requests native
+    /// cancellation. Disposal is awaited and can be delayed by executors that do not cooperate.
+    /// A drain failure takes precedence over failures when requesting cancellation or disposing
+    /// the run. After successful drain and disposal, caller cancellation is checked before
+    /// returning events.
+    /// </remarks>
+    public static async Task<IReadOnlyList<WorkflowEvent>> StartWithoutCheckpointsAsync<TInput>(
+        Workflow graph,
+        TInput input,
+        Action<WorkflowEvent>? observe = null,
+        CancellationToken cancellationToken = default
+    )
+        where TInput : notnull
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(input);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var run = await InProcessExecution.RunStreamingAsync(
+            graph,
+            input,
+            cancellationToken: cancellationToken
+        );
+        IReadOnlyList<WorkflowEvent> events;
+        bool drainFailed = false;
+        try
+        {
+            events = await Drain(run, observe, cancellationToken, preserveDrainFailure: true);
+        }
+        catch
+        {
+            drainFailed = true;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await run.DisposeAsync();
+            }
+            catch when (drainFailed)
+            {
+                // Keep the drain failure primary if native cleanup also fails.
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return events;
+    }
+
     /// <summary>Restores the selected checkpoint, answers only the matching native typed request and returns continuation events.</summary>
     public static async Task<IReadOnlyList<WorkflowEvent>> ResumeAsync<TRequest, TResponse>(
         Workflow graph,
@@ -95,7 +149,8 @@ public static class NativeWorkflowExecution
     private static async Task<IReadOnlyList<WorkflowEvent>> Drain(
         StreamingRun run,
         Action<WorkflowEvent>? observe,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool preserveDrainFailure = false
     )
     {
         var events = new List<WorkflowEvent>();
@@ -134,7 +189,15 @@ public static class NativeWorkflowExecution
         }
         catch
         {
-            await run.CancelRunAsync();
+            try
+            {
+                await run.CancelRunAsync();
+            }
+            catch when (preserveDrainFailure)
+            {
+                // A native cancellation callback must not replace the drain failure.
+            }
+
             throw;
         }
     }

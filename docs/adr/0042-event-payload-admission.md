@@ -1,6 +1,7 @@
 # 0042: Event payload admission
 
-Date: 2026-12-09. Status: Implemented.
+Date: 2026-12-09. Status: Implemented. The shared implementation moved to the `Gloaming.Json`
+package under [0044](0044-json-admission-package.md).
 
 The committed feed captures each source row as JSONB, parses at most 65 nested containers and
 returns at most 16 MiB of envelope text per page ([0028](0028-committed-feed-and-projection-generations.md),
@@ -17,9 +18,10 @@ generation. Feed rows are append-only, so the library offered no recovery.
 throws `JsonException` while the batch is encoded, before the stream header, any event row or
 inline state is tracked. The limit is the same internal constant, not an option.
 
-Messages and events share one internal implementation, compiled into each package from
-[`src/Shared/CanonicalJson.cs`](../../src/Shared/CanonicalJson.cs). Neither package gains a
-dependency or public API.
+Messages and events share one implementation, `JsonAdmission` in the
+[`Gloaming.Json`](../../src/Gloaming.Json/README.md) package, which both packages reference
+([0044](0044-json-admission-package.md)). This decision originally compiled an internal source
+file into each package; 0044 replaced that.
 
 An admitted payload is readable by the feed. Its envelope is the payload plus the row's other
 columns, so a projection over an `EventStore` journal needs a page byte limit above 1 MiB. With

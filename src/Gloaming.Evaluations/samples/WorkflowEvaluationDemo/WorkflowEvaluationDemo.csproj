@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../../Gloaming.Agents/Gloaming.Agents.Workflows/Gloaming.Agents.Workflows.csproj" />
     <ProjectReference Include="../../Gloaming.Evaluations/Gloaming.Evaluations.csproj" />
     <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="Microsoft.Agents.AI.Workflows" />

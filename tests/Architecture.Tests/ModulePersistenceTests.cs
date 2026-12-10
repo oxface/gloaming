@@ -1,5 +1,5 @@
-using Gloaming.Samples.Wholesale.PersistenceDemo.Inventory;
-using Gloaming.Samples.Wholesale.PersistenceDemo.Sales;
+using Gloaming.Samples.PersistenceDemo.Inventory;
+using Gloaming.Samples.PersistenceDemo.Sales;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
