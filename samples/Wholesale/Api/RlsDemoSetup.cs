@@ -64,7 +64,11 @@ internal static class RlsDemoSetup
             await using var grant = new NpgsqlCommand(
                 """
                 GRANT USAGE ON SCHEMA access, inventory TO wholesale_access;
-                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA access TO wholesale_access;
+                GRANT SELECT ON access.external_identities, access.organizations, access.memberships TO wholesale_access;
+                -- SELECT FOR UPDATE requires UPDATE on at least one Organization column.
+                GRANT UPDATE (id) ON access.organizations TO wholesale_access;
+                GRANT UPDATE (status, revision) ON access.memberships TO wholesale_access;
+                GRANT SELECT, INSERT ON access.audit_entries TO wholesale_access;
                 GRANT SELECT ON inventory.stock_availability TO wholesale_access;
                 """,
                 connection

@@ -22,9 +22,9 @@ repair. Consumers own their migrations and decide whether to migrate, drain or d
 
 | Dependency | Repository pin and package-smoke baseline |
 | --- | --- |
-| .NET SDK / target | SDK 10.0.404 with patch roll-forward / net10.0 |
+| .NET SDK / target | SDK 10.0.405 with patch roll-forward / net10.0 |
 | MAF AI, Abstractions and Workflows | 1.28.0 |
-| EF Core and Relational | 10.0.15 |
+| EF Core and Relational | 10.0.16 |
 | Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
 | Microsoft AI Evaluation / Reporting | See the `Microsoft.Extensions.AI.Evaluation` and `Microsoft.Extensions.AI.Evaluation.Reporting` pins at the release tag |
 | PostgreSQL provider proofs | 18.6 |
@@ -94,9 +94,12 @@ Messages and contribution values are limited to 64 JSON containers
 payloads are also limited to 1 MiB of canonical JSON, counted as PostgreSQL renders the stored
 JSONB value ([canonical payload budget](adr/0040-canonical-message-payload-budget.md)). Event
 store appends apply the same depth and size limits to event payloads
-([event payload admission](adr/0042-event-payload-admission.md)). No retained-data migration is
-supplied before 1.0. Update exact
-package versions, feed configuration, locks, adoption metadata and documentation together.
+([event payload admission](adr/0042-event-payload-admission.md)). `Gloaming.Messaging` and
+`Gloaming.EventSourcing.EntityFrameworkCore` now restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
+as a dependency without changing those limits or stored JSON
+([ADR 0044](adr/0044-json-admission-package.md)). No retained-data migration is supplied before
+1.0. Update exact package versions, feed configuration, locks, adoption metadata and
+documentation together.
 
 Library proofs cover their documented mechanisms. Final application acceptance includes the
 consumer's own model/migration comparison, restricted-role enforcement, payload readers,

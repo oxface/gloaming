@@ -1,0 +1,506 @@
+using System.Data;
+using System.Globalization;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
+
+/// <summary>Deployment gate for tenant row security selected in a DbContext model. It changes
+/// nothing in the database.</summary>
+public static class TenantRowSecurityInventory
+{
+    /// <summary>Connects with the restricted runtime login and certifies every table the context
+    /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: RLS enabled and forced, exactly the
+    /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
+    /// permissive policy. It also certifies that the login, directly or through role membership,
+    /// has no <c>SUPERUSER</c>, <c>BYPASSRLS</c>, <c>CREATEROLE</c>, <c>REPLICATION</c> or server
+    /// file or program role, and does not own the database, a selected table or that table's
+    /// schema. The login must have no <c>CREATE</c> on selected schemas and see an empty setting
+    /// baseline. Run it after migrations, at deployment or startup. Tables the model doesn't
+    /// select are not checked.
+    /// <para>Catalog checks run in a read-only transaction. To compare policy expressions exactly,
+    /// PostgreSQL then renders the expected policies on temporary probe tables in a separate
+    /// read-write transaction that is always rolled back. Use a writable endpoint, not a hot
+    /// standby. The login needs <c>TEMPORARY</c> on the database and <c>USAGE</c> on the schema
+    /// of any custom collation used by a policy column.</para></summary>
+    /// <returns>The verified tables, with restrictive policies reported for review.</returns>
+    /// <exception cref="InvalidOperationException">The context selects no tables, the connection
+    /// options are unsupported, the login lacks <c>TEMPORARY</c>, or verification detects a
+    /// deployment rule violation. Missing <c>TEMPORARY</c> names the database; each rule violation
+    /// names the affected object and the rule.</exception>
+    /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
+    /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
+    public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync<TContext>(
+        TContext context,
+        string runtimeConnection,
+        CancellationToken cancellationToken
+    )
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeConnection);
+
+        var targets = TenantRowSecurityExtensions.Targets(context.Model);
+        if (targets.Count == 0)
+            throw new InvalidOperationException(
+                $"{typeof(TContext).Name} selects no tables for tenant row security."
+            );
+
+        var options = new NpgsqlConnectionStringBuilder(runtimeConnection);
+        if (options.NoResetOnClose || options.Multiplexing)
+            throw new InvalidOperationException(
+                "Use reset-enabled, non-multiplexed Npgsql connections."
+            );
+
+        var violations = new List<string>();
+        var verified = new List<TenantRowSecurityTable>();
+        var probes = new List<Probe>();
+        await using var connection = new NpgsqlConnection(runtimeConnection);
+        await connection.OpenAsync(cancellationToken);
+        await using (
+            var transaction = await connection.BeginTransactionAsync(
+                IsolationLevel.RepeatableRead,
+                cancellationToken
+            )
+        )
+        {
+            string[] searchPath;
+            await using (
+                var command = new NpgsqlCommand(
+                    """
+                    SET TRANSACTION READ ONLY;
+                    SELECT pg_catalog.current_schemas(true)::pg_catalog.text[];
+                    SET LOCAL search_path = pg_catalog;
+                    """,
+                    connection,
+                    transaction
+                )
+            )
+                searchPath = (string[])(await command.ExecuteScalarAsync(cancellationToken))!;
+
+            // Resolve unqualified model tables in the original runtime search path. Deparse under
+            // pg_catalog only so non-built-in policy functions/operators/collations stay qualified.
+            string role = await VerifyRoleAsync(
+                transaction,
+                targets[0].Setting,
+                violations,
+                cancellationToken
+            );
+            foreach (var target in targets)
+            {
+                var (table, probe) = await VerifyTableAsync(
+                    transaction,
+                    searchPath,
+                    role,
+                    target,
+                    violations,
+                    cancellationToken
+                );
+                if (table is not null)
+                    verified.Add(table);
+
+                if (probe is not null)
+                    probes.Add(probe);
+            }
+
+            await transaction.RollbackAsync(cancellationToken);
+        }
+
+        if (probes.Count > 0)
+            await CompareWithProbesAsync(connection, probes, violations, cancellationToken);
+
+        if (violations.Count > 0)
+            throw new InvalidOperationException(
+                "PostgreSQL tenant row security verification failed:"
+                    + string.Concat(violations.Distinct().Select(violation => "\n- " + violation))
+            );
+
+        return verified;
+    }
+
+    // A deployed policy whose column passed its checks, awaiting PostgreSQL's rendering of the
+    // expected predicate on the same column type and collation.
+    private sealed record Probe(
+        string Table,
+        string Column,
+        string Type,
+        string? Collation,
+        string Predicate,
+        string Shape,
+        string? Using,
+        string? WithCheck
+    );
+
+    // The read-only verification transaction refuses CREATE, even for temporary tables. In a
+    // separate transaction that is always rolled back, create the migration's own policy on a
+    // temporary copy of each policy column and let PostgreSQL deparse it, under the same
+    // pg_catalog-only search path as the deployed policies. Deparse output then compares exactly,
+    // whatever grouping, casts and quoting a server version adds.
+    private static async Task CompareWithProbesAsync(
+        NpgsqlConnection connection,
+        List<Probe> probes,
+        List<string> violations,
+        CancellationToken cancellationToken
+    )
+    {
+        using var identifiers = new NpgsqlCommandBuilder();
+        var sql = new StringBuilder(
+            """
+            SET TRANSACTION READ WRITE;
+            SET LOCAL search_path = pg_catalog;
+
+            """
+        );
+        string[] names =
+        [
+            .. probes.Select(
+                (_, index) => "gloaming_rls_probe_" + index.ToString(CultureInfo.InvariantCulture)
+            ),
+        ];
+        // The only dynamic fragments are generated table names, separately quoted column and
+        // collation names, the allow-listed type, and the predicate from the migration helper.
+        for (int index = 0; index < probes.Count; index++)
+        {
+            var probe = probes[index];
+            string table = "pg_temp." + names[index];
+            string collation = probe.Collation is null ? "" : " COLLATE " + probe.Collation;
+            sql.Append(
+                    CultureInfo.InvariantCulture,
+                    $"CREATE TEMPORARY TABLE {table} ({identifiers.QuoteIdentifier(probe.Column)} {probe.Type}{collation});"
+                )
+                .AppendLine()
+                .AppendLine(TenantRowSecurityExtensions.CreatePolicy(table, probe.Predicate));
+        }
+
+        sql.Append(
+            """
+            SELECT probe.ordinality::int, pg_get_expr(p.polqual, p.polrelid)
+            FROM unnest(@probes) WITH ORDINALITY AS probe(name, ordinality)
+            JOIN pg_class c ON c.relnamespace = pg_my_temp_schema() AND c.relname = probe.name
+            JOIN pg_policy p ON p.polrelid = c.oid
+            """
+        );
+
+        var expected = new string?[probes.Count];
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
+        {
+            await using (var command = new NpgsqlCommand(sql.ToString(), connection, transaction))
+            {
+                command.Parameters.AddWithValue("probes", names);
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                    expected[reader.GetInt32(0) - 1] = reader.GetString(1);
+            }
+
+            // Nothing the probe created survives: rolling back drops the temporary tables. On
+            // failure, disposing the transaction rolls it back instead.
+            await transaction.RollbackAsync(cancellationToken);
+        }
+
+        for (int index = 0; index < probes.Count; index++)
+        {
+            var probe = probes[index];
+            string rendered = expected[index]
+                ?? throw new InvalidOperationException(
+                    $"PostgreSQL tenant row security verification failed: the probe for {probe.Table} returned no policy."
+                );
+            foreach (
+                var (clause, deployed) in new[]
+                {
+                    ("USING", probe.Using),
+                    ("WITH CHECK", probe.WithCheck),
+                }
+            )
+                if (!string.Equals(deployed, rendered, StringComparison.Ordinal))
+                    violations.Add(
+                        $"{probe.Table}: policy {TenantRowSecurityExtensions.Policy} {clause} {deployed ?? "(none)"} is not {probe.Shape}."
+                    );
+        }
+    }
+
+    private static async Task<string> VerifyRoleAsync(
+        NpgsqlTransaction transaction,
+        string setting,
+        List<string> violations,
+        CancellationToken cancellationToken
+    )
+    {
+        // MEMBER includes all direct and transitive grants, regardless of INHERIT and SET.
+        // Superusers appear to be members of every role; report their own attributes instead.
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT current_user::text, session_user::text,
+                NULLIF(current_setting(@setting, true), '') IS NOT NULL,
+                d.datname::text, owner.rolname::text, r.oid = d.datdba,
+                NOT r.rolsuper AND pg_has_role(r.oid, d.datdba, 'MEMBER'),
+                ARRAY(
+                    SELECT CASE WHEN g.oid = r.oid THEN privilege.reason
+                        ELSE format('is a member of privileged role %I (%s)', g.rolname, privilege.reason)
+                        END
+                    FROM pg_roles g
+                    CROSS JOIN LATERAL (VALUES
+                        (g.rolsuper, 'is a superuser'),
+                        (g.rolbypassrls, 'has BYPASSRLS'),
+                        (g.rolcreaterole, 'has CREATEROLE'),
+                        (g.rolreplication, 'has REPLICATION'),
+                        (g.rolname IN ('pg_execute_server_program', 'pg_read_server_files',
+                            'pg_write_server_files'), 'is a server file or program role')
+                    ) AS privilege(enabled, reason)
+                    WHERE privilege.enabled
+                        AND (g.oid = r.oid OR (NOT r.rolsuper AND pg_has_role(r.oid, g.oid, 'MEMBER')))
+                    ORDER BY g.rolname, privilege.reason
+                ),
+                has_database_privilege(d.oid, 'TEMPORARY')
+            FROM pg_roles r
+            JOIN pg_database d ON d.datname = current_database()
+            JOIN pg_roles owner ON owner.oid = d.datdba
+            WHERE r.rolname = current_user
+            """,
+            transaction.Connection,
+            transaction
+        );
+        command.Parameters.AddWithValue("setting", setting);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException(
+                "PostgreSQL tenant row security verification failed: runtime role or database owner not found."
+            );
+
+        string role = Identifier(reader.GetString(0));
+        string database = Identifier(reader.GetString(3));
+        // A prerequisite of verification rather than a violation: without temporary probe tables
+        // PostgreSQL can't render the expected policies to compare with the deployed ones.
+        if (!reader.GetBoolean(8))
+            throw new InvalidOperationException(
+                $"PostgreSQL tenant row security verification requires the TEMPORARY privilege on database {database} for role {role}. The verifier creates temporary probe tables in a rolled-back transaction to render the expected policies; grant TEMPORARY to the runtime login."
+            );
+
+        if (reader.GetString(1) != reader.GetString(0))
+            violations.Add(
+                $"role {role}: the session user {Identifier(reader.GetString(1))} switched to it; connect as the runtime login."
+            );
+
+        foreach (string reason in reader.GetFieldValue<string[]>(7))
+            violations.Add($"role {role}: {reason}.");
+
+        // Check ownership independently of the selected schemas. PostgreSQL makes the database
+        // owner the implicit member of pg_database_owner, not a row in pg_auth_members.
+        if (reader.GetBoolean(5))
+            violations.Add($"role {role}: owns database {database}.");
+        else if (reader.GetBoolean(6))
+            violations.Add(
+                $"role {role}: is a member of the owner role {Identifier(reader.GetString(4))} of database {database}."
+            );
+
+        if (reader.GetBoolean(2))
+            violations.Add($"role {role}: setting '{setting}' has a non-empty baseline.");
+
+        return role;
+    }
+
+    private static async Task<(TenantRowSecurityTable? Table, Probe? Probe)> VerifyTableAsync(
+        NpgsqlTransaction transaction,
+        string[] searchPath,
+        string role,
+        TenantRowSecurityExtensions.PolicyTarget target,
+        List<string> violations,
+        CancellationToken cancellationToken
+    )
+    {
+        string table =
+            (target.Schema is null ? "" : Identifier(target.Schema) + ".")
+            + Identifier(target.Table);
+        string[] schemas = target.Schema is { } schema ? [schema] : searchPath;
+        uint relation;
+        (string Type, string? Collation)? column = null;
+        await using (
+            var command = new NpgsqlCommand(
+                """
+                SELECT c.oid, c.relrowsecurity, c.relforcerowsecurity,
+                    pg_has_role(current_user, c.relowner, 'MEMBER'),
+                    has_schema_privilege(current_user, n.oid, 'CREATE'), n.nspname::text,
+                    c.relkind IN ('r', 'p'), format_type(a.atttypid, NULL),
+                    CASE WHEN @uuid THEN a.atttypid = 'uuid'::regtype
+                        ELSE a.atttypid IN ('text'::regtype, 'varchar'::regtype) END,
+                    schema_owner.rolname::text, schema_owner.oid = r.oid,
+                    NOT r.rolsuper AND pg_has_role(r.oid, schema_owner.oid, 'MEMBER'),
+                    format_type(a.atttypid, a.atttypmod), collation_schema.nspname::text,
+                    col.collname::text
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_roles schema_owner ON schema_owner.oid = n.nspowner
+                JOIN pg_roles r ON r.rolname = current_user
+                LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+                    AND NOT a.attisdropped AND a.attname = @column
+                LEFT JOIN pg_collation col ON col.oid = a.attcollation
+                LEFT JOIN pg_namespace collation_schema ON collation_schema.oid = col.collnamespace
+                WHERE n.nspname::text = ANY(@schemas) AND c.relname = @table
+                ORDER BY array_position(@schemas, n.nspname::text)
+                LIMIT 1
+                """,
+                transaction.Connection,
+                transaction
+            )
+        )
+        {
+            command.Parameters.AddWithValue("schemas", schemas);
+            command.Parameters.AddWithValue("table", target.Table);
+            command.Parameters.AddWithValue("column", target.Column);
+            command.Parameters.AddWithValue("uuid", target.ColumnType == TenantColumnType.Uuid);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                violations.Add($"{table}: table not found.");
+                return (null, null);
+            }
+
+            string deployedSchema = Identifier(reader.GetString(5));
+            table = deployedSchema + "." + Identifier(target.Table);
+            if (!reader.GetBoolean(6))
+            {
+                violations.Add($"{table}: the resolved relation is not a table.");
+                return (null, null);
+            }
+
+            relation = reader.GetFieldValue<uint>(0);
+            if (!reader.GetBoolean(1))
+                violations.Add($"{table}: ROW LEVEL SECURITY is not enabled.");
+
+            if (!reader.GetBoolean(2))
+                violations.Add($"{table}: FORCE ROW LEVEL SECURITY is not set.");
+
+            if (reader.GetBoolean(3))
+                violations.Add(
+                    $"{table}: runtime role {role} owns it or is a member of its owner."
+                );
+
+            // A schema owner can grant itself CREATE again and drop or rename objects in the
+            // schema, so ownership fails whatever CREATE it currently holds. Superusers appear
+            // to be members of every role; their own attribute is reported instead.
+            if (reader.GetBoolean(10))
+                violations.Add($"role {role}: owns schema {deployedSchema}.");
+            else if (reader.GetBoolean(11))
+                violations.Add(
+                    $"role {role}: is a member of the owner role {Identifier(reader.GetString(9))} of schema {deployedSchema}."
+                );
+
+            if (reader.GetBoolean(4))
+                violations.Add($"role {role}: has CREATE on schema {deployedSchema}.");
+
+            if (reader.IsDBNull(8))
+                violations.Add($"{table}: policy column {Identifier(target.Column)} is missing.");
+            else if (!reader.GetBoolean(8) || !IsProbeType(reader.GetString(12)))
+                violations.Add(
+                    $"{table}: policy column {Identifier(target.Column)} has unexpected type {reader.GetString(7)}; expected {ColumnTypes(target.ColumnType)}."
+                );
+            else
+            {
+                // Only the allow-listed type and quoted catalog names reach the probe's DDL.
+                using var identifiers = new NpgsqlCommandBuilder();
+                column = (
+                    reader.GetString(12),
+                    reader.IsDBNull(14)
+                        ? null
+                        : identifiers.QuoteIdentifier(reader.GetString(13))
+                            + "."
+                            + identifiers.QuoteIdentifier(reader.GetString(14))
+                );
+            }
+        }
+
+        var restrictive = new List<string>();
+        Probe? probe = null;
+        bool found = false;
+        await using (
+            var command = new NpgsqlCommand(
+                """
+                SELECT p.polname::text, p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid],
+                    p.polpermissive, pg_get_expr(p.polqual, p.polrelid),
+                    pg_get_expr(p.polwithcheck, p.polrelid),
+                    EXISTS (SELECT 1 FROM pg_depend d
+                        WHERE d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+                            AND d.refclassid = 'pg_operator'::regclass
+                            AND d.refobjid NOT IN ('=(text,text)'::regoperator, '=(uuid,uuid)'::regoperator))
+                FROM pg_policy p WHERE p.polrelid = @relation ORDER BY p.polname
+                """,
+                transaction.Connection,
+                transaction
+            )
+        )
+        {
+            command.Parameters.Add(
+                new NpgsqlParameter("relation", NpgsqlDbType.Oid) { Value = relation }
+            );
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                string name = reader.GetString(0);
+                if (name != TenantRowSecurityExtensions.Policy)
+                {
+                    if (reader.GetBoolean(2))
+                        violations.Add(
+                            $"{table}: extra permissive policy {Identifier(name)} widens access."
+                        );
+                    else
+                        restrictive.Add(name);
+
+                    continue;
+                }
+
+                found = true;
+                if (!reader.GetBoolean(1))
+                    violations.Add($"{table}: policy {name} must be permissive FOR ALL TO PUBLIC.");
+
+                // The deparser prints NULLIF(args), not the identity of its bound equality
+                // operator. Supplement the visible expression check with catalog dependencies.
+                if (reader.GetBoolean(5))
+                    violations.Add($"{table}: policy {name} depends on an unexpected operator.");
+
+                if (column is { } probeColumn)
+                    probe = new(
+                        table,
+                        target.Column,
+                        probeColumn.Type,
+                        probeColumn.Collation,
+                        TenantRowSecurityExtensions.Predicate(
+                            target.Column,
+                            target.Setting,
+                            target.ColumnType
+                        ),
+                        $"the {target.ColumnType.ToString().ToLowerInvariant()} predicate on column {Identifier(target.Column)} for setting '{target.Setting}'",
+                        reader.IsDBNull(3) ? null : reader.GetString(3),
+                        reader.IsDBNull(4) ? null : reader.GetString(4)
+                    );
+            }
+        }
+
+        if (!found)
+            violations.Add($"{table}: policy {TenantRowSecurityExtensions.Policy} is missing.");
+
+        return (new(table, target.Column, target.Setting, target.ColumnType, restrictive), probe);
+    }
+
+    // The types the column check admits, as format_type renders them with their modifier.
+    private static bool IsProbeType(string type) =>
+        type is "text" or "uuid" or "character varying"
+        || (
+            type.StartsWith("character varying(", StringComparison.Ordinal)
+            && type.EndsWith(')')
+            && type.Length > "character varying()".Length
+            && type["character varying(".Length..^1].All(char.IsAsciiDigit)
+        );
+
+    private static string ColumnTypes(TenantColumnType type) =>
+        type == TenantColumnType.Uuid ? "uuid" : "text or character varying";
+
+    // PostgreSQL's quoting for messages: bare when the name needs no quotes.
+    private static string Identifier(string name) =>
+        name.Length > 0
+        && (char.IsAsciiLetterLower(name[0]) || name[0] == '_')
+        && name.All(character =>
+            char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_'
+        )
+            ? name
+            : "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+}

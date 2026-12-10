@@ -1,8 +1,9 @@
 # Native EF event stores and aggregate rebuilding
 
 The package references the package-free EventSourcing core, Events.History integrity checks,
-Gloaming.EntityFrameworkCore, EF Core Relational and DI abstractions. It does not reference a database provider, tenancy, business Contracts or
-an event codec. PostgreSQL is the verified runtime; other relational providers are not certified.
+Gloaming.Json payload admission, Gloaming.EntityFrameworkCore, EF Core Relational and DI
+abstractions. It does not reference a database provider, tenancy, business Contracts or an
+event codec. PostgreSQL is the verified runtime; other relational providers are not certified.
 
 For [shared save composition](../../Gloaming.EntityFrameworkCore/README.md), required-inline-state
 configuration declares the event-streams requirement. Register AddEventStreamValidation<TContext>()
@@ -160,7 +161,8 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 
 Each event payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576
 bytes) of canonical JSON, the same rule as
-[message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission).
+[message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
+applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule).
 Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
 so numbers count in full positional notation and input whitespace does not count.
 `AppendAsync` rejects a violation with `JsonException` while it encodes the batch, before
@@ -171,7 +173,8 @@ The bound keeps every appended payload readable by the
 [committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).
 It covers the payload only: other envelope columns, rows written outside `AppendAsync` and
 stored rows read by history, rebuild or regeneration are not checked. Consumers still bound
-their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md).
+their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md)
+and [ADR 0044](../../../docs/adr/0044-json-admission-package.md).
 
 ## Executable examples
 

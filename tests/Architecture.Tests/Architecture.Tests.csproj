@@ -72,6 +72,7 @@
     <ProjectReference Include="../../samples/Wholesale/Worker/Wholesale.Worker.csproj" />
     <ProjectReference Include="../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.EventSourcing/samples/EventStorageDemo/EventStorageDemo.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>

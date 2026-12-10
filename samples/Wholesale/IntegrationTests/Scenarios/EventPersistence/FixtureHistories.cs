@@ -4,7 +4,7 @@ using Gloaming.Events.Serialization;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 
-// Durable literals remain in the codec family’s owned fixtures. Metadata is authored here.
+// The Inventory fixtures supply the envelopes; this scenario supplies the stream metadata.
 public static class FixtureHistories
 {
     public static readonly Guid StreamId = Guid.Parse("e5060000-0000-0000-0000-000000000001");

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
@@ -50,7 +51,7 @@ public sealed class OutgoingMessage
         MessageName = messageName;
         SchemaVersion = schemaVersion;
         // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = CanonicalJson.Admit(payload, "message payload");
+        Payload = JsonAdmission.Admit(payload, "message payload");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;

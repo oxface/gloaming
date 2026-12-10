@@ -1,14 +1,14 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Gloaming.Messaging.Tests;
+namespace Gloaming.Json.Tests;
 
-public sealed class PayloadBudgetTests
+public sealed class BudgetTests
 {
     private const int Budget = 1_048_576;
 
-    // Raw JSON and the PostgreSQL jsonb text it renders. The provider suite checks these
-    // renderings against an actual server; this suite checks admission arithmetic.
+    // Raw JSON and the PostgreSQL jsonb text it renders. The Messaging inbox provider suite
+    // checks these renderings against an actual server; this suite checks admission arithmetic.
     public static TheoryData<string, string> Renderings =>
         new()
         {
@@ -49,7 +49,7 @@ public sealed class PayloadBudgetTests
     }
 
     [Fact]
-    public void RawStringPayloadAtTheBudgetIsAcceptedAndOneMoreByteIsRejected()
+    public void RawStringValueAtTheBudgetIsAcceptedAndOneMoreByteIsRejected()
     {
         int pad = Budget - "[\"\"]".Length;
 
@@ -66,8 +66,7 @@ public sealed class PayloadBudgetTests
         AssertRejected(Repeated("1e131000", 9));
 
         using var document = JsonDocument.Parse(eight);
-        var message = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, document.RootElement);
-        Assert.Equal(eight, message.Payload.GetRawText());
+        Assert.Equal(eight, JsonAdmission.Admit(document.RootElement, "value").GetRawText());
     }
 
     [Theory]
@@ -102,16 +101,17 @@ public sealed class PayloadBudgetTests
     }
 
     [Fact]
-    public void OrdinaryPayloadsAreRetainedUnchanged()
+    public void RejectionNamesTheCallersSubjectAndTheBudget()
     {
-        const string json = "{\"quantity\":2.5,\"items\":[1,-2,3.0e1],\"name\":\"résumé\"}";
+        using var document = JsonDocument.Parse($"[\"{new string('x', Budget)}\"]");
 
-        using var document = JsonDocument.Parse(json);
-        var incoming = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, document.RootElement);
-        var outgoing = new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, document.RootElement);
-
-        Assert.Equal(json, incoming.Payload.GetRawText());
-        Assert.Equal(json, outgoing.Payload.GetRawText());
+        var rejection = Assert.ThrowsAny<JsonException>(() =>
+            JsonAdmission.Admit(document.RootElement, "audit detail")
+        );
+        Assert.Equal(
+            "The audit detail exceeds 1048576 bytes of canonical JSON.",
+            rejection.Message
+        );
     }
 
     private static string Padded(string raw, int pad) => $"[{raw}, \"{new string('x', pad)}\"]";
@@ -122,22 +122,12 @@ public sealed class PayloadBudgetTests
     private static void AssertAccepted(string json)
     {
         using var document = JsonDocument.Parse(json);
-        _ = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, document.RootElement);
-        _ = new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, document.RootElement);
-        _ = OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, document.RootElement, new());
+        _ = JsonAdmission.Admit(document.RootElement, "value");
     }
 
     private static void AssertRejected(string json)
     {
         using var document = JsonDocument.Parse(json);
-        Assert.ThrowsAny<JsonException>(() =>
-            new IncomingMessage(Guid.NewGuid(), "p", "m", 1, document.RootElement)
-        );
-        Assert.ThrowsAny<JsonException>(() =>
-            new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, document.RootElement)
-        );
-        Assert.ThrowsAny<JsonException>(() =>
-            OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, document.RootElement, new())
-        );
+        Assert.ThrowsAny<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
     }
 }

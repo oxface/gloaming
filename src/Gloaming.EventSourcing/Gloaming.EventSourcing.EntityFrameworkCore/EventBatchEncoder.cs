@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
@@ -120,7 +121,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             // Own the JSON lifetime independently of the mapping's originating JsonDocument.
             // Admission keeps every appended payload readable by the committed feed and other
             // retained readers; a rejected fact fails the batch before anything is tracked.
-            row.Payload = CanonicalJson.Admit(row.Payload, "event payload");
+            row.Payload = JsonAdmission.Admit(row.Payload, "event payload");
 
             if (
                 !keyValues.SequenceEqual(

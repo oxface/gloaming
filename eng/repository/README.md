@@ -11,10 +11,11 @@ npm --prefix eng/repository run check
 
 `check` verifies TypeScript types, tooling formatting, local references, that every
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
-container image is pinned as `name:tag@sha256:digest`, and the release workflow's
-tag selection. It also checks that every test project in `Gloaming.slnx` is an Nx project
-with a `test` target that matches exactly one suite name pattern; that case needs the root
-Nx install (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
+container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection
+and the pull-request [title check](#commit-messages). It also checks that every test project
+in `Gloaming.slnx` is an Nx project with a `test` target that matches exactly one suite name
+pattern; that case needs the root Nx install (`npm ci --ignore-scripts`) and is skipped
+outside CI when it is missing, as in
 the pre-commit snapshot. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
 workflow and tooling inputs. The tag-selection case runs the workflow's shell with Bash and
@@ -39,10 +40,15 @@ staged files are judged by their staged content and unstaged edits are ignored:
   `eng/repository` or `.github`, a root manifest, Markdown, a project file or `.gitignore`,
   or when the commit deletes a file. The snapshot links the installed `node_modules`.
 
-The checks run without the hook's `GIT_*` variables and never change files, the index or Git
-configuration. The temporary directory is removed afterwards. Commit-message validation runs
-separately through commitlint. These checks require the pinned Node/SDK and restored tools,
-with no database or broker needed.
+The checks run without the hook's `GIT_*` variables. `check-staged.ts` itself writes only
+the temporary directory and removes it afterwards. That directory isolates the snapshot being
+judged; it is not a sandbox. Every staged file that the checks run or load as code runs with
+your account and environment. Examples are the `eng/repository` package scripts, sources and
+tests, the workflow shell that the tag-selection case executes, formatter configuration and
+the dotnet tool manifest that selects CSharpier. Staged tooling can read or change anything
+you can, including the linked `node_modules`, so stage only tooling you would run yourself.
+Commit-message validation runs separately through commitlint. These checks require the
+pinned Node/SDK and restored tools, with no database or broker needed.
 
 Native tests, full-solution style/analyzer verification and package adoption run in CI.
 Run relevant checks before review using the
@@ -103,7 +109,12 @@ The supported checks are deliberately bounded:
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
   including semicolon lists and linked fixtures. Normalize native backslashes.
-- Report file and line for each missing/nonportable/unowned target, and exit unsuccessfully.
+- Symbolic links: read a source only when it is a regular file whose resolved path is inside
+  the repository. Report a linked source without reading it, even when it points to an owned
+  file or to nothing. A target may be a link, but it must resolve inside the repository, and
+  both the referenced path and the file it resolves to must be tracked or non-ignored.
+- Report file and line for each missing/nonportable/unowned target and the file of each
+  unread source, and exit unsuccessfully.
 
 This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
 interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
@@ -111,6 +122,28 @@ indented code blocks or arbitrary nested Markdown constructs. MSBuild properties
 expressions, metadata and globs are counted as skipped; conditions and imports are not
 executed. Native restore/build and package README adoption remain separate checks. Historical
 Git links are verified against local objects when introduced, not fetched during each check.
+
+The Markdown pass blanks fences and code spans line by line, then removes HTML comments
+across the whole file; it does not parse inline content left to right as CommonMark does.
+In these accepted cases a link that renders live is not checked, or is checked under the
+wrong target, so a broken link can pass. Review link changes in these forms by reading them:
+
+- A `<!--` hides everything up to the next `-->` in the file, even when the opener is
+  escaped (`\<!--`) or the closer is in a later paragraph.
+- A `-->` inside a code span does not close a comment, although CommonMark closes an inline
+  comment there: in ``text <!-- `-->` [x](missing.md) -->`` the link is live.
+- Comment syntax inside a destination is removed, so `[x](ok.md<!--c-->)` and
+  `[x](ok.md<!-->)` are checked as `ok.md`.
+- Code spans pair only within one line. When a span crosses a line ending, its closing
+  backtick can pair with a later backtick on that line and hide the text between them.
+- A backtick inside a destination pairs with a later backtick and truncates the target:
+  `` [x](miss`ing.md) and `y` `` is checked as `miss`.
+- Reference definitions are recognized only at the start of a line, so a definition inside
+  a block quote (`> [a]: missing.md`) or a list item is not checked.
+
+Two inputs take quadratic time. Each unclosed `<!--` rescans the rest of the file, so 280 KB
+of them takes about 2 seconds. Each link's line number is counted from the start of its file,
+so one file with 40,000 links takes about a minute. Current documentation is far smaller.
 
 Regression tests create disposable Git repositories under the system temporary directory and
 exercise both valid consumers and actionable failures, including deletion, untracked docs,
@@ -123,6 +156,15 @@ optional scope and nonempty subject. Subject capitalization is unrestricted, so 
 `chore: bump dependencies` and `chore: Bump dependencies` pass. Other rules from
 `@commitlint/config-conventional` remain enabled. CI and the commit hook use the same
 configuration; dependency bots receive no validation bypass.
+
+On a pull request, `Repository checks` lints each commit and the title, both alone and as
+the squash subject `<title> (#<number>)`. The repository's squash default uses the title as
+the subject on `main` when the PR has more than one commit, and the number counts toward the
+header length limit. The title is read from the event that started the run, and a re-run
+reuses that event, so after retitling push a commit or convert the PR to draft and mark it
+ready again. A `main` push lints its last commit, which is the only check of a subject edited
+in the merge dialog. [`pull-request-title.test.ts`](pull-request-title.test.ts) runs the
+workflow step against accepted and rejected titles.
 
 ## Nx task graph and test selection
 
@@ -160,10 +202,9 @@ Test inputs are deliberately narrow:
 - [`src/Version.props`](../../src/Version.props) is excluded, so the version-only commit
   after a release merge selects no tests.
 - The plugin does not report linked `None` items outside a project. Projects that read such
-  files declare them in their `project.json`: the EventCodecDemo payloads used by Wholesale
-  integration, the project declarations Architecture.Tests reads and the Wholesale AppHost
-  inputs of the system tests. A new linked file outside the project root needs the same
-  declaration.
+  files declare them in their `project.json`, such as the project declarations
+  Architecture.Tests reads and the Wholesale AppHost inputs of the system tests. A new
+  linked file outside the project root needs the same declaration.
 
 Tests always execute freshly (`cache: false`); inferred build outputs may be reused from
 the local `.nx` cache. Nx runs up to two tasks concurrently by default; CI runs three.

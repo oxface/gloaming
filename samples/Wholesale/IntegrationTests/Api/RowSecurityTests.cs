@@ -326,11 +326,36 @@ public sealed partial class CompositionTests
         catalog.EnsureSuccessStatusCode();
     }
 
+    [Theory]
+    [InlineData("UPDATE ON access.audit_entries")]
+    [InlineData("UPDATE (details) ON access.audit_entries")]
+    [InlineData("DELETE ON access.audit_entries")]
+    [InlineData("TRUNCATE ON access.audit_entries")]
+    [InlineData("SELECT ON access.\"__EFMigrationsHistory\"")]
+    [InlineData("SELECT (\"MigrationId\") ON access.\"__EFMigrationsHistory\"")]
+    [InlineData("INSERT ON access.\"__EFMigrationsHistory\"")]
+    [InlineData("UPDATE ON access.\"__EFMigrationsHistory\"")]
+    [InlineData("DELETE ON access.\"__EFMigrationsHistory\"")]
+    [InlineData("MAINTAIN ON access.\"__EFMigrationsHistory\"")]
+    public async Task SalesHttpRlsRejectsAccessAuditMutationAndMigrationHistoryGrants(string grant)
+    {
+        await using var proof = await StartRowSecurityAsync();
+        string access = proof.App.Configuration.GetConnectionString("Access")!;
+        var settings = new NpgsqlConnectionStringBuilder(access);
+        using var identifiers = new NpgsqlCommandBuilder();
+        string role = identifiers.QuoteIdentifier(settings.Username!);
+        await proof.SqlAsync($"GRANT {grant} TO {role}");
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SalesHttpRowSecurity.VerifyRuntimeAsync(proof.SalesConnection, access, Token)
+        );
+        Assert.Contains("Access/Inventory credential", failure.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task SalesHttpRlsPreservesAdmittedWorkAndFreshMembershipAdmission()
     {
-        await using var proof = await StartRowSecurityAsync();
-        await PrepareMembershipsAsync(proof.App);
+        await using var proof = await StartRowSecurityAsync(prepareMemberships: true);
         await using var operation = proof.App.Services.CreateAsyncScope();
         var access = operation.ServiceProvider.GetRequiredService<IApplicationAccess>();
         var user = await access.ResolveUserAsync(
@@ -360,6 +385,17 @@ public sealed partial class CompositionTests
         using var next = Request(proof.App, DraftPath(), "https://identity.test");
         using var denied = await client.SendAsync(next, Token);
         Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        Assert.IsType<MembershipChangeResult.Changed>(
+            await ChangeMembershipAsync(proof.App, false, 2)
+        );
+        using var restored = Request(proof.App, DraftPath(), "https://identity.test");
+        using var admitted = await client.SendAsync(restored, Token);
+        admitted.EnsureSuccessStatusCode();
+
+        var audits = await MembershipAuditsAsync(proof.App);
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, entry => entry.Action == "membership.suspended");
+        Assert.Contains(audits, entry => entry.Action == "membership.reactivated");
         Assert.Equal(
             "wholesale-alpha",
             operation

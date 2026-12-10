@@ -181,10 +181,13 @@ This is one-shot disposable-demo provisioning, not production role management, p
 upgrade/backfill or repeatable reconciliation. Failure after role creation can leave partial
 setup; inspect the failure and use a new disposable database rather than rerunning seed blindly.
 
-On retained, already initialized storage, start the graph and then start **only the API**;
-do not run setup again. Password changes do not update existing PostgreSQL logins. Keep the
-same parameters or perform an independently authorized rotation. Local Keycloak mode remains
-available; its issuer/subject inputs flow to the same explicit setup process.
+On retained storage with the [restricted runtime grants](../Api/README.md#optional-sales-http-row-security),
+start the graph and then start **only the API**; do not run setup again. If the Access login has
+blanket table grants, the database owner must replace them with the documented grants, or you
+can provision a fresh disposable PostgreSQL instance. Password changes do not update existing
+PostgreSQL logins. Keep the same parameters or perform an independently authorized rotation.
+Local Keycloak mode remains available; its issuer/subject inputs flow to the same explicit
+setup process.
 
 The API receives password-free endpoint/username references plus separate secret password
 parameters. The HTTP sample uses Npgsql's connection-string builder to escape password values,

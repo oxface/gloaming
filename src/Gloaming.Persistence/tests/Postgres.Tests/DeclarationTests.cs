@@ -233,6 +233,80 @@ public sealed class DeclarationTests
         Assert.Empty(context.Model.GetEntityTypes());
     }
 
+    [Theory]
+    [InlineData(nameof(PolicyRow.Text), true)]
+    [InlineData(nameof(PolicyRow.MaybeText), true)]
+    [InlineData(nameof(PolicyRow.Key), true)]
+    [InlineData(nameof(PolicyRow.MaybeKey), true)]
+    [InlineData(nameof(PolicyRow.Converted), false)]
+    [InlineData(nameof(PolicyRow.Number), false)]
+    [InlineData("Missing", false)]
+    public void PolicyOnlySelectionTakesAStringOrGuidPropertyWithoutOwnership(
+        string property,
+        bool accepted
+    )
+    {
+        var model = new ModelBuilder();
+        var entity = model.Entity<PolicyRow>();
+        entity.ToTable("policy_rows");
+        entity.Property(row => row.Text);
+        entity.Property(row => row.MaybeText);
+        entity.Property(row => row.Key);
+        entity.Property(row => row.MaybeKey);
+        entity.Property(row => row.Number);
+        entity.Property(row => row.Converted).HasConversion<string>();
+        if (accepted)
+        {
+            Assert.Same(entity, entity.WithRlsPolicy(property, ProofDatabase.Setting));
+            Assert.Null(entity.Metadata.FindTenantOwnershipProperty());
+            Assert.Empty(entity.Metadata.GetDeclaredQueryFilters());
+        }
+        else
+            Assert.Throws<InvalidOperationException>(() =>
+                entity.WithRlsPolicy(property, ProofDatabase.Setting)
+            );
+    }
+
+    [Fact]
+    public void PolicyOnlySelectionSharesTheContextSettingAndIsDeclaredOncePerEntity()
+    {
+        using var probe = new Probe();
+        var model = new ModelBuilder();
+        var notes = model.Entity<Note>();
+        notes.ToTable("notes");
+        notes.Property(row => row.Partition);
+        notes.Property(row => row.Body);
+        probe.Own(notes);
+        notes.WithRls(ProofDatabase.Setting);
+        Assert.Throws<InvalidOperationException>(() =>
+            notes.WithRlsPolicy(nameof(Note.Body), ProofDatabase.Setting)
+        );
+
+        var rows = model.Entity<PolicyRow>();
+        rows.ToTable("policy_rows");
+        rows.Property(row => row.Text);
+        rows.Property(row => row.MaybeText);
+        Assert.Throws<ArgumentException>(() => rows.WithRlsPolicy(nameof(PolicyRow.Text), "Bad"));
+        Assert.Throws<InvalidOperationException>(() =>
+            rows.WithRlsPolicy(nameof(PolicyRow.Text), "consumer.other")
+        );
+        rows.WithRlsPolicy(nameof(PolicyRow.Text), ProofDatabase.Setting);
+        Assert.Throws<InvalidOperationException>(() =>
+            rows.WithRlsPolicy(nameof(PolicyRow.MaybeText), ProofDatabase.Setting)
+        );
+    }
+
+    private sealed class PolicyRow
+    {
+        public Guid Id { get; set; }
+        public string Text { get; set; } = "";
+        public string? MaybeText { get; set; }
+        public Guid Key { get; set; }
+        public Guid? MaybeKey { get; set; }
+        public Guid Converted { get; set; }
+        public int Number { get; set; }
+    }
+
     private sealed class Probe : DbContext
     {
         internal Probe() { }
