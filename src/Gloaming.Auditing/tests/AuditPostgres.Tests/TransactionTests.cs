@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -198,6 +199,37 @@ public sealed class TransactionTests(PostgreSqlFixture postgres) : IClassFixture
         await recovered.SaveChangesAsync(Token);
         await retry.CommitAsync(Token);
         Assert.Equal((1, 1), await CountsAsync(connection));
+    }
+
+    [Theory]
+    [InlineData("depth")]
+    [InlineData("size")]
+    public async Task DetailsAtTheAdmissionLimitsRoundTripThroughJsonb(string limit)
+    {
+        string connection = await SetupAsync();
+        var details =
+            limit == "depth"
+                ? AuditConsumer.NestedArrays(64)
+                : AuditConsumer.CanonicalBytes(1024 * 1024);
+        await using (var database = AuditDatabase.Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry(details: details));
+            await database.SaveChangesAsync(Token);
+            // The next save reads the stored envelope back and compares it with the staged one.
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var read = AuditDatabase.Open(connection);
+        var stored = await read.Set<AuditRecord>().SingleAsync(Token);
+        Assert.True(JsonElement.DeepEquals(details, stored.Details));
+        var rendered = await read
+            .Database.SqlQueryRaw<int>(
+                "SELECT octet_length(details::text) AS \"Value\" FROM operations.accepted_log"
+            )
+            .SingleAsync(Token);
+        Assert.Equal(limit == "depth" ? 128 : 1024 * 1024, rendered);
     }
 
     [Fact]
