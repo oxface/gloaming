@@ -4,9 +4,9 @@ using Gloaming.Events.Serialization;
 namespace Gloaming.Samples.EventCodecDemo;
 
 // The caller owns parsing and envelope extraction; the codec sees only identity and payload.
-internal static class FixtureEvents
+public static class FixtureEvents
 {
-    internal static IEnumerable<TEvent> Read<TEvent>(
+    public static IEnumerable<TEvent> Read<TEvent>(
         JsonEventCodec<TEvent> codec,
         params string[] paths
     )
@@ -23,7 +23,7 @@ internal static class FixtureEvents
         }
     }
 
-    internal static SerializedEvent ReadEnvelope(string path)
+    public static SerializedEvent ReadEnvelope(string path)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         JsonElement envelope = document.RootElement;

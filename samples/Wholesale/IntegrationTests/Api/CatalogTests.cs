@@ -276,7 +276,7 @@ public sealed partial class CompositionTests
     {
         await using var app = await StartAsync(initialize: false);
         string checkpointSql = await File.ReadAllTextAsync(
-            Path.Combine(AppContext.BaseDirectory, "Fixtures", "Access-20a02be.sql"),
+            Path.Combine(AppContext.BaseDirectory, "Api", "Fixtures", "Access-20a02be.sql"),
             Token
         );
         await ExecuteAsync(app, checkpointSql.TrimStart('\uFEFF'));

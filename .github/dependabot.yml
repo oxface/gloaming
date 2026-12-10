@@ -56,6 +56,10 @@ updates:
       testcontainers:
         patterns: [Testcontainers.*]
         update-types: [minor, patch]
+      # xunit.v3.mtp-v2 pins its assert and extensibility packages to its own exact version, and
+      # shared test fixtures reference those packages directly. Update all of them together.
+      xunit:
+        patterns: [xunit.v3.*]
       # One dependency per PR, including majors, across the remaining manifests.
       # This does not combine unrelated packages into a catch-all update batch.
       individual-packages:

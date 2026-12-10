@@ -8,6 +8,6 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
-    <Compile Include="../../../../tests/Support/RunBenchmarks.cs" Link="Program.cs" />
+    <ProjectReference Include="../../../../tests/Support/Benchmarks/TestSupport.Benchmarks.csproj" />
   </ItemGroup>
 </Project>

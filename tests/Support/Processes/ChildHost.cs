@@ -6,7 +6,7 @@ namespace Gloaming.Tests.Infrastructure;
 
 // Launch the built executable, rather than an in-process approximation of its DI graph.
 // This Linux CI harness only signals/kills processes it created itself.
-internal sealed class ChildHost : IAsyncDisposable
+public sealed class ChildHost : IAsyncDisposable
 {
     private readonly Process process;
     private readonly ConcurrentQueue<string> output = new();
@@ -15,7 +15,7 @@ internal sealed class ChildHost : IAsyncDisposable
     private readonly Task[] drains;
     private readonly string[] secrets;
 
-    internal ChildHost(
+    public ChildHost(
         Assembly executable,
         Dictionary<string, string> environment,
         params string[] arguments
@@ -70,13 +70,13 @@ internal sealed class ChildHost : IAsyncDisposable
         ];
     }
 
-    internal string Output => string.Join(Environment.NewLine, output);
+    public string Output => string.Join(Environment.NewLine, output);
 
     // Finite executable assertions retain the separate streams and native line endings.
-    internal string StandardOutput => Lines(standardOutput);
-    internal string StandardError => Lines(standardError);
+    public string StandardOutput => Lines(standardOutput);
+    public string StandardError => Lines(standardError);
 
-    internal async Task<string> WaitForOutputAsync(string fragment, CancellationToken cancellation)
+    public async Task<string> WaitForOutputAsync(string fragment, CancellationToken cancellation)
     {
         while (true)
         {
@@ -114,7 +114,7 @@ internal sealed class ChildHost : IAsyncDisposable
         }
     }
 
-    internal async Task<int> WaitForExitAsync(CancellationToken cancellation)
+    public async Task<int> WaitForExitAsync(CancellationToken cancellation)
     {
         try
         {
@@ -129,13 +129,13 @@ internal sealed class ChildHost : IAsyncDisposable
         return process.ExitCode;
     }
 
-    internal async Task StopAsync(CancellationToken cancellation)
+    public async Task StopAsync(CancellationToken cancellation)
     {
         await SignalAsync("-TERM", cancellation);
         Assert.True(await WaitForExitAsync(cancellation) == 0, Output);
     }
 
-    internal async Task SignalAsync(string name, CancellationToken cancellation)
+    public async Task SignalAsync(string name, CancellationToken cancellation)
     {
         if (!process.HasExited)
         {
@@ -150,7 +150,7 @@ internal sealed class ChildHost : IAsyncDisposable
         }
     }
 
-    internal async Task KillAsync(CancellationToken cancellation)
+    public async Task KillAsync(CancellationToken cancellation)
     {
         process.Kill(entireProcessTree: true);
         await WaitForExitAsync(cancellation);
