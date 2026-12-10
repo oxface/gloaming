@@ -2,6 +2,7 @@ import "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -518,6 +519,61 @@ test("CLI rejects a deleted indexed target and includes new untracked documentat
     assert.match(run.stderr, /README\.md:1: old\.md: target does not exist/);
     assert.match(run.stderr, /new\.md:1: missing\.md: target does not exist/);
     assert.match(run.stdout, /2 broken references/);
+  });
+});
+
+test("CLI renders each issue and error on one line with control characters and workflow commands escaped", (t) => {
+  const cli = fileURLToPath(new URL("check-references.ts", import.meta.url));
+  repository(
+    {
+      "README.md": [
+        "[x](<miss\ning\x1b.md>)",
+        "[y](missing.md##[warning]forged)",
+      ].join("\n"),
+      "Example.csproj":
+        '<Project><None Include="miss\r\ning\x1b.json" /></Project>',
+      "docs/a\r\nb\x1b[31m.md": "[x](missing.md)",
+      "docs/##[error]y.md": "[x](missing.md)",
+      "::error::forged.md": "[x](missing.md)",
+      " ::notice::spaced.md": "[x](missing.md)",
+    },
+    (root) => {
+      const run = spawnSync(process.execPath, [cli], {
+        cwd: root,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 1);
+      assert.equal(
+        run.stderr,
+        [
+          "\\u{20}::notice::spaced.md:1: missing.md: target does not exist",
+          "\\u{3a}:error::forged.md:1: missing.md: target does not exist",
+          "Example.csproj:1: miss\\u{d}\\u{a}ing\\u{1b}.json: target does not exist",
+          "README.md:1: miss\\u{a}ing\\u{1b}.md: target does not exist",
+          "README.md:3: missing.md#\\u{23}[warning]forged: target does not exist",
+          "docs/#\\u{23}[error]y.md:1: missing.md: target does not exist",
+          "docs/a\\u{d}\\u{a}b\\u{1b}[31m.md:1: missing.md: target does not exist",
+          "",
+        ].join("\n"),
+      );
+      assert.match(run.stdout, /7 broken references/);
+    },
+  );
+  if (process.getuid?.() === 0) {
+    t.skip("root reads files without permission");
+    return;
+  }
+  repository({ "locked\r\n\x1b.md": "" }, (root) => {
+    chmodSync(join(root, "locked\r\n\x1b.md"), 0o000);
+    const run = spawnSync(process.execPath, [cli], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.match(
+      run.stderr,
+      /^EACCES: permission denied, open '[^\n]*\/locked\\u\{d\}\\u\{a\}\\u\{1b\}\.md'\n$/,
+    );
   });
 });
 
