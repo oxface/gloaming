@@ -34,8 +34,9 @@ Callable dispatch requires no worker or Hosting dependency. Hosts can supply the
 or select the [optional hosting package](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md)
 for polling, fresh scopes, cancellation and supervision.
 
-Optional IOutboxFailurePolicy selects delayed retry or dead-letter state using durable
-publisher-exception observations. Attempts remains committed claims; failures do not prove
+Optional IOutboxFailurePolicy selects delayed retry or dead-letter state after publication errors.
+An unreadable retained envelope is dead-lettered under the same lease fence without calling the
+publisher or its policy. Attempts counts committed claims; publisher failures do not prove
 transport rejection. Independently registered IOutboxDeadLetters concentrates bounded metadata
 List/Get and revision-conditional retry of the unchanged envelope. OutboxFailureAccountingException
 preserves both errors. OutboxCompletionException identifies unconfirmed completion after publication

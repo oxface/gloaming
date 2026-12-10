@@ -610,10 +610,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task UnreadableRetainedDeliveryRecordsFailureWithoutBlockingLaterWork(
-        bool invalidEnvelope
+    [InlineData("depth")]
+    [InlineData("budget")]
+    [InlineData("envelope")]
+    public async Task UnreadableRetainedDeliveryIsDeadLetteredWithoutBlockingLaterWork(
+        string defect
     )
     {
         string connection = await DatabaseAsync(postgres);
@@ -632,52 +633,206 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var later = Message();
         await ReceiveAsync(provider, unreadable);
         await ReceiveAsync(provider, later);
-        // An earlier writer retained a payload that the current reader cannot materialize.
+        // Only direct SQL can retain values that current admission rejects.
         string deep = new string('[', 70) + new string(']', 70);
+        string expanded = "[" + string.Join(",", Enumerable.Repeat("1e131000", 9)) + "]";
+        string change = defect switch
+        {
+            "depth" => $"payload = '{deep}'::jsonb",
+            "budget" => $"payload = '{expanded}'::jsonb",
+            _ => "correlation_id = ''",
+        };
         await SqlAsync(
             connection,
-            invalidEnvelope
-                ? $"UPDATE receiver.inbox SET correlation_id = '', available_at = clock_timestamp() - interval '1 minute' WHERE message_id = '{unreadable.MessageId}'"
-                : $"""
-                UPDATE receiver.inbox
-                SET payload = '{deep}'::jsonb, available_at = clock_timestamp() - interval '1 minute'
-                WHERE message_id = '{unreadable.MessageId}'
-                """
+            $"""
+            UPDATE receiver.inbox
+            SET {change}, available_at = clock_timestamp() - interval '1 minute'
+            WHERE message_id = '{unreadable.MessageId}'
+            """
+        );
+        var retained = await RetainedAsync(connection, unreadable.MessageId);
+
+        await ProcessUnreadableAsync(provider, defect);
+        var stopped = await LifecycleAsync(connection, unreadable.MessageId);
+        Assert.Equal(1, stopped.FailureCount);
+        Assert.Equal(1, stopped.FailuresSinceRedrive);
+        Assert.Equal(1, stopped.Revision);
+        Assert.Equal("materialization-failed", stopped.LastFailureCode);
+        Assert.NotNull(stopped.LastFailedAt);
+        Assert.NotNull(stopped.DeadLetteredAt);
+        Assert.Null(stopped.ProcessedAt);
+        Assert.Equal(retained, await RetainedAsync(connection, unreadable.MessageId));
+
+        await using (var healthy = Provider(connection))
+        {
+            Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(healthy));
+            Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(healthy));
+        }
+
+        Assert.NotNull((await ReadAsync(connection, later.MessageId)).ProcessedAt);
+        var listed = Assert.Single(
+            (
+                await DeadLettersAsync(provider, store =>
+                    store.ListAsync("render", unreadable.ProducerKey, new(), Token)
+                )
+            ).Items
+        );
+        Assert.Equal(unreadable.MessageId, listed.MessageId);
+        Assert.Equal("materialization-failed", listed.LastFailureCode);
+
+        // Operator retry without repair returns the row to the same fixed accounting.
+        Assert.Equal(
+            InboxRetryResult.Retried,
+            await RetryAsync(provider, unreadable, stopped.ReceiptId, stopped.Revision)
+        );
+        await ProcessUnreadableAsync(provider, defect);
+        var again = await LifecycleAsync(connection, unreadable.MessageId);
+        Assert.Equal(2, again.FailureCount);
+        Assert.Equal(1, again.FailuresSinceRedrive);
+        Assert.Equal(1, again.RedriveCount);
+        Assert.Equal(stopped.Revision + 2, again.Revision);
+        Assert.Equal("materialization-failed", again.LastFailureCode);
+        Assert.NotNull(again.DeadLetteredAt);
+    }
+
+    [Fact]
+    public async Task KeyedPolicyCanBudgetUnreadableFailuresUnderTheDeliveryLock()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var message = Message();
+        var scenario = new MaterializationScenario();
+        var services = Services(
+            connection,
+            new HandlerScenario
+            {
+                OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
+            }
+        );
+        services.AddSingleton(scenario);
+        services.AddInboxFailurePolicy<InboxConsumer, MaterializationPolicy>("render");
+        await using var provider = services.BuildServiceProvider();
+        await ReceiveAsync(provider, message);
+        await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
+
+        await ProcessUnreadableAsync(provider, "envelope");
+        var first = await LifecycleAsync(connection, message.MessageId);
+        Assert.Equal(1, first.FailureCount);
+        Assert.Equal("repair-window", first.LastFailureCode);
+        Assert.Null(first.DeadLetteredAt);
+        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+
+        await ReadyAsync(connection);
+        await ProcessUnreadableAsync(provider, "envelope");
+        var stopped = await LifecycleAsync(connection, message.MessageId);
+        Assert.Equal(2, stopped.FailureCount);
+        Assert.Equal("repair-budget", stopped.LastFailureCode);
+        Assert.NotNull(stopped.DeadLetteredAt);
+        Assert.Collection(
+            scenario.Observations,
+            failure => Check(failure, 1),
+            failure => Check(failure, 2)
         );
 
-        if (invalidEnvelope)
+        void Check(InboxMaterializationFailure failure, long count)
+        {
+            Assert.Equal("render", failure.SubscriptionKey);
+            Assert.Equal(message.ProducerKey, failure.ProducerKey);
+            Assert.Equal(message.MessageId, failure.MessageId);
+            Assert.IsType<ArgumentException>(failure.Exception);
+            Assert.Equal(count, failure.FailureCount);
+            Assert.Equal(count, failure.FailuresSinceRedrive);
+        }
+    }
+
+    private sealed class MaterializationScenario
+    {
+        internal List<InboxMaterializationFailure> Observations { get; } = [];
+    }
+
+    private sealed class MaterializationPolicy(MaterializationScenario scenario)
+        : IInboxFailurePolicy<InboxConsumer>
+    {
+        public InboxFailureDecision Decide(InboxFailure failure) =>
+            throw new InvalidOperationException("handler failure policy must not run");
+
+        public InboxFailureDecision DecideMaterializationFailure(
+            InboxMaterializationFailure failure
+        )
+        {
+            scenario.Observations.Add(failure);
+            return failure.FailuresSinceRedrive == 1
+                ? new InboxFailureDecision.RetryAfter(TimeSpan.FromMinutes(1), "repair-window")
+                : new InboxFailureDecision.DeadLetter("repair-budget");
+        }
+    }
+
+    private static async Task ProcessUnreadableAsync(ServiceProvider provider, string defect)
+    {
+        if (defect == "envelope")
             await Assert.ThrowsAnyAsync<ArgumentException>(() => ProcessAsync(provider));
         else
             await Assert.ThrowsAnyAsync<JsonException>(() => ProcessAsync(provider));
+    }
 
-        await using (var database = new NpgsqlConnection(connection))
-        {
-            await database.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(
-                $"""
-                SELECT failure_count, last_failure_code, quarantined_at IS NULL, processed_at IS NULL,
-                       available_at > clock_timestamp(), failures_since_redrive, revision,
-                       correlation_id, payload::text
-                FROM receiver.inbox WHERE message_id = '{unreadable.MessageId}'
-                """,
-                database
-            );
-            await using var reader = await command.ExecuteReaderAsync(Token);
-            Assert.True(await reader.ReadAsync(Token));
-            Assert.Equal(1, reader.GetInt64(0));
-            Assert.Equal("materialization-failed", reader.GetString(1));
-            Assert.True(reader.GetBoolean(2));
-            Assert.True(reader.GetBoolean(3));
-            Assert.True(reader.GetBoolean(4));
-            Assert.Equal(1, reader.GetInt64(5));
-            Assert.Equal(1, reader.GetInt64(6));
-            Assert.Equal(invalidEnvelope ? "" : unreadable.CorrelationId, reader.GetString(7));
-            Assert.Equal(invalidEnvelope ? "{\"value\": 1}" : deep, reader.GetString(8));
-        }
+    // Projects lifecycle metadata only; the provider cannot read every corrupted payload.
+    private static async Task<Lifecycle> LifecycleAsync(string connection, Guid messageId)
+    {
+        await using var database = Context(connection);
+        return await database
+            .Set<InboxMessageRecord>()
+            .AsNoTracking()
+            .Where(row => row.MessageId == messageId)
+            .Select(row => new Lifecycle(
+                row.ReceiptId,
+                row.Revision,
+                row.FailureCount,
+                row.FailuresSinceRedrive,
+                row.RedriveCount,
+                row.LastFailureCode,
+                row.LastFailedAt,
+                row.DeadLetteredAt,
+                row.ProcessedAt
+            ))
+            .SingleAsync(Token);
+    }
 
-        await using var healthy = Provider(connection);
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(healthy));
-        Assert.NotNull((await ReadAsync(connection, later.MessageId)).ProcessedAt);
+    private sealed record Lifecycle(
+        Guid ReceiptId,
+        long Revision,
+        long FailureCount,
+        long FailuresSinceRedrive,
+        long RedriveCount,
+        string? LastFailureCode,
+        DateTimeOffset? LastFailedAt,
+        DateTimeOffset? DeadLetteredAt,
+        DateTimeOffset? ProcessedAt
+    );
+
+    // Digest of the retained envelope columns, so stopping a row proves it left them unchanged.
+    private static async Task<string> RetainedAsync(string connection, Guid messageId)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            $"""
+            SELECT md5(concat_ws('|', message_name, schema_version, payload::text, tenant_key,
+                                 correlation_id, causation_id, trace_parent, trace_state))
+            FROM receiver.inbox WHERE message_id = '{messageId}'
+            """,
+            database
+        );
+        return (string)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    private static async Task<T> DeadLettersAsync<T>(
+        ServiceProvider provider,
+        Func<IInboxDeadLetters<InboxConsumer>, Task<T>> call
+    )
+    {
+        await using var scope = provider.CreateAsyncScope();
+        return await call(
+            scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>()
+        );
     }
 
     [Theory]
@@ -738,7 +893,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(fault == "response" ? 1 : 0, row.FailureCount);
         Assert.Equal(fault == "response" ? 1 : 0, row.FailuresSinceRedrive);
         Assert.Equal(fault == "response" ? 1 : 0, row.Revision);
-        Assert.Null(row.DeadLetteredAt);
+        Assert.Equal(fault == "response", row.DeadLetteredAt is not null);
         Assert.Null(row.ProcessedAt);
         Assert.Equal("", row.CorrelationId);
     }
