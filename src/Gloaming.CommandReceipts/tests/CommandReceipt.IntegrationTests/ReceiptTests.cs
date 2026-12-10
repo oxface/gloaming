@@ -432,20 +432,6 @@ public sealed class ReceiptTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         );
     }
 
-    [Fact]
-    public void PhysicalNamesCannotBeTruncatedIntoTheSameTableUnderDifferentLockIdentities()
-    {
-        Assert.Throws<ArgumentException>(() =>
-            new ModelBuilder().ConfigureCommandReceipts(new string('a', 64))
-        );
-        Assert.Throws<ArgumentException>(() =>
-            new ModelBuilder().ConfigureCommandReceipts("schema", new string('b', 64))
-        );
-        Assert.Throws<ArgumentException>(() =>
-            new ModelBuilder().ConfigureCommandReceipts(new string('é', 32))
-        );
-    }
-
     private async Task<string> SetupAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);

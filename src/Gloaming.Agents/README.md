@@ -18,14 +18,15 @@ The [independent document-editor consumer](samples/AgentPersistenceDemo/README.m
 one module-owned context/schema and commits checkpoints, history, visible entries and its
 business-selected head together. The [native PostgreSQL tests](tests/AgentPersistence.Tests/AgentPersistence.Tests.csproj)
 exercise restoration, branching/isolation, tool protocol, reduction, rollback, database grants,
-tracked-save guards, writer serialization, multiple pending ports, failure and cancellation.
+tracked-save guards, consumer lock acquisition, sequence-index collisions between unlocked
+appends, multiple pending ports, failure and cancellation.
 
 Consumers own admission, authorship, trusted opaque partition/conversation keys, workflow
 definitions/versions, selected heads, model configuration, quotas, schema/migrations and grants.
 An AI agent is a native execution component; it is not Gloaming's actor attribution or an
 authorization rule. Private model context is not automatically visible history or business audit.
 
-EF mappings avoid provider-specific SQL. PostgreSQL 18.6 with EF 10.0.15 is the verified provider;
+EF mappings avoid provider-specific SQL. PostgreSQL 18.6 with EF 10.0.16 is the verified provider;
 other providers need their own proofs. Persist native payloads as text without JSON reordering.
 Full snapshots trade storage for exact historical restoration. Retention/pruning, incremental
 history, background scheduling, durable hosting, automatic retries and exactly-once external

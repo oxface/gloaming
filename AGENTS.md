@@ -27,6 +27,9 @@ stage only task-owned changes when delivering an authorized pull request.
 - Before assessing a report or finding, creating a work card, or starting work, read
   [Work intake and delivery](docs/agents/issue-tracker.md).
 - For domain modeling or architecture decisions, read [Domain docs](docs/agents/domain.md).
+- Before asking the maintainer anything or handing over a change, read
+  [Working with the maintainer](docs/agents/owner-collaboration.md): what to ask, how to batch
+  requests, and the review package every change carries.
 
 ## Documentation and handoff
 

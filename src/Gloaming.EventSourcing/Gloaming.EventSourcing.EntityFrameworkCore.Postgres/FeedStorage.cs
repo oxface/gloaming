@@ -54,7 +54,7 @@ internal static class FeedStorage
                 "feed_head"
             )} WHERE singleton),
             candidates AS MATERIALIZED (
-                SELECT e.*, pg_catalog.octet_length(e.envelope::text)::bigint bytes
+                SELECT e.*, pg_catalog.octet_length(pg_catalog.convert_to(e.envelope::text, 'UTF8'))::bigint bytes
                 FROM {entries} e CROSS JOIN head h
                 WHERE e.position <= h.position AND
                     (e.position > @position OR (e.position = @position AND @source IS NOT NULL AND

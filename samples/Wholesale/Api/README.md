@@ -418,15 +418,21 @@ parameter credentials; empty overrides are used to remove known inherited AppHos
 
 1. Run `--initialize-demo` with `ConnectionStrings:Access` temporarily supplied as the owner
    connection. This applies the ordinary module migrations and seeds before RLS is installed.
-2. As the owner, grant the Access runtime role USAGE on `access`/`inventory`, SELECT/INSERT/
-   UPDATE/DELETE on the existing Access tables, and SELECT on `inventory.stock_availability`.
-   For example, for a separately provisioned `wholesale_access` login:
+2. As the owner, grant the Access runtime login only the privileges needed for admission,
+   membership administration and catalog reads. For example:
 
    ```sql
    GRANT USAGE ON SCHEMA access, inventory TO wholesale_access;
-   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA access TO wholesale_access;
+   GRANT SELECT ON access.external_identities, access.organizations, access.memberships TO wholesale_access;
+   GRANT UPDATE (id) ON access.organizations TO wholesale_access;
+   GRANT UPDATE (status, revision) ON access.memberships TO wholesale_access;
+   GRANT SELECT, INSERT ON access.audit_entries TO wholesale_access;
    GRANT SELECT ON inventory.stock_availability TO wholesale_access;
    ```
+
+   The Organization column grant supports the membership administration `SELECT ... FOR UPDATE` lock.
+   Audit entries can be read and appended, but not modified or deleted. The runtime role receives
+   no privileges on `access.users` or `access."__EFMigrationsHistory"`.
 
 3. Set `ConnectionStrings:Access` to that restricted login, `ConnectionStrings:Sales` to
    the separate Sales login, and `ConnectionStrings:SalesMigrations` to the table owner.
@@ -445,7 +451,8 @@ Keep this database separate from the [restricted-role CQRS test fixture](../Inte
 policy changes need reviewed consumer migrations; model declarations do not scaffold policies.
 
 Startup checks the actual two runtime credentials, tenantless Sales baseline, finite table
-flags, policy shape/count and required/forbidden privileges. A failed check stops startup.
+flags, policy shape/count and Sales table privileges. It also rejects Access credentials with
+Access audit mutation or migration history privileges. A failed check stops startup.
 This is a bounded catalog check, not certification of policy expression bodies, views/functions,
 other secrets, or subsequent administrative changes. Review those separately. Readiness retains
 its existing connectivity/schema check; it does not continually re-attest RLS policy.

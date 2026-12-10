@@ -24,8 +24,9 @@ internal sealed class RecurrenceStorage
                 "ConfigurePostgresRecurrence must map the provided generation record."
             );
 
-        PostgresRecurrenceConfiguration.Identifier(schema);
-        PostgresRecurrenceConfiguration.Identifier(table);
+        PostgresRecurrenceConfiguration.Identifier(schema, nameof(schema));
+        PostgresRecurrenceConfiguration.Identifier(table, nameof(table));
+
         var store = StoreObjectIdentifier.Table(table, schema);
         string[] names =
         [
