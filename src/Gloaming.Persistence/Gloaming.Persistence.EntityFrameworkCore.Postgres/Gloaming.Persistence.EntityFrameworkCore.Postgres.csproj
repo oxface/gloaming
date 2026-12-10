@@ -3,5 +3,6 @@
     <ProjectReference Include="../Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <PackageReference Include="Npgsql" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
 </Project>
