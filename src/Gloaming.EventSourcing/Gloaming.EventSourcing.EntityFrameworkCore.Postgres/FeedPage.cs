@@ -31,7 +31,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     public static FeedCursor Parse(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        // Two native512-byte keys can expand sixfold under JSON escaping, then base64 adds4/3.
+        // Two native 512-byte keys can expand sixfold under JSON escaping, then base64 adds 4/3.
         if (value.Length > 16384)
             throw new ArgumentException("Invalid feed cursor length.", nameof(value));
 
@@ -112,7 +112,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
 /// <summary>Bounds returned facts and their native UTF-8 JSONB envelope representation.</summary>
 public sealed class FeedLimits
 {
-    /// <summary>Validates one to4096 events and one byte to16MiB of native JSON envelope output.</summary>
+    /// <summary>Validates one to 4096 events and one byte to 16 MiB of native JSON envelope output.</summary>
     public FeedLimits(int maxEvents, long maxPayloadBytes)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEvents, 1);
@@ -157,7 +157,7 @@ public sealed class FeedEventTooLargeException(
     long bytes
 )
     : InvalidOperationException(
-        $"Feed event at position{position} in {source} requires{bytes} JSON bytes."
+        $"Feed event at position {position} in {source} requires {bytes} JSON bytes."
     )
 {
     /// <summary>Retained transaction position.</summary>
