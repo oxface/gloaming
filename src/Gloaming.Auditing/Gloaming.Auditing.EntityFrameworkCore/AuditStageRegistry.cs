@@ -19,11 +19,8 @@ internal static class AuditStageRegistry
         IDbContextTransaction transaction
     ) => Registrations.Add(row, new(database.ContextId, entry, transaction));
 
-    internal static Registration? Find(DbContext database, AuditRecord row) =>
-        Registrations.TryGetValue(row, out var registration)
-        && registration.ContextId == database.ContextId
-            ? registration
-            : null;
+    internal static Registration? Find(AuditRecord row) =>
+        Registrations.TryGetValue(row, out var registration) ? registration : null;
 
     // Retain the exact transaction wrapper for reference comparison, not reuse. Its
     // owner still disposes/commits it; a saved row's evidence is not a new transaction.
