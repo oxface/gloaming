@@ -24,7 +24,9 @@ The library admits and clones payloads before tracking (see [payload admission](
 consumers select aliases, schemas and decoding.
 
 Map one IInlineStateRecord row per complete stream key, its Version as a native concurrency
-token, and its RecordedAt. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
+token, and its RecordedAt. The row's primary key is its foreign key to the complete stream primary
+key; you choose those property names, and the library fills them from the header through the
+native model. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
 registers the required aggregate. Call ValidateEventStreamChanges() in **both** native
 SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before calling base.
 It validates complete event/state/header metadata participation before SQL. An omitted append

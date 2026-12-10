@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.PersistenceTests;
 
 public sealed class GuidOwnershipTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static readonly Guid Alpha = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid Beta = Guid.Parse("22222222-2222-2222-2222-222222222222");

@@ -4,7 +4,8 @@
 typed native EF context and active transaction as its business change. It performs no I/O,
 save, commit, retry or publication. `EfAudit<TDbContext>` supplies the implementation.
 
-Dependencies are `Gloaming.ActorIdentity`, `Gloaming.EntityFrameworkCore` and native EF Relational.
+Dependencies are `Gloaming.ActorIdentity`, `Gloaming.EntityFrameworkCore`, `Gloaming.Json` and
+native EF Relational.
 No runtime context/accessor, clock, tenant, codec, provider, host or bus is resolved by the
 library. ActorContext is an explicitly supplied immutable value, not an authorization rule.
 
@@ -80,7 +81,10 @@ Inside a transactional inbox handler, use the processor's existing transaction a
 its processor owns save/completion/commit. Do not nest a new transaction.
 
 AuditEntry requires a nonempty ID, attribution, nonblank source/action/subject type/
-outcome, positive detail schema version and non-null/non-undefined JSON. SubjectKey is the
+outcome, positive detail schema version and non-null/non-undefined JSON. Details hold at most
+64 nested JSON containers and 1 MiB of canonical JSON, the
+[`Gloaming.Json` admission rule](../../Gloaming.Json/README.md#admission-rule) shared with
+messages and event appends. SubjectKey is the
 optional item/aggregate ID; null permits a subject-wide or global event without inventing
 an item ID. Supplied optional subject/tenant/reason strings cannot be
 blank. Accepted strings are preserved
@@ -201,7 +205,8 @@ by durable name/version, which must remain strongly held for decoding historical
 Missing model configuration, missing/ended native transaction, changed transaction, unstaged
 record insertion, staged-envelope changes, missing or mismatched stored envelopes, and tracked
 audit updates/deletes fail with InvalidOperationException. Invalid envelope inputs use native
-argument exceptions.
+argument exceptions. Details beyond the admission limits fail with `JsonException` at
+construction, before anything is staged.
 EF/provider/concurrency failures propagate; no business fault classification is installed.
 
 Multiple explicit saves are supported in the original transaction. Cancellation/failure
@@ -211,7 +216,8 @@ operation can safely reuse its context.
 
 PostgreSQL proofs cover no implicit save, cross-connection visibility, explicit commit,
 rollback, participant faults, cancellation, fresh recovery, context/transaction association,
-duplicate IDs and guarded tracked writes. See the [family contract](../docs/transactional-audit.md).
+duplicate IDs, guarded tracked writes and details at the admission limits. See the
+[family contract](../docs/transactional-audit.md).
 
 The guard cannot detect a business change that omitted Stage, prove detail truth, prevent
 privileged SQL, grant permission or make records tamper-evident. Consumer-specific commit

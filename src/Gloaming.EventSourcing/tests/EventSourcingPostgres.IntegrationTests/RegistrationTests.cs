@@ -119,8 +119,8 @@ public sealed class RegistrationTests
         );
         var balance = model.Entity<BalanceRow>();
         balance.ToTable("balances", "ledger");
-        balance.HasKey(row => row.StreamId);
-        balance.HasOne<LedgerStream>().WithMany().HasForeignKey(row => row.StreamId);
+        balance.HasKey(row => row.LedgerId);
+        balance.HasOne<LedgerStream>().WithMany().HasForeignKey(row => row.LedgerId);
         balance.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
         var alternate = model.Entity<AlternateState>();
         balance.Property(row => row.RecordedAt);

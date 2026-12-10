@@ -104,8 +104,10 @@ public sealed class AdoptionDependencyTests
         Assert.Empty(declaration.Descendants("FrameworkReference"));
     }
 
+    // The EF provider package supplies the Npgsql annotation provider and migrations SQL generator
+    // that the migration scaffolding derives from (ADR 0041).
     [Fact]
-    public void OptionalRlsAdapterDeclaresOnlyOwnershipTenancyAndNativeDriver()
+    public void OptionalRlsAdapterDeclaresOnlyOwnershipTenancyAndNativePostgresPackages()
     {
         var declaration = XDocument.Load(
             Path.Combine(
@@ -123,7 +125,7 @@ public sealed class AdoptionDependencyTests
                 )
         );
         Assert.Equal(
-            ["Npgsql"],
+            ["Npgsql", "Npgsql.EntityFrameworkCore.PostgreSQL"],
             declaration
                 .Descendants("PackageReference")
                 .Select(reference => (string)reference.Attribute("Include")!)
@@ -161,7 +163,7 @@ public sealed class AdoptionDependencyTests
     }
 
     [Fact]
-    public void AuditLibraryDeclaresOnlySharedSavingAttributionAndNativeEf()
+    public void AuditLibraryDeclaresOnlySharedSavingAttributionJsonAdmissionAndNativeEf()
     {
         var declaration = XDocument.Load(
             Path.Combine(
@@ -171,7 +173,7 @@ public sealed class AdoptionDependencyTests
             )
         );
         Assert.Equal(
-            ["Gloaming.EntityFrameworkCore", "Gloaming.ActorIdentity"],
+            ["Gloaming.EntityFrameworkCore", "Gloaming.ActorIdentity", "Gloaming.Json"],
             declaration
                 .Descendants("ProjectReference")
                 .Select(reference =>
