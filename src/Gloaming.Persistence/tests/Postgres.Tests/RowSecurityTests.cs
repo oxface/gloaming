@@ -414,30 +414,65 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres) : IClassFixture
         await native.RollbackAsync(Token);
     }
 
-    [Fact]
-    public async Task AmbientTransactionsAndUnsafePoolModesAreRejected()
+    [Theory]
+    [InlineData("reset")]
+    [InlineData("multiplex")]
+    [InlineData("ambient begin")]
+    [InlineData("ambient save")]
+    public async Task AmbientTransactionsAndUnsafePoolModesAreRejected(string mode)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        foreach (string mode in new[] { "reset", "multiplex", "ambient" })
+        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
         {
-            var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
-            {
-                NoResetOnClose = mode == "reset",
-                Multiplexing = mode == "multiplex",
-            };
+            NoResetOnClose = mode == "reset",
+            Multiplexing = mode == "multiplex",
+        };
+        try
+        {
             await using var operation = new Operation(
                 settings.ConnectionString,
                 ProofDatabase.Alpha
             );
+            var database = operation.Database;
+            if (mode == "ambient save")
+            {
+                await using var transaction = await database.Database.BeginTransactionAsync(Token);
+                database.Notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Ambient" });
+                using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+                {
+                    // The save guard refuses before EF would enlist the open connection.
+                    var save = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        database.SaveChangesAsync(Token)
+                    );
+                    Assert.Equal(
+                        "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
+                        save.Message
+                    );
+                }
+
+                Assert.Same(transaction, database.Database.CurrentTransaction);
+                Assert.Equal(1, await database.Notes.IgnoreQueryFilters().CountAsync(Token));
+                return;
+            }
+
             using var ambient =
-                mode == "ambient"
+                mode == "ambient begin"
                     ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
                     : null;
-            var failure = await Record.ExceptionAsync(() =>
-                operation.Database.Database.BeginTransactionAsync(Token)
+            // Under an ambient transaction, EF refuses to begin before any interceptor runs.
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                database.Database.BeginTransactionAsync(Token)
             );
-            Assert.True(failure is InvalidOperationException or NotSupportedException);
-            Assert.Null(operation.Database.Database.CurrentTransaction);
+            Assert.Equal(
+                mode == "ambient begin"
+                    ? RelationalStrings.ConflictingAmbientTransaction
+                    : "Use reset-enabled, non-multiplexed Npgsql connections.",
+                failure.Message
+            );
+            Assert.Null(database.Database.CurrentTransaction);
+        }
+        finally
+        {
             using var pool = new NpgsqlConnection(settings.ConnectionString);
             NpgsqlConnection.ClearPool(pool);
         }
