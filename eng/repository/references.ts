@@ -20,11 +20,17 @@ type Reference = {
   line: number;
   markdown: boolean;
   definition?: boolean;
+  // Set when extraction cannot tell which target the reference names.
+  reason?: string;
 };
 // A source that cannot be read safely has no line or target.
 type ReferenceIssue =
   | { file: string; line: number; target: string; reason: string }
   | { file: string; reason: string };
+
+// Markdown and MSBuild decode character references before using a path. The check has
+// no entity table, so it reports such a target instead of checking its literal text.
+const unsupportedReference = "character references are not supported";
 
 // The repository-relative path a filesystem path resolves to after following every
 // symbolic link, or undefined when it resolves outside the repository.
@@ -98,7 +104,8 @@ function markdownProse(source: string): string {
           marker &&
           marker[1]![0] === fence.marker &&
           marker[1]!.length >= fence.length &&
-          marker[2]!.trim() === ""
+          // CommonMark: only spaces and tabs may follow a closing fence.
+          /^[ \t]*$/.test(marker[2]!)
         ) {
           fence = undefined;
         }
@@ -118,7 +125,8 @@ function markdownProse(source: string): string {
 }
 
 function markdownReferences(source: string): Reference[] {
-  const prose = markdownProse(source);
+  // CommonMark ends a line at LF, CRLF or CR.
+  const prose = markdownProse(source.replace(/\r\n?/g, "\n"));
   const references: Reference[] = [];
   // A definition destination may follow one line ending and its indentation.
   for (const match of prose.matchAll(
@@ -159,31 +167,63 @@ function projectReferences(source: string): Reference[] {
     match.replace(/[^\n]/g, " "),
   );
   const references: Reference[] = [];
+  // A quoted attribute value may contain `>`, so a start tag ends only after its
+  // quoted attributes. A tag that does not end there is reported, not skipped. A name
+  // inside an earlier start tag, such as in a quoted value, is text rather than a tag.
+  const attributes = /(?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*/y;
+  const tagEnd = /\s*\/?>/y;
+  let scanned = 0;
   for (const tag of xml.matchAll(
-    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)\b([^>]+)>/g,
+    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)(?=[\s/>])/g,
   )) {
-    const attribute =
+    if (tag.index < scanned) continue;
+    const line = xml.slice(0, tag.index).split("\n").length;
+    attributes.lastIndex = tag.index + tag[0].length;
+    const startTag = attributes.exec(xml)!;
+    scanned = tagEnd.lastIndex = attributes.lastIndex;
+    if (!tagEnd.test(xml)) {
+      references.push({
+        target: tag[0],
+        line,
+        markdown: false,
+        reason: "start tag is not well-formed",
+      });
+      continue;
+    }
+    const name =
       tag[1] === "Project"
         ? "Path"
         : tag[1] === "Import"
           ? "Project"
           : "Include";
-    const value = new RegExp(`\\b${attribute}\\s*=\\s*["']([^"']+)["']`).exec(
-      tag[2]!,
-    );
+    let value: string | undefined;
+    for (const attribute of startTag[0].matchAll(
+      /\s+([^\s=>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+    )) {
+      if (attribute[1] === name) {
+        value = attribute[2] ?? attribute[3];
+        break;
+      }
+    }
     if (!value) continue;
-    const decoded = value[1]!
+    // Only the five predefined entities are decoded; MSBuild splits the decoded value.
+    if (/&(?!(?:quot|apos|lt|gt|amp);)/.test(value)) {
+      references.push({
+        target: value,
+        line,
+        markdown: false,
+        reason: unsupportedReference,
+      });
+      continue;
+    }
+    const decoded = value
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&amp;/g, "&");
     for (const target of decoded.split(";")) {
-      references.push({
-        target,
-        line: xml.slice(0, tag.index).split("\n").length,
-        markdown: false,
-      });
+      references.push({ target, line, markdown: false });
     }
   }
   return references;
@@ -255,6 +295,15 @@ export function checkRepository(root: string) {
         : projectReferences(source);
     for (const reference of references) {
       let target = reference.target;
+      if (reference.reason) {
+        issues.push({
+          file,
+          line: reference.line,
+          target,
+          reason: reference.reason,
+        });
+        continue;
+      }
       if (reference.markdown) {
         if (reference.definition && !target) {
           issues.push({
@@ -271,6 +320,21 @@ export function checkRepository(root: string) {
           /^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)
         )
           continue;
+        // An entity or numeric reference not preceded by an escaping backslash. It may
+        // encode `#` or `?`, so the whole destination is checked before it is split.
+        if (
+          /(?<!\\)(?:\\\\)*&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);/.test(
+            target,
+          )
+        ) {
+          issues.push({
+            file,
+            line: reference.line,
+            target,
+            reason: unsupportedReference,
+          });
+          continue;
+        }
         target = target.split(/[?#]/)[0]!;
         try {
           target = decodeURIComponent(target).replace(

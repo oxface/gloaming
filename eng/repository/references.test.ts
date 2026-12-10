@@ -189,6 +189,124 @@ test("treats a fence marker inside a block-level HTML comment as comment text", 
   }
 });
 
+test("closes a fence only when spaces or tabs follow its closing marker", () => {
+  // CommonMark keeps the fence open, so the next marker closes it and the link is live.
+  for (const space of ["\u00a0", "\f", "\v", "\u3000"]) {
+    assert.deepEqual(
+      brokenTargets(
+        ["```", `\`\`\`${space}`, "```", "[x](missing.md)"].join("\n"),
+      ),
+      [missing(4)],
+    );
+  }
+  assert.deepEqual(
+    brokenTargets(["```", "``` \t", "[x](missing.md)"].join("\n")),
+    [missing(3)],
+  );
+});
+
+test("ends Markdown lines at CR and CRLF as well as LF", () => {
+  // A closing fence ends at any CommonMark line ending, so the later link is live.
+  assert.deepEqual(
+    brokenTargets(
+      ["```", "[x](missing.md)", "```\r", "[y](missing.md)"].join("\n"),
+    ),
+    [missing(4)],
+  );
+  assert.deepEqual(
+    brokenTargets("```\n[x](missing.md)\r```\n[y](missing.md)"),
+    [missing(4)],
+  );
+  assert.deepEqual(
+    brokenTargets(
+      ["```", "[x](missing.md)", "```", "[y](missing.md)"].join("\r\n"),
+    ),
+    [missing(4)],
+  );
+});
+
+test("reports a local destination containing a character reference instead of checking it literally", () => {
+  repository(
+    {
+      "README.md": [
+        "[named](a&amp;b.md)",
+        "[decimal](<a&#38;b.md>)",
+        "[hex]: a&#x26;b.md",
+        "[scheme](&#104;ttps://example.invalid)",
+        "[escaped](a\\&amp;b.md)",
+        "[query](a&amp;b.md?x=&amp;)",
+      ].join("\n"),
+      "Example.csproj":
+        '<Project><None Include="a&#38;b.md;a&amp;b.md" /></Project>',
+      "a&amp;b.md": "",
+      "a&#38;b.md": "",
+      "a&#x26;b.md": "",
+    },
+    (root) => {
+      const unsupported = (file: string, line: number, target: string) => ({
+        file,
+        line,
+        target,
+        reason: "character references are not supported",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        unsupported("Example.csproj", 1, "a&#38;b.md;a&amp;b.md"),
+        unsupported("README.md", 1, "a&amp;b.md"),
+        unsupported("README.md", 2, "a&#38;b.md"),
+        unsupported("README.md", 3, "a&#x26;b.md"),
+        unsupported("README.md", 4, "&#104;ttps://example.invalid"),
+        unsupported("README.md", 6, "a&amp;b.md?x=&amp;"),
+      ]);
+    },
+  );
+});
+
+test("reads a project reference after a quoted attribute value that contains a closing bracket", () => {
+  repository(
+    {
+      "Example.csproj": [
+        "<Project><ItemGroup>",
+        '<None Label="a>b" Include="missing.json" />',
+        "<Compile Label='<x>' Include='missing.cs' />",
+        '<None Note="Include=\'ok.json\'" Include="missing.txt" />',
+        '<None Note="x" Data-Include="missing.json" />',
+        `<None Label='<Compile Include="missing.cs" />' Include="ok.json" />`,
+        '<None Include="unterminated.json />',
+        "</ItemGroup></Project>",
+      ].join("\n"),
+      "ok.json": "{}",
+    },
+    (root) => {
+      assert.deepEqual(checkRepository(root).issues, [
+        {
+          file: "Example.csproj",
+          line: 2,
+          target: "missing.json",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 3,
+          target: "missing.cs",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 4,
+          target: "missing.txt",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 7,
+          target: "<None",
+          reason: "start tag is not well-formed",
+        },
+      ]);
+    },
+  );
+});
+
 test("rejects nonportable paths and directories populated only by ignored build output", () => {
   repository(
     {
