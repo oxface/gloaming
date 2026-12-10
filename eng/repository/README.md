@@ -121,7 +121,11 @@ The supported checks are deliberately bounded:
   file or to nothing. A target may be a link, but it must resolve inside the repository, and
   both the referenced path and the file it resolves to must be tracked or non-ignored.
 - Report file and line for each missing/nonportable/unowned/unsupported target and the file
-  of each unread source, and exit unsuccessfully.
+  of each unread source, and exit unsuccessfully. Each diagnostic is one line: control,
+  format and line-separator characters, a leading whitespace character or colon, and the
+  second `#` of each `##[` are written as `\u{hex}` escapes, so a file name or target cannot
+  add lines to a diagnostic or make it a GitHub Actions workflow command. Warnings that Git
+  writes while listing files are passed through unescaped.
 
 This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
 interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
