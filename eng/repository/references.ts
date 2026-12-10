@@ -124,9 +124,21 @@ function markdownProse(source: string): string {
     );
 }
 
+// The line of each offset, for offsets that never decrease. The cursor counts each line
+// ending once, so numbering every reference in a file takes linear time.
+function lineCounter(text: string): (offset: number) => number {
+  let line = 1;
+  let cursor = 0;
+  return (offset) => {
+    for (; cursor < offset; cursor++) if (text[cursor] === "\n") line++;
+    return line;
+  };
+}
+
 function markdownReferences(source: string): Reference[] {
   // CommonMark ends a line at LF, CRLF or CR.
   const prose = markdownProse(source.replace(/\r\n?/g, "\n"));
+  const lineAt = lineCounter(prose);
   const references: Reference[] = [];
   // A definition destination may follow one line ending and its indentation.
   for (const match of prose.matchAll(
@@ -154,7 +166,7 @@ function markdownReferences(source: string): Reference[] {
     }
     references.push({
       target,
-      line: prose.slice(0, match.index).split("\n").length,
+      line: lineAt(match.index),
       markdown: true,
       definition: !match[0].startsWith("]"),
     });
@@ -167,6 +179,7 @@ function projectReferences(source: string): Reference[] {
     match.replace(/[^\n]/g, " "),
   );
   const references: Reference[] = [];
+  const lineAt = lineCounter(xml);
   // A quoted attribute value may contain `>`, so a start tag ends only after its
   // quoted attributes. A tag that does not end there is reported, not skipped. A name
   // inside an earlier start tag, such as in a quoted value, is text rather than a tag.
@@ -177,7 +190,7 @@ function projectReferences(source: string): Reference[] {
     /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)(?=[\s/>])/g,
   )) {
     if (tag.index < scanned) continue;
-    const line = xml.slice(0, tag.index).split("\n").length;
+    const line = lineAt(tag.index);
     attributes.lastIndex = tag.index + tag[0].length;
     const startTag = attributes.exec(xml)!;
     scanned = tagEnd.lastIndex = attributes.lastIndex;
