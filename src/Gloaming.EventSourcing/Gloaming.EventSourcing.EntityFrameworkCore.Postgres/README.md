@@ -15,12 +15,19 @@ in-flight writer finishes before the migration proceeds. Existing binaries need 
 the database trigger captures their subsequent inserts too. Startup never installs SQL.
 
 Supported sources are ordinary append-only tables without inheritance, partitioning, RLS or rewrite
-rules. Explicit source/column/schema identifiers use ASCII letters/digits/underscores, starting with
-a letter/underscore, at most 63 bytes. One to 32 distinct source bindings each select one to 8 complete
-stream-key columns, a positive native integer version and the **complete native primary key in its
-declared order**. Keys are nonnullable native text/UUID/integer values. Baseline history must begin
-at 1 without per-stream gaps/duplicates. Producers retain responsibility for valid live stream order
-and constraints. The feed copies facts; it is not a stream concurrency or domain validation engine.
+rules. The feed schema, each source name, schema and table, and the configured version, stream-key
+and event-key column names must be nonblank identifiers of at most 63 ASCII letters, digits or
+underscores, starting with a letter or underscore. `EventFeedLocation` and `EventFeedSource`
+reject invalid identifiers with an `ArgumentException` for the affected parameter. This rule is
+narrower than PostgreSQL's quoted-identifier grammar. Other source columns do not need to follow
+it and are still captured as part of the whole row.
+
+One to 32 distinct source bindings each select a complete stream key, a positive native integer
+version and the **complete native primary key in its declared order**. Each key-column list must
+contain one to eight distinct column names. Keys are nonnullable native text/UUID/integer values.
+Baseline history must begin at 1 without per-stream gaps/duplicates. Producers retain responsibility
+for valid live stream order and constraints. The feed copies facts; it is not a stream concurrency or
+domain validation engine.
 
 Each complete stream-key/event-key JSONB array must satisfy native `pg_column_size <= 512`.
 Returned cursors allow up to 16,384 encoded characters, including worst-case key escaping.
