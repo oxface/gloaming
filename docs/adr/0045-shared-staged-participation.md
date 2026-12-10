@@ -1,0 +1,284 @@
+# 0045: Shared staged participation
+
+Date: 2026-12-10. Status: Proposed.
+
+## Context
+
+Several capabilities stage rows in the caller's native EF transaction and leave saving and
+commit to the caller. Their save guards accept a save only when the staged rows, the
+_participants_, are the ones the operation proposed, in the same context lease and native
+transaction. A _context lease_ is one use of a `DbContext` instance, identified by
+`DbContext.ContextId`; a pooled instance receives a new lease each time it is rented. A
+participant that EF already reports as `Unchanged` may be a genuine earlier save, premature
+`AcceptAllChanges`, or a save undone by a savepoint rollback
+([0008](0008-native-optimistic-aggregate-rebuilding.md),
+[0023](0023-logical-command-receipts.md)). Only its native stored values in the original
+transaction tell these apart.
+
+Eight private implementations of this mechanism exist in seven packages. Six attach evidence to
+the `DbContext` instance and two attach it to the staged row. Each repeats the lease check and
+transaction pinning. Seven verify `Unchanged` participants against stored values; the outbox
+guard skips them. Their guarantees differ in ways no contract records.
+
+| Implementation | Association | Transaction checked at save | Failure latch | `Unchanged` participants | Value comparison |
+| --- | --- | --- | --- | --- | --- |
+| `DueIntentScope` in `Gloaming.Messaging.EntityFrameworkCore.Postgres` | Context lease: occurrence and its released outbox row | Pinned wrapper; connected, ReadCommitted, no ambient or enlisted transaction | Operation and save failures | Stored values, sync and async | Property comparer, structural JSON rejecting an undefined element, exact `DateTimeOffset`; generated outbox columns ignored |
+| `ContributionScope` in the same package | Context lease: set, contributions and outgoing rows | Same check, shared with due intents | Operation and save failures | Stored values, sync and async | As due intents, plus structural comparison of `jsonb` text |
+| `RecurrenceScope` in `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context lease: generation row | Same shape, from a private copy of the due-intent check | Operation and save failures | Stored values, sync and async | CLR `Equals` |
+| `ReceiptScope` in `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` | Context lease: one receipt | Wrapper pinned at acquisition; connected, ReadCommitted, no ambient transaction | Operation failures only | Stored values, sync and async | CLR `Equals` |
+| `WorkflowChangeRegistry` in `Gloaming.Messaging.Workflows.EntityFrameworkCore` | Context lease: process and outgoing request | Wrapper identity only | None | Stored values, sync and async; generated request fields excluded | Structural JSON, otherwise CLR `Equals` |
+| `MaintenanceWriteRegistry` in `Gloaming.EventSourcing.EntityFrameworkCore` | Context lease: one header/state pair, which must be the whole tracker | Wrapper identity only | One write per lease; no latch on failed validation | Stored values, sync and async | Property comparer, structural JSON, exact `DateTimeOffset` |
+| `AuditStageRegistry` in `Gloaming.Auditing.EntityFrameworkCore` | Staged row, with its context lease | Wrapper identity; connected | None | Stored values for registered rows, sync and async | Pending: exact JSON text. Stored: PostgreSQL microsecond timestamps and JSONB normalization |
+| `OutboxEnqueueRegistry` in `Gloaming.Messaging.EntityFrameworkCore` | Staged row, with its context lease | Wrapper identity only | None | Not verified | Field equality and exact payload text with the enqueued message; sync only |
+
+The differences that change a guarantee:
+
+- An outbox row staged by `IOutbox.Enqueue` and then prematurely accepted, or whose insert a
+  savepoint rollback undid, passes the outbox guard. The business change can commit without
+  its message. Outbox rows staged by due intents, contributions and workflows are verified by
+  those scopes.
+- Command receipts never reject an enlisted `System.Transactions` transaction: not at
+  acquisition, retention or save. A failed save-time check doesn't latch the scope.
+- Workflows, maintenance and outbox compare only the transaction wrapper at save, and audit
+  also requires a connection. Any other shape check happens at staging, or not at all.
+- Recurrence, receipts and, for non-JSON values, workflows compare with CLR `Equals`. This is
+  exact for their current columns, but would drift from the others for a JSON or timestamp
+  column.
+- Row-keyed evidence is released with the row. A staged audit or outbox row detached before
+  saving is not verified; the context-keyed scopes reject a detached proposal.
+- Recurrence carries a copy of the due-intent transaction check because
+  `Gloaming.Messaging.EntityFrameworkCore.Postgres` grants it no internal access.
+
+Related verifiers stay outside this decision. The committed feed's projection writes verify
+rows after a save the feed itself owns, so no staged evidence crosses a caller's save. Inbox,
+tenant ownership, event-stream append and event-reaction guards validate tracked state without
+staged evidence; the append guard reads stored timestamps only for omitted append times.
+
+## Decision
+
+One internal module in `Gloaming.EntityFrameworkCore` owns staged participation. Every
+implementation above already references that package, directly or transitively. Each
+capability keeps its proposal shape, its rules and its messages.
+
+The module owns:
+
+- **Lease-bound association.** Per-context state is replaced when the context lease changes,
+  so evidence never follows a pooled context instance into another lease.
+- **Transaction pinning with a declared requirement.** The first staging operation pins the
+  native transaction wrapper. Later staging and every save require the same wrapper and
+  re-check the requirement.
+- **A failure latch.** A failed staging operation or save-time verification marks the state
+  failed until the lease is replaced. The caller rolls back, disposes and retries the whole
+  operation with fresh state.
+- **Value comparison.** Snapshots are cloned after change detection. Default equality uses the
+  property's value comparer, structural JSON in which an undefined element never matches, and
+  exact `DateTimeOffset`. A capability can override the comparison of individual properties;
+  the override applies both to tracked values against the snapshot and to stored values
+  against tracked values. It can also exclude generated values from the tracked comparison.
+  Stored verification always compares every mapped property.
+- **Stored verification.** Every `Unchanged` participant must match native stored values in
+  the original transaction. Sync saves use native synchronous key reads; async saves use
+  cancellable async reads.
+
+These checks stay at save time, not only at staging, because the caller owns the transaction
+between the two. It can commit and begin another transaction, possibly at another isolation
+level, or enter an ambient scope. EF can accept, or a savepoint can undo, an earlier save. Only
+the lease, the pinned wrapper and stored values observed during the save tie a participant to
+the transaction that commits.
+
+Each capability keeps:
+
+- the entity types it owns and its rule against writes that no proposal explains;
+- its proposal record and allowed transitions, such as a revision advancing by one or the
+  columns a lifecycle change may modify;
+- its comparison overrides, such as structural `jsonb` text in contributions and audit's
+  PostgreSQL normalization. Overrides that need relational metadata stay in the relational
+  capability package;
+- its exception messages, public registration and manual validators. No public interface
+  changes.
+
+The interface is internal. The sketch shows signatures only; names settle in the pilot review:
+
+```csharp
+namespace Gloaming.EntityFrameworkCore;
+
+internal enum ParticipationTransaction
+{
+    Pinned = 1, // the pinned wrapper, still connected
+    Native = 2, // Pinned, with no ambient or enlisted System.Transactions transaction
+    NativeReadCommitted = 3, // Native, at ReadCommitted isolation
+}
+
+// Returns null to use the default equality for this property.
+internal delegate bool? PropertyComparison(IProperty property, object? actual, object? expected);
+
+internal static class ParticipantValues
+{
+    // Compares tracked values with a snapshot.
+    internal static bool Matches(
+        EntityEntry entry,
+        PropertyValues actual,
+        PropertyValues expected,
+        bool ignoreGenerated = false,
+        PropertyComparison? comparison = null
+    );
+}
+
+internal sealed record StoredParticipant(EntityEntry Entry, PropertyComparison? Comparison = null);
+
+internal static class StoredParticipants
+{
+    internal static IDbContextTransaction RequireTransaction(
+        DbContext database,
+        ParticipationTransaction requirement
+    );
+
+    // Compares every mapped property of each stored row with the entry's current values.
+    internal static void Verify(IEnumerable<StoredParticipant> unchanged);
+
+    internal static Task VerifyAsync(
+        IEnumerable<StoredParticipant> unchanged,
+        CancellationToken cancellationToken
+    );
+}
+
+internal sealed class StagedParticipation<TProposal>(ParticipationTransaction requirement)
+    where TProposal : class
+{
+    // Returns this lease's state, replacing state left by an earlier lease.
+    internal ParticipationScope<TProposal> For(DbContext database);
+}
+
+internal sealed class ParticipationScope<TProposal>
+    where TProposal : class
+{
+    internal IReadOnlyList<TProposal> Proposals { get; }
+
+    // Checks the lease, latch and requirement; pins the wrapper on first use.
+    internal IDbContextTransaction RequireTransaction(DbContext database);
+
+    internal void Add(TProposal proposal);
+
+    internal void Fail();
+
+    // Detects changes; checks the latch, then the lease, pinned wrapper and requirement when
+    // proposals exist; runs the capability's tracked rules; then verifies the returned
+    // Unchanged participants against stored values. Any failure latches the scope.
+    internal void Verify(
+        DbContext database,
+        Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect
+    );
+
+    internal Task VerifyAsync(
+        DbContext database,
+        Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect,
+        CancellationToken cancellationToken
+    );
+}
+```
+
+Context-keyed capabilities use `StagedParticipation`. Row-keyed capabilities keep their row
+association and use `StoredParticipants` and `ParticipantValues` directly. They have no
+operation scope that could latch.
+
+The module adds no dependency. Core EF exposes the native `DbTransaction` through
+`IInfrastructure<DbTransaction>`, which the relational `GetDbTransaction` extension also uses,
+and exposes enlistment through `ITransactionEnlistmentManager`. The pilot must show that each
+requirement rejects exactly what the relational extension methods reject today.
+
+### Visibility
+
+`Gloaming.EntityFrameworkCore` grants `InternalsVisibleTo` to exactly the packages that hold an
+implementation above, and to its coordinator test suite `Capability.Tests`. Each friend package
+declares a direct, exact-version dependency on `Gloaming.EntityFrameworkCore`, and the
+architecture tests list every grant. Two friend packages that require different versions then
+fail restore. A consumer who references another `Gloaming.EntityFrameworkCore` version directly
+gets NuGet's `NU1608` warning, and that combination is unsupported.
+
+Friend access already carries the internal telemetry mechanism from `Gloaming.Messaging` to its
+PostgreSQL package ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)). This
+decision grants the same access from `Gloaming.EntityFrameworkCore`, and requires exact-version
+dependencies for every friend pair, including the two existing ones.
+
+A public seam is not chosen. No consumer has shown a need for it
+([library design conventions](../conventions/library-design.md)). The types would publish EF
+tracking objects (`EntityEntry`, `PropertyValues`) as supported contract, and a public type is
+harder to withdraw than an internal one. A consumer could also record evidence that a save
+guard then accepts: the reusable permit framework that
+[0008](0008-native-optimistic-aggregate-rebuilding.md) excludes. The internal module is not
+one: only the capability that owns a proposal records it, consumers can neither create nor
+present evidence, and every check can only reject a save. If a consumer-owned capability needs
+the same guarantees, a later decision can publish a minimal seam over this module.
+
+### Pilot
+
+The pilot is the Messaging family's due intents, contributions and recurrence. Their scopes
+are structurally parallel, share one transaction requirement (`NativeReadCommitted`), and span
+two packages. The pilot also removes the copied transaction check and adds direct references
+from `Gloaming.Messaging.EntityFrameworkCore.Postgres` and
+`Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` to `Gloaming.EntityFrameworkCore`.
+No behavior changes: recurrence gains the default comparison rules, which are exact for its
+current columns.
+
+Its proofs:
+
+- connection-free lease replacement, latch and comparison cases in the coordinator suite
+  `Capability.Tests`;
+- the existing PostgreSQL contracts in `OutboxPostgres.IntegrationTests` for due intents,
+  contributions and recurrence (premature acceptance, savepoint rollback, repeated saves,
+  native async reads), passing without edits to their assertions;
+- new contracts in that suite for each of the three capabilities: a pooled context reused in
+  another lease, a save in the same lease under a replaced transaction with no earlier
+  failure, and a failed operation followed by a save in the same transaction;
+- mutations in the module that remove the lease reset, the pin, the latch or the stored read.
+  Each must fail at least one contract test for each of the three capabilities.
+
+If the pilot needs capability hooks beyond a proposal, a tracked-rule callback, a generated-value
+filter and a property comparison override, the module is not deep enough. In that case, stop and
+keep the per-family implementations, and record their differences in each contract instead.
+
+### Adoption order
+
+Each step is one reviewable change. The family's existing suites pass, and the change notes
+name any tightened guarantee.
+
+1. Before the pilot, friend-coupled packages carry exact-version dependencies, and the
+   architecture tests list every friend grant. That includes the two existing pairs:
+   `Gloaming.Messaging` to `Gloaming.Messaging.EntityFrameworkCore.Postgres`, and
+   `Gloaming.Persistence.EntityFrameworkCore` to its PostgreSQL package.
+2. Messaging due intents, contributions and recurrence: the pilot.
+3. Command receipts (`NativeReadCommitted`). Acquisition, retention and save reject an enlisted
+   transaction, and a failed save-time check latches the scope.
+4. Workflows (`Native`). Staging and save also require a connected transaction, save re-checks
+   the ambient and enlisted rules that staging already applies, and failures latch. The stored
+   check also compares generated request columns, as due intents already do for their outbox
+   rows.
+5. Event-sourcing maintenance (`Pinned`). Staging and save also require a connected
+   transaction, and a failed validation latches, matching the documented fresh-context
+   recovery. The whole-tracker rule, conflict identity and one write per lease stay with the
+   capability.
+6. Audit (`Pinned`): no transaction change. Its stored verification moves onto the shared
+   reads, with its PostgreSQL normalization as a comparison override. It keeps its exact-text
+   pending check and its row association.
+7. Outbox (`Pinned`): staging and save also require a connected transaction. It keeps its
+   field and exact payload-text checks and its row association. Verifying `Unchanged` rows
+   staged by `IOutbox.Enqueue` is a separate behavior decision: it adds a key read per row and
+   save, and requires producer read access to the outbox table.
+
+## Consequences
+
+`Gloaming.EntityFrameworkCore` gains friend grants to seven packages and one test suite, and
+the seven packages pin its exact version. Gloaming's NuGet packages release as one train, so
+packages from one release always share a version and satisfy every exact dependency.
+
+This amends [0008](0008-native-optimistic-aggregate-rebuilding.md): the maintenance association
+moves into the internal module, while proposal validation and conflict identity stay together
+in the event-sourcing package. No public bypass or permit framework is introduced.
+
+This amends [0044](0044-json-admission-package.md), which allows a mechanism shared between
+packages only in a focused public package or as deliberate duplication. An internal module
+reached through reviewed friend access with exact-version dependencies is a third form.
+
+A fix to lease, transaction, latch or stored-verification rules lands once. Capability rules,
+proposal shapes and messages remain local. Raw SQL, bulk writes, omitted staging and omitted
+guards remain outside every capability's contract.
