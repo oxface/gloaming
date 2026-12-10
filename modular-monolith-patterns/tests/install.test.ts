@@ -102,13 +102,14 @@ function fixture() {
   const packageRoot = join(project, "tool");
   cpSync(installed, packageRoot, { recursive: true });
   const target = join(project, ".agents/skills/modular-monolith-patterns");
-  const run = (...args: string[]) =>
+  const runWith = (node: string[], ...args: string[]) =>
     command(
       process.execPath,
-      [join(packageRoot, "dist/cli.js"), ...args],
+      [...node, join(packageRoot, "dist/cli.js"), ...args],
       project,
     );
-  return { project, packageRoot, target, run };
+  const run = (...args: string[]) => runWith([], ...args);
+  return { project, packageRoot, target, run, runWith };
 }
 
 test("the packed npm bin installs a self-contained skill without changing the consumer index", () => {
@@ -262,6 +263,132 @@ test("symbolic-link targets, parents and managed files cannot redirect installat
     assert.notEqual(f.run("install", "--update").status, 0);
     assert.deepEqual(readdirSync(outside), kind === "file" ? ["SKILL.md"] : []);
   }
+});
+
+// Matches the installer's whole error output, so a refusal is attributed to the named path.
+const installRefusal = (message: string) =>
+  new RegExp(`^${message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n$`);
+
+test("parent folders that others can change are refused before anything is created", async (t) => {
+  // Reports the chosen paths as another user's or another group's; every other path,
+  // and every path that does not exist yet, keeps its real status.
+  const reportedAs = (
+    f: ReturnType<typeof fixture>,
+    paths: Record<string, "user" | "group">,
+  ) => {
+    const hook = join(f.project, "ownership.mjs");
+    writeFileSync(
+      hook,
+      `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const paths = ${JSON.stringify(paths)};
+const lstatSync = fs.lstatSync;
+fs.lstatSync = (path, ...options) => {
+  const status = lstatSync(path, ...options);
+  if (status && paths[path] === "user") status.uid = process.getuid() + 1;
+  if (status && paths[path] === "group") status.gid = process.getgid() + 1;
+  return status;
+};
+syncBuiltinESMExports();
+`,
+    );
+    return ["--import", pathToFileURL(hook).href];
+  };
+  const parent = (mode: number) => {
+    const f = fixture();
+    const directory = join(realpathSync(f.project), "parent");
+    mkdirSync(directory);
+    chmodSync(directory, mode);
+    const target = join(directory, ".agents/skills/modular-monolith-patterns");
+    return { f, directory, target };
+  };
+  const refused = (
+    f: ReturnType<typeof fixture>,
+    node: string[],
+    target: string,
+    message: string,
+  ) => {
+    for (const dryRun of [true, false]) {
+      const args = ["install", "--target", target];
+      if (dryRun) args.push("--dry-run");
+      const result = f.runWith(node, ...args);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, installRefusal(message));
+    }
+  };
+
+  await t.test("writable by every user", () => {
+    const { f, directory, target } = parent(0o777);
+    refused(
+      f,
+      [],
+      target,
+      `Refuse destination parent writable by other users: ${directory}`,
+    );
+    assert.deepEqual(readdirSync(directory), []);
+  });
+  await t.test("writable by another group", () => {
+    const { f, directory, target } = parent(0o775);
+    refused(
+      f,
+      reportedAs(f, { [directory]: "group" }),
+      target,
+      `Refuse destination parent writable by other users: ${directory}`,
+    );
+    assert.deepEqual(readdirSync(directory), []);
+  });
+  await t.test("owned by another user", () => {
+    const { f, directory, target } = parent(0o755);
+    refused(
+      f,
+      reportedAs(f, { [directory]: "user" }),
+      target,
+      `Refuse destination parent owned by another user: ${directory}`,
+    );
+    assert.deepEqual(readdirSync(directory), []);
+  });
+  await t.test("not a directory", () => {
+    const f = fixture();
+    const file = join(realpathSync(f.project), ".agents");
+    writeFileSync(file, "owner's file");
+    refused(
+      f,
+      [],
+      join(file, "skills/modular-monolith-patterns"),
+      `Refuse destination parent that is not a directory: ${file}`,
+    );
+    assert.equal(readFileSync(file, "utf8"), "owner's file");
+  });
+  await t.test("each created folder is checked before the next", () => {
+    const f = fixture();
+    const created = join(realpathSync(f.project), ".agents");
+    const result = f.runWith(
+      reportedAs(f, { [created]: "user" }),
+      "install",
+      "--target",
+      join(created, "skills/modular-monolith-patterns"),
+    );
+    assert.notEqual(result.status, 0);
+    assert.match(
+      result.stderr,
+      installRefusal(
+        `Refuse destination parent owned by another user: ${created}`,
+      ),
+    );
+    assert.deepEqual(readdirSync(created), []);
+  });
+  // The sticky bit stops other users from replacing entries they do not own, and a
+  // per-user private group (Ubuntu's default with umask 002) has no other members.
+  for (const [name, mode] of [
+    ["shared with the sticky bit", 0o1777],
+    ["writable by the user's own group", 0o775],
+  ] as const)
+    await t.test(`${name} is accepted`, () => {
+      const { f, target } = parent(mode);
+      const result = f.run("install", "--target", target);
+      assert.equal(result.status, 0, result.stderr);
+      assert(lstatSync(join(target, "SKILL.md")).isFile());
+    });
 });
 
 test("corrupt bundles and escaping managed paths fail before destination writes", () => {
