@@ -1,6 +1,8 @@
 # 0041: PostgreSQL tenant row security scope
 
-Date: 2026-12-09. Status: accepted by the maintainer; implementation pending for v0.4.0.
+Date: 2026-12-09. Status: accepted by the maintainer; uuid ownership (G1), policy-only tables and
+the verifier (G2a), connection-scoped reads (G3) and same-tenant adoption (G4) are implemented,
+the rest is pending for v0.4.0.
 
 ## Context
 
@@ -27,8 +29,8 @@ build. Their exact signatures still receive line-by-line review in each implemen
 - Every reader, non-query and scalar command on a selected context needs that context's own
   initialized transaction and `RequireTenant()`. Saves need a caller transaction.
 - Commit or full rollback ends the setting. Savepoints are created after setup and keep it.
-- The package rejects adopted transactions (`TransactionUsed`), ambient transactions,
-  `Multiplexing` and `NoResetOnClose`.
+- By default the package rejects adopted transactions (`TransactionUsed`); G4 adds an opt-in.
+  It also rejects ambient transactions, `Multiplexing` and `NoResetOnClose`.
 - Policies are explicit migration operations. They enable and force RLS and create one
   `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
   `"col" COLLATE "C" = NULLIF(current_setting('<setting>', true), '')`. A missing or empty
@@ -125,26 +127,66 @@ Rejected alternatives:
 ### G4: same-setting, same-tenant adoption
 
 `UseRls<TContext>(provider, adoption: RlsAdoption.SameSettingAndTenant)` opts in. The default,
-`RlsAdoption.Reject`, keeps today's behavior. With the opt-in, `TransactionUsed`/`Async` reads
-the adopting context's own setting with `current_setting(setting, true)` on the adopted
-transaction. It accepts the transaction only when the value equals the operation tenant. An
-empty value, another tenant, or a transaction carrying only a different setting name is
-rejected, as is a transaction begun by an unselected context without setup. Once adopted, the
-transaction is the owning transaction for the command guard. Savepoint rollback in the adopting
-context keeps the tenant. Ambient transactions stay rejected.
+`RlsAdoption.Reject`, keeps today's behavior: `TransactionUsed` rejects every adopted
+transaction.
 
-The check reads only the effective value, so it can't tell a session value from a
-transaction-local one. Under G3, a transaction begun by an unselected context on a connection
-that was initialized for the session passes the check. This is accepted: the effective tenant
-and setting are the ones the adopting context requires for the whole transaction.
+Adoption is accepted only for an EF transaction whose whole lifetime Gloaming observes. The
+owner is a participating context: a selected context in the same operation scope that began the
+transaction through EF, with its own interceptor initializing and verifying the setting at
+`TransactionStarted`. The owner's transaction must still be open. The scope records each such
+transaction as one owner lifetime: the native transaction, EF's transaction id, the owner's EF
+connection, the setting and the tenant. The lifetime ends when the owner commits or rolls back,
+including a failed commit or rollback. It also ends when the owner's EF connection no longer
+holds that transaction, which covers dispose and owner-context disposal, and when a selected
+owner begins a new transaction on the same native object.
 
-There's no adoption API. The adopting context is built on the shared connection with
-`UseNpgsql(connection).UseRls<TContext>(provider, adoption: ...)`. Building options by hand
-without `UseRls` is unsupported, as today.
+With the opt-in, `TransactionUsed`/`Async` accepts a transaction only when it is an open owner
+lifetime for the adopting context's setting name and the operation tenant. It then reads
+`current_setting(setting, true)` on the transaction, which must still equal the tenant. That
+read rejects a value cleared or changed after setup; it reads the effective value only, so it
+can't tell a session value from a transaction-local one. The lifetime check carries the
+provenance. Rejected: an empty value, another tenant, another setting name, a transaction begun
+by an unselected context or by the caller without EF, a transaction an owner began in another
+operation scope, an owner transaction that has ended, and ambient transactions. A transaction
+begun outside a participating owner on a connection that connection scope initialized for the
+same tenant is rejected too: it carries the tenant, but Gloaming did not see it begin.
 
-Rejected alternative: a second transaction-local marker setting, or a cross-context registry, to
-prove local provenance. Either adds state but no isolation, because the tenant already matches,
-and the marker can be forged like the tenant setting.
+The adopting context is bound to that one lifetime, and only the owner ends it. The adopting
+context's commit and rollback are rejected: ending the native transaction behind the owner
+would leave the owner's EF transaction pointing at a native object that a later transaction can
+reuse. Its command guard, save check and savepoint operations require the lifetime to still be
+open on the same native object. Npgsql reuses one native transaction object per physical
+connection, so once the owner's transaction ends, an adopter still holding the object is
+rejected before business SQL, even when the object now carries a new transaction. Savepoint
+rollback in the adopting context keeps the tenant. A rejected, failed or cancelled adoption
+check records nothing and leaves the transaction to its owner, which ends and disposes it.
+
+This is per-owner lifetime state, one record per open owner transaction in the operation scope.
+It is not lifecycle state shared across participants: there is no join count, commit
+coordination or participant registry, and the owner's own command guard is unchanged.
+Gloaming observes lifetimes through EF. Committing, rolling back or disposing the native
+transaction directly, with transaction-control SQL, or through an unselected context bypasses
+that observation and is unsupported; it already leaves the owner's own EF transaction stale.
+
+There's no separate adoption API. The adopting context is built on the shared connection with
+`UseNpgsql(connection).UseRls<TContext>(provider, adoption: ...)`, using the operation's scoped
+provider. Building options by hand without `UseRls` is unsupported. The adopting context
+receives the shared connection already open, so it gets no open callback for that open
+lifetime, and connection mode doesn't initialize it for the adopting context; adoption relies on
+the owner's transaction. If EF later reopens the connection for the adopting context after the
+owner closed it, that is an ordinary EF open, with or without connection mode.
+
+Rejected alternatives:
+
+- Accepting any native transaction whose effective setting equals the tenant, which this ADR
+  first chose. A retained native object doesn't prove it still refers to the verified lifetime,
+  because Npgsql reuses it for later transactions, and the check accepted transactions whose
+  beginning Gloaming never saw.
+- A second transaction-local marker setting: the marker can be forged like the tenant setting,
+  and it doesn't bind the adopter to one lifetime either.
+- Lifecycle state shared across participants, such as join counts or coordinated commit: the
+  owner already decides the outcome, and binding each adopter to the owner's lifetime is
+  enough to reject stale use.
 
 ### G2a: policy-only tables and a deployed-policy verifier
 
@@ -304,7 +346,8 @@ Rejected alternatives:
 - Connection mode needs reset-enabled, non-multiplexed Npgsql. It is unsupported behind
   transaction-mode or statement-mode external poolers, which would leak session settings and
   which Gloaming can't detect. Budget the extra round trip per EF-opened connection.
-- Build adopting contexts with `UseRls(..., adoption: ...)` on the shared connection.
+- Build adopting contexts with `UseRls(..., adoption: ...)` on the shared connection, in the
+  owner's operation scope. End the transaction only through the owner.
 - With scaffolding, install `UseTenantRowSecurityMigrations()` in both design-time and
   migration-applying options. Avoid other `ReplaceService` registrations for the same EF
   services.
@@ -315,8 +358,9 @@ Rejected alternatives:
 ## Consequences
 
 The package contract will state connection mode, adoption, policy-only selection, scaffolding
-and lanes as optional modes over the unchanged transaction-local default. The only new runtime
-state is the per-open-connection record from G3. Tenancy and base Persistence keep their
-interfaces. Umbrine can adopt RLS without wrapping every read in a transaction, while keeping
-atomic cross-module writes and model-derived policies. Its future cross-organization work gets a
-lane whose authority is visible in deployed policies and checked by the verifier.
+and lanes as optional modes over the unchanged transaction-local default. The new runtime state
+is the per-open-connection record from G3 and the per-owner transaction lifetime record from G4.
+Tenancy and base Persistence keep their interfaces. Umbrine can adopt RLS without wrapping every
+read in a transaction, while keeping atomic cross-module writes and model-derived policies. Its
+future cross-organization work gets a lane whose authority is visible in deployed policies and
+checked by the verifier.
