@@ -20,8 +20,8 @@ public sealed class StorabilityTests
     [InlineData("1.5e-16382")]
     [InlineData("0e-16383")]
     [InlineData("0e131073")]
-    [InlineData("0e1073741823")]
-    [InlineData("-0.0E+1073741823")]
+    [InlineData("0e1073741822")]
+    [InlineData("-0.0E+1073741822")]
     public void NumbersAtPostgresNumericLimitsAreAdmitted(string json)
     {
         AssertAccepted(json);
@@ -38,8 +38,9 @@ public sealed class StorabilityTests
     [InlineData("1.5e-16383")]
     [InlineData("0e-16384")]
     [InlineData("0.0e-16383")]
+    [InlineData("0e1073741823")]
     [InlineData("0e1073741824")]
-    [InlineData("-0.0E+1073741824")]
+    [InlineData("-0.0E+1073741823")]
     [InlineData("0e99999999999999999999999999999999")]
     public void NumbersBeyondPostgresNumericLimitsAreRejected(string json)
     {
@@ -76,7 +77,7 @@ public sealed class StorabilityTests
             JsonAdmission.Admit(document.RootElement, "audit detail")
         );
         Assert.Equal(
-            "The audit detail contains a number outside PostgreSQL's numeric range: more than 131072 integer digits or 16383 fraction digits, or an exponent beyond 1073741823.",
+            "The audit detail contains a number outside PostgreSQL's numeric range: more than 131072 integer digits or 16383 fraction digits, or an exponent beyond 1073741822.",
             rejection.Message
         );
     }

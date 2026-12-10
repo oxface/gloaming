@@ -18,10 +18,11 @@ public static class JsonAdmission
     private const long ExponentClamp = 1_000_000_000_000;
 
     // PostgreSQL numeric limits, which jsonb applies to every JSON number it stores. Numeric
-    // input also rejects an exponent beyond PG_INT32_MAX / 2, whatever its digits.
+    // input also refuses an exponent beyond PG_INT32_MAX / 2 (PostgreSQL 16 and later) or of at
+    // least that magnitude (earlier versions), whatever its digits; this bound holds for both.
     private const long MaximumIntegerDigits = 131_072;
     private const long MaximumFractionDigits = 16_383;
-    private const long MaximumExponent = 1_073_741_823;
+    private const long MaximumExponent = 1_073_741_822;
 
     /// <summary>
     /// Admits a value of at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes)
@@ -47,7 +48,7 @@ public static class JsonAdmission
     /// <exception cref="JsonException">
     /// <paramref name="value"/> nests more than 64 containers, exceeds the canonical size budget,
     /// contains a number with more than 131,072 integer digits or 16,383 fraction digits in
-    /// positional notation or with an exponent beyond ±1,073,741,823, contains an escaped NUL
+    /// positional notation or with an exponent beyond ±1,073,741,822, contains an escaped NUL
     /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, or cannot be parsed
     /// as standard JSON.
     /// </exception>
@@ -199,7 +200,7 @@ public static class JsonAdmission
     // without leading zeros (at least "0"), then the input scale after a point. That scale is
     // the mantissa's fraction digit count minus the exponent, and at least zero. numeric stores
     // at most 131,072 integer digits and a scale of at most 16,383, even for zero, and its input
-    // rejects any exponent beyond ±1,073,741,823.
+    // bounds the exponent whatever the digits (see MaximumExponent).
     private static long NumberLength(ReadOnlySpan<byte> number, string subject)
     {
         bool negative = number[0] == (byte)'-';

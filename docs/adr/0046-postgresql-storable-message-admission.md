@@ -19,8 +19,9 @@ store in a UTF-8 database:
 
 - a number whose positional form has more than 131,072 integer digits or more than 16,383
   fraction digits, the limits of `numeric`, computed from the digits and exponent without
-  expanding them, or whose exponent is beyond ±1,073,741,823, which `numeric` input refuses
-  whatever the digits;
+  expanding them, or whose exponent is beyond ±1,073,741,822. `numeric` input refuses larger
+  exponents whatever the digits: PostgreSQL 16 and later beyond ±1,073,741,823, earlier
+  versions from that value;
 - a string or property name with an escaped NUL or an escaped surrogate that is not part of a
   high-low pair.
 

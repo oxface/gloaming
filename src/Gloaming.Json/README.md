@@ -30,10 +30,11 @@ messages never include the value.
 JSONB stores each number as PostgreSQL `numeric`, which holds at most 131,072 digits before
 the decimal point and 16,383 after it. Admission applies both limits to the number's
 positional form: `1e131071` and `1e-16383` are admitted, while `1e131072`, `1e-16384` and
-`0e-16384` are rejected. PostgreSQL's numeric input also refuses an exponent beyond
-±1,073,741,823 whatever the digits, so `0e1073741823` is admitted and `0e1073741824` is
-rejected. JSONB strings are PostgreSQL text, which cannot hold NUL, and JSONB accepts an
-escaped surrogate only as a high-low pair. Admission therefore rejects `\u0000`
+`0e-16384` are rejected. PostgreSQL's numeric input also refuses a large exponent whatever the
+digits: version 16 and later refuse one beyond ±1,073,741,823, and earlier versions refuse
+that value too. Admission accepts exponents up to ±1,073,741,822, so `0e1073741822` is admitted
+and `0e1073741823` is rejected. JSONB strings are PostgreSQL text, which cannot hold NUL, and
+JSONB accepts an escaped surrogate only as a high-low pair. Admission therefore rejects `\u0000`
 and unpaired surrogate escapes such as `\ud800` in strings and property names. Raw control
 characters and invalid UTF-8 are already invalid JSON.
 

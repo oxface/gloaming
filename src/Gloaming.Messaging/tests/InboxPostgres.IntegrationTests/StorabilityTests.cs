@@ -27,7 +27,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
             "0.1e131072",
             "1.5e-16382",
             "0e-16383",
-            "0e1073741823",
+            "0e1073741822",
         ];
         int[] rendered = [131_072, 16_386, 131_072, 16_385, 16_385, 1];
 

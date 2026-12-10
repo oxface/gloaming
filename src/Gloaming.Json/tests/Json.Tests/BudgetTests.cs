@@ -88,7 +88,7 @@ public sealed class BudgetTests
     [Theory]
     [InlineData("1e131071")]
     [InlineData("-1e-16383")]
-    [InlineData("0e1073741823")]
+    [InlineData("0e1073741822")]
     public void CompactNumbersRenderingWithinTheBudgetAreAccepted(string json)
     {
         AssertAccepted(json);
