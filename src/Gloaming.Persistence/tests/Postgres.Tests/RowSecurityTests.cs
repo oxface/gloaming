@@ -11,7 +11,7 @@ using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
 
-public sealed class RowSecurityTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class RowSecurityTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

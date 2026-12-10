@@ -15,7 +15,6 @@ namespace Gloaming.Persistence.Postgres.Tests;
 // connections EF opened. ProofDatabase pools one physical connection, so every step below that
 // opens a connection leases the same backend, and Npgsql's reset-on-close runs between leases.
 public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private const string ProbeSql = """
         SELECT pg_backend_pid() AS "Pid",

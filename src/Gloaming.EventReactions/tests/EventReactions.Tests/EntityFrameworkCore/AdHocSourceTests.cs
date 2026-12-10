@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.Tests;
 
-public sealed class AdHocSourceTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class AdHocSourceTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

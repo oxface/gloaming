@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace Gloaming.Auditing.Tests;
 
-public sealed class TransactionTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class TransactionTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

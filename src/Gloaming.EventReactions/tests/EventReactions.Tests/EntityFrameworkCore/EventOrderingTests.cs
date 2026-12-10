@@ -8,7 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.EventReactions.Tests;
 
 public sealed class EventOrderingTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
