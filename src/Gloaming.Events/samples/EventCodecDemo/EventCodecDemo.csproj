@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <RootNamespace>Gloaming.Samples.Wholesale.EventCodecDemo</RootNamespace>
+    <RootNamespace>Gloaming.Samples.EventCodecDemo</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Events.Serialization/Gloaming.Events.Serialization.csproj" />
-    <None Update="Fixtures/Inventory/received.v*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/Receipt/received.v*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

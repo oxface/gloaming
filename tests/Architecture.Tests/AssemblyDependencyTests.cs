@@ -68,9 +68,9 @@ public sealed class AssemblyDependencyTests
             typeof(Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedCursor).Assembly,
             typeof(IEventSourcedAggregate<>).Assembly,
             typeof(Samples.EventStorageDemo.CounterCommands).Assembly,
-            typeof(Samples.Wholesale.EventCodecDemo.CodecExample).Assembly,
+            typeof(Samples.EventCodecDemo.CodecExample).Assembly,
             typeof(Samples.Wholesale.Worker.Maintenance.StockRegeneration).Assembly,
-            typeof(Samples.Wholesale.PersistenceDemo.DemoComposition).Assembly,
+            typeof(Samples.PersistenceDemo.DemoComposition).Assembly,
             typeof(Samples.Wholesale.Api.DemoComposition).Assembly
         )
         .Build();

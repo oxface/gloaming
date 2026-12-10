@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Gloaming.Agents.Workflows;
 using Gloaming.Evaluations;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
@@ -170,20 +171,11 @@ public static class DocumentEvaluations
         CancellationToken token
     )
     {
-        await using var run = await InProcessExecution.RunStreamingAsync(
+        var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
             graph,
             input,
             cancellationToken: token
         );
-        var events = new List<WorkflowEvent>();
-        await foreach (var item in run.WatchStreamAsync(cancellationToken: token))
-        {
-            if (item is WorkflowErrorEvent or ExecutorFailedEvent)
-                throw new InvalidOperationException("The sample workflow failed.");
-
-            events.Add(item);
-        }
-
         execution.RecordArtifact(
             "workflow-events",
             JsonSerializer.SerializeToElement(events.Select(x => x.GetType().Name))

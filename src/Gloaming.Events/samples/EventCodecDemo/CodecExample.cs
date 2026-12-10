@@ -1,11 +1,11 @@
 using System.Text.Json;
 using Gloaming.Events.Serialization;
 
-namespace Gloaming.Samples.Wholesale.EventCodecDemo;
+namespace Gloaming.Samples.EventCodecDemo;
 
 public static class CodecExample
 {
-    private const string ReceiptName = "inventory.stock-position.received";
+    private const string ReceiptName = "receiving.receipt-recorded";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         RespectRequiredConstructorParameters = true,
@@ -30,7 +30,7 @@ public static class CodecExample
         Receipt Read(string file)
         {
             var envelope = FixtureEvents.ReadEnvelope(
-                Path.Combine(fixtureDirectory, "Inventory", file)
+                Path.Combine(fixtureDirectory, "Receipt", file)
             );
             return codec.Deserialize(envelope.EventName, envelope.SchemaVersion, envelope.Payload);
         }

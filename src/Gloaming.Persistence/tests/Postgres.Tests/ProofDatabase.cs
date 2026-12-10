@@ -14,6 +14,7 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
     internal const string Alpha = "tenant:α/'\n$partition";
     internal const string Beta = "tenant:beta";
     internal string Runtime { get; } = runtime;
+    internal string Role { get; } = role;
     internal string Admin { get; } = admin;
     internal Guid AlphaId { get; } = Guid.NewGuid();
     internal Guid BetaId { get; } = Guid.NewGuid();
@@ -126,8 +127,16 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         await command.ExecuteNonQueryAsync(token);
     }
 
+    internal async Task<T> AdminScalarAsync<T>(string sql, CancellationToken token)
+    {
+        await using var connection = new NpgsqlConnection(Admin);
+        await connection.OpenAsync(token);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (T)(await command.ExecuteScalarAsync(token))!;
+    }
+
     internal Task AuthorizingRoleDefaultAsync(CancellationToken token) =>
-        AdminSqlAsync($"ALTER ROLE \"{role}\" SET {Setting} = 'unsafe-default'", token);
+        AdminSqlAsync($"ALTER ROLE \"{Role}\" SET {Setting} = 'unsafe-default'", token);
 
     internal void ClearPool()
     {
@@ -153,7 +162,7 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
             await drop.ExecuteNonQueryAsync(CancellationToken.None);
 
         await using var dropRole = new NpgsqlCommand(
-            $"DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(role)}",
+            $"DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(Role)}",
             connection
         );
         await dropRole.ExecuteNonQueryAsync(CancellationToken.None);

@@ -1,7 +1,8 @@
 # 0041: PostgreSQL tenant row security scope
 
-Date: 2026-12-09. Status: accepted by the maintainer; uuid ownership (G1), connection-scoped
-reads (G3) and same-tenant adoption (G4) are implemented, the rest is pending for v0.4.0.
+Date: 2026-12-09. Status: accepted by the maintainer; uuid ownership (G1), policy-only tables and
+the verifier (G2a), connection-scoped reads (G3) and same-tenant adoption (G4) are implemented,
+the rest is pending for v0.4.0.
 
 ## Context
 
@@ -198,23 +199,55 @@ runtime setup, like `WithRls`, so a context that has only policy-only tables fai
 reads without setup instead of returning no rows.
 
 `TenantRowSecurityInventory.VerifyAsync<TContext>(context, runtimeConnection, cancellationToken)`
-is read-only and runs with the restricted runtime login. For every table selected or declared
-policy-only, it checks:
+checks the deployment with the restricted runtime login. In a read-only transaction, for every
+table selected or declared policy-only it checks:
 
 - `relrowsecurity` and `relforcerowsecurity`;
 - exactly the expected `gloaming_tenant` policy for the column, setting and type;
 - no other permissive policy except the G5 exempt policy. Restrictive policies only narrow
   access, so it reports them without failing.
 
-Expressions from `pg_get_expr` are compared structurally (column, setting, cast), not as exact
-text, because deparse output varies across PostgreSQL versions. For the runtime role, the
-verifier checks that it is not a superuser, not `BYPASSRLS`, not the table owner or a member of
-the owner, has no schema `CREATE`, and sees an empty setting baseline. Every failure names the
-table or role and the rule it violates. The verifier certifies only declared tables. Classifying
-every table as selected or deliberately global stays a consumer model test.
+PostgreSQL deparses the deployed clauses and the migration helper's expected predicate with
+`pg_get_expr` under `SET LOCAL search_path = pg_catalog`. It renders the expected predicate by
+creating policies on temporary tables with the deployed columns' exact names, types and
+collations. That probe runs in one separate read-write transaction on the same connection and
+is always rolled back: PostgreSQL refuses `CREATE` in the read-only catalog transaction even
+for temporary tables. Verification therefore requires a writable endpoint, not a
+[hot standby](https://www.postgresql.org/docs/18/hot-standby.html). Both deployed clauses must
+match the server's rendering exactly. The verifier also checks operator dependencies because the
+deparser does not show which equality operator backs `NULLIF`. The runtime login needs
+`TEMPORARY` on the connected database; without it the verifier throws an
+`InvalidOperationException` naming the missing privilege and the database. Custom column
+collations also require `USAGE` on the collation's schema for qualified lookup; the probe needs
+no permanent-schema `CREATE` grant. PostgreSQL errors from executing the probe, including a
+schema `USAGE` denial, propagate as `PostgresException` rather than table or role violations.
 
-Rejected alternative: comparing against a reference policy created in a temporary table on the
-same server. That needs DDL rights the runtime login must not have.
+The verifier checks that the runtime login:
+
+- connects as itself and sees an empty setting baseline;
+- has none of `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, and no membership in
+  `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`;
+- does not own the connected database, a selected table or that table's schema, and has no
+  `CREATE` on selected tables' schemas.
+
+Attribute, predefined-role and ownership checks include direct and transitive membership,
+regardless of `INHERIT` and `SET`. The same rule applies on every version: `SUPERUSER` and
+`BYPASSRLS` bypass RLS directly, physical replication operates outside row policies, and
+PostgreSQL reserves server file and program roles for trusted administrators. `CREATEROLE` had
+broader authority before [PostgreSQL 16](https://www.postgresql.org/docs/16/release-16.html); the
+runtime login needs no role administration on any version. The database owner is the implicit member
+of [`pg_database_owner`](https://www.postgresql.org/docs/18/predefined-roles.html). Database
+ownership is not a blanket RLS bypass, but its administrative rights are incompatible with the
+restricted runtime login even when selected tables have a different owner. A schema owner can
+[drop any table](https://www.postgresql.org/docs/18/sql-droptable.html) in its schema and grant
+itself `CREATE` again, so schema ownership fails whatever `CREATE` the login holds.
+
+Every table or role violation names the object and the rule. The verifier certifies only
+declared tables. Classifying every table as selected or deliberately global stays a consumer
+model test.
+
+Rejected alternative: hard-coding one reference expression per column type. That avoids
+`TEMPORARY` but ties verification to one version's deparser output.
 
 ### G2b: model-derived policy scaffolding
 
@@ -291,10 +324,9 @@ Rejected alternatives:
 
 - `BYPASSRLS`: it applies to every table in the database, including tables with policies
   Gloaming doesn't own, and per-table policies can't express or audit it.
-- Tenantless-aware ownership filters in core (for example `context.IsTenantless ||
-owner == tenant`), with validation skipped when tenantless: this couples every ordinary
-  context to a fail-open runtime switch, and contradicts the glossary rule that tenantless
-  isn't unrestricted.
+- Tenantless-aware ownership filters in core, such as `context.IsTenantless || owner == tenant`,
+  with validation skipped when tenantless: this couples every ordinary context to a fail-open
+  runtime switch and contradicts the glossary rule that tenantless isn't unrestricted.
 - One context type with a per-call `IgnoreQueryFilters` and unregistered validation: every query
   site would need the bypass, and the context type would no longer identify the lane.
 - Connection-name binding in `AddPostgresRowSecurityLane`: this is consumer configuration.

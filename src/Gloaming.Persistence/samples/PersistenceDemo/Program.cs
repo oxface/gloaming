@@ -1,14 +1,15 @@
-using Gloaming.Samples.Wholesale.PersistenceDemo;
-using Gloaming.Samples.Wholesale.PersistenceDemo.Inventory;
-using Gloaming.Samples.Wholesale.PersistenceDemo.Sales;
+using Gloaming.Samples.PersistenceDemo;
+using Gloaming.Samples.PersistenceDemo.Inventory;
+using Gloaming.Samples.PersistenceDemo.Sales;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-string connection = Environment.GetEnvironmentVariable("WHOLESALE_DEMO_CONNECTION_STRING")
+string connection = Environment.GetEnvironmentVariable(DemoComposition.ConnectionStringVariable)
     ?? throw new InvalidOperationException(
-        "Set WHOLESALE_DEMO_CONNECTION_STRING to a disposable database."
+        $"Set {DemoComposition.ConnectionStringVariable} to a disposable database."
     );
+
 await using var provider = DemoComposition
     .CreateServices(connection)
     .BuildServiceProvider(
@@ -22,7 +23,13 @@ await using (var setup = provider.CreateAsyncScope())
     await setup.ServiceProvider.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
 }
 
-foreach (var (organization, quantity) in new[] { ("wholesale-alpha", 42), ("wholesale-beta", 7) })
+foreach (
+    var (organization, quantity, customerName) in new[]
+    {
+        ("demo-alpha", 42, "Alpha Retail"),
+        ("demo-beta", 7, "Beta Retail"),
+    }
+)
 {
     await using var scope = provider.CreateAsyncScope();
     scope
@@ -60,8 +67,7 @@ foreach (var (organization, quantity) in new[] { ("wholesale-alpha", 42), ("whol
                     Id = Guid.NewGuid(),
                     OrganizationKey = organization,
                     Code = "BUYER",
-                    DisplayName =
-                        organization == "wholesale-alpha" ? "Alpha Retail" : "Beta Retail",
+                    DisplayName = customerName,
                     Version = 1,
                 }
             );

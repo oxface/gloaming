@@ -13,8 +13,11 @@ dotnet run --project src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/Wor
 ```
 
 Optional positional arguments explicitly select target IDs (`rules`, `agent`, `recorded`).
-Each attempt creates a fresh graph and agent/client where needed. Code callers select cases,
-tags, repetitions, judges, concurrency, timeout and call cap through native runner options.
+Each attempt creates a fresh graph and agent/client where needed. Workflow targets use the
+[checkpoint-free native turn helper](../../../Gloaming.Agents/Gloaming.Agents.Workflows/README.md)
+to request native cancellation when the attempt is cancelled or times out. This does not force
+an uncooperative executor to stop. Code callers select cases, tags, repetitions, judges,
+concurrency, timeout and call cap through native runner options.
 The executable exits nonzero unless every selected attempt passes. Report files go to the
 consumer-selected `.artifacts/evaluations/<execution>/` directory.
 

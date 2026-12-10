@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 
@@ -76,9 +77,70 @@ public sealed class AuditRecord
     // EF entities retain reference identity. JSON must be compared explicitly: record
     // equality would compare JsonElement backing storage, not its contents. The pending
     // envelope guard preserves exact captured JSON text, rather than JSONB equivalence.
-    internal bool Matches(AuditEntry entry) =>
-        Id == entry.Id
+    internal bool MatchesPending(AuditEntry entry) =>
+        MatchesEnvelope(entry)
         && OccurredAt == entry.OccurredAt
+        && Details.ValueKind != JsonValueKind.Undefined
+        && Details.GetRawText() == entry.Details.GetRawText();
+
+    internal bool MatchesStored(AuditEntry entry, bool useNpgsqlTimestampPrecision, bool jsonb) =>
+        MatchesEnvelope(entry)
+        && MatchesStoredTime(entry.OccurredAt, useNpgsqlTimestampPrecision)
+        && Details.ValueKind != JsonValueKind.Undefined
+        && (
+            JsonElement.DeepEquals(Details, entry.Details)
+            || (jsonb && MatchesJsonb(Details, entry.Details))
+        );
+
+    private static bool MatchesJsonb(JsonElement stored, JsonElement staged)
+    {
+        if (stored.ValueKind != staged.ValueKind)
+            return false;
+
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        if (stored.ValueKind == JsonValueKind.Array)
+            return stored.GetArrayLength() == staged.GetArrayLength()
+                && stored
+                    .EnumerateArray()
+                    .Zip(staged.EnumerateArray())
+                    .All(pair => MatchesJsonb(pair.First, pair.Second));
+
+        if (stored.ValueKind != JsonValueKind.Object)
+            return JsonElement.DeepEquals(stored, staged);
+
+        // jsonb keeps the last value of each property name, including in nested objects.
+        var expected = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var property in staged.EnumerateObject())
+            expected[property.Name] = property.Value;
+
+        foreach (var property in stored.EnumerateObject())
+        {
+            if (
+                !expected.Remove(property.Name, out var value)
+                || !MatchesJsonb(property.Value, value)
+            )
+                return false;
+        }
+
+        return expected.Count == 0;
+    }
+
+    private bool MatchesStoredTime(DateTimeOffset staged, bool useNpgsqlTimestampPrecision)
+    {
+        if (OccurredAt == staged)
+            return true;
+
+        if (!useNpgsqlTimestampPrecision || staged == DateTimeOffset.MaxValue)
+            return false;
+
+        // Npgsql encodes signed whole microseconds from PostgreSQL's 2000-01-01 UTC epoch.
+        var epoch = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var ticks = (staged - epoch).Ticks;
+        return OccurredAt == staged.AddTicks(-(ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
+    private bool MatchesEnvelope(AuditEntry entry) =>
+        Id == entry.Id
         && ActorKind == entry.Attribution.Actor.Kind
         && ActorKey == entry.Attribution.Actor.Id?.Value
         && InitiatorKind == entry.Attribution.Initiator?.Kind
@@ -89,8 +151,6 @@ public sealed class AuditRecord
         && SubjectKey == entry.SubjectKey
         && Outcome == entry.Outcome
         && SchemaVersion == entry.SchemaVersion
-        && Details.ValueKind != JsonValueKind.Undefined
-        && Details.GetRawText() == entry.Details.GetRawText()
         && ReasonCode == entry.ReasonCode
         && TenantKey == entry.TenantKey;
 }

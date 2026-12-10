@@ -10,7 +10,8 @@ public sealed partial class CompositionTests
 {
     private async Task<RowSecurityHost> StartRowSecurityAsync(
         Action<WebApplication>? endpoints = null,
-        bool commandSetup = false
+        bool commandSetup = false,
+        bool prepareMemberships = false
     )
     {
         string admin = await postgres.CreateDatabaseAsync(Token);
@@ -22,7 +23,11 @@ public sealed partial class CompositionTests
         try
         {
             // Migrations/seeding run only in this finite privileged fixture; neither runtime gets it.
-            await using (var setup = await StartAsync(connectionString: admin)) { }
+            await using (var setup = await StartAsync(connectionString: admin))
+            {
+                if (prepareMemberships)
+                    await PrepareMembershipsAsync(setup);
+            }
 
             await proof.SqlAsync(
                 $"""
@@ -31,7 +36,10 @@ public sealed partial class CompositionTests
                 CREATE ROLE "{accessRole}" LOGIN PASSWORD '{password}'
                     NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
                 GRANT USAGE ON SCHEMA access, inventory TO "{accessRole}";
-                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA access TO "{accessRole}";
+                GRANT SELECT ON access.external_identities, access.organizations, access.memberships TO "{accessRole}";
+                GRANT UPDATE (id) ON access.organizations TO "{accessRole}";
+                GRANT UPDATE (status, revision) ON access.memberships TO "{accessRole}";
+                GRANT SELECT, INSERT ON access.audit_entries TO "{accessRole}";
                 GRANT SELECT ON inventory.stock_availability TO "{accessRole}";
                 -- Seed the earlier publication grant; the finite installer must remove it.
                 GRANT SELECT, INSERT ON sales.outbox_messages TO "{salesRole}";

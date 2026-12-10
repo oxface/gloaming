@@ -70,14 +70,15 @@ through the composition root; endpoints call Contracts. Use the
 [module steps](modules.md#common-module-steps) for dependencies and commit ownership.
 Keep individual native `IEntityTypeConfiguration<T>` classes in the owning module.
 
-For the first path, follow the Personnel consumer's manual save integration:
+For the first path, use explicit save validation in the owning context:
 
 - Map protected business rows with `HasTenantOwnership`, using the established tenant getter.
   Supply owner values and complete tenant-bearing keys/relationships in the module.
 - Map history through `ConfigureAudit`, select PostgreSQL `jsonb` for `Details`, and configure
   tenant visibility for audit reads explicitly. Audit mapping supplies no tenant query filter.
-- Call `ValidateTenantChanges` and `ValidateAuditChanges` before the base implementation in
-  both `SaveChanges(bool)` and `SaveChangesAsync(bool, CancellationToken)` overrides.
+- Call `ValidateTenantChanges` in both native save overrides. Before the base call, use
+  `ValidateAuditChanges` in `SaveChanges(bool)` and await `ValidateAuditChangesAsync` with
+  the save cancellation token in `SaveChangesAsync(bool, CancellationToken)`.
 - Register `IAudit<ModuleDbContext>` with `EfAudit<ModuleDbContext>` in native scoped DI,
   substituting the owning context type. Ownership mapping and validators are described in the
   [ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md);

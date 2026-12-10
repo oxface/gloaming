@@ -40,10 +40,15 @@ staged files are judged by their staged content and unstaged edits are ignored:
   `eng/repository` or `.github`, a root manifest, Markdown, a project file or `.gitignore`,
   or when the commit deletes a file. The snapshot links the installed `node_modules`.
 
-The checks run without the hook's `GIT_*` variables and never change files, the index or Git
-configuration. The temporary directory is removed afterwards. Commit-message validation runs
-separately through commitlint. These checks require the pinned Node/SDK and restored tools,
-with no database or broker needed.
+The checks run without the hook's `GIT_*` variables. `check-staged.ts` itself writes only
+the temporary directory and removes it afterwards. That directory isolates the snapshot being
+judged; it is not a sandbox. Every staged file that the checks run or load as code runs with
+your account and environment. Examples are the `eng/repository` package scripts, sources and
+tests, the workflow shell that the tag-selection case executes, formatter configuration and
+the dotnet tool manifest that selects CSharpier. Staged tooling can read or change anything
+you can, including the linked `node_modules`, so stage only tooling you would run yourself.
+Commit-message validation runs separately through commitlint. These checks require the
+pinned Node/SDK and restored tools, with no database or broker needed.
 
 Native tests, full-solution style/analyzer verification and package adoption run in CI.
 Run relevant checks before review using the
@@ -104,7 +109,12 @@ The supported checks are deliberately bounded:
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
   including semicolon lists and linked fixtures. Normalize native backslashes.
-- Report file and line for each missing/nonportable/unowned target, and exit unsuccessfully.
+- Symbolic links: read a source only when it is a regular file whose resolved path is inside
+  the repository. Report a linked source without reading it, even when it points to an owned
+  file or to nothing. A target may be a link, but it must resolve inside the repository, and
+  both the referenced path and the file it resolves to must be tracked or non-ignored.
+- Report file and line for each missing/nonportable/unowned target and the file of each
+  unread source, and exit unsuccessfully.
 
 This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
 interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
@@ -192,10 +202,9 @@ Test inputs are deliberately narrow:
 - [`src/Version.props`](../../src/Version.props) is excluded, so the version-only commit
   after a release merge selects no tests.
 - The plugin does not report linked `None` items outside a project. Projects that read such
-  files declare them in their `project.json`: the EventCodecDemo payloads used by Wholesale
-  integration, the project declarations Architecture.Tests reads and the Wholesale AppHost
-  inputs of the system tests. A new linked file outside the project root needs the same
-  declaration.
+  files declare them in their `project.json`, such as the project declarations
+  Architecture.Tests reads and the Wholesale AppHost inputs of the system tests. A new
+  linked file outside the project root needs the same declaration.
 
 Tests always execute freshly (`cache: false`); inferred build outputs may be reused from
 the local `.nx` cache. Nx runs up to two tasks concurrently by default; CI runs three.

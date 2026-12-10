@@ -8,7 +8,9 @@ try {
   const result = checkRepository(root);
   for (const issue of result.issues) {
     console.error(
-      `${issue.file}:${issue.line}: ${issue.target}: ${issue.reason}`,
+      "line" in issue
+        ? `${issue.file}:${issue.line}: ${issue.target}: ${issue.reason}`
+        : `${issue.file}: ${issue.reason}`,
     );
   }
   console.log(
