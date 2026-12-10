@@ -1,4 +1,5 @@
 using Gloaming.Persistence.EntityFrameworkCore;
+using GuidOwnershipConsumer;
 using JsonOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 

@@ -1,5 +1,5 @@
-using Gloaming.EntityFrameworkCoreTests;
 using Gloaming.Tests.Infrastructure;
+using GuidOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.PersistenceTests;

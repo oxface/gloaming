@@ -207,9 +207,9 @@ projects that own or depend on the file rather than affected tasks.
 Test inputs are deliberately narrow:
 
 - `default` is the project's own files plus the files `@nx/dotnet` reports from MSBuild
-  evaluation: imported props/targets, central package versions, `global.json`,
-  `.editorconfig` and linked `Compile` items such as `tests/Support/PostgreSqlFixture.cs`.
-  Changes to referenced projects reach their consumers through the build graph.
+  evaluation: imported props/targets, central package versions, `global.json` and
+  `.editorconfig`. Shared test code, such as `tests/Support/PostgreSql`, is an ordinary
+  referenced project, so its changes reach consumers through the build graph.
 - [`src/Version.props`](../../src/Version.props) is excluded, so the version-only commit
   after a release merge selects no tests.
 - The plugin does not report linked `None` items outside a project. Projects that read such

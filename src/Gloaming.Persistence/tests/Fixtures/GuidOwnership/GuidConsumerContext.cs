@@ -1,7 +1,7 @@
 using Gloaming.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.EntityFrameworkCoreTests;
+namespace GuidOwnershipConsumer;
 
 // An independently compiled consumer: no identity, tenancy or sample references.
 public class GuidConsumerContext(DbContextOptions options, Guid? workspace) : DbContext(options)

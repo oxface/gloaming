@@ -8,7 +8,7 @@
     <ProjectReference Include="../../Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.RabbitMq" />
-    <Compile Include="../../../../tests/Support/RabbitMqFixture.cs" Link="RabbitMqFixture.cs" />
+    <ProjectReference Include="../../../../tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

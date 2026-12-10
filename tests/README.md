@@ -1,10 +1,26 @@
 # Proof ownership
 
 Library tests live beside their owning family in `src/Gloaming.*/tests`. Root `tests/` covers
-cross-family composition and repository architecture and owns shared native fixture sources
-in [`tests/Support`](Support/). Wholesale owns its application and runtime suites.
+cross-family composition and repository architecture and owns the shared test support
+projects in [`tests/Support`](Support/). Wholesale owns its application and runtime suites.
 The solution includes every native test project. Fixture hosts are executable consumers for
 process tests. Before 1.0, no test proves reading data written by earlier Gloaming versions.
+
+Suites share code through `ProjectReference` rather than by compiling another project's
+source files. Shared test code lives in ordinary non-packable class libraries; their names
+do not start with `Gloaming.`, the prefix that makes a project under `src/` a package:
+
+| Project | Contents | Consumers |
+| --- | --- | --- |
+| [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18.6 container with a fresh database per call. | PostgreSQL provider suites. |
+| [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
+| [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill. | Process and deployment suites. |
+| [`TestSupport.Benchmarks`](Support/Benchmarks/BenchmarkProgram.cs) | BenchmarkDotNet entry point that fails on missing or failed reports. | `*.PerformanceTests` consoles. |
+
+A family fixture that several of its suites use is its own project under the family's
+`tests/Fixtures` (consumer proofs) or `tests/TestSupport` (test helpers). A data fixture
+belongs to one project: the referencing suite reads it from that project's copied output
+or from its own folder.
 
 ## Suites
 
