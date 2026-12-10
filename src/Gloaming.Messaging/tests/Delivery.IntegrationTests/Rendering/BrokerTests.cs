@@ -43,6 +43,11 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     [InlineData(
         "exports",
         1,
+        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":0e1073741824}"
+    )]
+    [InlineData(
+        "exports",
+        1,
         "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":\"\\u0000\"}"
     )]
     [InlineData("exports", 1, ValidV1, "conver\0sation")]

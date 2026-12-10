@@ -19,7 +19,8 @@ store in a UTF-8 database:
 
 - a number whose positional form has more than 131,072 integer digits or more than 16,383
   fraction digits, the limits of `numeric`, computed from the digits and exponent without
-  expanding them;
+  expanding them, or whose exponent is beyond ±1,073,741,823, which `numeric` input refuses
+  whatever the digits;
 - a string or property name with an escaped NUL or an escaped surrogate that is not part of a
   high-low pair.
 
@@ -32,20 +33,20 @@ metadata, so they are rejected rather than rewritten. This follows the existing 
 other PostgreSQL-stored identifiers in Gloaming.
 
 Both envelopes omit unusable trace context instead of rejecting the message. A trace parent is
-kept only in the 55-character lowercase W3C form that `ActivityContext.TryParse` accepts, with a
-version other than `ff` and nonzero trace and span IDs. Trace state is kept only with a kept
-parent, and only when it has at most 512 characters of printable ASCII or tab. That is the
-length W3C requires vendors to propagate. Anything else becomes `null`; the stored state remains
-otherwise opaque.
+kept only in the 55-character lowercase W3C form, a subset of what `ActivityContext.TryParse`
+accepts, with a version other than `ff` and nonzero trace and span IDs. Trace state is kept
+only with a kept parent, and only when it has at most 512 characters of printable ASCII or tab.
+That is the length W3C requires vendors to propagate. Anything else becomes `null`; the stored
+state remains otherwise opaque.
 
 ## Consequences
 
 Transport adapters that already classify `JsonException` and `ArgumentException` from envelope
 construction as invalid envelopes reject these deliveries without retrying them. An admitted
-envelope's inbox insert then fails only for storage, transaction or receipt-conflict reasons.
-Raw diagnostic strings are no longer retained when they are unusable; they never produced a
-native link. A future-version or hierarchical trace parent is omitted, as is longer trace
-state.
+envelope's payload and text are storable, so its inbox insert fails only for storage,
+transaction or receipt-conflict reasons, provided the adapter bounds the length of the producer
+keys it assigns. Unusable raw diagnostic strings are omitted; they never produced a native
+link. A future-version or hierarchical trace parent is omitted, as is longer trace state.
 
 This is a breaking admission change. Before 1.0 no retained-data compatibility is supplied.
 PostgreSQL could not have stored the newly rejected payloads or business text, and retained

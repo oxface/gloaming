@@ -84,11 +84,11 @@ public sealed class BudgetTests
     }
 
     // A single number within the numeric range renders below the budget; zero renders as "0"
-    // for any positive exponent.
+    // for every positive exponent that numeric input accepts.
     [Theory]
     [InlineData("1e131071")]
     [InlineData("-1e-16383")]
-    [InlineData("0e99999999999999999999999999999999")]
+    [InlineData("0e1073741823")]
     public void CompactNumbersRenderingWithinTheBudgetAreAccepted(string json)
     {
         AssertAccepted(json);

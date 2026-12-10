@@ -14,12 +14,14 @@ public static class JsonAdmission
     // Canonical size: the UTF-8 length of PostgreSQL's jsonb text rendering, not the raw input.
     private const int MaximumBytes = 1024 * 1024;
 
-    // Any larger exponent renders far beyond the budget; clamping keeps the arithmetic finite.
+    // Any larger exponent is outside the numeric range; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
-    // PostgreSQL numeric limits, which jsonb applies to every JSON number it stores.
+    // PostgreSQL numeric limits, which jsonb applies to every JSON number it stores. Numeric
+    // input also rejects an exponent beyond PG_INT32_MAX / 2, whatever its digits.
     private const long MaximumIntegerDigits = 131_072;
     private const long MaximumFractionDigits = 16_383;
+    private const long MaximumExponent = 1_073_741_823;
 
     /// <summary>
     /// Admits a value of at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes)
@@ -45,8 +47,9 @@ public static class JsonAdmission
     /// <exception cref="JsonException">
     /// <paramref name="value"/> nests more than 64 containers, exceeds the canonical size budget,
     /// contains a number with more than 131,072 integer digits or 16,383 fraction digits in
-    /// positional notation, contains an escaped NUL (<c>\u0000</c>) or unpaired surrogate in a
-    /// string or property name, or cannot be parsed as standard JSON.
+    /// positional notation or with an exponent beyond ±1,073,741,823, contains an escaped NUL
+    /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, or cannot be parsed
+    /// as standard JSON.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
     /// <remarks>
@@ -195,7 +198,8 @@ public static class JsonAdmission
     // PostgreSQL numeric output is positional: '-' for nonzero negative values, integer digits
     // without leading zeros (at least "0"), then the input scale after a point. That scale is
     // the mantissa's fraction digit count minus the exponent, and at least zero. numeric stores
-    // at most 131,072 integer digits and a scale of at most 16,383, even for zero.
+    // at most 131,072 integer digits and a scale of at most 16,383, even for zero, and its input
+    // rejects any exponent beyond ±1,073,741,823.
     private static long NumberLength(ReadOnlySpan<byte> number, string subject)
     {
         bool negative = number[0] == (byte)'-';
@@ -236,9 +240,13 @@ public static class JsonAdmission
 
         long scale = Math.Max(0, fractionDigits - exponent);
         long integerPart = firstNonZero < 0 ? 0 : integerDigits + exponent - firstNonZero;
-        if (integerPart > MaximumIntegerDigits || scale > MaximumFractionDigits)
+        if (
+            integerPart > MaximumIntegerDigits
+            || scale > MaximumFractionDigits
+            || Math.Abs(exponent) > MaximumExponent
+        )
             throw new JsonException(
-                $"The {subject} contains a number outside PostgreSQL's numeric range: more than {MaximumIntegerDigits} integer digits or {MaximumFractionDigits} fraction digits."
+                $"The {subject} contains a number outside PostgreSQL's numeric range: more than {MaximumIntegerDigits} integer digits or {MaximumFractionDigits} fraction digits, or an exponent beyond {MaximumExponent}."
             );
 
         long rendered = Math.Max(1, integerPart);

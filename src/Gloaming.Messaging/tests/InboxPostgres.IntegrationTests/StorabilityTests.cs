@@ -20,8 +20,16 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);
-        string[] limits = ["1e131071", "-1e-16383", "0.1e131072", "1.5e-16382", "0e-16383"];
-        int[] rendered = [131_072, 16_386, 131_072, 16_385, 16_385];
+        string[] limits =
+        [
+            "1e131071",
+            "-1e-16383",
+            "0.1e131072",
+            "1.5e-16382",
+            "0e-16383",
+            "0e1073741823",
+        ];
+        int[] rendered = [131_072, 16_386, 131_072, 16_385, 16_385, 1];
 
         Assert.Equal(
             InboxReceiveResult.Queued,
@@ -41,6 +49,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     [InlineData("[1e-16384]")]
     [InlineData("[0e-16384]")]
     [InlineData("[1.5e-16383]")]
+    [InlineData("[0e1073741824]")]
     [InlineData("{\"note\":\"\\u0000\"}")]
     [InlineData("{\"\\u0000\":1}")]
     [InlineData("[\"\\ud800\"]")]
