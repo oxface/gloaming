@@ -30,7 +30,7 @@ Consumer migrations deploy `contribution_sets` and `contributions` before writer
 and table names are configurable quoted identifiers of at most63 UTF-8 bytes; column names/types
 and complete keys are fixed. Set identity is ordinal `(ScopeKey, WorkId, GenerationId)`. Content
 adds ordinal ContributorId to that key and has a restrictive complete-key foreign key to its set.
-Scope/contributor IDs are nonblank, at most256 .NET characters and cannot rely on case folding.
+Scope/contributor IDs are nonblank, at most 256 .NET characters and cannot rely on case folding.
 Contributor IDs cannot contain NUL. Scope is independent of optional envelope TenantKey.
 
 Expected identities/count and full retained terminal templates are versioned JSONB represented
@@ -72,7 +72,7 @@ uncertain registration must recover its original key/result.
 
 A later fresh transaction calls `AddAsync(key, contributorId, new ContributionValue(name,
 schemaVersion, payload), token)`, then saves/commits. The operation locks the generation until
-commit, reads at most101 retained contributions, and admits only an explicit expected identity.
+commit, reads at most 101 retained contributions, and admits only an explicit expected identity.
 The contribution clones its non-null JSON with at most 64 nested containers; deeper values fail
 with `JsonException` before staging. Retained terminal-envelope wrappers accommodate that same
 payload depth. Source document disposal cannot change it. Equal
