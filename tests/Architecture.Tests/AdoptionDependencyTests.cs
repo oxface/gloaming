@@ -161,7 +161,7 @@ public sealed class AdoptionDependencyTests
     }
 
     [Fact]
-    public void AuditLibraryDeclaresOnlySharedSavingAttributionAndNativeEf()
+    public void AuditLibraryDeclaresOnlySharedSavingAttributionJsonAdmissionAndNativeEf()
     {
         var declaration = XDocument.Load(
             Path.Combine(
@@ -171,7 +171,7 @@ public sealed class AdoptionDependencyTests
             )
         );
         Assert.Equal(
-            ["Gloaming.EntityFrameworkCore", "Gloaming.ActorIdentity"],
+            ["Gloaming.EntityFrameworkCore", "Gloaming.ActorIdentity", "Gloaming.Json"],
             declaration
                 .Descendants("ProjectReference")
                 .Select(reference =>

@@ -34,7 +34,7 @@ This is a breaking admission change. Before 1.0 no retained-data compatibility o
 supplied; an inadmissible journal row can only exist through another writer or direct SQL. The
 committed feed keeps its own read-time limits because it also captures sources written by native
 sessions, which this admission does not cover. History reads, rebuilds and regeneration do not
-re-admit stored payloads. Workflow ledgers, contribution values and audit JSON remain
-consumer-bounded. See the
+re-admit stored payloads. Workflow ledgers and contribution values remain consumer-bounded;
+audit details are admitted under [0045](0045-audit-details-admission.md). See the
 [event store contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
 and the [feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).
