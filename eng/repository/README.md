@@ -152,9 +152,9 @@ wrong target, so a broken link can pass. Review link changes in these forms by r
 - Reference definitions are recognized only at the start of a line, so a definition inside
   a block quote (`> [a]: missing.md`) or a list item is not checked.
 
-Two inputs take quadratic time. Each unclosed `<!--` rescans the rest of the file, so 280 KB
-of them takes about 2 seconds. Each link's line number is counted from the start of its file,
-so one file with 40,000 links takes about a minute. Current documentation is far smaller.
+One input takes quadratic time: each unclosed `<!--` rescans the rest of the file, so 280 KB
+of them takes about 2 seconds. Current documentation is far smaller. Line numbers come from
+one pass over each file.
 
 Regression tests create disposable Git repositories under the system temporary directory and
 exercise both valid consumers and actionable failures, including deletion, untracked docs,

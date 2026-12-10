@@ -308,6 +308,46 @@ test("reads a project reference after a quoted attribute value that contains a c
   );
 });
 
+test("numbers lines in linear time for large Markdown and project files", () => {
+  // Each file has 4,000 references among 200,000 lines. Counting each reference's line
+  // from the start of its file took about 22 seconds here; one pass takes under 0.5.
+  const references = 4_000;
+  const gap = "\n".repeat(50);
+  const lines = references * 50;
+  repository(
+    {
+      "README.md":
+        `[x](ok.md) [y](ok.md)${gap}`.repeat(references) + "[z](missing.md)",
+      "Example.props":
+        `<Project>\n${`<None Include="ok.md" />${gap}`.repeat(references)}` +
+        '<None Include="missing.md" /></Project>',
+      "ok.md": "",
+    },
+    (root) => {
+      const start = performance.now();
+      const result = checkRepository(root);
+      const elapsed = performance.now() - start;
+      assert.deepEqual(result.issues, [
+        {
+          file: "Example.props",
+          line: lines + 2,
+          target: "missing.md",
+          reason: "target does not exist",
+        },
+        {
+          file: "README.md",
+          line: lines + 1,
+          target: "missing.md",
+          reason: "target does not exist",
+        },
+      ]);
+      assert.equal(result.markdownTargets, 2 * references + 1);
+      assert.equal(result.projectTargets, references + 1);
+      assert.ok(elapsed < 3_000, `took ${Math.round(elapsed)} ms`);
+    },
+  );
+});
+
 test("rejects nonportable paths and directories populated only by ignored build output", () => {
   repository(
     {
