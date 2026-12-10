@@ -14,18 +14,21 @@ public static class TenantRowSecurityInventory
     /// <summary>Connects with the restricted runtime login and certifies every table the context
     /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: RLS enabled and forced, exactly the
     /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
-    /// permissive policy. It also certifies that the login, directly or through role membership,
-    /// has no <c>SUPERUSER</c>, <c>BYPASSRLS</c>, <c>CREATEROLE</c>, <c>REPLICATION</c> or server
-    /// file or program role, and does not own the database, a selected table or that table's
-    /// schema. The login must have no <c>CREATE</c> on selected schemas and see an empty setting
-    /// baseline. Run it after migrations, at deployment or startup. Tables the model doesn't
-    /// select are not checked.
+    /// permissive policy except, where the model declares exempt roles, a
+    /// <c>gloaming_tenant_exempt</c> policy <c>FOR ALL TO</c> exactly those roles with
+    /// unconditional clauses. It also certifies that the login, directly or through role
+    /// membership, has no <c>SUPERUSER</c>, <c>BYPASSRLS</c>, <c>CREATEROLE</c>,
+    /// <c>REPLICATION</c> or server file or program role, is no member of a declared exempt role,
+    /// and does not own the database, a selected table or that table's schema. The login must
+    /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline. Run it after
+    /// migrations, at deployment or startup. Tables the model doesn't select are not checked.
     /// <para>Catalog checks run in a read-only transaction. To compare policy expressions exactly,
     /// PostgreSQL then renders the expected policies on temporary probe tables in a separate
     /// read-write transaction that is always rolled back. Use a writable endpoint, not a hot
     /// standby. The login needs <c>TEMPORARY</c> on the database and <c>USAGE</c> on the schema
     /// of any custom collation used by a policy column.</para></summary>
-    /// <returns>The verified tables, with restrictive policies reported for review.</returns>
+    /// <returns>The verified tables, with restrictive policies and exempt roles reported for
+    /// review.</returns>
     /// <exception cref="InvalidOperationException">The context selects no tables, the connection
     /// options are unsupported, the login lacks <c>TEMPORARY</c>, or verification detects a
     /// deployment rule violation. Missing <c>TEMPORARY</c> names the database; each rule violation
@@ -85,6 +88,12 @@ public static class TenantRowSecurityInventory
             string role = await VerifyRoleAsync(
                 transaction,
                 targets[0].Setting,
+                [
+                    .. targets
+                        .SelectMany(target => target.ExemptRoles)
+                        .Distinct()
+                        .Order(StringComparer.Ordinal),
+                ],
                 violations,
                 cancellationToken
             );
@@ -121,7 +130,8 @@ public static class TenantRowSecurityInventory
     }
 
     // A deployed policy whose column passed its checks, awaiting PostgreSQL's rendering of the
-    // expected predicate on the same column type and collation.
+    // expected predicate on the same column type and collation. When the table also carries
+    // the lane's exempt policy, its deployed clauses await the rendering of that policy.
     private sealed record Probe(
         string Table,
         string Column,
@@ -131,7 +141,12 @@ public static class TenantRowSecurityInventory
         string Shape,
         string? Using,
         string? WithCheck
-    );
+    )
+    {
+        internal bool Exempt { get; init; }
+        internal string? ExemptUsing { get; init; }
+        internal string? ExemptWithCheck { get; init; }
+    }
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a
     // separate transaction that is always rolled back, create the migration's own policy on a
@@ -172,11 +187,13 @@ public static class TenantRowSecurityInventory
                 )
                 .AppendLine()
                 .AppendLine(TenantRowSecurityExtensions.CreatePolicy(table, probe.Predicate));
+            if (probe.Exempt)
+                sql.AppendLine(TenantRowSecurityExtensions.CreateExemptPolicy(table, "PUBLIC"));
         }
 
         sql.Append(
             """
-            SELECT probe.ordinality::int, pg_get_expr(p.polqual, p.polrelid)
+            SELECT probe.ordinality::int, p.polname::text, pg_get_expr(p.polqual, p.polrelid)
             FROM unnest(@probes) WITH ORDINALITY AS probe(name, ordinality)
             JOIN pg_class c ON c.relnamespace = pg_my_temp_schema() AND c.relname = probe.name
             JOIN pg_policy p ON p.polrelid = c.oid
@@ -184,6 +201,7 @@ public static class TenantRowSecurityInventory
         );
 
         var expected = new string?[probes.Count];
+        var expectedExempt = new string?[probes.Count];
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
             await using (var command = new NpgsqlCommand(sql.ToString(), connection, transaction))
@@ -191,7 +209,13 @@ public static class TenantRowSecurityInventory
                 command.Parameters.AddWithValue("probes", names);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
-                    expected[reader.GetInt32(0) - 1] = reader.GetString(1);
+                {
+                    var rendered =
+                        reader.GetString(1) == TenantRowSecurityExtensions.ExemptPolicy
+                            ? expectedExempt
+                            : expected;
+                    rendered[reader.GetInt32(0) - 1] = reader.GetString(2);
+                }
             }
 
             // Nothing the probe created survives: rolling back drops the temporary tables. On
@@ -217,18 +241,40 @@ public static class TenantRowSecurityInventory
                     violations.Add(
                         $"{probe.Table}: policy {TenantRowSecurityExtensions.Policy} {clause} {deployed ?? "(none)"} is not {probe.Shape}."
                     );
+
+            if (!probe.Exempt)
+                continue;
+
+            string exempt = expectedExempt[index]
+                ?? throw new InvalidOperationException(
+                    $"PostgreSQL tenant row security verification failed: the probe for {probe.Table} returned no exempt policy."
+                );
+            foreach (
+                var (clause, deployed) in new[]
+                {
+                    ("USING", probe.ExemptUsing),
+                    ("WITH CHECK", probe.ExemptWithCheck),
+                }
+            )
+                if (!string.Equals(deployed, exempt, StringComparison.Ordinal))
+                    violations.Add(
+                        $"{probe.Table}: policy {TenantRowSecurityExtensions.ExemptPolicy} {clause} {deployed ?? "(none)"} is not the unconditional exempt clause."
+                    );
         }
     }
 
     private static async Task<string> VerifyRoleAsync(
         NpgsqlTransaction transaction,
         string setting,
+        string[] exemptRoles,
         List<string> violations,
         CancellationToken cancellationToken
     )
     {
         // MEMBER includes all direct and transitive grants, regardless of INHERIT and SET.
         // Superusers appear to be members of every role; report their own attributes instead.
+        // A member of an exempt role could reach the lane's policy, with SET ROLE or by
+        // inheriting its privileges, so membership fails whatever INHERIT and SET it grants.
         await using var command = new NpgsqlCommand(
             """
             SELECT current_user::text, session_user::text,
@@ -252,7 +298,15 @@ public static class TenantRowSecurityInventory
                         AND (g.oid = r.oid OR (NOT r.rolsuper AND pg_has_role(r.oid, g.oid, 'MEMBER')))
                     ORDER BY g.rolname, privilege.reason
                 ),
-                has_database_privilege(d.oid, 'TEMPORARY')
+                has_database_privilege(d.oid, 'TEMPORARY'),
+                ARRAY(
+                    SELECT format(CASE WHEN g.oid = r.oid THEN 'is exempt role %I'
+                        ELSE 'is a member of exempt role %I' END, g.rolname)
+                    FROM pg_roles g
+                    WHERE g.rolname = ANY(@exempt)
+                        AND (g.oid = r.oid OR (NOT r.rolsuper AND pg_has_role(r.oid, g.oid, 'MEMBER')))
+                    ORDER BY g.rolname
+                )
             FROM pg_roles r
             JOIN pg_database d ON d.datname = current_database()
             JOIN pg_roles owner ON owner.oid = d.datdba
@@ -262,6 +316,7 @@ public static class TenantRowSecurityInventory
             transaction
         );
         command.Parameters.AddWithValue("setting", setting);
+        command.Parameters.AddWithValue("exempt", exemptRoles);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             throw new InvalidOperationException(
@@ -283,6 +338,9 @@ public static class TenantRowSecurityInventory
             );
 
         foreach (string reason in reader.GetFieldValue<string[]>(7))
+            violations.Add($"role {role}: {reason}.");
+
+        foreach (string reason in reader.GetFieldValue<string[]>(9))
             violations.Add($"role {role}: {reason}.");
 
         // Check ownership independently of the selected schemas. PostgreSQL makes the database
@@ -410,7 +468,9 @@ public static class TenantRowSecurityInventory
         }
 
         var restrictive = new List<string>();
+        string[] exemptRoles = [];
         Probe? probe = null;
+        (string? Using, string? WithCheck)? exempt = null;
         bool found = false;
         await using (
             var command = new NpgsqlCommand(
@@ -421,7 +481,10 @@ public static class TenantRowSecurityInventory
                     EXISTS (SELECT 1 FROM pg_depend d
                         WHERE d.classid = 'pg_policy'::regclass AND d.objid = p.oid
                             AND d.refclassid = 'pg_operator'::regclass
-                            AND d.refobjid NOT IN ('=(text,text)'::regoperator, '=(uuid,uuid)'::regoperator))
+                            AND d.refobjid NOT IN ('=(text,text)'::regoperator, '=(uuid,uuid)'::regoperator)),
+                    p.polcmd = '*' AND p.polpermissive,
+                    ARRAY(SELECT CASE WHEN role.oid = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(role.oid)::text END
+                        FROM unnest(p.polroles) AS role(oid))
                 FROM pg_policy p WHERE p.polrelid = @relation ORDER BY p.polname
                 """,
                 transaction.Connection,
@@ -436,6 +499,34 @@ public static class TenantRowSecurityInventory
             while (await reader.ReadAsync(cancellationToken))
             {
                 string name = reader.GetString(0);
+                // Only a table whose model declares exempt roles may carry the lane's policy;
+                // anywhere else it is just another permissive policy that widens access.
+                if (
+                    name == TenantRowSecurityExtensions.ExemptPolicy
+                    && target.ExemptRoles.Count > 0
+                )
+                {
+                    exemptRoles =
+                    [
+                        .. reader.GetFieldValue<string[]>(7).Order(StringComparer.Ordinal),
+                    ];
+                    if (!reader.GetBoolean(6) || !exemptRoles.SequenceEqual(target.ExemptRoles))
+                        violations.Add(
+                            $"{table}: policy {name} must be permissive FOR ALL TO {string.Join(", ", target.ExemptRoles.Select(Identifier))}; it is for {string.Join(", ", exemptRoles.Select(role => role == "PUBLIC" ? role : Identifier(role)))}."
+                        );
+
+                    if (reader.GetBoolean(5))
+                        violations.Add(
+                            $"{table}: policy {name} depends on an unexpected operator."
+                        );
+
+                    exempt = (
+                        reader.IsDBNull(3) ? null : reader.GetString(3),
+                        reader.IsDBNull(4) ? null : reader.GetString(4)
+                    );
+                    continue;
+                }
+
                 if (name != TenantRowSecurityExtensions.Policy)
                 {
                     if (reader.GetBoolean(2))
@@ -478,7 +569,23 @@ public static class TenantRowSecurityInventory
         if (!found)
             violations.Add($"{table}: policy {TenantRowSecurityExtensions.Policy} is missing.");
 
-        return (new(table, target.Column, target.Setting, target.ColumnType, restrictive), probe);
+        if (target.ExemptRoles.Count > 0 && exempt is null)
+            violations.Add(
+                $"{table}: policy {TenantRowSecurityExtensions.ExemptPolicy} is missing."
+            );
+
+        if (probe is not null && exempt is { } exemptClauses)
+            probe = probe with
+            {
+                ExemptUsing = exemptClauses.Using,
+                ExemptWithCheck = exemptClauses.WithCheck,
+                Exempt = true,
+            };
+
+        return (
+            new(table, target.Column, target.Setting, target.ColumnType, restrictive, exemptRoles),
+            probe
+        );
     }
 
     // The types the column check admits, as format_type renders them with their modifier.
