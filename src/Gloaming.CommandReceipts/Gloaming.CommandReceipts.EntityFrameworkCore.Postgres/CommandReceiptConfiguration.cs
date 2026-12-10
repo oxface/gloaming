@@ -20,8 +20,8 @@ public static class CommandReceiptConfiguration
     )
     {
         ArgumentNullException.ThrowIfNull(model);
-        ValidateIdentifier(schema);
-        ValidateIdentifier(table);
+        ValidateIdentifier(schema, nameof(schema));
+        ValidateIdentifier(table, nameof(table));
 
         model.RequireGloamingCapability(Capability);
         var row = model.Entity<CommandReceiptRecord>();
@@ -78,17 +78,18 @@ public static class CommandReceiptConfiguration
         ReceiptScope.For(database).Validate(database);
     }
 
-    internal static void ValidateIdentifier(string identifier)
+    internal static void ValidateIdentifier(string identifier, string paramName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+        ArgumentNullException.ThrowIfNull(identifier, paramName);
 
         if (
-            identifier.Contains('\0', StringComparison.Ordinal)
+            string.IsNullOrWhiteSpace(identifier)
+            || identifier.Contains('\0', StringComparison.Ordinal)
             || Encoding.UTF8.GetByteCount(identifier) > 63
         )
             throw new ArgumentException(
-                "Use an explicit PostgreSQL identifier of at most 63 UTF-8 bytes; truncation would split lock identity.",
-                nameof(identifier)
+                "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
+                paramName
             );
     }
 }

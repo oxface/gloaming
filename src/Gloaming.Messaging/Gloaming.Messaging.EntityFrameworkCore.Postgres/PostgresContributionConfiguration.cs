@@ -19,9 +19,12 @@ public static class PostgresContributionConfiguration
     )
     {
         ArgumentNullException.ThrowIfNull(model);
-        PostgresDueIntentConfiguration.ValidateIdentifier(schema);
-        PostgresDueIntentConfiguration.ValidateIdentifier(setsTable);
-        PostgresDueIntentConfiguration.ValidateIdentifier(contributionsTable);
+        PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
+        PostgresDueIntentConfiguration.ValidateIdentifier(setsTable, nameof(setsTable));
+        PostgresDueIntentConfiguration.ValidateIdentifier(
+            contributionsTable,
+            nameof(contributionsTable)
+        );
         if (setsTable == contributionsTable)
             throw new ArgumentException("Use independent contribution-set and content tables.");
 

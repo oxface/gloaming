@@ -142,6 +142,13 @@ queue and execute again after evidence deletion. Apply the receipt-generation mi
 upgrade all intake/operator callers before enabling cleanup. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
 
+## Identifiers
+
+`ConfigurePostgresDueIntents` and `ConfigurePostgresContributions` use their schema and table
+names as quoted PostgreSQL identifiers. Each name must be nonblank, contain no NUL character and
+have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier. The mapping
+rejects any other name with an `ArgumentException` for that parameter.
+
 ## Payload budget
 
 Envelopes admit at most 1 MiB of canonical JSON: the UTF-8 length of the payload's PostgreSQL
