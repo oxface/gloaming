@@ -3,6 +3,7 @@ using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -12,6 +13,7 @@ namespace Gloaming.Samples.Wholesale.Sales;
 public static class SalesRegistration
 {
     /// <summary>Exposes durable in-process outcome receipt; compose with reservation workflow registration.</summary>
+    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockReservationOutcomeIntake(
         this IServiceCollection services
     ) =>
@@ -45,6 +47,7 @@ public static class SalesRegistration
     }
 
     /// <summary>Registers the compensating two-line process, leaving transport and worker hosting explicit.</summary>
+    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockReservationOrders(this IServiceCollection services)
     {
         RegisterReservationWorkflow(services);
@@ -58,6 +61,7 @@ public static class SalesRegistration
     }
 
     /// <summary>Registers reply processing for a host-admitted immutable tenant/system-actor scope.</summary>
+    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddAdmittedStockReservationReplies(
         this IServiceCollection services
     )
@@ -81,6 +85,7 @@ public static class SalesRegistration
     }
 
     /// <summary>Registers Sales requests and reply processing without starting workers or configuring transport.</summary>
+    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockIssueRequests(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);

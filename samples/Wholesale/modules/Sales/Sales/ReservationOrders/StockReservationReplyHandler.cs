@@ -2,12 +2,14 @@ using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Workflows;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tenancy;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
 
 internal sealed class StockReservationReplyHandler(
+    AdmittedOrganizations organizations,
     IWorkflow<StartStockReservationOrder, ReservationState> workflow,
     ITenantContextInitializer tenancy,
     IActorContextInitializer actor,
@@ -17,7 +19,7 @@ internal sealed class StockReservationReplyHandler(
 {
     public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
     {
-        StockReservationReplyAdmission.Validate(message);
+        StockReservationReplyAdmission.Validate(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
         actor.Initialize(
             new ActorContext(Actor.System(new ActorId(StockReservationReplyAdmission.WorkerActor)))
@@ -31,7 +33,7 @@ internal sealed class StockReservationReplyHandler(
         CancellationToken cancellationToken
     )
     {
-        StockReservationReplyAdmission.Validate(message);
+        StockReservationReplyAdmission.Validate(message, organizations);
         if (
             tenantContext.Current.RequireTenant().Value != message.TenantKey
             || actorContext.Current.Actor

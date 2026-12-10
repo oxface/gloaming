@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,9 +11,13 @@ using RabbitMQ.Client;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 
 /// <summary>Consumer-owned native admission, retained intake and acknowledgement after database commit.</summary>
-public sealed class InventoryRabbitMqReceiver(IChannel channel, IServiceScopeFactory scopes)
+public sealed class InventoryRabbitMqReceiver(
+    IChannel channel,
+    IServiceScopeFactory scopes,
+    AdmittedOrganizations organizations
+)
 {
-    public static IncomingMessage Parse(BasicGetResult delivery)
+    public IncomingMessage Parse(BasicGetResult delivery)
     {
         var properties = delivery.BasicProperties;
         if (
@@ -37,7 +42,7 @@ public sealed class InventoryRabbitMqReceiver(IChannel channel, IServiceScopeFac
             DiagnosticHeader(properties, "traceparent"),
             DiagnosticHeader(properties, "tracestate")
         );
-        StockIssueMessageAdmission.Validate(message);
+        StockIssueMessageAdmission.Validate(message, organizations);
         return message;
     }
 

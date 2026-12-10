@@ -1,3 +1,4 @@
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,6 +66,7 @@ internal sealed partial class WorkflowIntakeWorker(
 }
 
 internal sealed partial class StockIssueDeadlineWorker(
+    AdmittedOrganizations organizations,
     IServiceScopeFactory scopes,
     ILogger<StockIssueDeadlineWorker> logger
 ) : BackgroundService
@@ -73,15 +75,15 @@ internal sealed partial class StockIssueDeadlineWorker(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            // Explicit finite sample admission. Scheduling and tenant enumeration are consumer policy.
-            foreach (string organization in new[] { "wholesale-alpha", "wholesale-beta" })
+            // Scans each configured Organization. Scheduling remains consumer policy.
+            foreach (OrganizationId organization in organizations.Organizations)
             {
                 try
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     scope
                         .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                        .Initialize(TenantContext.ForTenant(new TenantId(organization)));
+                        .Initialize(TenantContext.ForTenant(new TenantId(organization.Value)));
                     await scope
                         .ServiceProvider.GetRequiredService<StockIssueDeadlines>()
                         .MarkOverdueAsync(64, stoppingToken);

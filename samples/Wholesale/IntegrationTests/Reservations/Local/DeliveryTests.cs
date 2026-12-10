@@ -273,7 +273,11 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres) : IClassFixture<Po
         var one = await proof.StartAsync(LocalWorkflowProof.Request(first, second), token);
         var two = await proof.StartAsync(LocalWorkflowProof.Request(first, second), token);
         var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddLocalReservationDemo(proof.Sales, proof.Inventory);
+        builder.Services.AddLocalReservationDemo(
+            proof.Sales,
+            proof.Inventory,
+            DemoOrganizations.Admitted()
+        );
         builder.Services.AddLocalReservationWorkers();
         builder.Services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,

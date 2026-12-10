@@ -20,13 +20,15 @@ public sealed partial class SalesReplyTests
     public async Task ReplyHostRejectsAlternateCredentialsBeforeConnections(string key)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
-        var environment = new Dictionary<string, string>
-        {
-            ["ConnectionStrings__SalesReplies"] =
-                "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
-            ["Organization"] = "wholesale-alpha",
-            ["Parameters__postgres-password"] = "",
-        };
+        var environment = DemoOrganizations.Admit(
+            new()
+            {
+                ["ConnectionStrings__SalesReplies"] =
+                    "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
+                ["Organization"] = "wholesale-alpha",
+                ["Parameters__postgres-password"] = "",
+            }
+        );
         environment[key] = "deliberately-forbidden-value";
         await using var worker = new ChildHost(
             typeof(WorkflowComposition).Assembly,
@@ -50,6 +52,7 @@ public sealed partial class SalesReplyTests
 
     [Theory(Timeout = 60_000)]
     [InlineData("unknown")]
+    [InlineData(DemoOrganizations.Beta)]
     [InlineData("WHOLESALE-ALPHA")]
     [InlineData(" wholesale-alpha")]
     public async Task OrganizationAdmissionPrecedesDatabaseConnections(string organization)
@@ -61,6 +64,7 @@ public sealed partial class SalesReplyTests
             {
                 ["ConnectionStrings__SalesReplies"] =
                     "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
+                ["AdmittedOrganizations__0"] = DemoOrganizations.Alpha,
                 ["Organization"] = organization,
                 ["Parameters__postgres-password"] = "",
             },
@@ -69,10 +73,51 @@ public sealed partial class SalesReplyTests
         );
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
         Assert.Contains(
-            "Admit wholesale-alpha or wholesale-beta",
+            "Sales reply processing requires an Organization from AdmittedOrganizations.",
             worker.Output,
             StringComparison.Ordinal
         );
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ReplyHostAdmitsOnlyItsConfiguredOrganizations()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var environment = new Dictionary<string, string>
+        {
+            ["ConnectionStrings__SalesReplies"] =
+                "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
+            ["Organization"] = "acme-north",
+            ["Parameters__postgres-password"] = "",
+        };
+        await using (
+            var unconfigured = new ChildHost(
+                typeof(WorkflowComposition).Assembly,
+                environment,
+                "--role",
+                "process-sales-replies"
+            )
+        )
+        {
+            Assert.NotEqual(0, await unconfigured.WaitForExitAsync(token));
+            Assert.Contains(
+                "Configure AdmittedOrganizations.",
+                unconfigured.Output,
+                StringComparison.Ordinal
+            );
+        }
+
+        // A configured Organization passes admission and reaches the unreachable runtime database.
+        environment["AdmittedOrganizations__0"] = "acme-north";
+        await using var configured = new ChildHost(
+            typeof(WorkflowComposition).Assembly,
+            environment,
+            "--role",
+            "process-sales-replies"
+        );
+        Assert.NotEqual(0, await configured.WaitForExitAsync(token));
+        Assert.DoesNotContain("AdmittedOrganizations", configured.Output, StringComparison.Ordinal);
+        Assert.Contains("NpgsqlException", configured.Output, StringComparison.Ordinal);
     }
 
     [Theory(Timeout = 60_000)]
