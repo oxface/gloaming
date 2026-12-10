@@ -122,6 +122,12 @@
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
   </Folder>
+  <Folder Name="/Libraries/Json/">
+    <Project Path="src/Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Json/Tests/">
+    <Project Path="src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj" />
+  </Folder>
   <Folder Name="/Samples/">
     <Project Path="samples/Wholesale/Worker/Wholesale.Worker.csproj" />
     <Project Path="samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj" />

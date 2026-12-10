@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
@@ -49,7 +50,7 @@ public sealed class IncomingMessage
         ProducerKey = producerKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        Payload = CanonicalJson.Admit(payload, "message payload");
+        Payload = JsonAdmission.Admit(payload, "message payload");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
