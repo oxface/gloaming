@@ -300,6 +300,9 @@ unchanged:
   needs no policy SQL.
 
 Tables the model doesn't select get no policy SQL; the extension never selects a table itself.
+Keep event-feed source tables unselected: a
+[feed source](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+must be a table without RLS.
 Data seeded by the migration that creates a table is inserted before its policy exists. Reverting
 a migration that adopted a helper-deployed policy removes that policy; add the explicit helper
 to that migration's `Down` to restore it, as the

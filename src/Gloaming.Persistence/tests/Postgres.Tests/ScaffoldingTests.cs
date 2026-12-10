@@ -113,6 +113,64 @@ public sealed class ScaffoldingTests(PostgreSqlFixture postgres) : IClassFixture
         Assert.Empty(PolicySql(migrator.GenerateScript("InitialSchema", "0")));
     }
 
+    // What `dotnet ef migrations add` does at each step: EF's model differ compares the previous
+    // model with the next one. With the extension's annotation provider it reproduces every
+    // checked-in migration, Up and Down, apart from the hand-written helper calls, and the last
+    // migration leaves no difference from the current model.
+    [Fact]
+    public void TheModelDifferReproducesEachCheckedInMigrationFromItsModels()
+    {
+        using var database = ScaffoldedDatabase.Migrating("Host=unused");
+        var assembly = database.GetService<IMigrationsAssembly>();
+        var differ = database.GetService<IMigrationsModelDiffer>();
+        var generator = database.GetService<IMigrationsSqlGenerator>();
+        var initializer = database.GetService<IModelRuntimeInitializer>();
+        IModel? previous = null;
+        foreach (
+            var (_, type) in assembly.Migrations.OrderBy(entry => entry.Key, StringComparer.Ordinal)
+        )
+        {
+            var migration = assembly.CreateMigration(type, database.Database.ProviderName!);
+            var model = migration.TargetModel!;
+            if (model is IMutableModel mutable)
+                model = mutable.FinalizeModel();
+            var target = initializer.Initialize(model);
+
+            var up = Sql(generator, migration.UpOperations, target);
+            Assert.NotEmpty(up);
+            Assert.Equal(
+                up,
+                Sql(
+                    generator,
+                    differ.GetDifferences(
+                        previous?.GetRelationalModel(),
+                        target.GetRelationalModel()
+                    ),
+                    target
+                )
+            );
+            Assert.Equal(
+                Sql(generator, migration.DownOperations, previous),
+                Sql(
+                    generator,
+                    differ.GetDifferences(
+                        target.GetRelationalModel(),
+                        previous?.GetRelationalModel()
+                    ),
+                    previous
+                )
+            );
+            previous = target;
+        }
+
+        Assert.False(
+            differ.HasDifferences(
+                previous!.GetRelationalModel(),
+                database.GetService<IDesignTimeModel>().Model.GetRelationalModel()
+            )
+        );
+    }
+
     [Fact]
     public void TheSnapshotCarriesTheAnnotationTheModelDerives()
     {
@@ -396,6 +454,25 @@ public sealed class ScaffoldingTests(PostgreSqlFixture postgres) : IClassFixture
                     || line.Contains("ALTER COLUMN \"Tenant Key\"", StringComparison.Ordinal)
                 ),
         ];
+
+    // Policy SQL of a migration's operations (see PolicySql), without hand-written SQL operations.
+    // Column order in CREATE TABLE differs between a designer model and the design-time model.
+    private static List<string> Sql(
+        IMigrationsSqlGenerator generator,
+        IEnumerable<MigrationOperation> operations,
+        IModel? model
+    ) =>
+        PolicySql(
+            string.Join(
+                '\n',
+                generator
+                    .Generate(
+                        [.. operations.Where(operation => operation is not SqlOperation)],
+                        model
+                    )
+                    .Select(command => command.CommandText)
+            )
+        );
 
     private static List<(string, string)> Annotations(IModel model) =>
         [
