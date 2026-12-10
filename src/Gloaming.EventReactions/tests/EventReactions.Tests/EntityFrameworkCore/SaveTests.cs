@@ -8,7 +8,7 @@ namespace Gloaming.EventReactions.Tests;
 
 // Native EF save integration. Wholesale owns the consumer-composition journeys (all save
 // overloads, competing versions, required faults, cancellation and nested saves).
-public sealed class SaveTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class SaveTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly Guid First = Guid.Parse("d21a0000-0000-0000-0000-000000000011");
