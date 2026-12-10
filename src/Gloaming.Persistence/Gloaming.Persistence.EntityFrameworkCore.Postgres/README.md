@@ -7,9 +7,9 @@ PostgreSQL and consumer Access/FGA policy.
 
 [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
 transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1),
-policy-only tables and the deployed-policy verifier (G2a), and opt-in connection scope (G3,
-variant A) are implemented and described below. The other extensions, same-tenant adoption,
-policy scaffolding and exempt-role lanes, are not yet; until they ship, this README describes
+policy-only tables and the deployed-policy verifier (G2a), policy scaffolding (G2b) and opt-in
+connection scope (G3, variant A) are implemented and described below. The other extensions,
+same-tenant adoption and exempt-role lanes, are not yet; until they ship, this README describes
 the current behavior, including the statements below that the ADR reverses.
 
 ## Setup once
@@ -253,11 +253,76 @@ text-policy columns. The ownership save validator takes one key type per context
 (`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables declared with
 `WithRlsPolicy` rely on their deployed policies, not `HasTenantOwnership`.
 
-`WithRls` and `WithRlsPolicy` select runtime setup; they do not scaffold/deploy policies.
-Migrations enable table RLS permanently; the interceptor supplies the current transaction's or
-connection's tenant, without runtime DDL. Automatic model-diff/snapshot scaffolding and
-EnsureCreated policy creation remain deferred. The Down helper disables table RLS, so review any
-additional policies before using it.
+`WithRls` and `WithRlsPolicy` select runtime setup. Migrations enable table RLS permanently; the
+interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
+Deploy policies with these explicit helpers or [scaffold them](#scaffold-policies-from-the-model).
+EnsureCreated policy creation remains unsupported. The Down helper disables table RLS, so review
+any additional policies before using it.
+
+## Scaffold policies from the model
+
+Instead of writing the helpers per table, install the migrations extension in the options that
+generate migrations and in the options that apply them:
+
+```csharp
+// Design-time factory, and the host or tool that runs Migrate or scripts migrations.
+options.UseNpgsql(migrationConnection).UseTenantRowSecurityMigrations();
+```
+
+Every table selected with `WithRls` or `WithRlsPolicy` then carries a
+`Gloaming:TenantRowSecurity` table annotation with its policy column, setting and column type.
+EF's model differ records it in the snapshot and in the `CreateTable` and `AlterTable`
+operations of generated migrations, like Npgsql's own table annotations:
+
+```csharp
+migrationBuilder.CreateTable(name: "ledger", schema: "workspace", columns: ..., constraints: ...)
+    .Annotation("Gloaming:TenantRowSecurity",
+        "{\"column\":\"owner_id\",\"setting\":\"consumer.tenant_id\",\"columnType\":\"uuid\"}");
+```
+
+When the migration is applied or scripted, the extension's migrations SQL generator turns these
+operations into the same SQL as the explicit helpers. Npgsql generates every other operation
+unchanged:
+
+- A created table, including in a squashed initial migration, gets ENABLE, FORCE and the
+  `gloaming_tenant` policy after the migration's other commands.
+- Adding the annotation to an existing table drops any `gloaming_tenant` policy before the
+  migration's other commands and creates the policy afterwards. A table whose policy came from
+  the explicit helpers adopts scaffolding this way.
+- Changing the column, setting or column type drops the policy before the migration's other
+  commands, under the table's name before any rename, and recreates it afterwards. This also
+  covers a dropped, renamed or replaced policy column.
+- Altering the policy column, such as `varchar(64)` to `varchar(200)`, drops and recreates the
+  policy around it: PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses. The
+  generator finds the column in the migration's target model; a migration without one gets no
+  recreation, and PostgreSQL refuses the change.
+- Removing the annotation runs `DROP POLICY IF EXISTS`, NO FORCE and DISABLE. Dropping a table
+  needs no policy SQL.
+
+Tables the model doesn't select get no policy SQL; the extension never selects a table itself.
+Data seeded by the migration that creates a table is inserted before its policy exists. Reverting
+a migration that adopted a helper-deployed policy removes that policy; add the explicit helper
+to that migration's `Down` to restore it, as the
+[adoption proof migration](../tests/Postgres.Tests/ScaffoldedMigrations/20261210081524_AdoptArchivePolicy.cs)
+does.
+
+The SQL is generated when the migration is applied, not when it is scaffolded. If the options
+that apply migrations omit `UseTenantRowSecurityMigrations()`, Npgsql ignores the annotation
+and the tables are created or changed without policies, silently. The
+[verifier](#verify-the-deployment) is the gate for that failure: it reports
+`ROW LEVEL SECURITY is not enabled` or a missing policy for each affected table. If the
+design-time options omit it, generated migrations carry no annotation and the regenerated
+snapshot loses it. A table created by such a migration gets no policy until a migration
+generated with the extension adds the annotation back, which replaces the policies of every
+selected table in place.
+
+The extension adds a model convention and replaces EF's `IRelationalAnnotationProvider` and
+`IMigrationsSqlGenerator` with implementations derived from Npgsql's; don't replace those
+services again. Npgsql's annotation provider and the generator's constructor dependency are in
+Npgsql's internal namespace, so the [scaffolding proofs](../tests/Postgres.Tests/ScaffoldingTests.cs)
+cover the pinned Npgsql version. A migration whose annotation value this version doesn't fully
+understand, such as one with properties a later version adds, fails instead of creating a
+partial policy.
 
 ## Verify the deployment
 
@@ -350,10 +415,13 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 [Independent consumer](../tests/Postgres.Tests/ConsumerDatabase.cs),
 [mixed uuid/text consumer](../tests/Postgres.Tests/LedgerDatabase.cs),
 [audit history consumer](../tests/Postgres.Tests/AuditHistoryDatabase.cs),
+[scaffolding consumer](../tests/Postgres.Tests/ScaffoldedDatabase.cs) with its
+[generated migrations](../tests/Postgres.Tests/ScaffoldedMigrations),
 [policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
 [text](../tests/Postgres.Tests/RowSecurityTests.cs) and
 [uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership,
-[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs) and the
+[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs),
+[scaffolding](../tests/Postgres.Tests/ScaffoldingTests.cs) and the
 [verifier](../tests/Postgres.Tests/InventoryTests.cs) exercise this without
 Wholesale, Access or HTTP dependencies. Run from the repository root:
 
