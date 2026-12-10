@@ -107,7 +107,10 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
         }
         catch
         {
-            // EF has not yet published CurrentTransaction, so the caller cannot dispose it.
+            // EF has not yet published CurrentTransaction, so the caller cannot dispose it. A
+            // failed check also withdraws any record from the open, so the connection's later
+            // commands fail too.
+            Forget(connection);
             result.Dispose();
             throw;
         }
@@ -132,6 +135,7 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
         }
         catch
         {
+            Forget(connection);
             await result.DisposeAsync();
             throw;
         }
@@ -273,6 +277,11 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
         if (change.CurrentState == ConnectionState.Open || sender is not DbConnection connection)
             return;
 
+        Forget(connection);
+    }
+
+    private void Forget(DbConnection connection)
+    {
         _verified.Remove(connection);
         connection.StateChange -= Ended;
     }

@@ -476,6 +476,47 @@ public sealed class LaneTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         );
     }
 
+    // The open verified this connection; a transaction check that fails later withdraws that
+    // record, so the still-open connection can't run commands on the earlier verification.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedTransactionCheckWithdrawsTheOpenConnectionsVerification(bool async)
+    {
+        await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        await using var lane = Lane(proof.Lane);
+        await lane.Database.Database.OpenConnectionAsync(Token);
+        Assert.Equal(2, await lane.Database.Accounts.CountAsync(Token));
+
+        await proof.Database.AdminSqlAsync(
+            $"REVOKE {AccountsDatabase.LaneRole} FROM \"{proof.LaneLogin}\"",
+            Token
+        );
+        var failure = async
+            ? await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                lane.Database.Database.BeginTransactionAsync(Token)
+            )
+            : Assert.Throws<InvalidOperationException>(() =>
+                lane.Database.Database.BeginTransaction()
+            );
+        Assert.Contains(
+            "does not hold the privileges of exempt role",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Null(lane.Database.Database.CurrentTransaction);
+        Assert.Equal(ConnectionState.Open, lane.Database.Database.GetDbConnection().State);
+
+        var command = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            lane.Database.Accounts.CountAsync(Token)
+        );
+        Assert.Contains(
+            "the exempt role was not verified on this connection",
+            command.Message,
+            StringComparison.Ordinal
+        );
+    }
+
     private static LaneOperation<AccountsLane> Lane(string connection) =>
         LaneOperation<AccountsLane>.Create(connection, TenantContext.Tenantless());
 

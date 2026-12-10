@@ -394,7 +394,9 @@ until it leaves the Open state, as connection scope does. Commands on any other 
 rejected, including a connection the caller supplied already open, until the lane begins a
 transaction on it. A login that doesn't hold the role therefore fails at the open instead of
 silently reading nothing or having its writes rejected under the tenant policy. A failed
-verification closes the connection or disposes the transaction before returning.
+verification closes the connection or disposes the transaction before returning. A failed
+transaction check also withdraws the connection's earlier record, so its later commands are
+rejected too.
 
 The lane also refuses, at the first open, transaction or command:
 
