@@ -47,5 +47,6 @@ Family-local contracts define current public interfaces, setup and supported lim
 | [0043 Unreadable retained envelopes](0043-unreadable-retained-envelope-recovery.md) | Inbox policy and outbox fencing account for rebuild errors; due handoff skips invalid candidates and supports suppression by key. |
 | [0044 JSON admission package](0044-json-admission-package.md) | One public `JsonAdmission` in a dependency-free `Gloaming.Json` package, referenced by Messaging and event storage; library packages do not share linked source. |
 | [0045 Audit details admission](0045-audit-details-admission.md) | `AuditEntry` admits `Details` with the shared depth and 1 MiB canonical budget before staging; no audit options or retained-data migration. |
+| [0046 PostgreSQL-storable message admission](0046-postgresql-storable-message-admission.md) | Admission rejects numbers and string escapes JSONB cannot store and envelope text with NUL; unusable trace context is omitted, not rejected. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.

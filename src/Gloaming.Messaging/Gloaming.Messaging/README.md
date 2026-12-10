@@ -14,7 +14,9 @@ var message = OutgoingMessage.FromPayload(
 Consumers choose stable delivery IDs, logical RouteKey values, exact durable names/schema
 versions, explicit JSON policy and optional opaque TenantKey/CorrelationId/CausationId. IDs must be nonempty, names/routes
 nonblank, schema positive and payload defined/non-null. Optional metadata must be nonblank
-when supplied.
+when supplied. Names, routes, producer keys and optional metadata cannot contain NUL or an
+unpaired UTF-16 surrogate, which PostgreSQL text cannot store; constructors reject them with
+`ArgumentException`.
 Accepted strings are preserved. The constructor clones JSON; the source JsonDocument may
 then be disposed. Get-only properties prevent mutation through record `with` syntax.
 
@@ -48,17 +50,23 @@ in its error text. See [the complete contract](../docs/capabilities.md).
 
 A payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes) of
 canonical JSON: the UTF-8 length of the text PostgreSQL renders from the stored JSONB value.
-Both constructors and `FromPayload` admit the payload through
-[Gloaming.Json](../../Gloaming.Json/README.md#admission-rule) and reject either violation with
+Its numbers and strings must also be storable as JSONB: at most 131,072 integer and 16,383
+fraction digits per number in positional notation, an exponent within ±1,073,741,822, and no
+`\u0000` or unpaired surrogate escape. Both constructors and `FromPayload` admit the payload
+through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule) and reject any violation with
 `JsonException`, before inbox intake or outbox staging, even when producer serializer/parser
-options allow more. The limit is a fixed constant, not an option. Numbers count in full
+options allow more. The limits are fixed constants, not options. Numbers count in full
 positional notation, so `1e131000` counts as 131,001 bytes; see the package for the complete
 counting rule.
 
 Typed and pre-serialized payloads follow the same rule. Raw input whitespace is not counted,
 so consumers still bound raw transport bodies and collection sizes.
 Transport adapters that parse a body into `IncomingMessage` see the same `JsonException` as
-for excess depth; classify it as an invalid envelope before acknowledging.
+for excess depth, and `ArgumentException` for invalid metadata; classify both as an invalid
+envelope before acknowledging. An admitted envelope's payload and text are storable by the
+PostgreSQL inbox in a UTF-8 database. Admission does not check column or index sizes, so the
+receiving adapter bounds the length of the producer keys it assigns; a remaining intake failure
+then reflects storage, transaction or receipt-conflict state rather than invalid input.
 
 The budget applies wherever an envelope is constructed, including due-intent release,
 contribution completion and PostgreSQL inbox/outbox readback. PostgreSQL

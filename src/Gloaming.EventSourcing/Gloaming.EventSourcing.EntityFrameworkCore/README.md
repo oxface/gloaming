@@ -162,14 +162,14 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 ## Payload admission
 
 Each event payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576
-bytes) of canonical JSON, the same rule as
-[message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
+bytes) of canonical JSON, and only numbers and strings PostgreSQL JSONB can store: the same rule
+as [message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
 applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule).
 Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
 so numbers count in full positional notation and input whitespace does not count.
 `AppendAsync` rejects a violation with `JsonException` while it encodes the batch, before
-anything is tracked, even when the mapping's serializer or parser allowed more. The limit is a
-fixed constant, not an option.
+anything is tracked, even when the mapping's serializer or parser allowed more. The limits are
+fixed constants, not options.
 
 The bound keeps every appended payload readable by the
 [committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).

@@ -85,7 +85,9 @@ Object order and numeric lexical formatting do not distinguish equal JSON values
 Producer payloads and terminal templates require unique object property names recursively, including
 objects inside arrays and escaped-equivalent names. JSONB discards earlier duplicates; rejecting
 that ambiguous shape before staging keeps equal retries and native saved-evidence checks coherent.
-Other native JSONB limits apply at save time. Payload schemas remain opaque; the protocol does not
+Terminal templates are message envelopes, so [envelope admission](../Gloaming.Messaging/README.md#payload-admission)
+rejects values JSONB cannot store when they are constructed. Other native JSONB limits on producer
+payloads apply at save time. Payload schemas remain opaque; the protocol does not
 interpret fields or select a serializer/reader. Bound allowed payload sizes in the consumer.
 
 A new identity below the selected count returns Accepted. Reaching it stages Completed plus the
