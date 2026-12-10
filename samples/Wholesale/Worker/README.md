@@ -24,6 +24,11 @@ and broker relays safe against the same outgoing queue. Restricted `dispatch-sal
 credentials. Local mode creates no broker connection; its relay namespace cannot depend on
 module persistence or broker APIs, even though the executable also contains broker roles.
 
+Broker and local workflow roles, including setup and operator commands, and
+`process-sales-replies` require the
+[admitted Organizations](../modules/Access/README.md#admitted-organizations) configuration and
+refuse to start without it.
+
 ## Module operations
 
 These finite commands are trusted local operator entry points. OS/database access controls

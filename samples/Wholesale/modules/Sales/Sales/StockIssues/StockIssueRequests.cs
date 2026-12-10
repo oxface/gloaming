@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Samples.Wholesale.Sales.StockIssues;
 
 internal sealed class StockIssueRequests(
+    AdmittedOrganizations organizations,
     SalesDbContext database,
     IActorContextAccessor actor,
     IOutbox<SalesDbContext> outbox
@@ -30,9 +32,9 @@ internal sealed class StockIssueRequests(
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(request.Quantity, 0);
         ArgumentOutOfRangeException.ThrowIfEqual(request.ReplyDeadline, default);
         string organization = database.RequiredOrganizationKey;
-        if (organization is not ("wholesale-alpha" or "wholesale-beta"))
+        if (!organizations.Admits(organization))
             throw new InvalidOperationException(
-                "The stock-issue sample requires an admitted Organization."
+                "Stock-issue requests require an admitted Organization."
             );
 
         if (actor.Current.Actor.Kind == ActorKind.Anonymous)
