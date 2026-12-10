@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Logical-command receipts for EF Core and PostgreSQL: equal retries return the retained result and different input under the same identity conflicts.</Description>
+    <PackageTags>command-receipts;idempotency;efcore;postgresql</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />

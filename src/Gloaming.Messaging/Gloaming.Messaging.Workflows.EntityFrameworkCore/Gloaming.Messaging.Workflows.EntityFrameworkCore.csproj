@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Bounded durable continuation definitions and native EF Core execution: a provided process table, typed runner, atomic request enqueue and optimistic concurrency.</Description>
+    <PackageTags>messaging;workflows;continuations;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />

@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Package-free explicit durable event name and schema registry with a native System.Text.Json codec and opt-in forward payload upcasting.</Description>
+    <PackageTags>events;serialization;system-text-json;upcasting</PackageTags>
+  </PropertyGroup>
+</Project>

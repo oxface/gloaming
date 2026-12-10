@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>PostgreSQL row-level security for EF Core: ownership-declared read and write policies, automatic transaction-local tenant context and explicit migration helpers.</Description>
+    <PackageTags>postgresql;row-level-security;multi-tenancy;efcore</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
