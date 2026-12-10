@@ -213,7 +213,7 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
         // substitute its own objects.
         var command = new NpgsqlCommand(
             """
-            SELECT r.rolname::text, r.rolsuper, r.rolbypassrls,
+            SELECT r.rolname::pg_catalog.text, r.rolsuper, r.rolbypassrls,
                 pg_catalog.to_regrole(@role) IS NOT NULL,
                 COALESCE(pg_catalog.pg_has_role(r.oid, pg_catalog.to_regrole(@role), 'USAGE'), false)
             FROM pg_catalog.pg_roles r WHERE r.rolname OPERATOR(pg_catalog.=) current_user
