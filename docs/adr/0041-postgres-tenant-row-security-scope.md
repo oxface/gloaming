@@ -1,9 +1,9 @@
 # 0041: PostgreSQL tenant row security scope
 
-Date: 2026-12-09. Status: Accepted. Ownership mapped to `uuid` (G1) and opt-in connection-scoped
-reads (G3, variant A) are in effect on `main`. Policy-only tables and a deployed-policy verifier
-(G2a), policy scaffolding (G2b), same-tenant adoption (G4) and exempt-role lanes (G5) are pending
-for v0.4.0.
+Date: 2026-12-09. Status: Accepted. Ownership mapped to `uuid` (G1), policy-only tables and a
+deployed-policy verifier (G2a), and opt-in connection-scoped reads (G3, variant A) are in effect
+on `main`. Policy scaffolding (G2b), same-tenant adoption (G4) and exempt-role lanes (G5) are
+pending for v0.4.0.
 
 ## Context
 
