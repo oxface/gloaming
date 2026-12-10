@@ -26,7 +26,7 @@ definitions/versions, selected heads, model configuration, quotas, schema/migrat
 An AI agent is a native execution component; it is not Gloaming's actor attribution or an
 authorization rule. Private model context is not automatically visible history or business audit.
 
-EF mappings avoid provider-specific SQL. PostgreSQL 18.6 with EF 10.0.15 is the verified provider;
+EF mappings avoid provider-specific SQL. PostgreSQL 18.6 with EF 10.0.16 is the verified provider;
 other providers need their own proofs. Persist native payloads as text without JSON reordering.
 Full snapshots trade storage for exact historical restoration. Retention/pruning, incremental
 history, background scheduling, durable hosting, automatic retries and exactly-once external
