@@ -6,7 +6,7 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Independent scoped writing and maintenance roles, using consumer-typed contexts.</summary>
 public static class EventStoreServiceCollectionExtensions
 {
-    /// <summary>Registers a typed consumer store and, when selected, its independent rebuilder without adding history to ordinary writes.</summary>
+    /// <summary>Registers a typed consumer store for ordinary writes only; register maintenance with <see cref="AddAggregateRebuilder{TAggregate, TRebuilder}"/>.</summary>
     public static IServiceCollection AddEventStore<TAggregate, TStore>(
         this IServiceCollection services
     )
@@ -37,7 +37,7 @@ public static class EventStoreServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers a typed consumer store and, when selected, its independent rebuilder without adding history to ordinary writes.</summary>
+    /// <summary>Composes <see cref="AddEventStore{TAggregate, TStore}"/> and <see cref="AddAggregateRebuilder{TAggregate, TRebuilder}"/>; each role stays separately resolved.</summary>
     public static IServiceCollection AddEventStore<TAggregate, TStore, TRebuilder>(
         this IServiceCollection services
     )
