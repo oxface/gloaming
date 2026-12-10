@@ -181,8 +181,9 @@ function install(target: string, dryRun: boolean, update: boolean) {
   if (dryRun) return;
 
   // Create one level at a time inside trusted parents, checking each new folder before the next.
+  // New folders never grant group or world write, whatever the umask or primary group.
   for (const directory of trustedParents(destination)) {
-    mkdirSync(directory);
+    mkdirSync(directory, { mode: 0o755 });
     requireTrustedParent(directory, lstatSync(directory));
   }
   rejectSymlinks(destination);

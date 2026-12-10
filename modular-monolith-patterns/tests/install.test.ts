@@ -377,6 +377,23 @@ syncBuiltinESMExports();
     );
     assert.deepEqual(readdirSync(created), []);
   });
+  await t.test("created folders are writable only by the user", () => {
+    // A umask that leaves group write, as with per-user private groups, must not reach the
+    // parents the installer creates: a shared primary group could otherwise change them.
+    const f = fixture();
+    const hook = join(f.project, "umask.mjs");
+    writeFileSync(hook, "process.umask(0o002);\n");
+    const created = join(realpathSync(f.project), ".agents");
+    const result = f.runWith(
+      ["--import", pathToFileURL(hook).href],
+      "install",
+      "--target",
+      join(created, "skills/modular-monolith-patterns"),
+    );
+    assert.equal(result.status, 0, result.stderr);
+    for (const directory of [created, join(created, "skills")])
+      assert.equal(lstatSync(directory).mode & 0o022, 0, directory);
+  });
   // The sticky bit stops other users from replacing entries they do not own, and a
   // per-user private group (Ubuntu's default with umask 002) has no other members.
   for (const [name, mode] of [
