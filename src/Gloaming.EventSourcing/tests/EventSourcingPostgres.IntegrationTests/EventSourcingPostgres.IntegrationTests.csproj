@@ -5,7 +5,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Fixtures/EventFeed/EventFeed.Proof.csproj" />
+    <ProjectReference Include="../Fixtures/EventFeed/EventFeed.Proof.csproj" ChildHost="true" />
     <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
     <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/Gloaming.EventSourcing.EntityFrameworkCore.Postgres.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
@@ -17,4 +17,5 @@
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <Import Project="../../../../tests/Support/Processes/ChildHost.targets" />
 </Project>

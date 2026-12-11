@@ -14,7 +14,7 @@ do not start with `Gloaming.`, the prefix that makes a project under `src/` a pa
 | --- | --- | --- |
 | [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18.6 container with a fresh database per call. | PostgreSQL provider suites. |
 | [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
-| [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill. | Process and deployment suites. |
+| [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill; runs each executable from its own complete output. | Process and deployment suites. |
 | [`TestSupport.Benchmarks`](Support/Benchmarks/BenchmarkProgram.cs) | BenchmarkDotNet entry point that fails on missing or failed reports. | `*.PerformanceTests` consoles. |
 
 A family fixture that several of its suites use is its own project under the family's
@@ -22,6 +22,14 @@ A family fixture that several of its suites use is its own project under the fam
 belongs to one project, which copies it to its output. A suite reads its own data fixtures
 from its output; a suite that references a fixture project receives that project's copied
 data in its output too.
+
+A suite that starts an executable through `ChildHost` imports
+[`ChildHost.targets`](Support/Processes/ChildHost.targets) and marks that project's
+`ProjectReference` with `ChildHost="true"`. The build copies the project's complete output to
+`child-hosts/<assembly name>/` in the suite's output. ChildHost starts it there, after checking
+that every asset its `deps.json` lists is present. The suite's own output belongs to the test
+runner, whose framework references and package pruning can omit those assets; startup would then
+depend on the installed shared framework patch. A suite starts its own test assembly in place.
 
 ## Suites
 

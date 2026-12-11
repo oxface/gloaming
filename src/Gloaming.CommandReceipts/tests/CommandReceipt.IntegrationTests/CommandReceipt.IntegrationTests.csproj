@@ -6,7 +6,10 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
-    <ProjectReference Include="../Fixtures/ReceiptHost/CommandReceipts.ReceiptHost.csproj" />
+    <ProjectReference
+      Include="../Fixtures/ReceiptHost/CommandReceipts.ReceiptHost.csproj"
+      ChildHost="true"
+    />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
@@ -14,4 +17,5 @@
     <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <Import Project="../../../../tests/Support/Processes/ChildHost.targets" />
 </Project>

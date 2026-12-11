@@ -5,11 +5,23 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../samples/Delivery/Producer/Messaging.Producer.csproj" />
-    <ProjectReference Include="../../samples/Delivery/Worker/Messaging.Worker.csproj" />
-    <ProjectReference Include="../Fixtures/OutboxHost/Messaging.OutboxHost.csproj" />
-    <ProjectReference Include="../Fixtures/InboxHost/Messaging.InboxHost.csproj" />
-    <ProjectReference Include="../Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj" />
+    <ProjectReference
+      Include="../../samples/Delivery/Producer/Messaging.Producer.csproj"
+      ChildHost="true"
+    />
+    <ProjectReference
+      Include="../../samples/Delivery/Worker/Messaging.Worker.csproj"
+      ChildHost="true"
+    />
+    <ProjectReference
+      Include="../Fixtures/OutboxHost/Messaging.OutboxHost.csproj"
+      ChildHost="true"
+    />
+    <ProjectReference Include="../Fixtures/InboxHost/Messaging.InboxHost.csproj" ChildHost="true" />
+    <ProjectReference
+      Include="../Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj"
+      ChildHost="true"
+    />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
@@ -26,4 +38,5 @@
     <Using Include="Gloaming.Samples.Messaging.Tests.Fixtures.Broker" />
     <Using Include="Gloaming.Tests.Infrastructure" />
   </ItemGroup>
+  <Import Project="../../../../tests/Support/Processes/ChildHost.targets" />
 </Project>

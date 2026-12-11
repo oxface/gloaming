@@ -81,11 +81,11 @@ The consumer process reads V1/V2 bodies. Release copies opaque payloads, so it c
 future body an old receiver cannot read; new body writers require compatible receivers before
 delivery. This does not select a general definition migration or payload upcaster.
 
-The hosts use the parent outbox runner's ASP.NET shared framework because ChildHost launches
-copied executable artifacts beside that runner. This is fixture composition, not a library
-dependency or minimal-package proof. Environment connection values are redacted by ChildHost.
-Finite roles accept an admitted scope and cutoff; test-only pauses expose staged/saved/committed
-boundaries so the parent can kill its own children.
+ChildHost runs the hosts from their own complete build output, so they need no ASP.NET shared
+framework. This is fixture composition, not a library dependency or minimal-package proof.
+Environment connection values are redacted by ChildHost. Finite roles accept an admitted scope
+and cutoff; test-only pauses expose staged/saved/committed boundaries so the parent can kill
+its own children.
 
 ## Proof owners
 

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
+using System.Text.Json;
 
 namespace Gloaming.Tests.Infrastructure;
 
@@ -39,7 +40,7 @@ public sealed class ChildHost : IAsyncDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        start.ArgumentList.Add(executable.Location);
+        start.ArgumentList.Add(Application(executable));
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
 
@@ -170,6 +171,74 @@ public sealed class ChildHost : IAsyncDisposable
         finally
         {
             process.Dispose();
+        }
+    }
+
+    // A launched project runs from its own complete output, which ChildHost.targets copies below
+    // the suite's output. The suite's root output belongs to the test runner; there, a missing
+    // app-local asset would make startup depend on the installed shared framework patch.
+    private static string Application(Assembly executable)
+    {
+        string name = executable.GetName().Name!;
+        string application =
+            executable == Assembly.GetEntryAssembly()
+                ? executable.Location
+                : Path.Combine(AppContext.BaseDirectory, "child-hosts", name, name + ".dll");
+        if (!File.Exists(application))
+            throw new InvalidOperationException(
+                $"'{name}' has no child-host output. Import tests/Support/Processes/ChildHost.targets "
+                    + "and mark its ProjectReference ChildHost=\"true\"."
+            );
+
+        string directory = Path.GetDirectoryName(application)!;
+        using var dependencies = JsonDocument.Parse(
+            File.ReadAllBytes(Path.ChangeExtension(application, ".deps.json"))
+        );
+        string[] missing = dependencies
+            .RootElement.GetProperty("targets")
+            .EnumerateObject()
+            .SelectMany(target => target.Value.EnumerateObject())
+            .SelectMany(library => AppLocalAssets(library.Value))
+            .Where(path => !File.Exists(Path.Combine(directory, path)))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (missing.Length > 0)
+            throw new InvalidOperationException(
+                $"'{application}' lacks app-local assets that its deps.json lists: "
+                    + string.Join(", ", missing)
+            );
+
+        return application;
+    }
+
+    // The relative locations where the host looks for each listed asset beside the application.
+    private static IEnumerable<string> AppLocalAssets(JsonElement library)
+    {
+        foreach (string group in (string[])["runtime", "native"])
+        {
+            if (library.TryGetProperty(group, out var assets))
+            {
+                foreach (var asset in assets.EnumerateObject())
+                    yield return Path.GetFileName(asset.Name);
+            }
+        }
+
+        if (library.TryGetProperty("resources", out var resources))
+        {
+            foreach (var asset in resources.EnumerateObject())
+            {
+                yield return Path.Combine(
+                    asset.Value.GetProperty("locale").GetString()!,
+                    Path.GetFileName(asset.Name)
+                );
+            }
+        }
+
+        if (library.TryGetProperty("runtimeTargets", out var targets))
+        {
+            foreach (var asset in targets.EnumerateObject())
+                yield return asset.Name;
         }
     }
 
