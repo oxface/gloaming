@@ -21,6 +21,7 @@ try {
     encoding: "utf8",
   }).trim();
   const result = checkRepository(root);
+  for (const warning of result.gitWarnings) report(`git ls-files: ${warning}`);
   for (const issue of result.issues) {
     report(
       "line" in issue
@@ -30,9 +31,12 @@ try {
   }
   console.log(
     `Checked ${result.markdownTargets} local Markdown targets and ${result.projectTargets} literal project/source targets; ` +
-      `skipped ${result.skippedProjectExpressions} MSBuild expressions/globs. ${result.issues.length} broken references.`,
+      `skipped ${result.skippedProjectExpressions} MSBuild expressions/globs. ${result.issues.length} broken references.` +
+      (result.gitWarnings.length
+        ? ` Git wrote ${result.gitWarnings.length} lines to standard error.`
+        : ""),
   );
-  if (result.issues.length) process.exitCode = 1;
+  if (result.issues.length || result.gitWarnings.length) process.exitCode = 1;
 } catch (error) {
   report(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

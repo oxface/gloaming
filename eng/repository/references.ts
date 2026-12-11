@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -243,16 +243,23 @@ function projectReferences(source: string): Reference[] {
 }
 
 export function checkRepository(root: string) {
-  const paths = execFileSync(
+  const listing = spawnSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
     {
       cwd: root,
       encoding: "utf8",
     },
-  )
-    .split("\0")
-    .filter(Boolean);
+  );
+  if (listing.error) throw listing.error;
+  if (listing.status !== 0)
+    throw new Error(
+      `git ls-files exited with ${listing.status ?? listing.signal}: ${listing.stderr.trimEnd()}`,
+    );
+  // A warning, such as for an unreadable ignore file, can change which paths are owned.
+  // It names paths unquoted, so a line ending in a path splits it across lines.
+  const gitWarnings = listing.stderr.split("\n").filter(Boolean);
+  const paths = listing.stdout.split("\0").filter(Boolean);
   const owned = new Set(
     paths.filter((path) => existsSync(resolve(root, path))),
   );
@@ -403,5 +410,11 @@ export function checkRepository(root: string) {
         });
     }
   }
-  return { markdownTargets, projectTargets, skippedProjectExpressions, issues };
+  return {
+    markdownTargets,
+    projectTargets,
+    skippedProjectExpressions,
+    issues,
+    gitWarnings,
+  };
 }
