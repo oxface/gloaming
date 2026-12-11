@@ -70,7 +70,9 @@ adopt Events.Serialization for names, schemas and upcasting. The dispatcher neit
 CLR types nor upgrades queued payloads. Reader-before-writer rollout and payload meaning stay
 consumer-owned; event history and delivery lifecycle remain different records.
 
-Optional TenantKey lets consumers reuse Persistence's ownership/filter/save utilities.
+Optional TenantKey lets consumers reuse Persistence's ownership/filter/save utilities on inbox
+and outbox records unless a selected module requires them unfiltered. Due-intent occurrences
+accept no EF query filters; restrict their rows with consumer-deployed PostgreSQL RLS policies.
 Tenancy admission is not supplied or mandatory. Carrying an organization in JSON or a header
 does not authorize access; receiver code must validate the trusted producer/tenant mapping.
 Dispatch is a privileged module-table operation, with no per-message tenant rebinding.
