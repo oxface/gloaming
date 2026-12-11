@@ -348,6 +348,149 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         );
     }
 
+    [Theory]
+    [InlineData("query-filter")]
+    [InlineData("named-query-filter")]
+    public async Task DeclaredQueryFiltersFailBeforeAnyConnection(string fault)
+    {
+        const string message =
+            "Remove the query filters declared on DueIntentRecord: release locks a bounded batch before EF filters apply. Select work by scope key and restrict rows with PostgreSQL row-level security.";
+        var services = new ServiceCollection();
+        services.AddPostgresDueIntents<FaultyDatabase>();
+        await using var provider = services.BuildServiceProvider();
+        FaultyDatabase Faulty(bool registered)
+        {
+            var options = new DbContextOptionsBuilder<FaultyDatabase>()
+                .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                .ReplaceService<IModelCacheKeyFactory, FaultyModelKey>();
+            if (registered)
+                options.ConfigureGloamingCapabilities<FaultyDatabase>(provider);
+
+            return new(options.Options, fault);
+        }
+
+        await using var manual = Faulty(registered: false);
+        // A failed save latches its coordinator, so each save path installs its own.
+        await using var synchronous = Faulty(registered: true);
+        await using var asynchronous = Faulty(registered: true);
+
+        Assert.Equal(
+            message,
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    new PostgresDueIntents<FaultyDatabase>(manual)
+                )
+                .Message
+        );
+        Assert.Equal(
+            message,
+            Assert
+                .Throws<InvalidOperationException>(() => manual.ValidateDueIntentChanges())
+                .Message
+        );
+        Assert.Equal(
+            message,
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    manual.ValidateDueIntentChangesAsync(Token)
+                )
+            ).Message
+        );
+        Assert.Equal(
+            message,
+            Assert.Throws<InvalidOperationException>(() => synchronous.SaveChanges()).Message
+        );
+        Assert.Equal(
+            message,
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    asynchronous.SaveChangesAsync(Token)
+                )
+            ).Message
+        );
+    }
+
+    [Fact]
+    public async Task RowSecurityHidesOccurrencesBeforeTheLockedBatch()
+    {
+        string connection = await SetupAsync();
+        Guid visible = Guid.NewGuid();
+        await using (var database = Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var intents = new PostgresDueIntents<ContractDatabase>(database);
+            for (int minutes = 1; minutes <= 2; minutes++)
+                intents.Stage(
+                    new("global", Guid.NewGuid(), Guid.NewGuid()),
+                    Due.AddMinutes(minutes),
+                    Message(tenant: "hidden")
+                );
+
+            intents.Stage(
+                new("global", Guid.NewGuid(), Guid.NewGuid()),
+                Due.AddMinutes(3),
+                Message(visible, "admitted")
+            );
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        string role = "releaser_" + Guid.NewGuid().ToString("N");
+        await using (var owner = new NpgsqlConnection(connection))
+        {
+            await owner.OpenAsync(Token);
+            await using var command = new NpgsqlCommand(
+                $"""
+                CREATE ROLE "{role}" LOGIN PASSWORD 'release-proof';
+                GRANT USAGE ON SCHEMA timers TO "{role}";
+                GRANT SELECT, INSERT, UPDATE ON timers.due_intents TO "{role}";
+                GRANT SELECT, INSERT ON timers.outbox TO "{role}";
+                ALTER TABLE timers.due_intents ENABLE ROW LEVEL SECURITY;
+                CREATE POLICY admitted_occurrences ON timers.due_intents TO "{role}"
+                    USING (tenant_key IS DISTINCT FROM 'hidden');
+                """,
+                owner
+            );
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        string restricted = new NpgsqlConnectionStringBuilder(connection)
+        {
+            Username = role,
+            Password = "release-proof",
+        }.ConnectionString;
+        await using (var database = Open(restricted))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            Assert.Equal(
+                [visible],
+                await new PostgresDueIntents<ContractDatabase>(database).ReleaseAsync(
+                    "global",
+                    Due.AddHours(1),
+                    maximum: 1,
+                    Token
+                )
+            );
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var observer = Open(connection);
+        var states = await observer
+            .Set<DueIntentRecord>()
+            .OrderBy(row => row.DueAt)
+            .Select(row => row.State)
+            .ToArrayAsync(Token);
+        Assert.Equal(
+            [DueIntentState.Pending, DueIntentState.Pending, DueIntentState.Released],
+            states
+        );
+        Assert.Equal(
+            visible,
+            (await observer.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
+        );
+    }
+
     [Fact]
     public void SupportedNativeModelNeedsNoDatabaseConnection()
     {
@@ -368,13 +511,14 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             Guid.Parse("00000000-0000-0000-0000-000000000044")
         );
 
-    private static OutgoingMessage Message(Guid? id = null) =>
+    private static OutgoingMessage Message(Guid? id = null, string? tenant = null) =>
         new(
             id ?? Guid.NewGuid(),
             "global-route",
             "reminder.ready",
             7,
             JsonSerializer.SerializeToElement(new { literal = 43 }),
+            tenant,
             correlationId: "conversation",
             causationId: "cause",
             traceParent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
@@ -483,6 +627,12 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
                     break;
                 case "scope-collation":
                     row.Property(value => value.ScopeKey).UseCollation("default");
+                    break;
+                case "query-filter":
+                    row.HasQueryFilter(value => value.TenantKey != "hidden");
+                    break;
+                case "named-query-filter":
+                    row.HasQueryFilter("tenant", value => value.TenantKey != "hidden");
                     break;
             }
         }

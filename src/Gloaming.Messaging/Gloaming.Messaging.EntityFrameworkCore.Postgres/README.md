@@ -13,6 +13,7 @@ Optional [finite due-time intents](../docs/due-intents.md) use the same package 
 outbox. Explicit Stage/Suppress/Release operations retain occurrences and perform bounded
 atomic handoff; source policy, clock, native transaction/save/commit and worker composition
 remain consumer-owned. Select ConfigurePostgresDueIntents and its save validation separately.
+The occurrence record accepts no EF query filters; restrict its rows with PostgreSQL RLS.
 
 Optional [technical contribution sets](../docs/contributions.md) retain named content and one
 completion/timeout notice with consumer-selected participant/count policy. Select their own
