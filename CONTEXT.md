@@ -9,9 +9,16 @@ and the identity of work performed in those applications.
 The independently adoptable .NET libraries and the repository that develops them.
 Wholesale is the reference application.
 
-**Library segment**:
-A selected reusable capability presented to a consumer through its documented contract.
-_Avoid_: Application framework
+**Library family**:
+A reusable capability area with one documented contract, from which a consumer selects packages.
+Its folder groups those packages and their documentation; the family itself is not a dependency
+or application runtime.
+_Avoid_: Application framework, umbrella package, module
+
+**Package**:
+One independently selectable NuGet package within a library family, with its own declared
+dependencies and README contract. A consumer selects only the packages it needs.
+_Avoid_: Library family, module, project reference
 
 **Application patterns**:
 Documents describing a preferred consumer-owned application structure and implementation
@@ -50,8 +57,7 @@ _Avoid_: Execution context, authentication provider
 A retained inbox delivery or outbox message excluded from automatic selection by the
 consumer's failure policy. Authorized operator retry makes the same retained work eligible
 again, preserving identity and payload. Outbox dead-letter state cannot retract external
-acceptance or cancel an obsolete publisher already in flight. The earlier inbox implementation
-called this state quarantine.
+acceptance or cancel an obsolete publisher already in flight.
 
 **Inbox receipt**:
 The receiver's retained evidence for one delivery in a subscription and producer namespace.
