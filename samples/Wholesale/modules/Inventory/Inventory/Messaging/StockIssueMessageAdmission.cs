@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Gloaming.Events.Serialization;
 using Gloaming.Messaging;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 
 namespace Gloaming.Samples.Wholesale.Inventory;
 
-/// <summary>Finite sample producer/Organization policy and explicit integration codec; not sender authentication.</summary>
+/// <summary>Producer/Organization admission and explicit integration codec; not sender authentication.</summary>
 public static class StockIssueMessageAdmission
 {
     public const string Subscription = "inventory.issue-stock";
@@ -16,13 +17,16 @@ public static class StockIssueMessageAdmission
         [EventRegistration<IssueStockV1>.For<IssueStockV1>(Subscription, 1)]
     );
 
-    public static IssueStockV1 Validate(IncomingMessage message)
+    public static IssueStockV1 Validate(
+        IncomingMessage message,
+        AdmittedOrganizations organizations
+    )
     {
-        // The host owns broker permissions and binds the producer identity. This finite sample
-        // allows two known Organizations; production replaces this with trusted admission.
+        // The host owns broker permissions, binds the producer identity and configures the
+        // admitted Organizations.
         if (
             message.ProducerKey is not (Producer or SalesProducer)
-            || message.TenantKey is not ("wholesale-alpha" or "wholesale-beta")
+            || !organizations.Admits(message.TenantKey)
         )
             throw new InvalidDataException(
                 "The stock command producer/Organization is not admitted."

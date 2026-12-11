@@ -1,6 +1,6 @@
 # Lease fenced outbox failure accounting and operator retry
 
-Status: accepted and implemented, 2026-10-21. Extends [ADR 0009](0009-module-owned-transactional-outbox.md).
+Date: 2026-10-21. Status: Implemented. Extends [ADR 0009](0009-module-owned-transactional-outbox.md).
 
 ## Context
 

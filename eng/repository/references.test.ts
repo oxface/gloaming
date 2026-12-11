@@ -2,6 +2,7 @@ import "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -187,6 +188,164 @@ test("treats a fence marker inside a block-level HTML comment as comment text", 
       [missing(1)],
     );
   }
+});
+
+test("closes a fence only when spaces or tabs follow its closing marker", () => {
+  // CommonMark keeps the fence open, so the next marker closes it and the link is live.
+  for (const space of ["\u00a0", "\f", "\v", "\u3000"]) {
+    assert.deepEqual(
+      brokenTargets(
+        ["```", `\`\`\`${space}`, "```", "[x](missing.md)"].join("\n"),
+      ),
+      [missing(4)],
+    );
+  }
+  assert.deepEqual(
+    brokenTargets(["```", "``` \t", "[x](missing.md)"].join("\n")),
+    [missing(3)],
+  );
+});
+
+test("ends Markdown lines at CR and CRLF as well as LF", () => {
+  // A closing fence ends at any CommonMark line ending, so the later link is live.
+  assert.deepEqual(
+    brokenTargets(
+      ["```", "[x](missing.md)", "```\r", "[y](missing.md)"].join("\n"),
+    ),
+    [missing(4)],
+  );
+  assert.deepEqual(
+    brokenTargets("```\n[x](missing.md)\r```\n[y](missing.md)"),
+    [missing(4)],
+  );
+  assert.deepEqual(
+    brokenTargets(
+      ["```", "[x](missing.md)", "```", "[y](missing.md)"].join("\r\n"),
+    ),
+    [missing(4)],
+  );
+});
+
+test("reports a local destination containing a character reference instead of checking it literally", () => {
+  repository(
+    {
+      "README.md": [
+        "[named](a&amp;b.md)",
+        "[decimal](<a&#38;b.md>)",
+        "[hex]: a&#x26;b.md",
+        "[scheme](&#104;ttps://example.invalid)",
+        "[escaped](a\\&amp;b.md)",
+        "[query](a&amp;b.md?x=&amp;)",
+      ].join("\n"),
+      "Example.csproj":
+        '<Project><None Include="a&#38;b.md;a&amp;b.md" /></Project>',
+      "a&amp;b.md": "",
+      "a&#38;b.md": "",
+      "a&#x26;b.md": "",
+    },
+    (root) => {
+      const unsupported = (file: string, line: number, target: string) => ({
+        file,
+        line,
+        target,
+        reason: "character references are not supported",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        unsupported("Example.csproj", 1, "a&#38;b.md;a&amp;b.md"),
+        unsupported("README.md", 1, "a&amp;b.md"),
+        unsupported("README.md", 2, "a&#38;b.md"),
+        unsupported("README.md", 3, "a&#x26;b.md"),
+        unsupported("README.md", 4, "&#104;ttps://example.invalid"),
+        unsupported("README.md", 6, "a&amp;b.md?x=&amp;"),
+      ]);
+    },
+  );
+});
+
+test("reads a project reference after a quoted attribute value that contains a closing bracket", () => {
+  repository(
+    {
+      "Example.csproj": [
+        "<Project><ItemGroup>",
+        '<None Label="a>b" Include="missing.json" />',
+        "<Compile Label='<x>' Include='missing.cs' />",
+        '<None Note="Include=\'ok.json\'" Include="missing.txt" />',
+        '<None Note="x" Data-Include="missing.json" />',
+        `<None Label='<Compile Include="missing.cs" />' Include="ok.json" />`,
+        '<None Include="unterminated.json />',
+        "</ItemGroup></Project>",
+      ].join("\n"),
+      "ok.json": "{}",
+    },
+    (root) => {
+      assert.deepEqual(checkRepository(root).issues, [
+        {
+          file: "Example.csproj",
+          line: 2,
+          target: "missing.json",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 3,
+          target: "missing.cs",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 4,
+          target: "missing.txt",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 7,
+          target: "<None",
+          reason: "start tag is not well-formed",
+        },
+      ]);
+    },
+  );
+});
+
+test("numbers lines in linear time for large Markdown and project files", () => {
+  // Each file has 4,000 references among 200,000 lines. Counting each reference's line
+  // from the start of its file took about 22 seconds here; one pass takes under 0.5.
+  const references = 4_000;
+  const gap = "\n".repeat(50);
+  const lines = references * 50;
+  repository(
+    {
+      "README.md":
+        `[x](ok.md) [y](ok.md)${gap}`.repeat(references) + "[z](missing.md)",
+      "Example.props":
+        `<Project>\n${`<None Include="ok.md" />${gap}`.repeat(references)}` +
+        '<None Include="missing.md" /></Project>',
+      "ok.md": "",
+    },
+    (root) => {
+      const start = performance.now();
+      const result = checkRepository(root);
+      const elapsed = performance.now() - start;
+      assert.deepEqual(result.issues, [
+        {
+          file: "Example.props",
+          line: lines + 2,
+          target: "missing.md",
+          reason: "target does not exist",
+        },
+        {
+          file: "README.md",
+          line: lines + 1,
+          target: "missing.md",
+          reason: "target does not exist",
+        },
+      ]);
+      assert.equal(result.markdownTargets, 2 * references + 1);
+      assert.equal(result.projectTargets, references + 1);
+      assert.ok(elapsed < 3_000, `took ${Math.round(elapsed)} ms`);
+    },
+  );
 });
 
 test("rejects nonportable paths and directories populated only by ignored build output", () => {
@@ -400,6 +559,61 @@ test("CLI rejects a deleted indexed target and includes new untracked documentat
     assert.match(run.stderr, /README\.md:1: old\.md: target does not exist/);
     assert.match(run.stderr, /new\.md:1: missing\.md: target does not exist/);
     assert.match(run.stdout, /2 broken references/);
+  });
+});
+
+test("CLI renders each issue and error on one line with control characters and workflow commands escaped", (t) => {
+  const cli = fileURLToPath(new URL("check-references.ts", import.meta.url));
+  repository(
+    {
+      "README.md": [
+        "[x](<miss\ning\x1b.md>)",
+        "[y](missing.md##[warning]forged)",
+      ].join("\n"),
+      "Example.csproj":
+        '<Project><None Include="miss\r\ning\x1b.json" /></Project>',
+      "docs/a\r\nb\x1b[31m.md": "[x](missing.md)",
+      "docs/##[error]y.md": "[x](missing.md)",
+      "::error::forged.md": "[x](missing.md)",
+      " ::notice::spaced.md": "[x](missing.md)",
+    },
+    (root) => {
+      const run = spawnSync(process.execPath, [cli], {
+        cwd: root,
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 1);
+      assert.equal(
+        run.stderr,
+        [
+          "\\u{20}::notice::spaced.md:1: missing.md: target does not exist",
+          "\\u{3a}:error::forged.md:1: missing.md: target does not exist",
+          "Example.csproj:1: miss\\u{d}\\u{a}ing\\u{1b}.json: target does not exist",
+          "README.md:1: miss\\u{a}ing\\u{1b}.md: target does not exist",
+          "README.md:3: missing.md#\\u{23}[warning]forged: target does not exist",
+          "docs/#\\u{23}[error]y.md:1: missing.md: target does not exist",
+          "docs/a\\u{d}\\u{a}b\\u{1b}[31m.md:1: missing.md: target does not exist",
+          "",
+        ].join("\n"),
+      );
+      assert.match(run.stdout, /7 broken references/);
+    },
+  );
+  if (process.getuid?.() === 0) {
+    t.skip("root reads files without permission");
+    return;
+  }
+  repository({ "locked\r\n\x1b.md": "" }, (root) => {
+    chmodSync(join(root, "locked\r\n\x1b.md"), 0o000);
+    const run = spawnSync(process.execPath, [cli], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 1);
+    assert.match(
+      run.stderr,
+      /^EACCES: permission denied, open '[^\n]*\/locked\\u\{d\}\\u\{a\}\\u\{1b\}\.md'\n$/,
+    );
   });
 });
 

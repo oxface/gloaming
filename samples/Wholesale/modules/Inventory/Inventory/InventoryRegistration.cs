@@ -3,6 +3,7 @@ using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Messaging;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
@@ -14,10 +15,12 @@ namespace Gloaming.Samples.Wholesale.Inventory;
 public static class InventoryRegistration
 {
     /// <summary>Exposes durable in-process receipt; compose with reservation inbox registration.</summary>
+    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockReservationIntake(this IServiceCollection services) =>
         services.AddSingleton<IStockReservationIntake, Reservations.StockReservationIntake>();
 
     /// <summary>Registers reservation intake/processing; compose with stock commands and consumer transport.</summary>
+    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockReservationInbox(this IServiceCollection services)
     {
         services.TryAddScoped<ActorContextAccessor>();
@@ -73,6 +76,8 @@ public static class InventoryRegistration
         return services.AddScoped<IStockPositionCommands, StockPositionCommands>();
     }
 
+    /// <summary>Registers stock-issue command processing; compose with stock commands and consumer transport.</summary>
+    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockIssueInbox(this IServiceCollection services)
     {
         services.TryAddScoped<ActorContextAccessor>();

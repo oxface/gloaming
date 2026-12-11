@@ -1,6 +1,6 @@
 # Inbox expiry and receipt generations
 
-Status: accepted and implemented, 2026-10-22.
+Date: 2026-10-22. Status: Implemented.
 
 Processed inbox cleanup removes duplicate and incompatible-content evidence, so a later
 delivery with the same key can execute again. Use a new immutable ReceiptId for each intake

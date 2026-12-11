@@ -1,6 +1,6 @@
 # 0044: JSON admission package
 
-Date: 2026-12-09. Status: accepted; implemented for owner review.
+Date: 2026-12-09. Status: Implemented.
 
 Messages ([0040](0040-canonical-message-payload-budget.md)) and event-store appends
 ([0042](0042-event-payload-admission.md)) apply one admission rule: at most 64 nested

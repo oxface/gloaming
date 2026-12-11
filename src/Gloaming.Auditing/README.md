@@ -6,7 +6,8 @@ public surface, setup and obligations. [The transactional contract](docs/transac
 covers lifecycle and deferred capabilities.
 
 `Gloaming.Auditing.EntityFrameworkCore` depends on existing
-ActorIdentity values, shared EF save coordination and native EF Relational. It needs no
+ActorIdentity values, shared EF save coordination, `Gloaming.Json` details admission and native
+EF Relational. It needs no
 Tenancy, Persistence, Events, EventSourcing, Messaging, web, transport, hosting or provider package. Native DI remains
 consumer setup; no registration abstraction or unused DI package is added.
 

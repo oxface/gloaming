@@ -1,6 +1,6 @@
 # ADR 0026: native entity-work exclusion
 
-Status: accepted architecture decision.
+Date: 2026-10-24. Status: Implemented. This is application guidance.
 
 ## Context
 

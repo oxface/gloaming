@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Establishes the selected Gloaming tenant in native ASP.NET Core after authorization, with optional route and subdomain candidate utilities.</Description>
+    <PackageTags>tenancy;multi-tenancy;aspnetcore</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Gloaming.Tenancy/Gloaming.Tenancy.csproj" />

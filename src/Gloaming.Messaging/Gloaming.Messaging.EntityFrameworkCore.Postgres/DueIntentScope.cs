@@ -13,6 +13,7 @@ internal sealed class DueIntentScope
 {
     private static readonly ConditionalWeakTable<DbContext, DueIntentScope> Scopes = new();
     private readonly List<Proposal> proposals = [];
+    private readonly List<DueIntentKey> nativeCancellations = [];
     private DbContextId contextId;
     private IDbContextTransaction? transaction;
     internal bool Failed { get; set; }
@@ -65,12 +66,22 @@ internal sealed class DueIntentScope
         );
     }
 
+    internal void RecordNativeCancellation(DueIntentKey key) => nativeCancellations.Add(key);
+
+    internal bool HasNativeCancellation(DueIntentKey key) => nativeCancellations.Contains(key);
+
+    internal bool HasNativeCancellationIn(string scopeKey) =>
+        nativeCancellations.Any(key => key.ScopeKey == scopeKey);
+
     internal void Validate(DbContext database, bool includeOutbox = true)
     {
         try
         {
             foreach (var entry in ValidateTracked(database, includeOutbox))
                 RequireStored(entry, entry.GetDatabaseValues());
+
+            foreach (var key in nativeCancellations)
+                RequireCancelled(NativeCancellation(database, key).SingleOrDefault());
         }
         catch
         {
@@ -91,6 +102,11 @@ internal sealed class DueIntentScope
 
             foreach (var entry in ValidateTracked(database, includeOutbox))
                 RequireStored(entry, await entry.GetDatabaseValuesAsync(token));
+
+            foreach (var key in nativeCancellations)
+                RequireCancelled(
+                    await NativeCancellation(database, key).SingleOrDefaultAsync(token)
+                );
         }
         catch
         {
@@ -123,7 +139,7 @@ internal sealed class DueIntentScope
         }
 
         List<EntityEntry> unchanged = [];
-        if (proposals.Count == 0)
+        if (proposals.Count == 0 && nativeCancellations.Count == 0)
             return unchanged;
 
         RequireTransaction(database);
@@ -186,6 +202,28 @@ internal sealed class DueIntentScope
         }
 
         return unchanged;
+    }
+
+    private static IQueryable<DueIntentState> NativeCancellation(
+        DbContext database,
+        DueIntentKey key
+    ) =>
+        database
+            .Set<DueIntentRecord>()
+            .Where(row =>
+                row.ScopeKey == key.ScopeKey
+                && row.ScheduleId == key.ScheduleId
+                && row.OccurrenceId == key.OccurrenceId
+            )
+            .Select(row => row.State);
+
+    private static void RequireCancelled(DueIntentState state)
+    {
+        // Like tracked suppression, a savepoint rollback cannot silently erase this proposal.
+        if (state != DueIntentState.Cancelled)
+            throw new InvalidOperationException(
+                "A native due-intent cancellation must still exist in the original transaction."
+            );
     }
 
     private static void RequireStored(EntityEntry entry, PropertyValues? stored)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Events.Serialization;
 using Gloaming.Messaging;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 
 namespace Gloaming.Samples.Wholesale.Inventory;
@@ -20,13 +21,14 @@ public static class StockReservationAdmission
         ]
     );
 
-    public static void Validate(IncomingMessage message) => _ = Decode(message);
+    public static void Validate(IncomingMessage message, AdmittedOrganizations organizations) =>
+        _ = Decode(message, organizations);
 
-    internal static object Decode(IncomingMessage message)
+    internal static object Decode(IncomingMessage message, AdmittedOrganizations organizations)
     {
         if (
             message.ProducerKey != "sales"
-            || message.TenantKey is not ("wholesale-alpha" or "wholesale-beta")
+            || !organizations.Admits(message.TenantKey)
             || !Guid.TryParseExact(message.CorrelationId, "D", out Guid orderId)
             || orderId == Guid.Empty
         )

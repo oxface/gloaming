@@ -31,7 +31,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     public static FeedCursor Parse(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        // Two native512-byte keys can expand sixfold under JSON escaping, then base64 adds4/3.
+        // Two native 512-byte keys can expand sixfold under JSON escaping, then base64 adds 4/3.
         if (value.Length > 16384)
             throw new ArgumentException("Invalid feed cursor length.", nameof(value));
 
@@ -112,7 +112,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
 /// <summary>Bounds returned facts and their native UTF-8 JSONB envelope representation.</summary>
 public sealed class FeedLimits
 {
-    /// <summary>Validates one to4096 events and one byte to16MiB of native JSON envelope output.</summary>
+    /// <summary>Validates one to 4096 events and one byte to 16 MiB of native JSON envelope output.</summary>
     public FeedLimits(int maxEvents, long maxPayloadBytes)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEvents, 1);
@@ -132,6 +132,12 @@ public sealed class FeedLimits
 }
 
 /// <summary>Immutable native source-row copy; the consumer owns payload names, schemas and readers.</summary>
+/// <param name="Position">The retained feed position; rows captured in one source transaction share it.</param>
+/// <param name="Source">The configured source binding name.</param>
+/// <param name="StreamKey">The complete native stream key as a JSON array in configured column order.</param>
+/// <param name="Version">The native stream version of the captured row.</param>
+/// <param name="EventKey">The complete native primary key as a JSON array in declared order.</param>
+/// <param name="Envelope">The entire captured source row as JSON.</param>
 public sealed record FeedEvent(
     long Position,
     string Source,
@@ -142,6 +148,10 @@ public sealed record FeedEvent(
 );
 
 /// <summary>A bounded committed page, retained continuation and observed committed head.</summary>
+/// <param name="Events">Committed events after the read cursor in feed order, within the page limits.</param>
+/// <param name="Next">The continuation to persist once the page is accepted: after the last event when <paramref name="HasMore"/> is true, otherwise a fence at <paramref name="ObservedHead"/>.</param>
+/// <param name="ObservedHead">The committed feed head position in this read's snapshot.</param>
+/// <param name="HasMore">Whether the page limits held back an event at or before <paramref name="ObservedHead"/>.</param>
 public sealed record FeedPage(
     IReadOnlyList<FeedEvent> Events,
     FeedCursor Next,
@@ -157,7 +167,7 @@ public sealed class FeedEventTooLargeException(
     long bytes
 )
     : InvalidOperationException(
-        $"Feed event at position{position} in {source} requires{bytes} JSON bytes."
+        $"Feed event at position {position} in {source} requires {bytes} JSON bytes."
     )
 {
     /// <summary>Retained transaction position.</summary>

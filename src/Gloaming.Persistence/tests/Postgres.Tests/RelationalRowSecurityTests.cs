@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Persistence.Postgres.Tests;
 
 public sealed class RelationalRowSecurityTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     [Theory]
     [InlineData(false)]

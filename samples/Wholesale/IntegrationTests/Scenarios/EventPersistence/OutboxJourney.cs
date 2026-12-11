@@ -40,6 +40,7 @@ public static class OutboxJourney
             cancellationToken: cancellationToken
         );
         var services = DemoComposition.CreateServices(databaseConnection);
+        services.AddSingleton(DemoOrganizations.Admitted());
         services.AddStockIssueInbox();
         services.AddScoped(_ => new InventoryRabbitMqPublisher(channel));
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryRabbitMqPublisher>(

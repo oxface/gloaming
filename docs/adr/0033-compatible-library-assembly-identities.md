@@ -1,6 +1,6 @@
 # 0033: Compatible library assembly identities
 
-Date: 2026-11-28. Status: implemented for owner review.
+Date: 2026-11-28. Status: Implemented.
 
 Retained native payloads can contain assembly-qualified Gloaming types. Keep the compatible
 package line's CLR `AssemblyVersion` explicitly at 1.0.0.0, matching the consumed archives,

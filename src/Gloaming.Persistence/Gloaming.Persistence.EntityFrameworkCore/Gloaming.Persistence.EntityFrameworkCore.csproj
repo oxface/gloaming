@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>EF Core ownership filtering and protected writes: a consumer-selected ownership property, named equality filter and native concurrency predicate.</Description>
+    <PackageTags>efcore;ownership;query-filters</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Gloaming.Persistence.EntityFrameworkCore.Postgres" />
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />

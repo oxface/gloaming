@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Depth and PostgreSQL JSONB size admission for JSON values before durable storage.</Description>
+    <PackageTags>json;jsonb;postgresql</PackageTags>
+  </PropertyGroup>
+</Project>

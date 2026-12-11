@@ -1,6 +1,6 @@
 # 0029: Optional native queue wakeups retain polling truth
 
-Date: 2026-10-24. Status: implemented as application guidance.
+Date: 2026-10-24. Status: Implemented. This is application guidance.
 
 ## Decision
 

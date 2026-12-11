@@ -9,14 +9,9 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <ProjectReference Include="../../Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />
+    <ProjectReference Include="../Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
+    <ProjectReference Include="../Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
     <Using Include="Xunit" />
-    <Compile
-      Include="../Fixtures/JsonOwnership/JsonDocumentsContext.cs"
-      Link="JsonDocumentsContext.cs"
-    />
-    <Compile
-      Include="../Fixtures/RelationalOwnership/RelationalDocumentsContext.cs"
-      Link="RelationalDocumentsContext.cs"
-    />
   </ItemGroup>
 </Project>
