@@ -61,13 +61,11 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         EventStreamValidation.ValidateExistingStream(observedStream, streamType);
 
         // Capture the bound and endpoints before querying. Do not discover a newer stream version.
-        long observedVersion = observedStream.Version;
-        long targetVersion = throughVersion ?? observedVersion;
-        DateTimeOffset createdAt = observedStream.CreatedAt;
-        DateTimeOffset updatedAt = observedStream.UpdatedAt;
-        if (targetVersion < 1 || targetVersion > observedVersion)
+        long targetVersion = throughVersion ?? observedStream.Version;
+        if (targetVersion < 1 || targetVersion > observedStream.Version)
             throw new ArgumentOutOfRangeException(nameof(throughVersion));
 
+        var prefix = CapturedPrefix.Capture(observedStream, targetVersion);
         var rows = await database
             .Set<TStoredEventRecord>()
             .AsNoTracking()
@@ -77,21 +75,10 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
             .ToArrayAsync(cancellationToken);
 
         // Validate metadata before decoding any payload. Never conceal a missing tail.
-        EventHistory.ValidateRange(
-            rows.Select(record => new HistoryPosition(record.StreamVersion, record.RecordedAt)),
-            0,
-            targetVersion
+        prefix.Validate(
+            rows.Select(record => new HistoryPosition(record.StreamVersion, record.RecordedAt))
+                .ToArray()
         );
-        if (
-            rows.Any(record =>
-                record.RecordedAt.Offset != TimeSpan.Zero
-                || record.RecordedAt < createdAt
-                || record.RecordedAt > updatedAt
-            )
-            || !rows[0].RecordedAt.EqualsExact(createdAt)
-            || (targetVersion == observedVersion && !rows[^1].RecordedAt.EqualsExact(updatedAt))
-        )
-            throw new InvalidDataException("History timestamps differ from the observed stream.");
 
         var events = new ReplayedEvent<TEvent>[rows.Length];
         for (int index = 0; index < rows.Length; index++)

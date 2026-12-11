@@ -6,14 +6,20 @@ internal static class EventStreamValidation
     {
         if (
             stream.StreamType != streamType
-            || stream.Version < 1
             || stream.ConcurrencyStamp == Guid.Empty
-            || stream.CreatedAt.Offset != TimeSpan.Zero
-            || stream.UpdatedAt.Offset != TimeSpan.Zero
-            || stream.CreatedAt > stream.UpdatedAt
+            || !IsExistingStream(stream)
         )
             throw new InvalidDataException(
                 "The observed stream type/version/timestamps are invalid."
             );
     }
+
+    // An existing stream has at least one event and an ordered UTC creation/update timeline.
+    internal static bool IsExistingStream(IEventStreamRecord stream) =>
+        stream.Version >= 1 && HasUtcTimeline(stream);
+
+    internal static bool HasUtcTimeline(IEventStreamRecord stream) =>
+        stream.CreatedAt.Offset == TimeSpan.Zero
+        && stream.UpdatedAt.Offset == TimeSpan.Zero
+        && stream.CreatedAt <= stream.UpdatedAt;
 }

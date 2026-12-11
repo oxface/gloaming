@@ -133,6 +133,8 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         var action = () => new LedgerRebuilder(database, fault).RebuildAsync(id, Token);
         if (fault == "null")
             await Assert.ThrowsAsync<ArgumentNullException>(action);
+        else if (fault is "gap" or "order" or "duplicate")
+            await Assert.ThrowsAsync<EventHistoryException>(action);
         else
             await Assert.ThrowsAsync<InvalidDataException>(action);
         Assert.Empty(database.ChangeTracker.Entries());
