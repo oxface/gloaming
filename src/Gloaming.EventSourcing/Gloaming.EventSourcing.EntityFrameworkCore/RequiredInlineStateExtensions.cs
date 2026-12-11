@@ -277,9 +277,7 @@ public static class RequiredInlineStateExtensions
             previous < 0
             || (header.State == EntityState.Modified && previous == 0)
             || stream.Version <= previous
-            || stream.CreatedAt.Offset != TimeSpan.Zero
-            || stream.UpdatedAt.Offset != TimeSpan.Zero
-            || stream.CreatedAt > stream.UpdatedAt
+            || !EventStreamValidation.HasUtcTimeline(stream)
         )
             Fail("The registered stream must advance with valid UTC metadata.");
         if (
