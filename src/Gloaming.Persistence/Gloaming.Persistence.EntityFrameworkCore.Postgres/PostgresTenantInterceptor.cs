@@ -184,15 +184,16 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     }
 
     // Only the owner ends the transaction: its EF connection then drops it, which the lifetime
-    // check observes. An adopting context's commit or rollback would end the native transaction
-    // behind the owner's back, so both are rejected before EF touches the native object.
+    // check observes. Any other context's commit or rollback would end the native transaction
+    // behind the owner's back, so both are rejected before EF touches the native object. That
+    // includes a context that carries this interceptor but has no setting, as it adopts freely.
     public override InterceptionResult TransactionCommitting(
         DbTransaction transaction,
         TransactionEventData eventData,
         InterceptionResult result
     )
     {
-        RejectAdopterEnding(eventData);
+        RejectForeignEnding(eventData, transaction);
         return result;
     }
 
@@ -203,7 +204,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         CancellationToken cancellationToken = default
     )
     {
-        RejectAdopterEnding(eventData);
+        RejectForeignEnding(eventData, transaction);
         return ValueTask.FromResult(result);
     }
 
@@ -213,7 +214,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         InterceptionResult result
     )
     {
-        RejectAdopterEnding(eventData);
+        RejectForeignEnding(eventData, transaction);
         return result;
     }
 
@@ -224,7 +225,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         CancellationToken cancellationToken = default
     )
     {
-        RejectAdopterEnding(eventData);
+        RejectForeignEnding(eventData, transaction);
         return ValueTask.FromResult(result);
     }
 
@@ -325,7 +326,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     }
 
     // A failed commit or rollback leaves the outcome unknown, so the lifetime ends there too.
-    // An adopting context's commit or rollback is rejected before this and ends nothing.
+    // EF reports a rejected commit or rollback here too, so only the owner's ends the lifetime.
     public override void TransactionFailed(
         DbTransaction transaction,
         TransactionErrorEventData eventData
@@ -427,8 +428,9 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         // non-empty baseline; the transaction-local value is still set and verified.
         var command = new NpgsqlCommand(
             """
-            SELECT CASE WHEN COALESCE(current_setting(@setting, true), '') IN ('', @session)
-                THEN set_config(@setting, @tenant, true) END
+            SELECT CASE
+                WHEN COALESCE(pg_catalog.current_setting(@setting, true), '') IN ('', @session)
+                THEN pg_catalog.set_config(@setting, @tenant, true) END
             """,
             (NpgsqlConnection)connection,
             (NpgsqlTransaction)transaction
@@ -453,8 +455,8 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         RequireResetOnClose(connection);
         var command = new NpgsqlCommand(
             """
-            SELECT CASE WHEN COALESCE(current_setting(@setting, true), '') = ''
-                THEN set_config(@setting, @tenant, false) END
+            SELECT CASE WHEN COALESCE(pg_catalog.current_setting(@setting, true), '') = ''
+                THEN pg_catalog.set_config(@setting, @tenant, false) END
             """,
             npgsql
         );
@@ -504,19 +506,33 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
     private void Ended(TransactionEventData eventData, DbTransaction transaction)
     {
-        if (
-            Lifetimes.Find(transaction) is { } lifetime
-            && lifetime.TransactionId == eventData.TransactionId
-        )
+        if (Lifetimes.Find(transaction) is { } lifetime && IsOwner(lifetime, eventData))
             Lifetimes.Ended(lifetime);
     }
 
-    private void RejectAdopterEnding(TransactionEventData eventData)
+    // The owner is the EF transaction that began the lifetime, on the owner's own EF connection.
+    // UseTransaction accepts a caller-chosen transaction id, so the id alone isn't enough.
+    private static bool IsOwner(RlsTransactionLifetime lifetime, TransactionEventData eventData) =>
+        lifetime.TransactionId == eventData.TransactionId
+        && eventData.Context is { } context
+        && ReferenceEquals(context.GetService<IRelationalConnection>(), lifetime.Owner);
+
+    // Rejects an adopter bound to a lifetime, even after that lifetime ended, and any context
+    // but the owner while a lifetime is open on the native transaction. A context without a
+    // setting adopts without a check or an adoption record, so only the lifetime catches it.
+    private void RejectForeignEnding(TransactionEventData eventData, DbTransaction transaction)
     {
         if (
-            eventData.Context is { } context
-            && _adopted.TryGetValue(context, out var adoption)
-            && adoption.TransactionId == eventData.TransactionId
+            (
+                eventData.Context is { } context
+                && _adopted.TryGetValue(context, out var adoption)
+                && adoption.TransactionId == eventData.TransactionId
+            )
+            || (
+                Lifetimes.Find(transaction) is { } lifetime
+                && Lifetimes.IsOpen(lifetime)
+                && !IsOwner(lifetime, eventData)
+            )
         )
             throw new InvalidOperationException(
                 "An adopting context can't commit or roll back the adopted RLS transaction; its owner ends it."
@@ -565,7 +581,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         var command = new NpgsqlCommand(
-            """SELECT current_setting(@setting, true) COLLATE "C" = @tenant""",
+            """SELECT pg_catalog.current_setting(@setting, true) COLLATE "C" = @tenant""",
             (NpgsqlConnection)connection,
             (NpgsqlTransaction)transaction
         );
