@@ -128,9 +128,10 @@ To install a selected published skill version, see the [guidance package](../mod
 - If the run can no longer be rerun, or its Release Please job failed after creating the tags,
   open **Actions → Release → Run workflow** on `main` and enter the tag, such as
   `gloaming-v0.1.3`. Recovery packs that tag, publishes what is missing and then publishes the
-  draft. It only accepts a lightweight tag of a commit on `main`. npm provenance names the
-  commit of the publishing run, so recovery from a later `main` commit verifies a published
-  npm version but refuses to publish a missing one; release a new version instead.
+  draft. It only accepts a lightweight tag of a commit on `main`.
+- npm provenance names the commit of the run that publishes. A run of a later `main` commit
+  than the tag, such as a recovery after `main` advanced, verifies a published npm version but
+  refuses to publish a missing one; release a new version instead.
 - For a source failure in a tagged release, fix forward with a new version. Never move or
   delete a tag that a registry has accepted, and never overwrite a published version.
 - Uploads are not an atomic transaction. After a partial or ambiguous result, inspect the

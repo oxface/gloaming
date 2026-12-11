@@ -181,7 +181,7 @@ jobs:
           path: ${{ runner.temp }}/packages
       # A rerun or recovery finds versions that NuGet already serves. Each must have the
       # prepared package's content before the release is announced; nuget.org adds only its
-      # repository signature. This step reads registry content before any credential exists.
+      # repository signature. This step reads registry content before the NuGet API key exists.
       - name: Prove each package NuGet already serves is identical
         env:
           VERSION: ${{ needs.select.outputs.nuget_version }}
