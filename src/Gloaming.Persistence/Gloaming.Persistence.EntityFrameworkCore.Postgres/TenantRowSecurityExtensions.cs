@@ -45,7 +45,8 @@ public static class TenantRowSecurityExtensions
     /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, string)"/> and declares the roles
     /// whose separate <c>gloaming_tenant_exempt</c> policy lets a tenantless lane read and write
     /// every row. The deployed-policy verifier then expects that policy and fails when the
-    /// runtime login is a member of any of these roles.</summary>
+    /// runtime login is a member of any of these roles. Deploy it with the migration helpers or
+    /// scaffold it with <c>UseTenantRowSecurityMigrations</c>.</summary>
     /// <param name="entity">The tenant-owned entity.</param>
     /// <param name="settingName">The context's one qualified lowercase tenant setting.</param>
     /// <param name="exemptRoles">Unquoted lowercase PostgreSQL role names, each listed once.
@@ -138,8 +139,7 @@ public static class TenantRowSecurityExtensions
     {
         ArgumentNullException.ThrowIfNull(migration);
 
-        string target = Table(table, schema);
-        migration.Sql($"{DropExemptPolicySql(target)}\n{DisableSql(target, ifExists: false)}");
+        migration.Sql(DisableSql(Table(table, schema), ifExists: false));
         return migration;
     }
 
@@ -165,11 +165,12 @@ public static class TenantRowSecurityExtensions
             : $"{sql}\n{CreateExemptPolicy(target, Roles(exemptRoles))}";
     }
 
-    internal static string DropExemptPolicySql(string target) =>
-        $"DROP POLICY IF EXISTS {ExemptPolicy} ON {target};";
-
-    internal static string DropPolicySql(string target, bool ifExists) =>
-        $"DROP POLICY {(ifExists ? "IF EXISTS " : "")}{Policy} ON {target};";
+    // Drops both reserved policies, the exempt one only if it exists, so it reverses either form
+    // of the explicit helper and a scaffolded policy with or without exempt roles.
+    internal static string DropPolicySql(string target, bool ifExists) => $"""
+        DROP POLICY IF EXISTS {ExemptPolicy} ON {target};
+        DROP POLICY {(ifExists ? "IF EXISTS " : "")}{Policy} ON {target};
+        """;
 
     internal static string DisableSql(string target, bool ifExists) => $"""
         {DropPolicySql(target, ifExists)}
@@ -217,7 +218,7 @@ public static class TenantRowSecurityExtensions
             );
     }
 
-    private static string[] ValidateExemptRoles(
+    internal static string[] ValidateExemptRoles(
         IReadOnlyCollection<string> roles,
         string parameterName
     )

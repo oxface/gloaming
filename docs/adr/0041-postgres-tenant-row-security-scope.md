@@ -2,8 +2,7 @@
 
 Date: 2026-12-09. Status: Accepted. Ownership mapped to `uuid` (G1), policy-only tables and a
 deployed-policy verifier (G2a), policy scaffolding (G2b), opt-in connection-scoped reads (G3,
-variant A) and opt-in same-tenant adoption (G4) are in effect on `main`. Exempt-role lanes (G5)
-are pending for v0.4.0.
+variant A), opt-in same-tenant adoption (G4) and exempt-role lanes (G5) are in effect on `main`.
 
 ## Context
 
@@ -333,6 +332,12 @@ public API, and `TenantContext.Tenantless()` already exists.
   exempt policy if it exists, so it reverses either form of `EnableTenantRowSecurity`.
 - An ownership filter on a lane model throws `TenantRequiredException` before the lane sees a
   connection. That is still fail-closed; the lane's own model check covers unfiltered paths.
+- The G2b annotation gains an optional `exemptRoles` array, in ordinal order and written only
+  when the selection declares roles, so annotations of tables without roles are unchanged. The
+  strict parser accepts it as the only optional property and applies the declaration's role
+  rules. Every scaffolded drop also runs `DROP POLICY IF EXISTS gloaming_tenant_exempt`, so a
+  role change, an adoption of helper-deployed policies and a deselection replace or remove both
+  reserved policies.
 
 Rejected alternatives:
 

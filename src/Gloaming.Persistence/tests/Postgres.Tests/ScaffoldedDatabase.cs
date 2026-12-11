@@ -9,14 +9,19 @@ namespace Gloaming.Persistence.Postgres.Tests;
 
 // Executable consumer of policy scaffolding. Its migrations in ScaffoldedMigrations/ were generated
 // with `dotnet ef migrations add` from successive versions of this model: a squashed initial
-// schema, a wider ownership column, and the adoption of a table whose policy an explicit helper
-// deployed. Categories is a deliberately global table and gets no policy.
+// schema, a wider ownership column, the adoption of a table whose policy an explicit helper
+// deployed, an exempt role on the ledger and a second exempt role. Categories is a deliberately
+// global table and gets no policy.
 internal sealed class ScaffoldedDatabase(
     DbContextOptions<ScaffoldedDatabase> options,
     ITenantContextAccessor tenancy
 ) : DbContext(options)
 {
     internal const string Setting = "consumer.tenant_id";
+
+    // Exempt roles of the ledger's lane policy. Roles are cluster-wide; see CreateProofAsync.
+    internal const string LaneRole = "scaffolded_lane";
+    internal const string AuditorRole = "scaffolded_auditor";
     internal const string Tables =
         "workspace.\"Scaffolded Notes\", workspace.ledger, workspace.audit, workspace.archive, workspace.categories";
     internal static readonly Guid Alpha = Guid.Parse("8a4f6e1c-36d2-4b8e-9f5a-1c2d3e4f5a6b");
@@ -40,7 +45,11 @@ internal sealed class ScaffoldedDatabase(
         ledger.ToTable("ledger");
         ledger.Property(row => row.Id).ValueGeneratedNever();
         ledger.Property(row => row.OwnerId).HasColumnName("owner_id");
-        ledger.WithRlsPolicy(nameof(ScaffoldedLedgerEntry.OwnerId), Setting);
+        ledger.WithRlsPolicy(
+            nameof(ScaffoldedLedgerEntry.OwnerId),
+            Setting,
+            exemptRoles: [LaneRole, AuditorRole]
+        );
 
         var audit = modelBuilder.Entity<ScaffoldedAudit>();
         audit.ToTable("audit");
@@ -75,8 +84,9 @@ internal sealed class ScaffoldedDatabase(
         return new(options.Options, new TenantContextAccessor());
     }
 
-    // Provisioning lane: the admin applies migrations up to `target` and seeds one row per tenant
-    // in each table, plus an unowned audit row and two global categories.
+    // Provisioning lane: the admin creates the ledger's exempt roles, applies migrations up to
+    // `target` and seeds one row per tenant in each table, plus an unowned audit row and two global
+    // categories.
     internal static Task<ProofDatabase> CreateProofAsync(
         PostgreSqlFixture postgres,
         CancellationToken token,
@@ -87,6 +97,7 @@ internal sealed class ScaffoldedDatabase(
             postgres,
             async (proof, cancellation) =>
             {
+                await CreateExemptRolesAsync(proof, cancellation);
                 await using (var database = Migrating(proof.Admin, scaffolding))
                     await database.Database.MigrateAsync(target, cancellation);
 
@@ -111,6 +122,25 @@ internal sealed class ScaffoldedDatabase(
                 );
             },
             Tables,
+            token
+        );
+
+    // Exempt roles must exist before a policy names them. Roles are cluster-wide, and only
+    // ScaffoldingTests, whose tests run one at a time, uses these. They are NOLOGIN, nobody is
+    // granted them, and they hold no privileges once each proof drops its database, so they are
+    // created once and kept.
+    internal static Task CreateExemptRolesAsync(ProofDatabase proof, CancellationToken token) =>
+        proof.AdminSqlAsync(
+            $"""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{LaneRole}') THEN
+                    CREATE ROLE {LaneRole} NOLOGIN;
+                END IF;
+                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{AuditorRole}') THEN
+                    CREATE ROLE {AuditorRole} NOLOGIN;
+                END IF;
+            END $$;
+            """,
             token
         );
 }

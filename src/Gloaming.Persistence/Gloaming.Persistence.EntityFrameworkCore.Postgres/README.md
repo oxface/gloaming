@@ -366,9 +366,10 @@ options.UseNpgsql(migrationConnection).UseTenantRowSecurityMigrations();
 ```
 
 Every table selected with `WithRls` or `WithRlsPolicy` then carries a
-`Gloaming:TenantRowSecurity` table annotation with its policy column, setting and column type.
-EF's model differ records it in the snapshot and in the `CreateTable` and `AlterTable`
-operations of generated migrations, like Npgsql's own table annotations:
+`Gloaming:TenantRowSecurity` table annotation with its policy column, setting, column type and,
+when the selection declares them, its [exempt roles](#tenantless-lanes). EF's model differ
+records it in the snapshot and in the `CreateTable` and `AlterTable` operations of generated
+migrations, like Npgsql's own table annotations:
 
 ```csharp
 migrationBuilder.CreateTable(name: "ledger", schema: "workspace", columns: ..., constraints: ...)
@@ -376,24 +377,33 @@ migrationBuilder.CreateTable(name: "ledger", schema: "workspace", columns: ..., 
         "{\"column\":\"owner_id\",\"setting\":\"consumer.tenant_id\",\"columnType\":\"uuid\"}");
 ```
 
+A selection with exempt roles adds an `exemptRoles` array in ordinal order, for example
+`"exemptRoles":["ledger_auditor","ledger_lane"]`. A selection without exempt roles stores no
+`exemptRoles` property, so its annotation is unchanged.
+
 When the migration is applied or scripted, the extension's migrations SQL generator turns these
 operations into the same SQL as the explicit helpers. Npgsql generates every other operation
 unchanged:
 
 - A created table, including in a squashed initial migration, gets ENABLE, FORCE and the
-  `gloaming_tenant` policy after the migration's other commands.
-- Adding the annotation to an existing table drops any `gloaming_tenant` policy before the
-  migration's other commands and creates the policy afterwards. A table whose policy came from
-  the explicit helpers adopts scaffolding this way.
-- Changing the column, setting or column type drops the policy before the migration's other
-  commands, under the table's name before any rename, and recreates it afterwards. This also
-  covers a dropped, renamed or replaced policy column.
+  `gloaming_tenant` policy after the migration's other commands, followed by the
+  `gloaming_tenant_exempt` policy when it declares exempt roles.
+- Adding the annotation to an existing table drops any `gloaming_tenant_exempt` and
+  `gloaming_tenant` policies before the migration's other commands and creates the policies
+  afterwards. A table whose policies came from the explicit helpers adopts scaffolding this way.
+- Changing the column, setting, column type or exempt roles drops both policies before the
+  migration's other commands, under the table's name before any rename, and recreates them
+  afterwards. This also covers a dropped, renamed or replaced policy column. Removing the last
+  exempt role leaves only `gloaming_tenant`.
 - Altering the policy column, such as `varchar(64)` to `varchar(200)`, drops and recreates the
-  policy around it: PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses. The
+  policies around it: PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses. The
   generator finds the column in the migration's target model; a migration without one gets no
   recreation, and PostgreSQL refuses the change.
-- Removing the annotation runs `DROP POLICY IF EXISTS`, NO FORCE and DISABLE. Dropping a table
-  needs no policy SQL.
+- Removing the annotation runs `DROP POLICY IF EXISTS` for both policies, NO FORCE and DISABLE.
+  Dropping a table needs no policy SQL.
+
+Exempt roles must exist when the migration is applied, as for the explicit helper. Provisioning
+them and the lane login stays with the consumer.
 
 Tables the model doesn't select get no policy SQL; the extension never selects a table itself.
 Keep event-feed source tables unselected: a
@@ -500,7 +510,8 @@ accounts.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantSc
 `WithRlsPolicy` takes the same optional `exemptRoles`. Exempt roles are unquoted lowercase
 PostgreSQL role names, each listed once; `public`, `none` and `pg_` roles are refused, because
 PostgreSQL treats even a quoted `"public"` in a policy's role list as `PUBLIC`. **Deploy the
-exempt policy** with the same roles:
+exempt policy** with the same roles, either by [scaffolding](#scaffold-policies-from-the-model),
+which adds it from the declaration, or with the explicit helper:
 
 ```csharp
 migrationBuilder.EnableTenantRowSecurity(

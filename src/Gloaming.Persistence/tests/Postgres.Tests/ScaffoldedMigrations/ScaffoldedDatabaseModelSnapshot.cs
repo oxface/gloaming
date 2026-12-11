@@ -20,7 +20,7 @@ namespace Gloaming.Persistence.Postgres.Tests.ScaffoldedMigrations
                 .HasDefaultSchema("workspace")
                 .HasAnnotation("Gloaming:Requires:postgres-tenant-rls", true)
                 .HasAnnotation("Gloaming:Requires:tenant-ownership", true)
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -91,11 +91,15 @@ namespace Gloaming.Persistence.Postgres.Tests.ScaffoldedMigrations
 
                 b.ToTable("ledger", "workspace");
 
-                b.HasAnnotation("Gloaming:PostgresTenantRlsPolicyProperty", "OwnerId")
+                b.HasAnnotation(
+                        "Gloaming:PostgresTenantRlsExemptRoles",
+                        new[] { "scaffolded_auditor", "scaffolded_lane" }
+                    )
+                    .HasAnnotation("Gloaming:PostgresTenantRlsPolicyProperty", "OwnerId")
                     .HasAnnotation("Gloaming:PostgresTenantRlsSetting", "consumer.tenant_id")
                     .HasAnnotation(
                         "Gloaming:TenantRowSecurity",
-                        "{\"column\":\"owner_id\",\"setting\":\"consumer.tenant_id\",\"columnType\":\"uuid\"}"
+                        "{\"column\":\"owner_id\",\"setting\":\"consumer.tenant_id\",\"columnType\":\"uuid\",\"exemptRoles\":[\"scaffolded_auditor\",\"scaffolded_lane\"]}"
                     );
             });
 
