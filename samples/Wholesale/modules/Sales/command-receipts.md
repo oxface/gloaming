@@ -2,7 +2,7 @@
 
 Sales adopts [Gloaming.CommandReceipts.EntityFrameworkCore.Postgres](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
 for cooperating-writer serialization, retained comparison and immutable result staging.
-[SalesCommandReceipts](Sales/SalesCommandReceipts.cs) now owns only the Sales codec and translation
+[SalesCommandReceipts](Sales/SalesCommandReceipts.cs) owns only the Sales codec and translation
 of technical conflicts into the sample Contract exception. Admission, permissions, result/input
 meaning, operation identity and native save/commit remain consumer code.
 
@@ -71,24 +71,22 @@ edits or grant revocation; returning that snapshot still requires a current Edit
 Explicit owner removal ends protection; old admitted IDs can execute again. Retire admission to
 old actions before removing evidence if re-execution is forbidden. Storage and protected result
 content are consumer operational choices; a retained reference can replace a full DTO when its
-meaning remains retrievable. This slice does not add a TTL/pruning capability.
+meaning remains retrievable.
 
 The restricted [CQRS fixture](../../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
 installs native receipt tenant policies and SELECT/INSERT-only runtime rights. Foreign writes
-and runtime replacement/deletion fail. The narrower HTTP RLS profile receives no new receipt
+and runtime replacement/deletion fail. The narrower HTTP RLS profile receives no receipt
 privileges. Native policies, grants and credential-holder trust remain consumer configuration.
 
-The original AddSalesCommandReceipts migration remains. The forward UseLibraryCommandReceipts
-migration preserves its rows and adds deterministic C collation to the scope/operation key
-columns; the snapshot selects the provided record instead of the private prototype type.
-The populated upgrade proof verifies retained result recovery and unchanged allowance/business
-state. No historical outcome is inferred or backfilled.
+`UseLibraryCommandReceipts` preserves rows in `sales.command_receipts` and applies deterministic
+`C` collation to `organization_key` and `operation`. It does not infer or backfill outcomes.
+If RLS policies depend on those columns, the deployment owner must remove the dependent
+policies before applying the migration and reinstall them before resuming application traffic.
 
-The private uncommitted prototype used another lock hash. Drain prototype writers before this
-upgrade; it is not a released library protocol to mix with V1 writers. If prototype RLS policies
-were installed, their owning provisioning must remove/reinstall dependent policies around native
-column changes. New deployments start with the library's documented V1 frame. Preserve that
-frame, schema placement, comparison encoding and result readers in future rolling deployments.
+Use the library's [V1 advisory-lock frame](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#deployment-and-result-readers)
+for Sales receipt writers. Drain writers that use an incompatible frame before switching;
+writers with different frames do not serialize the same command. In rolling deployments,
+keep the frame, schema placement, comparison encoding and result readers compatible.
 
 Sales continues to read/write its result V1. The independent receipt suite proves process-death
 recovery; it does not migrate Sales business DTOs. Unknown Sales formats and invalid retained enum fields

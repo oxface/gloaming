@@ -52,13 +52,13 @@ Business reads and profile edits use module Contracts and tenant-owned rows.
 [Private draft permissions](#private-draft-permissions) add Sales-owned resource grants,
 complete permitted lists/counts and late native HTTP resource checks.
 
-[Membership administration](#membership-administration) now supplies the consumer-owned
+[Membership administration](#membership-administration) supplies the consumer-owned
 suspend/reactivate journey with current scoped authority, native concurrency and atomic audit.
 
-Accepted Sales profile edits now explicitly stage a [transactional audit](../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md)
+Accepted Sales profile edits explicitly stage a [transactional audit](../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md)
 in the same native transaction as the customer/version and address changes. Sales requires an
 established Human actor, retains canonical actor/tenant and the affected address/version transition,
-and deliberately excludes name/address text. The module's new forward migration creates
+and deliberately excludes name/address text. The module's forward migration creates
 `sales.audit_entries`; apply finite setup/migrations before using this capability. Failures,
 conflicts, admission/antiforgery rejection and cancellation produce no accepted-change audit.
 Direct non-HTTP callers explicitly establish their trusted actor as well as tenant and own
@@ -144,7 +144,7 @@ The protected `/organizations/{organization}/stock/{sku}` endpoint requires nati
 authentication and current active membership before reading the same isolated catalog.
 The default challenge uses native cookies, so recognized JSON API endpoints return 401
 without sending the browser to the provider. `/login` explicitly challenges the named OIDC
-scheme. Native token validation, HTTPS metadata and code-flow/PKCE remain unchanged.
+scheme. Token validation, HTTPS metadata and code-flow/PKCE use the native OIDC handler.
 
 ## Membership administration
 
@@ -183,8 +183,8 @@ subject to current checks and does not restore revoked grants. Public catalog ex
 remain public. These Access grants do not define private business-data permissions;
 Personnel, licensing and complete resource-authorized queries remain separate capabilities.
 
-The route/subdomain composition is unchanged. Hosts using a subdomain can map
-MembershipEndpoints.Map with `/memberships/{membershipId:guid}` after their existing setup.
+Membership administration uses the same route/subdomain composition. Hosts using a subdomain
+can map MembershipEndpoints.Map with `/memberships/{membershipId:guid}` after their existing setup.
 
 [Program](Program.cs) chooses route selection explicitly through
 `AddOrganizationTenancyFromRoute("organization")`. For the tested subdomain alternative,
@@ -325,8 +325,8 @@ Two [native telemetry cases](../IntegrationTests/Api/TelemetryTests.cs) exercise
 ServiceDefaults with in-memory exporters, correlated request/database Activities and failure
 logs, plus native request metrics. The separate [runtime suite](../SystemTests/RuntimeTests.cs)
 proves Kestrel graph startup/manual setup and readiness during a database outage.
-The compatibility proof starts from retained checkpoint SQL and preserves existing Access
-rows/history through module relocation and Inventory migration.
+The compatibility proof starts from retained checkpoint SQL, applies the current Access and
+Inventory migrations and preserves the existing Access rows and history.
 
 The suite requires PostgreSQL; standalone actor/tenancy HTTP suites remain container-free.
 See [development commands](../../../docs/development.md).
@@ -349,7 +349,7 @@ permissions and membership changes.
 
 ## Private draft permissions
 
-Explicit `--initialize-demo` setup now seeds a private draft with ID
+Explicit `--initialize-demo` setup seeds a private draft with ID
 `a2000000-0000-0000-0000-000000000001` in each Organization. Alpha's North draft totals 40
 and is editable by `application-alpha`; Beta's South draft totals 70 and is editable by
 `application-beta`. Alpha's active South membership grants no access to Beta's draft.
@@ -396,11 +396,11 @@ another operation scope. Native command failures still produce server errors.
 | `customer_profiles`, `customer_addresses`, `draft_orders`, `draft_order_lines` | SELECT/INSERT/UPDATE/DELETE, tenant equality through USING and WITH CHECK. |
 | `draft_order_grants` | SELECT only, tenant equality; this HTTP composition edits existing drafts and does not create grants. |
 | `audit_entries` | SELECT/INSERT, tenant equality; accepted profile audit commits with its business rows. |
-| Other Sales tables, including inbox/outbox/workflows | No runtime table privileges; no new RLS policy claim. Stock dispatch/reply workers use separate credentials. |
-| Access/Inventory | Separate restricted connection for global admission and catalog work; no Sales table privileges. No new RLS policy. |
+| Other Sales tables, including inbox/outbox/workflows | No runtime table privileges; no RLS policy claim. Stock dispatch/reply workers use separate credentials. |
+| Access/Inventory | Separate restricted connection for global admission and catalog work; no Sales table privileges. No RLS policy. |
 
-Finite setup revokes the HTTP role's old directory-publication outbox grants. Startup rejects
-unexpected transport table grants. Accepted profile edits now write profile/address/audit only;
+Finite setup revokes grants on `sales.outbox_messages` from the Sales HTTP role. Startup
+rejects unexpected transport table grants. Accepted profile edits write profile/address/audit only;
 HTTP has no outbox publication role.
 
 Use a fresh disposable database, a migration-owner login and two separate runtime logins.
@@ -454,11 +454,11 @@ Startup checks the actual two runtime credentials, tenantless Sales baseline, fi
 flags, policy shape/count and Sales table privileges. It also rejects Access credentials with
 Access audit mutation or migration history privileges. A failed check stops startup.
 This is a bounded catalog check, not certification of policy expression bodies, views/functions,
-other secrets, or subsequent administrative changes. Review those separately. Readiness retains
-its existing connectivity/schema check; it does not continually re-attest RLS policy.
+other secrets, or subsequent administrative changes. Review those separately. Readiness runs
+the ordinary connectivity/schema check; it does not continually re-attest RLS policy.
 Never pass migration credentials to the HTTP host or enable these credentials in transport
-workers. The standard AppHost graph retains its existing credentials; its separate RLS opt-in
-now provisions restricted credentials through explicit setup. Default single-connection
+workers. The standard AppHost graph uses its ordinary credentials; its separate RLS opt-in
+provisions restricted credentials through explicit setup. Default single-connection
 HTTP mode remains supported and also uses the explicit read transactions; it enables no RLS.
 
 RLS supplies database tenant equality, not private-draft permissions, authentication or

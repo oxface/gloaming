@@ -41,8 +41,7 @@ prefix loading. Compatibility needs literal
 historical payload tests; persisted progress and concurrency claims need real database proofs. The
 EventSourcing capability catalog records related projection/stream directions.
 
-Deferred features need executable contract proofs before support can be claimed. No future
-package or interface is implemented by this repository relocation.
+Deferred features need executable contract proofs before support can be claimed.
 
 Consumers own payload transformations. The optional codec validates/selects paths and
 supports PassThrough for compatible optional-field additions.

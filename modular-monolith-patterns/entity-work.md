@@ -2,8 +2,15 @@
 
 Different deliveries can target the same consumer entity. Choose an explicit complete entity key
 when cooperating workers must exclude each other across those deliveries. Native PostgreSQL
-transaction advisory locks are sufficient for this selected composition; no additional Gloaming
-library interface or reusable mechanism is introduced.
+transaction advisory locks are sufficient for this selected composition; Gloaming supplies no
+library interface or reusable mechanism for it.
+
+> **Untested example.** The snippet below targets Npgsql 10 and PostgreSQL 18, but the Gloaming
+> repository does not compile or run it. Treat it as a starting point: the application owns its
+> tests. Check stable full-key encoding, same-key exclusion between real worker processes,
+> progress for different keys, and lock release on commit, rollback, rollback to a
+> pre-acquisition savepoint and process death. Test cancellation of a blocked waiter and
+> recovery in a fresh transaction separately. Verify the restricted runtime grants too.
 
 Use the owning module's fresh native ReadCommitted transaction. Acquire the lock **before** reading the business
 state used for the decision. Hold it through the selected state/outbox save and native commit.
@@ -69,25 +76,8 @@ already mean success; inspect retained business/receipt evidence, not the existe
 No generic lock table, automatic worker serialization or cleanup scheduler is installed.
 
 Ordinary module credentials need only their selected business-table/schema permissions and
-EXECUTE on the native advisory-lock function. The usual PostgreSQL public function grant suffices
-in the proof; deployments that revoke it must deliberately grant required execution. No migration,
+EXECUTE on the native advisory-lock function. PostgreSQL grants that function to `PUBLIC` by
+default; deployments that revoke it must deliberately grant required execution. No migration,
 retention, superuser or BYPASSRLS authority is needed. Business tables/migrations and reader/writer
 deployment remain application-owned. Changing key encoding/namespaces during mixed deployment
 requires a coordinated writer rollout; old and new lock keys would not exclude each other.
-
-## Executable evidence
-
-The [native-only worker fixture](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/Fixtures/EntityWork/README.md)
-references Npgsql without Gloaming packages. Two real worker processes prove same-key exclusion
-with an observed ungranted native advisory lock; different module/scope/entity keys proceed while
-the first transaction stays open. Other cases cover commit while the process stays alive,
-rollback, killed process recovery, cancellation of an actually blocked acquire, fresh recovery
-and restricted ordinary runtime grants with denied retention deletion. Literal full-key hash
-vectors retain the native composition protocol. These tests establish this PostgreSQL/Linux
-composition, not arbitrary providers or host topologies.
-
-From the Gloaming repository root, run the owning provider suite:
-
-```bash
-dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj
-```

@@ -7,7 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="../Fixtures/Wakeups/Wakeups.Proof.csproj" />
     <ProjectReference Include="../Fixtures/Contributions/Contributions.Proof.csproj" />
-    <ProjectReference Include="../Fixtures/EntityWork/EntityWork.Proof.csproj" />
     <ProjectReference Include="../Fixtures/Recurrence/Recurrence.Proof.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../Fixtures/DueTimeIntent/DueTimeIntent.Proof.csproj" />
