@@ -128,11 +128,11 @@ refuses a nonempty authorizing baseline and verifies the returned tenant. If set
 fails/cancels, it disposes the unpublished native transaction, rolling it back before the
 failed attempt returns.
 Setup and the [adoption check](#opt-in-same-tenant-adoption) call `pg_catalog.current_setting`
-and `pg_catalog.set_config` by schema-qualified name, so a function of the same name earlier on
-the search path can't take their place; the
-[search-path proofs](../tests/Postgres.Tests/SearchPathTests.cs) shadow both. Their comparison
-operators still resolve through the search path, so keep schemas where untrusted roles can
-create objects off the runtime role's search path.
+and `pg_catalog.set_config` by schema-qualified name, and the check compares under
+`pg_catalog."C"`, so a function or collation of the same name earlier on the search path can't
+take their place; the [search-path proofs](../tests/Postgres.Tests/SearchPathTests.cs) shadow
+each. Their comparison operators still resolve through the search path, so keep schemas where
+untrusted roles can create objects off the runtime role's search path.
 The command guard checks transaction presence and exact connection/transaction identity; it
 performs no setup and rewrites no SQL/results. The existing save capability rejects saves
 without a caller transaction before EF can choose an implicit save-only transaction.
@@ -258,8 +258,8 @@ Each transaction a selected context begins and initializes is recorded in the op
 as one owner lifetime. `TransactionUsed`/async accepts a transaction only when it is such a
 lifetime, still open, for the adopting context's setting name and the operation tenant. It then
 runs one parameterized read, `pg_catalog.current_setting(setting, true)`, on the transaction and
-requires the value to still equal the tenant exactly, compared under `COLLATE "C"`. Rejected,
-with the transaction left untouched:
+requires the value to still equal the tenant exactly, compared under `COLLATE pg_catalog."C"`.
+Rejected, with the transaction left untouched:
 
 - an empty or cleared setting, or one set to another tenant;
 - another setting name;
@@ -293,6 +293,9 @@ Limits:
 - Gloaming observes the lifetime through EF. Commit, roll back and dispose the transaction
   only through the owner, never directly on the native transaction, with transaction-control
   SQL, or through a context built without `UseRls`; Gloaming can't reject those.
+- A context without a selected entity has no command or savepoint guard. Once it adopts an
+  owner's transaction, only its commit and rollback are refused; its SQL and savepoints run in
+  the owner's transaction unchecked.
 - The owner and the adopting contexts share one operation scope and its tenant. This is the
   owner's lifetime only; there is no join count or coordinated commit across participants.
 - The adopting context receives the connection already open, so connection scope doesn't

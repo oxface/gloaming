@@ -581,7 +581,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         var command = new NpgsqlCommand(
-            """SELECT pg_catalog.current_setting(@setting, true) COLLATE "C" = @tenant""",
+            """SELECT pg_catalog.current_setting(@setting, true) COLLATE pg_catalog."C" = @tenant""",
             (NpgsqlConnection)connection,
             (NpgsqlTransaction)transaction
         );
