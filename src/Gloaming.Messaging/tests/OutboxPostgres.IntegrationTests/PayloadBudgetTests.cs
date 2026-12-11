@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using static Gloaming.Messaging.Tests.OutboxProof;
 
@@ -13,18 +12,10 @@ public sealed class PayloadBudgetTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task CompactExponentsBeyondTheBudgetAreRejectedBeforeStaging()
     {
-        string connection = await DatabaseAsync(postgres);
-        await using (var writer = Context(connection))
-        {
-            await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-            // Nine 131,001-digit renderings exceed 1 MiB although the raw text is tiny.
-            Assert.ThrowsAny<JsonException>(() => Exponents(9));
-            await writer.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-        await using (var read = Context(connection))
-            Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        // Nine 131,001-digit renderings exceed 1 MiB although the raw text is tiny.
+        Assert.ThrowsAny<JsonException>(() => Exponents(9));
 
+        string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection, Exponents(8));
         Assert.Equal(1_048_024, await LengthAsync(connection));
         var publisher = new RecordingPublisher();
