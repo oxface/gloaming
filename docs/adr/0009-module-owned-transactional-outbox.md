@@ -1,6 +1,6 @@
 # ADR 0009: Module-owned transactional outbox and independent dispatch
 
-Status: accepted and implemented, 2026-10-08.
+Date: 2026-10-08. Status: Implemented.
 
 Each adopting module owns its typed native DbContext, schema/table, business contracts and
 transaction. Explicit enqueue joins that context's existing transaction; business changes,

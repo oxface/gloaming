@@ -1,6 +1,6 @@
 # 0003: Resolve Access identities and admit Organizations before tenant publication
 
-Status: accepted and implemented, 2026-10-05. This is application policy.
+Date: 2026-10-05. Status: Implemented. This is application policy.
 
 ## Context
 

@@ -1,3 +1,4 @@
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
@@ -11,9 +12,13 @@ public static class WorkflowComposition
     public static IServiceCollection AddWorkflowDemo(
         this IServiceCollection services,
         string salesConnection,
-        string inventoryConnection
+        string inventoryConnection,
+        AdmittedOrganizations organizations
     )
     {
+        ArgumentNullException.ThrowIfNull(organizations);
+
+        services.AddSingleton(organizations);
         services.AddScoped<TenantContextAccessor>();
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()

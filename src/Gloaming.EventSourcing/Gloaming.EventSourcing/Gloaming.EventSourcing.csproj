@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Package-free event-sourced aggregate contract with an optional immutable state and pending-event base.</Description>
+    <PackageTags>event-sourcing;aggregates</PackageTags>
+  </PropertyGroup>
+</Project>

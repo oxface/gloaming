@@ -73,19 +73,31 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     null,
                     null
                 );
-                // No delivery exists for the failure policy to classify. Record a technical
-                // delayed retry so the unreadable row cannot stay first in its subscription.
+                // No delivery exists for the ordinary policy path. Use the same keyed policy
+                // with identity and counts only, while retaining the original lock.
                 try
                 {
                     await transaction.RollbackToSavepointAsync(savepoint, cancellationToken);
+                    var policy = services.GetKeyedService<IInboxFailurePolicy<TDbContext>>(
+                        subscriptionKey
+                    );
+                    var decision = policy is null
+                        ? new InboxFailureDecision.DeadLetter("materialization-failed")
+                        : policy.DecideMaterializationFailure(
+                            new InboxMaterializationFailure(
+                                subscriptionKey,
+                                locked.ProducerKey,
+                                locked.MessageId,
+                                materializationFailure,
+                                checked(locked.FailureCount + 1),
+                                checked(locked.FailuresSinceRedrive + 1)
+                            )
+                        );
                     await storage.RecordFailureAsync(
                         transaction,
                         subscriptionKey,
                         locked,
-                        new InboxFailureDecision.RetryAfter(
-                            options.RetryDelay,
-                            "materialization-failed"
-                        ),
+                        decision,
                         cancellationToken
                     );
                     await transaction.CommitAsync(cancellationToken);

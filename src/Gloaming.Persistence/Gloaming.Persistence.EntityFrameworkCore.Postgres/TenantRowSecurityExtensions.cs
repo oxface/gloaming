@@ -122,15 +122,8 @@ public static class TenantRowSecurityExtensions
         ValidateSetting(settingName);
         string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
 
-        string target = Table(table, schema);
-        string exempt = roles.Length == 0 ? "" : CreateExemptPolicy(target, Roles(roles));
         migration.Sql(
-            $"""
-            ALTER TABLE {target} ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE {target} FORCE ROW LEVEL SECURITY;
-            {CreatePolicy(target, Predicate(tenantColumn, settingName, columnType))}
-            {exempt}
-            """
+            EnableSql(Table(table, schema), Predicate(tenantColumn, settingName, columnType), roles)
         );
         return migration;
     }
@@ -146,20 +139,43 @@ public static class TenantRowSecurityExtensions
         ArgumentNullException.ThrowIfNull(migration);
 
         string target = Table(table, schema);
-        migration.Sql(
-            $"""
-            DROP POLICY IF EXISTS {ExemptPolicy} ON {target};
-            DROP POLICY {Policy} ON {target};
-            ALTER TABLE {target} NO FORCE ROW LEVEL SECURITY;
-            ALTER TABLE {target} DISABLE ROW LEVEL SECURITY;
-            """
-        );
+        migration.Sql($"{DropExemptPolicySql(target)}\n{DisableSql(target, ifExists: false)}");
         return migration;
     }
 
     internal static string? Setting(IModel model) => Selected(model).Setting;
 
     internal static IReadOnlyList<PolicyTarget> Targets(IModel model) => Selected(model).Targets;
+
+    // The explicit helpers and the scaffolding emit the same statements. Exempt roles add the
+    // lane's policy after gloaming_tenant.
+    internal static string EnableSql(
+        string target,
+        string predicate,
+        IReadOnlyCollection<string> exemptRoles
+    )
+    {
+        string sql = $"""
+            ALTER TABLE {target} ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {target} FORCE ROW LEVEL SECURITY;
+            {CreatePolicy(target, predicate)}
+            """;
+        return exemptRoles.Count == 0
+            ? sql
+            : $"{sql}\n{CreateExemptPolicy(target, Roles(exemptRoles))}";
+    }
+
+    internal static string DropExemptPolicySql(string target) =>
+        $"DROP POLICY IF EXISTS {ExemptPolicy} ON {target};";
+
+    internal static string DropPolicySql(string target, bool ifExists) =>
+        $"DROP POLICY {(ifExists ? "IF EXISTS " : "")}{Policy} ON {target};";
+
+    internal static string DisableSql(string target, bool ifExists) => $"""
+        {DropPolicySql(target, ifExists)}
+        ALTER TABLE {target} NO FORCE ROW LEVEL SECURITY;
+        ALTER TABLE {target} DISABLE ROW LEVEL SECURITY;
+        """;
 
     // The migration statement. The verifier also creates it on a temporary probe table, so that
     // PostgreSQL deparses the expected policy the same way it deparses the deployed one.
@@ -242,7 +258,16 @@ public static class TenantRowSecurityExtensions
         };
     }
 
-    private static Selection Selected(IModel model) => Selections.GetValue(model, ValidateModel);
+    private static Selection Selected(IModel model)
+    {
+        return Selections.GetValue(model, Validate);
+
+        static Selection Validate(IModel model)
+        {
+            var targets = SelectedTables(model).Select(selected => selected.Target).ToList();
+            return new(targets.FirstOrDefault()?.Setting, targets);
+        }
+    }
 
     private static void Select(EntityTypeBuilder entity, string settingName, string[] exemptRoles)
     {
@@ -268,10 +293,16 @@ public static class TenantRowSecurityExtensions
         entity.Metadata.Model.RequireGloamingCapability(Capability);
     }
 
-    private static Selection ValidateModel(IModel model)
+    // Validation of every selected table, shared by runtime setup, the verifier and the migration
+    // scaffolding's convention. The convention runs while the model is finalizing, before type
+    // mappings exist; the scaffolding checks store types on the relational table instead.
+    internal static IReadOnlyList<(IReadOnlyEntityType Entity, PolicyTarget Target)> SelectedTables(
+        IReadOnlyModel model,
+        bool checkTypeMappings = true
+    )
     {
         string? setting = null;
-        var targets = new List<PolicyTarget>();
+        var targets = new List<(IReadOnlyEntityType, PolicyTarget)>();
         foreach (var entity in model.GetEntityTypes())
         {
             if (entity.FindAnnotation(SettingAnnotation)?.Value is not string selected)
@@ -281,7 +312,9 @@ public static class TenantRowSecurityExtensions
                 is string policyProperty
                 ? ValidatePolicyProperty(entity, policyProperty)
                 : ValidateOwnership(entity);
-            var columnType = ColumnType(property);
+            var columnType = checkTypeMappings
+                ? ColumnType(property)
+                : ColumnType(property.ClrType);
             ValidateSetting(selected);
             if (setting is not null && setting != selected)
                 throw new InvalidOperationException(
@@ -299,10 +332,10 @@ public static class TenantRowSecurityExtensions
                 entity.FindAnnotation(ExemptRolesAnnotation)?.Value as string[] ?? [],
                 ExemptRolesAnnotation
             );
-            targets.Add(new(schema, table, column, selected, columnType, exemptRoles));
+            targets.Add((entity, new(schema, table, column, selected, columnType, exemptRoles)));
         }
 
-        return new(setting, targets);
+        return targets;
     }
 
     private static IReadOnlyProperty ValidateOwnership(IReadOnlyEntityType entity)
@@ -351,21 +384,29 @@ public static class TenantRowSecurityExtensions
     // Completed-model check of the policy column for either declaration.
     private static TenantColumnType ColumnType(IReadOnlyProperty property)
     {
-        bool uuid =
-            (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == typeof(Guid);
-        string store = property.GetRelationalTypeMapping().StoreTypeNameBase;
-        bool supportedColumn = uuid
-            ? store is "uuid"
-            : store is "text" or "character varying" or "varchar";
-        if (property.GetTypeMapping().Converter is not null || !supportedColumn)
+        var type = ColumnType(property.ClrType);
+        if (
+            property.GetTypeMapping().Converter is not null
+            || !SupportsStoreType(type, property.GetRelationalTypeMapping().StoreTypeNameBase)
+        )
             throw new InvalidOperationException(
                 "RLS supports only unconverted PostgreSQL text or character varying string ownership, or uuid Guid ownership."
             );
 
-        return uuid ? TenantColumnType.Uuid : TenantColumnType.Text;
+        return type;
     }
 
-    private static string Table(string table, string? schema)
+    private static TenantColumnType ColumnType(Type clrType) =>
+        (Nullable.GetUnderlyingType(clrType) ?? clrType) == typeof(Guid)
+            ? TenantColumnType.Uuid
+            : TenantColumnType.Text;
+
+    internal static bool SupportsStoreType(TenantColumnType type, string storeTypeNameBase) =>
+        type == TenantColumnType.Uuid
+            ? storeTypeNameBase is "uuid"
+            : storeTypeNameBase is "text" or "character varying" or "varchar";
+
+    internal static string Table(string table, string? schema)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
         if (schema is not null)
@@ -376,7 +417,7 @@ public static class TenantRowSecurityExtensions
             + identifiers.QuoteIdentifier(table);
     }
 
-    private static void ValidateSetting(string setting)
+    internal static void ValidateSetting(string setting)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(setting);
         var parts = setting.Split('.');

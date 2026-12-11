@@ -1,6 +1,6 @@
 # 0040: Canonical message payload budget
 
-Date: 2026-12-08. Status: accepted; implemented for owner review.
+Date: 2026-12-08. Status: Implemented.
 
 PostgreSQL JSONB stores a JSON number as `numeric` and renders it in full positional form.
 A raw payload such as `[1e131000, ...]` is small at intake and compact in storage, yet every
@@ -25,9 +25,10 @@ completion into the outbox and PostgreSQL inbox/outbox readback.
 ## Consequences
 
 This is a breaking admission change. Before 1.0 no retained-data compatibility or migration is
-supplied; an over-budget row can only exist through direct SQL. Workflow ledgers, contribution
-values and audit JSON are separate payload types and remain consumer-bounded. Event payloads
-follow the same rule at append since [0042](0042-event-payload-admission.md). Both apply it
+supplied; an over-budget row can only exist through direct SQL. Workflow ledgers and
+contribution values are separate payload types and remain consumer-bounded. Event payloads
+follow the same rule at append since [0042](0042-event-payload-admission.md), and audit details
+at construction since [0045](0045-audit-details-admission.md). All apply it
 through the [`Gloaming.Json`](../../src/Gloaming.Json/README.md) package
 ([0044](0044-json-admission-package.md)). Raw transport body limits remain consumer-owned. See the
 [message contract](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission).

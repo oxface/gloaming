@@ -272,7 +272,9 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
             );
         }
         var denied = Message(alpha, 3, 1, "unadmitted");
-        Assert.Throws<InvalidDataException>(() => StockIssueMessageAdmission.Validate(denied));
+        Assert.Throws<InvalidDataException>(() =>
+            StockIssueMessageAdmission.Validate(denied, DemoOrganizations.Admitted())
+        );
         // Even incorrectly retained technical intake cannot grant business admission during processing.
         await IntakeAsync(provider, denied);
         await Assert.ThrowsAsync<InvalidDataException>(() => ProcessAsync(provider));
@@ -378,6 +380,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     private static ServiceProvider Provider(string connection)
     {
         var services = DemoComposition.CreateServices(connection);
+        services.AddSingleton(DemoOrganizations.Admitted());
         services.AddStockIssueInbox();
         return services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }

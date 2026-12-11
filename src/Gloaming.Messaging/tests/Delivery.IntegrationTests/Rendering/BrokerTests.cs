@@ -35,10 +35,27 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     [InlineData("exports", 2, ValidV1)]
     [InlineData("exports", 1, "{not json")]
     [InlineData("billing", 1, ValidV1)]
+    [InlineData(
+        "exports",
+        1,
+        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":1e131072}"
+    )]
+    [InlineData(
+        "exports",
+        1,
+        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":0e1073741824}"
+    )]
+    [InlineData(
+        "exports",
+        1,
+        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":\"\\u0000\"}"
+    )]
+    [InlineData("exports", 1, ValidV1, "conver\0sation")]
     public async Task PermanentlyInadmissibleBrokerWorkIsRejectedWithoutRequeueAndLaterWorkProceeds(
         string producer,
         int schema,
-        string json
+        string json,
+        string? correlation = null
     )
     {
         string receiver = await ReceiverAsync();
@@ -60,6 +77,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Persistent = true,
             MessageId = id,
             Type = "exports.render",
+            CorrelationId = correlation,
             Headers = new Dictionary<string, object?>
             {
                 ["producer-module"] = producer,
@@ -85,8 +103,8 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             provider.GetRequiredService<IServiceScopeFactory>()
         );
         var rejected = await DeliveryAsync(channel, queue);
-        Assert.Throws<InvalidDataException>(() => RabbitMqRenderReceiver.Parse(rejected));
         Assert.Null(await intake.ReceiveAsync(rejected, Token));
+        Assert.Throws<InvalidDataException>(() => RabbitMqRenderReceiver.Parse(rejected));
         await using (var read = RenderDbContext.Create(receiver))
         {
             Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
@@ -154,9 +172,22 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Equal(outgoing.MessageId, parsed.MessageId);
     }
 
-    [Fact]
-    public async Task MalformedDiagnosticHeadersDoNotRejectValidNativeDelivery()
+    private const string NativeParent = "00-12345678901234567890123456789012-1234567890123456-01";
+
+    [Theory]
+    [InlineData("non-text")]
+    [InlineData("nul-in-parent")]
+    [InlineData("malformed-parent")]
+    [InlineData("nul-in-state")]
+    public async Task MalformedDiagnosticHeadersDoNotRejectValidNativeDelivery(string defect)
     {
+        (object Parent, object State, string? Retained) headers = defect switch
+        {
+            "non-text" => (42, false, null),
+            "nul-in-parent" => (NativeParent.Replace('-', '\0'), "proof=x", null),
+            "malformed-parent" => ("not-a-parent", "proof=x", null),
+            _ => (NativeParent, "proof=\0"u8.ToArray(), NativeParent),
+        };
         string receiver = await ReceiverAsync();
         await using var connection = await ConnectAsync();
         await using var channel = await ChannelAsync(connection);
@@ -170,8 +201,8 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             {
                 ["producer-module"] = "exports",
                 ["schema-version"] = 1,
-                ["traceparent"] = 42,
-                ["tracestate"] = false,
+                ["traceparent"] = headers.Parent,
+                ["tracestate"] = headers.State,
             },
         };
         await channel.BasicPublishAsync(
@@ -183,9 +214,6 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Token
         );
         var delivery = await DeliveryAsync(channel, queue);
-        var parsed = RabbitMqRenderReceiver.Parse(delivery);
-        Assert.Null(parsed.TraceParent);
-        Assert.Null(parsed.TraceState);
         var services = new ServiceCollection();
         InboxTestHost.Register(services, receiver);
         await using var provider = services.BuildServiceProvider();
@@ -196,6 +224,15 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
                 provider.GetRequiredService<IServiceScopeFactory>()
             ).ReceiveAsync(delivery, Token)
         );
+        await using (var retained = RenderDbContext.Create(receiver))
+        {
+            var row = await retained.Set<InboxMessageRecord>().SingleAsync(Token);
+            Assert.Equal(headers.Retained, row.TraceParent);
+            Assert.Null(row.TraceState);
+        }
+        var parsed = RabbitMqRenderReceiver.Parse(delivery);
+        Assert.Equal(headers.Retained, parsed.TraceParent);
+        Assert.Null(parsed.TraceState);
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var read = RenderDbContext.Create(receiver);
         Assert.Equal(export, (await read.Set<RenderJob>().SingleAsync(Token)).ExportRequestId);

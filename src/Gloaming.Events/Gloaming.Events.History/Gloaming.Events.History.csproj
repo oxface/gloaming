@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Package-free position and time integrity validation for a consumer-selected range of event history.</Description>
+    <PackageTags>events;event-history;integrity</PackageTags>
+  </PropertyGroup>
+</Project>

@@ -65,6 +65,7 @@
     <Project Path="src/Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/InboxPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/" />
   <Folder Name="/Libraries/ActorIdentity/">
@@ -100,6 +101,11 @@
     <Project Path="src/Gloaming.Persistence/tests/Postgres.Tests/Postgres.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Persistence/Tests/Fixtures/">
+    <Project Path="src/Gloaming.Persistence/tests/Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
   </Folder>
   <Folder Name="/Libraries/Events/">
     <Project Path="src/Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
@@ -150,6 +156,12 @@
   <Folder Name="/Tests/">
     <Project Path="tests/ContextComposition.Tests/ContextComposition.Tests.csproj" />
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Tests/Support/">
+    <Project Path="tests/Support/Benchmarks/TestSupport.Benchmarks.csproj" />
+    <Project Path="tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
+    <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
+    <Project Path="tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
   </Folder>
   <Folder Name="/Samples/EventReactionsDemo/">
     <Project Path="src/Gloaming.EventReactions/samples/EventReactionsDemo/Model/EventReactionsDemo.Model.csproj" />

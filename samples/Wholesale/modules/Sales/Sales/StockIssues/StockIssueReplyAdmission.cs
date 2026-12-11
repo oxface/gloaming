@@ -1,12 +1,13 @@
 using System.Text.Json;
 using Gloaming.Events.Serialization;
 using Gloaming.Messaging;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 
 namespace Gloaming.Samples.Wholesale.Sales;
 
-/// <summary>Finite sample wire/Organization policy. The host binds Inventory identity; headers alone are not authentication.</summary>
+/// <summary>Wire/Organization admission. The host binds Inventory identity; headers alone are not authentication.</summary>
 public static class StockIssueReplyAdmission
 {
     public const string Subscription = "sales.stock-issue-replies";
@@ -26,13 +27,14 @@ public static class StockIssueReplyAdmission
     );
 
     /// <summary>Rejects invalid metadata and payload shape before committed intake.</summary>
-    public static void Validate(IncomingMessage message) => _ = Decode(message);
+    public static void Validate(IncomingMessage message, AdmittedOrganizations organizations) =>
+        _ = Decode(message, organizations);
 
-    internal static object Decode(IncomingMessage message)
+    internal static object Decode(IncomingMessage message, AdmittedOrganizations organizations)
     {
         if (
             message.ProducerKey != Producer
-            || message.TenantKey is not ("wholesale-alpha" or "wholesale-beta")
+            || !organizations.Admits(message.TenantKey)
             || !Guid.TryParseExact(message.CorrelationId, "D", out Guid requestId)
             || requestId == Guid.Empty
             || !Guid.TryParseExact(message.CausationId, "D", out Guid commandId)

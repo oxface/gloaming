@@ -10,9 +10,10 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  type Stats,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, parse, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
 interface Bundle {
@@ -66,6 +67,50 @@ function rejectSymlinks(path: string) {
   }
 }
 
+// A destination parent must be a real directory that only the current user or root can change:
+// another user who can rename its entries could redirect the folders created beneath it.
+// Group write is accepted only for the user's primary group, the per-user private group of
+// systems such as Ubuntu; the sticky bit limits renames to each entry's owner.
+function requireTrustedParent(path: string, status: Stats) {
+  assert(!status.isSymbolicLink(), `Refuse symbolic-link destination: ${path}`);
+  assert(
+    status.isDirectory(),
+    `Refuse destination parent that is not a directory: ${path}`,
+  );
+  const uid = process.getuid?.();
+  if (uid === undefined) return;
+  assert(
+    status.uid === uid || status.uid === 0,
+    `Refuse destination parent owned by another user: ${path}`,
+  );
+  const shared =
+    (status.mode & 0o002) !== 0 ||
+    ((status.mode & 0o020) !== 0 && status.gid !== process.getgid?.());
+  assert(
+    !shared || (status.mode & 0o1000) !== 0,
+    `Refuse destination parent writable by other users: ${path}`,
+  );
+}
+
+// Checks every existing parent from the root down and returns the missing ones in creation order.
+function trustedParents(destination: string) {
+  const { root } = parse(destination);
+  const missing: string[] = [];
+  let current = root;
+  for (const part of [
+    "",
+    ...dirname(destination).slice(root.length).split(sep),
+  ]) {
+    current = join(current, part);
+    const status = missing.length
+      ? undefined
+      : lstatSync(current, { throwIfNoEntry: false });
+    if (status) requireTrustedParent(current, status);
+    else missing.push(current);
+  }
+  return missing;
+}
+
 function readFiles(directory: string, bundle: Bundle) {
   const files = new Map<string, Buffer>();
   for (const [file, digest] of Object.entries(bundle.files)) {
@@ -92,8 +137,10 @@ function install(target: string, dryRun: boolean, update: boolean) {
   );
   requireBundle(bundle);
   const files = readFiles(source, bundle);
-  rejectSymlinks(target);
   const destination = resolve(target);
+  // A dry run reports the same refusal; nothing is created until the parents are trusted.
+  trustedParents(destination);
+  rejectSymlinks(destination);
   let existing: Bundle | undefined;
   if (existsSync(destination)) {
     assert(
@@ -133,7 +180,12 @@ function install(target: string, dryRun: boolean, update: boolean) {
   );
   if (dryRun) return;
 
-  mkdirSync(dirname(destination), { recursive: true });
+  // Create one level at a time inside trusted parents, checking each new folder before the next.
+  // New folders never grant group or world write, whatever the umask or primary group.
+  for (const directory of trustedParents(destination)) {
+    mkdirSync(directory, { mode: 0o755 });
+    requireTrustedParent(directory, lstatSync(directory));
+  }
   rejectSymlinks(destination);
   const temporary = mkdtempSync(
     join(dirname(destination), `.${basename(destination)}-`),

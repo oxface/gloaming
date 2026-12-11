@@ -50,7 +50,10 @@ Use .NET from `global.json`, PostgreSQL and RabbitMQ. Configure
 `ConnectionStrings__Sales`, `ConnectionStrings__Inventory` and `ConnectionStrings__RabbitMq`
 in your environment. Separate databases demonstrate that private persistence is not shared.
 `QueuePrefix` selects a deployment's physical queue namespace; the default is `wf1`.
-For this finite sample, `Organization` is `wholesale-alpha` (default) or `wholesale-beta`.
+Configure the [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
+for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
+Operator roles select `Organization`, which must be admitted; the default is the first admitted
+Organization.
 
 Run from the repository root:
 
@@ -107,8 +110,8 @@ cross-module queries or automatic repair. Sales references Inventory.Contracts o
 
 Expiry does not mean stock was not issued. The deadline lane makes no remote cancellation,
 resubmission or compensation. Valid late replies resolve NeedsAttention. The poller scans at
-most 64 rows per Organization per pass; its finite Organization list is editable consumer
-admission/scheduling policy. An offline host finds expired deadlines when restarted.
+most 64 rows per admitted Organization per pass; scheduling remains consumer policy. An offline
+host finds expired deadlines when restarted.
 
 Request ID is the durable Sales business identity within an Organization. Command MessageId
 is the stable Inventory delivery identity. CorrelationId carries request ID; reply CausationId

@@ -1,7 +1,7 @@
 # ADR 0016: composable event capture and reactions before native save
 
-Status: accepted and implemented. Owner-selected EventReactions consolidation, 2026-10-15,
-supersedes the earlier Gloaming.Domain positioning and aggregate-bound collection.
+Date: 2026-10-15. Status: Implemented. The EventReactions consolidation supersedes the
+earlier Gloaming.Domain positioning and aggregate-bound collection.
 
 Provide platform-only Gloaming.EventReactions and optional Gloaming.EventReactions.EntityFrameworkCore.
 The useful capability is ordered local capture/dispatch, not a Domain or DDD foundation. Consumers

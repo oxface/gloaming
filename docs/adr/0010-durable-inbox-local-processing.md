@@ -1,7 +1,7 @@
 # ADR 0010: Durable intake and separate local inbox processing
 
-Status: accepted and implemented. The original intake/local-success decision dates to
-2026-10-08. [ADR 0018](0018-serialized-inbox-failure-recovery.md) supplies the current
+Date: 2026-10-08. Status: Implemented.
+[ADR 0018](0018-serialized-inbox-failure-recovery.md) supplies the current
 savepoint/failure-accounting protocol; [ADR 0020](0020-inbox-expiry-and-receipt-generations.md)
 adds explicit receipt expiry and generation-conditional retry.
 

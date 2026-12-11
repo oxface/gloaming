@@ -7,7 +7,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <param name="SchemaVersion">Wire contract version.</param>
 /// <param name="Revision">Observed lifecycle revision, rechecked by retry.</param>
 /// <param name="Attempts">Committed claims, including abandoned claims; not confirmed failures.</param>
-/// <param name="FailureCount">Lifetime committed publisher-exception observations.</param>
+/// <param name="FailureCount">Lifetime committed publisher-exception and envelope-rebuild failure observations.</param>
 /// <param name="FailuresSinceRedrive">Such observations since the latest applied retry.</param>
 /// <param name="QueuedAt">Original database insertion time.</param>
 /// <param name="DeadLetteredAt">Database time automatic claims stopped.</param>

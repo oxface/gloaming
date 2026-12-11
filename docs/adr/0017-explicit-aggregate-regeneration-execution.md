@@ -1,6 +1,6 @@
 # ADR 0017: Explicit aggregate regeneration execution
 
-Status: accepted and implemented, 2026-10-17. Extends the optional maintenance capability
+Date: 2026-10-17. Status: Implemented. Extends the optional maintenance capability
 in ADR 0008 with explicit native scope-factory and IProgress integration. Native optimistic
 concurrency and direct rebuilder/store save ownership remain unchanged.
 

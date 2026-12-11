@@ -1,16 +1,16 @@
 # 0035: Native package delivery
 
-Date: 2026-11-28. Status: native packaging and same-run artifact handoff retained.
+Date: 2026-11-28. Status: Implemented. [ADR 0038](0038-publish-on-release-merge.md) supersedes
+post-merge NuGet qualification; native packaging and same-run artifact handoff remain in effect.
 
-Release Please again owns tags and draft releases; see
-[publish on release PR merge](0038-publish-on-release-merge.md) and
-[release operations](../releases.md) for the current flow.
+Use native .NET/npm packaging and registry commands, Release Please for tags and draft releases,
+and GitHub Actions job dependencies and artifacts. Native project and package metadata own
+versions and package selection. For publication, a read-only preparation job packs each released
+component from its tag. An isolated publisher uses that run's artifact.
 
-Use native .NET/npm packaging and registry commands, Release Please's release lifecycle,
-and GitHub Actions job dependencies/artifacts. The native project/package metadata owns
-versions and package selection. A read-only preparation job packs once and executes relevant
-consumers against those archives; an isolated protected publisher consumes the resulting
-same-run artifact. In the original flow, Release Please owned tags, releases and label transitions.
+Full validation runs NuGet PackageSmoke on the release PR and nightly. The release run packs
+NuGet packages without rerunning PackageSmoke. The npm preparation job still runs the installer
+suite against the tarball it hands to the publisher.
 
 Consumer proofs take a package directory and version. A temporary package folder supports
 prepublication testing; it is not a persistent local distribution service. Keep actual

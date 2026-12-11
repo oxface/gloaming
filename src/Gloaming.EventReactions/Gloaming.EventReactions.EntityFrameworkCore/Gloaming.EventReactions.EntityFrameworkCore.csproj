@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Explicit EF Core event sources and reaction dispatch as save preparation before native saving.</Description>
+    <PackageTags>events;domain-events;event-reactions;efcore</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../Gloaming.EventReactions/Gloaming.EventReactions.csproj" />

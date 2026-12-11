@@ -10,7 +10,7 @@ using Npgsql;
 namespace Gloaming.Persistence.Postgres.Tests;
 
 // Deployed-policy verifier (ADR 0041, G2a) with the restricted runtime login of each proof database.
-public sealed class InventoryTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class InventoryTests(PostgreSqlFixture postgres)
 {
     private const string Entries = "workspace.\"Ledger Entries\"";
     private const string Audit = "workspace.ledger_audit";

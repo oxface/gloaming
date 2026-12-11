@@ -1,6 +1,6 @@
 # ADR 0014: bounded explicit durable continuations
 
-Status: accepted and implemented, 2026-10-12.
+Date: 2026-10-12. Status: Implemented.
 
 Persisted numeric status values and continuation identities are compatibility contracts.
 
