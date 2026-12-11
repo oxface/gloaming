@@ -19,7 +19,8 @@ services.AddDbContext<DocumentsDbContext>((provider, options) =>
 this.ValidateAgentHistoryChanges(admittedPartitionKey);
 
 var history = new EfChatHistoryProvider<DocumentsDbContext>(
-    db, partitionKey, conversationKey, "editor", reducer: optionalNativeReducer);
+    db, partitionKey, conversationKey, "editor", reducer: optionalNativeReducer,
+    maxSnapshotBytes: 2 * 1024 * 1024); // Optional; the default budget is 8 MiB.
 // Supply history to native ChatClientAgentOptions.ChatHistoryProvider.
 ```
 
@@ -53,14 +54,36 @@ serializer options are copied/frozen; mutable converters/resolvers remain caller
 Store text without rewriting metadata order. MAF's base hooks filter already-loaded history
 and skip failed invocations; this provider overrides only the native load/store methods.
 An optional native `IChatReducer` reduces each successful snapshot, leaving independent visible
-entries untouched. Snapshot copying has cumulative storage cost; no pruning is performed.
+entries untouched.
+
+## Snapshot budget
+
+Each store serializes the reduced snapshot and measures the UTF-8 bytes of that JSON text before
+staging it. A snapshot larger than `maxSnapshotBytes` (default 8 MiB, at least 1) throws
+`AgentHistorySnapshotTooLargeException` with the required `Bytes` and the `MaxBytes` budget.
+Nothing is added or saved: the store does not flush other pending tracked changes, and the
+session keeps its previous snapshot. The budget applies with or without a reducer, because a
+reducer bounds message count, not bytes per message. Native MAF options store most text
+unescaped, at up to three bytes per UTF-16 code unit, but escape control characters, characters
+outside the Basic Multilingual Plane such as emoji, and some other code points as `\uXXXX`.
+Escape-dense text therefore uses up to six bytes per UTF-16 code unit. Restoration does not
+measure an existing snapshot; the next store measures its new snapshot against the current
+budget.
+
+The refusal follows the model call, like any other store failure; apply the failure contract
+below. Admit input and choose a reducer that keep the working context well inside the budget.
+
+The budget bounds one snapshot, not a conversation. Every turn stores a new full copy, so a
+conversation can retain up to one budget per turn. Cumulative retention, quotas and pruning of
+superseded snapshots remain consumer-owned; the provider never deletes rows.
 
 ## Transaction and failure contract
 
 Writes require the caller's existing native EF transaction and serialized conversation turns.
-Every store call flushes **all** pending tracked changes through native `SaveChangesAsync`;
-it does not independently commit. Consumers may deliberately make several saves in that
-transaction. Scope the provider/context to one operation; never share a DbContext across runs.
+Every accepted store call flushes **all** pending tracked changes through native
+`SaveChangesAsync`; it does not independently commit. Consumers may deliberately make several
+saves in that transaction. Scope the provider/context to one operation; never share a DbContext
+across runs.
 
 After save/commit failure or rollback, discard the advanced session and failed context, then
 reconstruct from the last committed checkpoint. The provider does not undo in-memory state,
