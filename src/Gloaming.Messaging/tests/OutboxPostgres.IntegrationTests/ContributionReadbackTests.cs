@@ -18,30 +18,51 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         Guid.Parse("00000000-0000-0000-0000-000000000082")
     );
 
+    // Each defect passes the retained envelope protocol and reader; only OutgoingMessage admission
+    // refuses it.
     [Theory]
-    [InlineData("depth")]
     [InlineData("budget")]
     [InlineData("name")]
-    public async Task CompletionRebuildsItsRetainedEnvelopeThroughAdmission(string defect)
+    public Task CompletionRebuildsItsRetainedEnvelopeThroughAdmission(string defect) =>
+        defect == "name"
+            ? CompletionRefusesAsync<ArgumentException>("{Message,MessageName}", "\"\"")
+            : CompletionRefusesAsync<JsonException>(
+                "{Message,Payload}",
+                $"[{string.Join(",", Enumerable.Repeat("1e131000", 9))}]"
+            );
+
+    // The retained reader's depth bound refuses this payload before admission runs.
+    [Fact]
+    public Task CompletionRefusesARetainedPayloadBeyondTheReaderDepthBound() =>
+        CompletionRefusesAsync<JsonException>(
+            "{Message,Payload}",
+            new string('[', 70) + new string(']', 70)
+        );
+
+    // Completes the set after direct SQL replaces one retained completion value, then asserts
+    // that the completing call fails without staging anything or changing what is retained.
+    private async Task CompletionRefusesAsync<TException>(string path, string value)
+        where TException : Exception
     {
         string connection = await SetupAsync();
         Assert.Equal(ContributionResult.Accepted, await AddAsync(connection, "a"));
-        await CorruptAsync(connection, defect);
+        await SqlAsync(
+            connection,
+            $"UPDATE readback.contribution_sets SET completion = jsonb_set(completion, '{path}', '{value}'::jsonb)"
+        );
         string retained = await RetainedAsync(connection);
 
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var completion = new PostgresContributionSets<ReadbackDatabase>(database).AddAsync(
-                Key,
-                "b",
-                Value("b"),
-                Token
+            await Assert.ThrowsAnyAsync<TException>(() =>
+                new PostgresContributionSets<ReadbackDatabase>(database).AddAsync(
+                    Key,
+                    "b",
+                    Value("b"),
+                    Token
+                )
             );
-            if (defect == "name")
-                await Assert.ThrowsAnyAsync<ArgumentException>(() => completion);
-            else
-                await Assert.ThrowsAnyAsync<JsonException>(() => completion);
 
             Assert.Empty(database.ChangeTracker.Entries<OutboxMessageRecord>());
             Assert.Empty(database.ChangeTracker.Entries<ContributionRecord>());
@@ -105,24 +126,6 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
         return result;
-    }
-
-    // Each defect passes the retained envelope protocol and fails only envelope admission.
-    private static Task CorruptAsync(string connection, string defect)
-    {
-        (string path, string value) = defect switch
-        {
-            "depth" => ("{Message,Payload}", new string('[', 70) + new string(']', 70)),
-            "budget" => (
-                "{Message,Payload}",
-                $"[{string.Join(",", Enumerable.Repeat("1e131000", 9))}]"
-            ),
-            _ => ("{Message,MessageName}", "\"\""),
-        };
-        return SqlAsync(
-            connection,
-            $"UPDATE readback.contribution_sets SET completion = jsonb_set(completion, '{path}', '{value}'::jsonb)"
-        );
     }
 
     // Digest of the retained completion column, so a failed completion leaves it unchanged.
