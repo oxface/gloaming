@@ -25,7 +25,7 @@ public static class EventFeedInstallation
                 != selected.Length
             || selected.Select(x => (x.Schema, x.Table)).Distinct().Count() != selected.Length
         )
-            throw new ArgumentException("Select one to32 distinct source names and tables.");
+            throw new ArgumentException("Select one to 32 distinct source names and tables.");
 
         string head = location.Table("feed_head");
         string entries = location.Table("feed_entries");

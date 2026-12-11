@@ -1,11 +1,13 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging.Workflows;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using OrderView = Gloaming.Samples.Wholesale.Sales.Contracts.StockReservationOrder;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
 
 internal sealed class StockReservationOrders(
+    AdmittedOrganizations organizations,
     SalesDbContext database,
     IActorContextAccessor actor,
     IWorkflow<StartStockReservationOrder, ReservationState> workflow
@@ -90,7 +92,7 @@ internal sealed class StockReservationOrders(
     private void RequireCaller()
     {
         if (
-            database.RequiredOrganizationKey is not ("wholesale-alpha" or "wholesale-beta")
+            !organizations.Admits(database.RequiredOrganizationKey)
             || actor.Current.Actor.Kind == ActorKind.Anonymous
         )
             throw new InvalidOperationException(

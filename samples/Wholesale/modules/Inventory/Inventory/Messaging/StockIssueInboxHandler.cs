@@ -1,12 +1,14 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
 
 namespace Gloaming.Samples.Wholesale.Inventory.Messaging;
 
 internal sealed class StockIssueInboxHandler(
+    AdmittedOrganizations organizations,
     ITenantContextInitializer tenancy,
     IActorContextInitializer actorInitializer,
     InventoryAudit audit,
@@ -18,7 +20,7 @@ internal sealed class StockIssueInboxHandler(
 {
     public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
     {
-        var command = StockIssueMessageAdmission.Validate(message);
+        var command = StockIssueMessageAdmission.Validate(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
         // Receiver-owned identity; wire correlation and causation do not establish a human initiator.
         actorInitializer.Initialize(

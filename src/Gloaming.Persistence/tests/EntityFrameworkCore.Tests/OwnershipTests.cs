@@ -1,4 +1,5 @@
 using Gloaming.Persistence.EntityFrameworkCore;
+using GuidOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 

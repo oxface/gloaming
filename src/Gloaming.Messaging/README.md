@@ -27,11 +27,10 @@ See [inbox setup and transaction ownership](docs/inbox.md).
 See [worker recovery and shutdown](docs/worker-recovery.md) for shared RabbitMQ lifecycle
 mechanics, consumer-selected fail-stop/native recovery, restart and cancellation obligations.
 See [failed inbox work and authorized retry](docs/inbox-recovery.md) for durable failure
-accounting, consumer-selected dead-letter state, receipt-generation/revision-conditional retry
+accounting, unreadable-envelope recovery, receipt-generation/revision-conditional retry
 and upgrade obligations.
-See [outbox dead letters and operator retry](docs/outbox-recovery.md) for publication-failure
-observations, lease fencing, acceptance uncertainty, inspection, completion/accounting supervision
-and restricted-grant upgrades.
+See [outbox dead letters and operator retry](docs/outbox-recovery.md) for envelope rebuild and
+publication failures, lease fencing, acceptance uncertainty, inspection, supervision and grants.
 See [outbox backlog and worker health](docs/outbox-observability.md) for the callable route
 snapshot, native consumer gauges/readiness and metadata-only authority.
 See [completed-outbox retention](docs/outbox-retention.md) for an authorized, finite cleanup

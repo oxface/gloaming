@@ -309,6 +309,7 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
             provider.GetRequiredService<TenantContextAccessor>()
         );
         services.AddSalesReservationReplyDatabase(proof.Runtime);
+        services.AddSingleton(DemoOrganizations.Admitted());
         services.AddAdmittedStockReservationReplies();
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }

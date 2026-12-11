@@ -1,6 +1,6 @@
 # ADR 0011: Explicit audit participation in the owning native transaction
 
-Status: accepted and implemented, 2026-10-09. See [the family contract](../../src/Gloaming.Auditing/docs/transactional-audit.md) for current setup.
+Date: 2026-10-09. Status: Implemented. See [the family contract](../../src/Gloaming.Auditing/docs/transactional-audit.md) for current setup.
 
 Use an independently adoptable `Gloaming.Auditing.EntityFrameworkCore` package. Consumers
 explicitly construct AuditEntry and call typed IAudit<TDbContext>.Stage within the native

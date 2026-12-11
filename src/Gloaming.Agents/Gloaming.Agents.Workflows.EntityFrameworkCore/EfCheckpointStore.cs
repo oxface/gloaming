@@ -23,10 +23,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     )
     {
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentException.ThrowIfNullOrWhiteSpace(partitionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(conversationKey);
-        if (partitionKey.Length > 200 || conversationKey.Length > 200)
-            throw new ArgumentException("Storage keys must not exceed 200 characters.");
+        AgentCheckpointRules.RequireKey(partitionKey, nameof(partitionKey));
+        AgentCheckpointRules.RequireKey(conversationKey, nameof(conversationKey));
 
         this.database = database;
         this.partitionKey = partitionKey;
@@ -46,7 +44,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         CheckpointInfo? withParent = null
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        AgentCheckpointRules.RequireKey(sessionId, nameof(sessionId));
         if (withParent is not null && withParent.SessionId != sessionId)
             throw new ArgumentException("Parent belongs to another session.", nameof(withParent));
 
@@ -68,7 +66,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         CheckpointInfo? parent = null
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        AgentCheckpointRules.RequireKey(sessionId, nameof(sessionId));
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
 
@@ -113,7 +111,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         CheckpointInfo key
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        AgentCheckpointRules.RequireKey(sessionId, nameof(sessionId));
         ArgumentNullException.ThrowIfNull(key);
         if (key.SessionId != sessionId)
             throw new KeyNotFoundException("The checkpoint is unavailable in this session.");

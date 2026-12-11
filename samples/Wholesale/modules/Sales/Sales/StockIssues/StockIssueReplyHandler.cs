@@ -1,6 +1,7 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tenancy;
@@ -9,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Samples.Wholesale.Sales.StockIssues;
 
 internal sealed class StockIssueReplyHandler(
+    AdmittedOrganizations organizations,
     SalesDbContext database,
     ITenantContextInitializer tenancy,
     IActorContextInitializer actor
@@ -16,7 +18,7 @@ internal sealed class StockIssueReplyHandler(
 {
     public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
     {
-        var reply = StockIssueReplyAdmission.Decode(message);
+        var reply = StockIssueReplyAdmission.Decode(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
         actor.Initialize(new ActorContext(Actor.System(new ActorId("sales.stock-issue-worker"))));
 

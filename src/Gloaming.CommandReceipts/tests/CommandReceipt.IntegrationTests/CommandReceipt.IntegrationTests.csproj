@@ -10,8 +10,8 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
-    <Compile Include="../../../../tests/Support/PostgreSqlFixture.cs" Link="PostgreSqlFixture.cs" />
-    <Compile Include="../../../../tests/Support/ChildHost.cs" Link="ChildHost.cs" />
+    <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
+    <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

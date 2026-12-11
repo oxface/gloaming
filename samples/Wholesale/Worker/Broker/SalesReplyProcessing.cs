@@ -1,24 +1,31 @@
 using Gloaming.ActorIdentity;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
-// A finite consumer admission policy, not tenant discovery or a global message bootstrap protocol.
+// A consumer admission policy, not tenant discovery or a global message bootstrap protocol.
 public static class SalesReplyProcessing
 {
     public static IServiceCollection AddSalesReservationReplyProcessing(
         this IServiceCollection services,
         string runtimeConnection,
+        AdmittedOrganizations organizations,
         string organization
     )
     {
-        if (organization is not ("wholesale-alpha" or "wholesale-beta"))
+        ArgumentNullException.ThrowIfNull(organizations);
+
+        if (!organizations.Admits(organization))
             throw new InvalidOperationException(
-                "Admit wholesale-alpha or wholesale-beta before Sales reply processing."
+                "Sales reply processing requires an Organization from "
+                    + AdmittedOrganizationsConfiguration.Section
+                    + "."
             );
 
+        services.AddSingleton(organizations);
         services.AddScoped(_ =>
         {
             var tenant = new TenantContextAccessor();

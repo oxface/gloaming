@@ -6,20 +6,20 @@ using Microsoft.Extensions.Logging;
 namespace Gloaming.Messaging.TestSupport;
 
 // Native listeners assert mechanisms independently of an OTel SDK/exporter.
-internal sealed class MessagingTelemetryProbe : IDisposable
+public sealed class MessagingTelemetryProbe : IDisposable
 {
     private readonly ActivityListener activities;
     private readonly MeterListener measurements = new();
-    internal ConcurrentQueue<Activity> Spans { get; } = new();
-    internal ConcurrentQueue<ActivityLink> SamplingLinks { get; } = new();
-    internal ConcurrentQueue<(
+    public ConcurrentQueue<Activity> Spans { get; } = new();
+    public ConcurrentQueue<ActivityLink> SamplingLinks { get; } = new();
+    public ConcurrentQueue<(
         string Instrument,
         string Operation,
         string Result,
         double Value
     )> Metrics { get; } = new();
 
-    internal MessagingTelemetryProbe(
+    public MessagingTelemetryProbe(
         ActivitySamplingResult sampling = ActivitySamplingResult.AllDataAndRecorded
     )
     {
@@ -81,9 +81,9 @@ internal sealed class MessagingTelemetryProbe : IDisposable
     }
 }
 
-internal sealed class ContextLogger<T> : ILogger<T>
+public sealed class ContextLogger<T> : ILogger<T>
 {
-    internal ConcurrentQueue<(ActivityContext Context, Exception? Failure)> Errors { get; } = new();
+    public ConcurrentQueue<(ActivityContext Context, Exception? Failure)> Errors { get; } = new();
 
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;

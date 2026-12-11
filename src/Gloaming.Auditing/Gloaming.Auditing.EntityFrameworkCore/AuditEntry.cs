@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.ActorIdentity;
+using Gloaming.Json;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
@@ -7,6 +8,11 @@ namespace Gloaming.Auditing.EntityFrameworkCore;
 public sealed class AuditEntry
 {
     /// <summary>Captures immutable attribution and owned JSON before staging. Observation time is not commit time.</summary>
+    /// <exception cref="ArgumentException">An envelope value is missing, blank, out of range or JSON <c>null</c>.</exception>
+    /// <exception cref="JsonException">
+    /// <paramref name="details"/> nests more than 64 JSON containers or exceeds 1 MiB (1,048,576
+    /// bytes) of canonical JSON, the <c>Gloaming.Json.JsonAdmission</c> limits.
+    /// </exception>
     public AuditEntry(
         Guid id,
         DateTimeOffset occurredAt,
@@ -42,6 +48,10 @@ public sealed class AuditEntry
         if (tenantKey is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(tenantKey);
 
+        // Apply the message and event payload rule. The native provider's default JSON codec
+        // handles at most 64 containers, and the canonical size budget bounds each retained row.
+        var admitted = JsonAdmission.Admit(details, "audit details value");
+
         Id = id;
         OccurredAt = occurredAt.ToUniversalTime();
         Attribution = attribution;
@@ -51,7 +61,7 @@ public sealed class AuditEntry
         SubjectKey = subjectKey;
         Outcome = outcome;
         SchemaVersion = schemaVersion;
-        Details = details.Clone();
+        Details = admitted;
         ReasonCode = reasonCode;
         TenantKey = tenantKey;
     }

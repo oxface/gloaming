@@ -5,16 +5,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
-    <Compile Include="../../../../tests/Support/RunBenchmarks.cs" Link="Program.cs" />
+    <ProjectReference Include="../../../../tests/Support/Benchmarks/TestSupport.Benchmarks.csproj" />
     <ProjectReference Include="../../Gloaming.Events.Serialization/Gloaming.Events.Serialization.csproj" />
-    <Compile
-      Include="../../samples/EventCodecDemo/FixtureEvents.cs"
-      Link="Fixtures/FixtureEvents.cs"
-    />
-    <None
-      Include="../../samples/EventCodecDemo/Fixtures/Purchasing/line-set.v*.json"
-      Link="Fixtures/%(Filename)%(Extension)"
-      CopyToOutputDirectory="PreserveNewest"
-    />
+    <ProjectReference Include="../../samples/EventCodecDemo/EventCodecDemo.csproj" />
+    <None Update="Fixtures/line-set.v*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -59,7 +59,11 @@ internal static class BrokerHost
                     );
 
             string runtime = Required("ConnectionStrings:SalesReplies");
-            builder.Services.AddSalesReservationReplyProcessing(runtime, Required("Organization"));
+            builder.Services.AddSalesReservationReplyProcessing(
+                runtime,
+                AdmittedOrganizationsConfiguration.Read(builder.Configuration),
+                Required(AdmittedOrganizationsConfiguration.OrganizationSetting)
+            );
             await SalesReplyDatabase.VerifyAsync(runtime, startup.Token);
             builder.Services.AddInboxWorker<SalesDbContext>(
                 StockReservationReplyAdmission.Subscription,
@@ -168,7 +172,8 @@ internal static class BrokerHost
 
         string sales = Required("ConnectionStrings:Sales");
         string inventory = Required("ConnectionStrings:Inventory");
-        builder.Services.AddWorkflowDemo(sales, inventory);
+        var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
+        builder.Services.AddWorkflowDemo(sales, inventory, admitted);
 
         if (
             role
@@ -180,15 +185,16 @@ internal static class BrokerHost
                 or "retry-compensation"
         )
         {
+            var organization = new TenantId(
+                AdmittedOrganizationsConfiguration
+                    .SelectOrganization(builder.Configuration, admitted)
+                    .Value
+            );
             using var operations = builder.Build();
             await using var scope = operations.Services.CreateAsyncScope();
             scope
                 .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(
-                    TenantContext.ForTenant(
-                        new TenantId(builder.Configuration["Organization"] ?? "wholesale-alpha")
-                    )
-                );
+                .Initialize(TenantContext.ForTenant(organization));
             scope
                 .ServiceProvider.GetRequiredService<IActorContextInitializer>()
                 .Initialize(new ActorContext(Actor.System(new ActorId("sales.workflow-demo"))));
@@ -244,11 +250,7 @@ internal static class BrokerHost
                 await using var receiptScope = operations.Services.CreateAsyncScope();
                 receiptScope
                     .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                    .Initialize(
-                        TenantContext.ForTenant(
-                            new TenantId(builder.Configuration["Organization"] ?? "wholesale-alpha")
-                        )
-                    );
+                    .Initialize(TenantContext.ForTenant(organization));
                 var receiptDatabase =
                     receiptScope.ServiceProvider.GetRequiredService<InventoryDbContext>();
                 await using var receipt = await receiptDatabase.Database.BeginTransactionAsync(

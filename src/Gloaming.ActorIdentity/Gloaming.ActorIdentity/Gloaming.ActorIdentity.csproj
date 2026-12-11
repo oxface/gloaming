@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Package-free actor and initiator identity values, a single-assignment operation accessor and an explicit identified-actor check.</Description>
+    <PackageTags>actor-identity;identity;attribution</PackageTags>
+  </PropertyGroup>
+</Project>

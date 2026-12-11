@@ -8,7 +8,6 @@ using Npgsql;
 namespace Gloaming.PersistenceTests;
 
 public sealed class JsonOwnershipTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     [Fact]
     public async Task IndependentConsumerJourney_RunsWithNativeContextAndNoTestSpecificMapping() =>

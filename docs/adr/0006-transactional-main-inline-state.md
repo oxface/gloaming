@@ -1,6 +1,6 @@
 # ADR 0006: Transactional main inline state for registered aggregate writes
 
-Status: accepted and implemented, 2026-10-06. Supplements
+Date: 2026-10-06. Status: Implemented. Supplements
 [ADR 0005](0005-aggregate-write-contract-and-native-append.md); native direct staging and
 optimistic rebuilding follow [ADR 0008](0008-native-optimistic-aggregate-rebuilding.md).
 

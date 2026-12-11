@@ -1,6 +1,6 @@
 # ADR 0027: technical contribution completion
 
-Status: accepted architecture decision.
+Date: 2026-10-24. Status: Implemented.
 
 ## Context
 

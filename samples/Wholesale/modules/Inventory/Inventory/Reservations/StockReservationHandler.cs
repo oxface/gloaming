@@ -4,6 +4,7 @@ using Gloaming.ActorIdentity;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
@@ -12,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Samples.Wholesale.Inventory.Reservations;
 
 internal sealed class StockReservationHandler(
+    AdmittedOrganizations organizations,
     InventoryDbContext database,
     IEventStore<StockPositionAggregate> store,
     IOutbox<InventoryDbContext> outbox,
@@ -23,7 +25,7 @@ internal sealed class StockReservationHandler(
 
     public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
     {
-        var command = StockReservationAdmission.Decode(message);
+        var command = StockReservationAdmission.Decode(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
         actor.Initialize(
             new ActorContext(Actor.System(new ActorId("inventory.reservation-worker")))

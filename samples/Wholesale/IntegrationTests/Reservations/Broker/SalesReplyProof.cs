@@ -19,12 +19,14 @@ internal sealed class SalesReplyProof(WorkflowProof workflow, string runtime) : 
     internal string Runtime => runtime;
 
     internal Dictionary<string, string> Environment(string organization = WorkflowProof.Alpha) =>
-        new()
-        {
-            ["ConnectionStrings__SalesReplies"] = runtime,
-            ["Organization"] = organization,
-            ["Parameters__postgres-password"] = "",
-        };
+        DemoOrganizations.Admit(
+            new()
+            {
+                ["ConnectionStrings__SalesReplies"] = runtime,
+                ["Organization"] = organization,
+                ["Parameters__postgres-password"] = "",
+            }
+        );
 
     internal static async Task<SalesReplyProof> CreateAsync(
         PostgreSqlFixture postgres,
@@ -75,7 +77,11 @@ internal sealed class SalesReplyProof(WorkflowProof workflow, string runtime) : 
     )
     {
         var services = new ServiceCollection();
-        services.AddSalesReservationReplyProcessing(runtime, organization);
+        services.AddSalesReservationReplyProcessing(
+            runtime,
+            DemoOrganizations.Admitted(),
+            organization
+        );
         configure?.Invoke(services);
         return services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }

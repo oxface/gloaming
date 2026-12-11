@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Sets the established Gloaming tenant as a transaction-local PostgreSQL setting inside the caller's EF Core transaction.</Description>
+    <PackageTags>tenancy;multi-tenancy;postgresql;efcore</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />

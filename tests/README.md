@@ -1,10 +1,27 @@
 # Proof ownership
 
 Library tests live beside their owning family in `src/Gloaming.*/tests`. Root `tests/` covers
-cross-family composition and repository architecture and owns shared native fixture sources
-in [`tests/Support`](Support/). Wholesale owns its application and runtime suites.
+cross-family composition and repository architecture and owns the shared test support
+projects in [`tests/Support`](Support/). Wholesale owns its application and runtime suites.
 The solution includes every native test project. Fixture hosts are executable consumers for
 process tests. Before 1.0, no test proves reading data written by earlier Gloaming versions.
+
+Suites share code through `ProjectReference` rather than by compiling another project's
+source files. Shared test code lives in ordinary non-packable class libraries; their names
+do not start with `Gloaming.`, the prefix that makes a project under `src/` a package:
+
+| Project | Contents | Consumers |
+| --- | --- | --- |
+| [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18.6 container with a fresh database per call. | PostgreSQL provider suites. |
+| [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
+| [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill. | Process and deployment suites. |
+| [`TestSupport.Benchmarks`](Support/Benchmarks/BenchmarkProgram.cs) | BenchmarkDotNet entry point that fails on missing or failed reports. | `*.PerformanceTests` consoles. |
+
+A family fixture that several of its suites use is its own project under the family's
+`tests/Fixtures` (consumer proofs) or `tests/TestSupport` (test helpers). A data fixture
+belongs to one project, which copies it to its output. A suite reads its own data fixtures
+from its output; a suite that references a fixture project receives that project's copied
+data in its output too.
 
 ## Suites
 
@@ -46,7 +63,7 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Events | [Codec](../src/Gloaming.Events/tests/EventSerialization.Tests/EventSerialization.Tests.csproj), [history](../src/Gloaming.Events/tests/EventHistory.Tests/EventHistory.Tests.csproj) | Durable names/schema validation, forward decoding, upcasting and range integrity. |
 | EventSourcing | [Aggregate](../src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj), [PostgreSQL](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) | Candidate bookkeeping, append/state atomicity, payload admission, native concurrency, complete-key history/rebuild/regeneration and alternative consumer mappings. |
 | Json | [Admission](../src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj) | Depth, owned copies, argument errors and canonical JSONB size arithmetic at the budget boundary; the inbox provider suite checks the renderings against PostgreSQL. |
-| Auditing | [Envelope/guard/transaction](../src/Gloaming.Auditing/tests/AuditPostgres.Tests/AuditPostgres.Tests.csproj) | Explicit trusted attribution, owned JSON, context/transaction association and native rollback. Business audit selection remains consumer policy. |
+| Auditing | [Envelope/guard/transaction](../src/Gloaming.Auditing/tests/AuditPostgres.Tests/AuditPostgres.Tests.csproj) | Explicit trusted attribution, owned JSON, details admission, context/transaction association and native rollback. Business audit selection remains consumer policy. |
 | Messaging delivery | [Core](../src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj), [outbox](../src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj), [inbox](../src/Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/InboxPostgres.IntegrationTests.csproj), [RabbitMQ](../src/Gloaming.Messaging/tests/RabbitMq.IntegrationTests/RabbitMq.IntegrationTests.csproj), [delivery adoption/process](../src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj) | Retained identities, claim/fencing or row-lock/savepoint protocols, accounting, retention, authority, native session recovery and real process-death/shutdown/telemetry behavior. |
 | Due and recurring work | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj) | Stable occurrence/generation identity, locked suppression and forward bounded planning, with failure rollback and same-transaction outbox staging. |
 | Contributions and wakeups | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj) | Named retained contributions and atomic notification; native LISTEN hints with polling as the durable fallback. |

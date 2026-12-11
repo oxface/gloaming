@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
@@ -23,6 +24,7 @@ public static class InboxJourney
     )
     {
         var services = DemoComposition.CreateServices(databaseConnection);
+        services.AddSingleton(DemoOrganizations.Admitted());
         services.AddStockIssueInbox();
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -105,7 +107,8 @@ public static class InboxJourney
             ?? throw new InvalidOperationException("The confirmed command was not available.");
         var intake = await new InventoryRabbitMqReceiver(
             channel,
-            provider.GetRequiredService<IServiceScopeFactory>()
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            provider.GetRequiredService<AdmittedOrganizations>()
         ).ReceiveAsync(delivery, cancellationToken);
         await using var processing = provider.CreateAsyncScope();
         var result = await processing

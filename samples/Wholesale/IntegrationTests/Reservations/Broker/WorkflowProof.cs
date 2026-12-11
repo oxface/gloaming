@@ -33,13 +33,15 @@ internal sealed class WorkflowProof(
     internal string SalesConnection => salesConnection;
     internal string InventoryConnection => inventoryConnection;
     internal Dictionary<string, string> Environment =>
-        new()
-        {
-            ["ConnectionStrings__Sales"] = salesConnection,
-            ["ConnectionStrings__Inventory"] = inventoryConnection,
-            ["ConnectionStrings__RabbitMq"] = brokerConnection,
-            ["QueuePrefix"] = queuePrefix,
-        };
+        DemoOrganizations.Admit(
+            new()
+            {
+                ["ConnectionStrings__Sales"] = salesConnection,
+                ["ConnectionStrings__Inventory"] = inventoryConnection,
+                ["ConnectionStrings__RabbitMq"] = brokerConnection,
+                ["QueuePrefix"] = queuePrefix,
+            }
+        );
 
     internal static async Task<WorkflowProof> CreateAsync(
         PostgreSqlFixture postgres,
@@ -52,7 +54,7 @@ internal sealed class WorkflowProof(
         string prefix = "proof." + Guid.NewGuid().ToString("N");
         var broker = await WorkflowBroker.OpenAsync(rabbit.ConnectionString, prefix, token);
         var services = new ServiceCollection();
-        services.AddWorkflowDemo(sales, inventory);
+        services.AddWorkflowDemo(sales, inventory, DemoOrganizations.Admitted());
         services.AddSingleton(broker);
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
             new(TimeSpan.FromSeconds(1), TimeSpan.Zero)

@@ -34,23 +34,29 @@ public sealed class PackageDependencyTests
             frameworks: [AspNetCore]
         ),
         ["Gloaming.Agents.EntityFrameworkCore"] = Declares(
+            projects: ["Gloaming.EntityFrameworkCore"],
             packages: ["Microsoft.Agents.AI.Abstractions", EfRelational]
         ),
         ["Gloaming.Agents.Workflows"] = Declares(
             packages: ["Microsoft.Agents.AI", "Microsoft.Agents.AI.Workflows"]
         ),
         ["Gloaming.Agents.Workflows.EntityFrameworkCore"] = Declares(
+            projects: ["Gloaming.EntityFrameworkCore"],
             packages: ["Microsoft.Agents.AI", "Microsoft.Agents.AI.Workflows", EfRelational]
         ),
+        // Audit Details are admitted with the shared JSON limits (ADR 0045).
         ["Gloaming.Auditing.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.ActorIdentity", "Gloaming.EntityFrameworkCore"],
+            projects: ["Gloaming.ActorIdentity", "Gloaming.EntityFrameworkCore", "Gloaming.Json"],
             packages: [EfRelational]
         ),
         ["Gloaming.CommandReceipts.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],
             packages: [NpgsqlEf]
         ),
-        ["Gloaming.Conversations.EntityFrameworkCore"] = Declares(packages: [EfRelational]),
+        ["Gloaming.Conversations.EntityFrameworkCore"] = Declares(
+            projects: ["Gloaming.EntityFrameworkCore"],
+            packages: [EfRelational]
+        ),
         ["Gloaming.EntityFrameworkCore"] = Declares(packages: [Ef, DiAbstractions]),
         ["Gloaming.Evaluations"] = Declares(packages: ["Microsoft.Extensions.AI.Evaluation"]),
         ["Gloaming.EventReactions"] = Declares(),
@@ -110,9 +116,11 @@ public sealed class PackageDependencyTests
             packages: [EfRelational],
             friends: ["Gloaming.Persistence.EntityFrameworkCore.Postgres"]
         ),
+        // Migration scaffolding derives from the EF provider's annotation provider and migrations
+        // SQL generator (ADR 0041).
         ["Gloaming.Persistence.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.Persistence.EntityFrameworkCore", "Gloaming.Tenancy"],
-            packages: ["Npgsql"]
+            packages: ["Npgsql", NpgsqlEf]
         ),
         ["Gloaming.Tenancy"] = Declares(),
         ["Gloaming.Tenancy.AspNetCore"] = Declares(
