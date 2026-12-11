@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
@@ -14,29 +15,44 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     private readonly string conversationKey;
     private readonly string agentKey;
     private readonly IChatReducer? reducer;
+    private readonly int maxSnapshotBytes;
     private readonly JsonSerializerOptions json;
     private readonly ProviderSessionState<HistoryState> state;
 
     /// <summary>Creates a scoped provider. Consumer keys grant no authority; writers must serialize conversation turns.</summary>
+    /// <param name="database">The caller-owned context; writes use its existing transaction.</param>
+    /// <param name="partitionKey">The trusted opaque partition key.</param>
+    /// <param name="conversationKey">The trusted opaque conversation key.</param>
+    /// <param name="agentKey">The agent key, which also names the native session state.</param>
+    /// <param name="reducer">An optional native reducer applied to each new snapshot before it is measured.</param>
+    /// <param name="serializerOptions">Optional message serializer options, copied and frozen; defaults to native MAF options.</param>
+    /// <param name="maxSnapshotBytes">
+    /// The largest UTF-8 byte length of one snapshot's serialized messages, measured after
+    /// reduction. A larger snapshot is refused with <see cref="AgentHistorySnapshotTooLargeException"/>
+    /// before it is staged. Defaults to 8 MiB.
+    /// </param>
     public EfChatHistoryProvider(
         TContext database,
         string partitionKey,
         string conversationKey,
         string agentKey,
         IChatReducer? reducer = null,
-        JsonSerializerOptions? serializerOptions = null
+        JsonSerializerOptions? serializerOptions = null,
+        int maxSnapshotBytes = 8 * 1024 * 1024
     )
     {
         ArgumentNullException.ThrowIfNull(database);
         AgentHistoryRules.RequireKey(partitionKey, nameof(partitionKey));
         AgentHistoryRules.RequireKey(conversationKey, nameof(conversationKey));
         AgentHistoryRules.RequireKey(agentKey, nameof(agentKey));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSnapshotBytes);
 
         this.database = database;
         this.partitionKey = partitionKey;
         this.conversationKey = conversationKey;
         this.agentKey = agentKey;
         this.reducer = reducer;
+        this.maxSnapshotBytes = maxSnapshotBytes;
         json = new(serializerOptions ?? AgentAbstractionsJsonUtilities.DefaultOptions);
         json.MakeReadOnly(populateMissingResolver: true);
         state = new(_ => new HistoryState(), "gloaming:history:" + agentKey);
@@ -67,6 +83,12 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         if (reducer is not null)
             messages = [.. await reducer.ReduceAsync(messages, cancellationToken)];
 
+        // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
+        var payload = JsonSerializer.Serialize(messages, json);
+        var bytes = Encoding.UTF8.GetByteCount(payload);
+        if (bytes > maxSnapshotBytes)
+            throw new AgentHistorySnapshotTooLargeException(bytes, maxSnapshotBytes);
+
         var id = Guid.NewGuid().ToString("N");
         database.Add(
             new AgentHistorySnapshot
@@ -77,7 +99,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
                 SessionKey = current.SessionKey,
                 Id = id,
                 ParentId = current.Head,
-                Messages = JsonSerializer.Serialize(messages, json),
+                Messages = payload,
             }
         );
         await database.SaveChangesAsync(cancellationToken);
