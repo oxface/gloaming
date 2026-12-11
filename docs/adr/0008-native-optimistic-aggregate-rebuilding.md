@@ -1,6 +1,6 @@
 # ADR 0008: Native optimistic aggregate rebuilding
 
-Status: accepted and implemented, 2026-10-07. Replaces cooperative pre-read admission
+Date: 2026-10-07. Status: Implemented. Replaces cooperative pre-read admission
 and the earlier two-phase append surface. The aggregate bookkeeping contract and required
 transactional inline state remain.
 
@@ -31,7 +31,7 @@ optional executor use cancellable async reads. This preserves healthy stored sta
 repeated saves without adding a public lifecycle hook or changing the storage model.
 
 The shared EF package references Relational and DI abstractions without a provider dependency.
-PostgreSQL is the tested runtime. ADR0028 subsequently adds a separately selected committed
+PostgreSQL is the tested runtime. ADR 0028 subsequently adds a separately selected committed
 feed/projection protocol with its own native write-lock cost; it changes neither this adapter's
 dependencies nor optimistic rebuilding. Scheduling, scaling, retry/window policy, upcasting and
 secondary projection workers remain separate selections with their own contracts. State-stored

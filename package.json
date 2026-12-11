@@ -20,8 +20,8 @@
     "lint:commits": "npm exec --prefix eng/repository -- commitlint --config eng/repository/commitlint.config.mjs"
   },
   "devDependencies": {
-    "@nx/dotnet": "24.1.0",
-    "nx": "24.1.0"
+    "@nx/dotnet": "24.1.1",
+    "nx": "24.1.1"
   },
   "overrides": {
     "minimatch": "11.0.10"

@@ -1,4 +1,4 @@
-# Hooks check the staged snapshot in scratch storage. They never change files, the index or Git config.
+# Hooks check the staged snapshot in scratch storage. It is not a sandbox: staged tooling runs as the committer.
 lefthook: ./eng/repository/node_modules/.bin/lefthook
 
 pre-commit:

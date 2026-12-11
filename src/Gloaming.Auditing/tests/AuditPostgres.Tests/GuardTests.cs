@@ -2,10 +2,11 @@ using System.Text.Json;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Auditing.Tests;
 
-public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class GuardTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -85,6 +86,170 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
 
         await transaction.RollbackAsync(Token);
         await AssertEmptyAsync(connection);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task PrematureAcceptanceDoesNotCountAsStoringAnAudit(
+        bool synchronous,
+        bool composed
+    )
+    {
+        string connection = await SetupAsync();
+        await using var capabilities = composed
+            ? new ServiceCollection().AddAuditValidation<AuditDatabase>().BuildServiceProvider()
+            : null;
+        await using var database = AuditDatabase.Open(connection, capabilities);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
+        database.ChangeTracker.AcceptAllChanges();
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
+
+        if (synchronous)
+            Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                database.SaveChangesAsync(Token)
+            );
+
+        Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
+        await transaction.RollbackAsync(Token);
+        await AssertEmptyAsync(connection);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuditUndoneBySavepointDoesNotCountAsStored(bool synchronous)
+    {
+        string connection = await SetupAsync();
+        await using var database = AuditDatabase.Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await transaction.CreateSavepointAsync("before_audit", Token);
+        new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
+        await database.SaveChangesAsync(Token);
+        Assert.Equal(1, await database.Set<AuditRecord>().CountAsync(Token));
+        await transaction.RollbackToSavepointAsync("before_audit", Token);
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
+
+        if (synchronous)
+            Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                database.SaveChangesAsync(Token)
+            );
+
+        Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
+        await transaction.RollbackAsync(Token);
+        await AssertEmptyAsync(connection);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RepeatedSavesAcceptStoredJsonbAndTimestampsAtPostgresPrecision(
+        bool reload,
+        bool duplicateKeys
+    )
+    {
+        string connection = await SetupAsync();
+        await using var database = AuditDatabase.Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        const string retainedJson = """{ "longerName": 4, "a": [{"item": 2}, 1] }""";
+        using var details = JsonDocument.Parse(
+            duplicateKeys
+                ? """{ "longerName": false, "longerName": 4, "a": [{"item": 3, "item": 2}, 1] }"""
+                : retainedJson
+        );
+        using var expectedDetails = JsonDocument.Parse(retainedJson);
+        var audit = new EfAudit<AuditDatabase>(database);
+        var epoch = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        audit.Stage(
+            AuditConsumer.Entry(occurredAt: epoch.AddTicks(19), details: details.RootElement)
+        );
+        audit.Stage(
+            AuditConsumer.Entry(occurredAt: epoch.AddTicks(-19), details: details.RootElement)
+        );
+        await database.SaveChangesAsync(Token);
+        if (reload)
+        {
+            foreach (var tracked in database.ChangeTracker.Entries<AuditRecord>().ToArray())
+                await tracked.ReloadAsync(Token);
+        }
+
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Second save" });
+        Assert.Equal(1, database.SaveChanges());
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Third save" });
+        Assert.Equal(1, await database.SaveChangesAsync(Token));
+        await transaction.CommitAsync(Token);
+
+        await using var read = AuditDatabase.Open(connection);
+        var retained = await read.Set<AuditRecord>()
+            .OrderBy(row => row.OccurredAt)
+            .ToArrayAsync(Token);
+        Assert.Equal(
+            [epoch.AddTicks(-10), epoch.AddTicks(10)],
+            retained.Select(row => row.OccurredAt)
+        );
+        Assert.All(retained, row =>
+            Assert.True(JsonElement.DeepEquals(expectedDetails.RootElement, row.Details))
+        );
+        Assert.Equal(2, await read.Set<BusinessRow>().CountAsync(Token));
+    }
+
+    [Fact]
+    public async Task AnUnchangedStagedAuditWithDifferentStoredDetailsRejectsTheNextSave()
+    {
+        string connection = await SetupAsync();
+        await using var database = AuditDatabase.Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var staged = AuditConsumer.Entry();
+        new EfAudit<AuditDatabase>(database).Stage(staged);
+        await database.SaveChangesAsync(Token);
+        Assert.Equal(
+            1,
+            await database.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE operations.accepted_log
+                SET details = jsonb_build_object('Version', 5)
+                WHERE audit_id = {staged.Id}
+                """,
+                Token
+            )
+        );
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
+
+        Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
+        await transaction.RollbackAsync(Token);
+        await AssertEmptyAsync(connection);
+    }
+
+    [Fact]
+    public async Task AStoredStagedAuditCannotFollowAReplacementTransaction()
+    {
+        string connection = await SetupAsync();
+        await using var database = AuditDatabase.Open(connection);
+        await using (var original = await database.Database.BeginTransactionAsync(Token))
+        {
+            new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
+            await database.SaveChangesAsync(Token);
+            await original.CommitAsync(Token);
+        }
+
+        await using var replacement = await database.Database.BeginTransactionAsync(Token);
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
+
+        Assert.Equal(1, await database.Set<AuditRecord>().CountAsync(Token));
+        Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
     }
 
     [Theory]

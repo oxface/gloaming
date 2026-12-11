@@ -1,11 +1,17 @@
 # Ordered visible entries
 
 `EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
-EF context. This .NET 10/EF Relational 10.0.15 package has no agent framework or model vendor.
+EF context. This .NET 10/EF Relational 10.0.16 package has no agent framework or model vendor;
+its one Gloaming dependency is the [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 
 ```csharp
 modelBuilder.ConfigureConversationTranscript("documents");
-// Both native save paths:
+
+// Either register the guard with the EF save coordinator for this context:
+services.AddConversationTranscriptValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+services.AddDbContext<DocumentsDbContext>((provider, options) =>
+    options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
+// Or, in a context without the coordinator, call it from both native save paths:
 this.ValidateConversationTranscriptChanges(admittedPartitionKey);
 
 var transcript = new EfConversationTranscript<DocumentsDbContext>(db, partition, conversation);
@@ -24,7 +30,9 @@ Model/tool context is not automatically copied to visible entries.
 
 Reads are oldest-first by sequence, after an exclusive nonnegative cursor, bounded to 1–1000
 entries. Occurrence time does not determine append order and may differ from commit time.
-Scope keys are trusted opaque strings up to 200 characters; they grant no authorization.
+Scope keys are trusted opaque strings: non-blank and at most 200 characters; they grant no
+authorization. The transcript rejects a blank or longer key with an `ArgumentException` naming
+the parameter.
 Consumer filters can be composed through the returned native entity builder. PostgreSQL 18.6
 is verified; identity comparison under other providers/collations needs its own proof.
 
@@ -36,6 +44,10 @@ own logical-command deduplication/reconciliation when required. After failure, d
 state and recover from committed rows. No automatic retry is performed.
 
 Tracked-save validation rejects retained modifications/deletions and foreign-partition inserts.
+The mapping declares the `conversation-transcript` save capability: a context that installs
+`ConfigureGloamingCapabilities` must register it, and a context without the coordinator calls
+the manual validator. The registered guard resolves the partition key only when a save inserts
+an entry.
 Raw SQL, bulk writes, privileged writers and schema changes require database permissions and
 consumer controls. There is no retention/pruning or latest-message/model-context API. Reducing
 working history does not alter this timeline; inspect the

@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Fixtures/EventFeed/EventFeed.Proof.csproj" />
-    <Compile Include="../../../../tests/Support/ChildHost.cs" Link="ChildHost.cs" />
+    <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
     <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/Gloaming.EventSourcing.EntityFrameworkCore.Postgres.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
@@ -14,7 +14,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
-    <Compile Include="../../../../tests/Support/PostgreSqlFixture.cs" Link="PostgreSqlFixture.cs" />
+    <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 # 0004: Separate module business Contracts from native host composition
 
-Status: accepted and implemented. The sample composes Access, Sales and Inventory.
+Date: 2026-10-05. Status: Implemented. The sample composes Access, Sales and Inventory.
 
 Access, Sales and Inventory own separate implementation/Contracts projects, internal business rows
 and module-local native persistence. Business endpoints and HTTP identity/admission bridges

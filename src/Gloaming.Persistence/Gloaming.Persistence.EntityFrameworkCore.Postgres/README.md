@@ -1,16 +1,17 @@
 # Gloaming.Persistence.EntityFrameworkCore.Postgres
 
 Optional PostgreSQL RLS context for tenant-owned tables: transaction-local by default, with
-opt-in connection scope for commands outside a transaction. It reads the already established
-Gloaming Tenancy scope. Core Tenancy and ownership remain independent of this package,
-PostgreSQL and consumer Access/FGA policy.
+opt-in connection scope for commands outside a transaction and opt-in same-tenant adoption of
+another selected context's transaction. It reads the already established Gloaming Tenancy
+scope. Core Tenancy and ownership remain independent of this package, PostgreSQL and consumer
+Access/FGA policy.
 
 [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
-transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1) and
-opt-in connection scope (G3, variant A) are implemented and described below. The other
-extensions, same-tenant adoption, a deployed-policy verifier, policy scaffolding and
-exempt-role lanes, are not yet; until they ship, this README describes the current behavior,
-including the statements below that the ADR reverses.
+transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1),
+policy-only tables and the deployed-policy verifier (G2a), policy scaffolding (G2b), opt-in
+connection scope (G3, variant A) and same-tenant adoption (G4) are implemented and described
+below. The remaining extension, exempt-role lanes, is not yet; until it ships, this README describes
+the current behavior, including the statements below that the ADR reverses.
 
 ## Setup once
 
@@ -70,9 +71,40 @@ services.AddDbContext<NotesContext>((provider, options) =>
 interfaces. It also installs the existing shared save coordinator, so a separate
 `ConfigureGloamingCapabilities` call is unnecessary here. Registration and installation are
 idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
-[connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Every
-context of one type within an operation scope uses the same value. There is no general
-native-interceptor registry or connection-lease state machine.
+[connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Its
+optional `adoption` defaults to `RlsAdoption.Reject`; see
+[same-tenant adoption](#opt-in-same-tenant-adoption) for `RlsAdoption.SameSettingAndTenant`.
+Every context of one type within an operation scope uses the same values. There is no general
+native-interceptor registry or connection-lease state machine; the operation scope records only
+the open transactions its selected contexts began, for adoption.
+
+## Policy-only tables
+
+Some tables in a selected context are scoped only by their deployed policy, without EF tenant
+ownership: Gloaming audit history, agent history and checkpoints, and conversation entries.
+Those packages configure the entity and don't depend on this package; the consumer selects the
+policy column on the builder they return:
+
+```csharp
+modelBuilder.ConfigureAudit("workspace", "history")
+    .WithRlsPolicy(nameof(AuditRecord.TenantKey), settingName: "consumer.tenant_id");
+modelBuilder.ConfigureAgentHistory("workspace")
+    .WithRlsPolicy(nameof(AgentHistorySnapshot.PartitionKey), "consumer.tenant_id");
+```
+
+`WithRlsPolicy(propertyName, settingName)` works on any `EntityTypeBuilder`. The property is an
+unconverted `string` on `text` or `character varying`, or a `Guid` on `uuid`, and may be
+nullable. It adds no EF filter or save validation. The table uses the context's one setting and,
+like `WithRls`, selects the context for runtime setup, so a context whose only selected tables
+are policy-only also fails closed on reads without a transaction unless it opts in to
+[connection scope](#opt-in-connection-scope). Deploy its policy like any
+other, with the column type the property maps to.
+
+Under the policy, rows whose column is NULL are invisible, and inserting NULL is rejected:
+existing audit rows with a NULL `tenant_key` disappear when the policy is deployed. Gloaming
+treats agent and conversation `PartitionKey` as opaque and can't check it, so the consumer must
+write exactly the canonical tenant value the setting carries, such as `Guid.ToString("D")` when
+the context also has `uuid` ownership. Rows under any other value are hidden.
 
 ## Existing operation owner begins the transaction
 
@@ -157,8 +189,9 @@ only the local value, so the session keeps the same tenant until the connection 
   still closed is opened by EF and qualifies.
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
-- Adopted and ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an
-  ambient transaction or an unsafe pool mode fails at the open.
+- Ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an ambient
+  transaction or an unsafe pool mode fails at the open. Adopted transactions need
+  [same-tenant adoption](#opt-in-same-tenant-adoption).
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
 `DISCARD ALL`, or its prepared-statement-preserving reset when automatic preparation is on, and
@@ -170,6 +203,97 @@ reset fails. The [connection-scope proofs](../tests/Postgres.Tests/ConnectionSco
 interleave tenants, tenantless and unselected contexts on one pooled backend and assert
 `pg_backend_pid` reuse and the setting after each close, including after cancelled commands and
 cancelled setup.
+
+## Opt-in same-tenant adoption
+
+Two selected contexts that share one setting and one connection can write atomically. The
+owning context begins the transaction as usual; the adopting context opts in and joins that
+open transaction with EF's `UseTransaction`. Adoption is bound to the owner's transaction
+lifetime, which Gloaming observes from begin to commit, rollback or dispose.
+
+A typical case is a module writer that records its own rows in the same atomic write as the
+module that owns the operation. It receives the owning context's open transaction, builds its
+own context on that connection and adopts the transaction. Register the adopting type at
+startup, along with the owning type's usual registration:
+
+```csharp
+services.AddPostgresTenantRowSecurity<JournalContext>();
+services.AddTenantOwnershipValidation<JournalContext, string>(db => db.RequiredPartition);
+```
+
+In the established tenant operation, with `provider` the operation's scoped service provider:
+
+```csharp
+await using var transaction = await notes.Database.BeginTransactionAsync(cancellationToken);
+notes.Notes.Add(decision);
+await notes.SaveChangesAsync(cancellationToken);
+
+// Adopting-context recipe: native options on the owner's connection, then UseRls with the
+// same operation's scoped provider.
+var options = new DbContextOptionsBuilder<JournalContext>()
+    .UseNpgsql(notes.Database.GetDbConnection());
+options.UseRls<JournalContext>(provider, adoption: RlsAdoption.SameSettingAndTenant);
+await using var journal = new JournalContext(options.Options, tenancy);
+await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+
+journal.Entries.Add(entry);
+await journal.SaveChangesAsync(cancellationToken);
+await transaction.CommitAsync(cancellationToken); // Both writes commit or roll back together.
+```
+
+Build the adopting context's options with `UseRls` and the owner's operation provider, like any
+other selected context. Options built with `UseNpgsql(connection)` alone skip the interceptor,
+so they have neither the adoption check nor the command guard; that setup is unsupported. A
+context type registered elsewhere in the same operation scope must pass the same `adoption`
+value.
+
+Each transaction a selected context begins and initializes is recorded in the operation scope
+as one owner lifetime. `TransactionUsed`/async accepts a transaction only when it is such a
+lifetime, still open, for the adopting context's setting name and the operation tenant. It then
+runs one parameterized read, `current_setting(setting, true)`, on the transaction and requires
+the value to still equal the tenant exactly, compared under `COLLATE "C"`. Rejected, with the
+transaction left untouched:
+
+- an empty or cleared setting, or one set to another tenant;
+- another setting name;
+- a transaction that an unselected context or the caller began, or that an owner began in
+  another operation scope;
+- a transaction begun outside a selected owner on a connection that connection scope
+  initialized for the same tenant: it carries the tenant, but Gloaming didn't see it begin;
+- an owner transaction that was committed, rolled back or disposed;
+- ambient transactions, `Multiplexing` and `NoResetOnClose`.
+
+The adopting context stays bound to the one lifetime it joined, and only the owner ends it: the
+adopting context's commit and rollback are always rejected. Its commands, saves and savepoints
+are accepted only while that lifetime is open on the same native object. Npgsql reuses the
+native transaction object for the next transaction on the same physical connection; once the
+owner's transaction ends, an adopting context that still holds the object is rejected before
+any SQL, even when the object carries a newer transaction. Savepoints the adopting context
+creates come after the setting, so rolling back to them keeps the tenant. A rejected, failed or
+cancelled adoption check records nothing and never ends or disposes the transaction; its owner
+rolls it back as usual. Cancelling during the check cancels that statement on the server, which
+aborts the transaction like any other cancelled statement, so the owner can only roll it back.
+
+Limits:
+
+- Gloaming observes the lifetime through EF. Commit, roll back and dispose the transaction
+  only through the owner, never directly on the native transaction, with transaction-control
+  SQL, or through an unselected context.
+- The owner and the adopting contexts share one operation scope and its tenant. This is the
+  owner's lifetime only; there is no join count or coordinated commit across participants.
+- The adopting context receives the connection already open, so connection scope doesn't
+  initialize that open lifetime for it. If EF later reopens the connection for the adopting
+  context after the owner closed it, that is an ordinary EF open, and EF drops the adopted
+  transaction.
+- Adoption across databases or connections is unsupported.
+
+The [adoption proofs](../tests/Postgres.Tests/AdoptionTests.cs) commit and roll back both
+contexts' writes together under their policies, reject the adopting context's commit and
+rollback, exercise sync and async adoption and every rejection above, roll back a savepoint in
+the adopting context, and cancel adoption before and during the check. They end the owner's
+transaction by commit, rollback and dispose, reuse the native object for a new owner or caller
+transaction, and show that the retained adopting context's saves, queries, savepoints, commit
+and rollback are rejected while the replacement stays usable.
 
 ## Versioned policies protect reads and writes
 
@@ -222,28 +346,156 @@ One setting may protect both `uuid`-owned tables and `text`-policy tables, such 
 matches only the exact string, so rows under another spelling are hidden, not leaked. Admit one
 spelling per tenant, for example `Guid.ToString("D")`, and write exactly that value to
 text-policy columns. The ownership save validator takes one key type per context
-(`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables rely on their deployed
-policies, not `HasTenantOwnership`.
+(`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables declared with
+`WithRlsPolicy` rely on their deployed policies, not `HasTenantOwnership`.
 
-`WithRls` selects runtime setup; it does not scaffold/deploy policies. Migrations enable table RLS
-permanently; the interceptor supplies the current transaction's or connection's tenant, without
-runtime DDL.
-Automatic model-diff/snapshot scaffolding and EnsureCreated policy creation remain deferred.
-The Down helper disables table RLS, so review any additional policies before using it.
+`WithRls` and `WithRlsPolicy` select runtime setup. Migrations enable table RLS permanently; the
+interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
+Deploy policies with these explicit helpers or [scaffold them](#scaffold-policies-from-the-model).
+EnsureCreated policy creation remains unsupported. The Down helper disables table RLS, so review
+any additional policies before using it.
+
+## Scaffold policies from the model
+
+Instead of writing the helpers per table, install the migrations extension in the options that
+generate migrations and in the options that apply them:
+
+```csharp
+// Design-time factory, and the host or tool that runs Migrate or scripts migrations.
+options.UseNpgsql(migrationConnection).UseTenantRowSecurityMigrations();
+```
+
+Every table selected with `WithRls` or `WithRlsPolicy` then carries a
+`Gloaming:TenantRowSecurity` table annotation with its policy column, setting and column type.
+EF's model differ records it in the snapshot and in the `CreateTable` and `AlterTable`
+operations of generated migrations, like Npgsql's own table annotations:
+
+```csharp
+migrationBuilder.CreateTable(name: "ledger", schema: "workspace", columns: ..., constraints: ...)
+    .Annotation("Gloaming:TenantRowSecurity",
+        "{\"column\":\"owner_id\",\"setting\":\"consumer.tenant_id\",\"columnType\":\"uuid\"}");
+```
+
+When the migration is applied or scripted, the extension's migrations SQL generator turns these
+operations into the same SQL as the explicit helpers. Npgsql generates every other operation
+unchanged:
+
+- A created table, including in a squashed initial migration, gets ENABLE, FORCE and the
+  `gloaming_tenant` policy after the migration's other commands.
+- Adding the annotation to an existing table drops any `gloaming_tenant` policy before the
+  migration's other commands and creates the policy afterwards. A table whose policy came from
+  the explicit helpers adopts scaffolding this way.
+- Changing the column, setting or column type drops the policy before the migration's other
+  commands, under the table's name before any rename, and recreates it afterwards. This also
+  covers a dropped, renamed or replaced policy column.
+- Altering the policy column, such as `varchar(64)` to `varchar(200)`, drops and recreates the
+  policy around it: PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses. The
+  generator finds the column in the migration's target model; a migration without one gets no
+  recreation, and PostgreSQL refuses the change.
+- Removing the annotation runs `DROP POLICY IF EXISTS`, NO FORCE and DISABLE. Dropping a table
+  needs no policy SQL.
+
+Tables the model doesn't select get no policy SQL; the extension never selects a table itself.
+Keep event-feed source tables unselected: a
+[feed source](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+must be a table without RLS.
+Data seeded by the migration that creates a table is inserted before its policy exists. Reverting
+a migration that adopted a helper-deployed policy removes that policy; add the explicit helper
+to that migration's `Down` to restore it, as the
+[adoption proof migration](../tests/Postgres.Tests/ScaffoldedMigrations/20261210081524_AdoptArchivePolicy.cs)
+does.
+
+The SQL is generated when the migration is applied, not when it is scaffolded. If the options
+that apply migrations omit `UseTenantRowSecurityMigrations()`, Npgsql ignores the annotation
+and the tables are created or changed without policies, silently. The
+[verifier](#verify-the-deployment) is the gate for that failure: it reports
+`ROW LEVEL SECURITY is not enabled` or a missing policy for each affected table. If the
+design-time options omit it, generated migrations carry no annotation and the regenerated
+snapshot loses it. A table created by such a migration gets no policy until a migration
+generated with the extension adds the annotation back, which replaces the policies of every
+selected table in place.
+
+The extension adds a model convention and replaces EF's `IRelationalAnnotationProvider` and
+`IMigrationsSqlGenerator` with implementations derived from Npgsql's; don't replace those
+services again. Npgsql's annotation provider and the generator's constructor dependency are in
+Npgsql's internal namespace, so the [scaffolding proofs](../tests/Postgres.Tests/ScaffoldingTests.cs)
+cover the pinned Npgsql version. A migration whose annotation value this version doesn't fully
+understand, such as one with properties a later version adds, fails instead of creating a
+partial policy.
+
+## Verify the deployment
+
+After migrations are applied, at deployment or startup, run the verifier with the restricted
+runtime login. The context supplies only the model; build it however the host does:
+
+```csharp
+IReadOnlyList<TenantRowSecurityTable> verified =
+    await TenantRowSecurityInventory.VerifyAsync(notesContext, runtimeConnection, cancellationToken);
+```
+
+For every table selected with `WithRls` or `WithRlsPolicy`, it checks that the table and policy
+column exist, the column has the expected PostgreSQL type, RLS is enabled and forced, and
+exactly one `gloaming_tenant` policy is permissive `FOR ALL TO PUBLIC` with USING and WITH CHECK
+matching the model's column, setting and policy shape. Catalog checks run in a read-only
+transaction. In a separate read-write transaction on the same connection, the verifier creates
+temporary tables with each supported policy column's deployed name, type (including length)
+and collation. It applies the same predicate as the migration helper and rolls back all
+probe DDL. Both phases use `pg_get_expr` under `SET LOCAL search_path = pg_catalog`, so
+non-built-in functions, operators and collations stay qualified. The resulting expressions
+must match exactly for both clauses. The verifier also checks policy catalog dependencies for
+unexpected operators, including operators the rendered expression doesn't show. Other
+permissive policies fail verification; restrictive policies are returned in `RestrictivePolicies`.
+Unqualified tables resolve in the runtime connection's original search path. Use the same
+database, login and search path that the application uses.
+
+Verify against a writable endpoint, not a hot standby: the probe requires a read-write
+transaction even though it only creates temporary objects and rolls them back. The restricted
+runtime login must have `TEMPORARY` on the connected database. If the host revokes it from
+`PUBLIC`, grant `TEMPORARY` on that database to the runtime login. If a policy column uses a
+custom collation, the login also needs `USAGE` on the collation's schema so the probe can
+resolve its qualified name. The verifier does not need `CREATE` on any permanent schema.
+
+The runtime login must connect as itself, not switch roles with `SET ROLE`. The verifier rejects
+`SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `REPLICATION` and the predefined roles
+`pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files`. It checks both the
+login and every direct or transitive role membership (`pg_has_role(..., 'MEMBER')`), even when a
+membership does not confer `INHERIT` or `SET`. PostgreSQL 16 narrowed `CREATEROLE`, but the
+verifier rejects role administration on every version because the runtime login does not need it.
+
+The login must not own the connected database, any selected table or that table's schema, or be
+a member of their owner roles. PostgreSQL makes the database owner the implicit member of
+`pg_database_owner`; database ownership does not itself bypass RLS on separately owned tables, but
+confers database administration outside the runtime contract. A schema owner can drop any table in
+its schema and grant itself `CREATE` again, so schema ownership fails even when `CREATE` has been
+revoked. The login must also have no `CREATE` on the selected tables' schemas and see an empty
+setting baseline, such as no `ALTER ROLE ... SET`.
+Detected table or role violations are collected in one `InvalidOperationException` naming each
+object and rule. A context that selects no tables is refused. If `TEMPORARY` is missing, an
+`InvalidOperationException` names the database and privilege, not a table violation. PostgreSQL
+errors while executing a probe propagate as `PostgresException`; for example, missing `USAGE`
+on a custom collation's schema produces `42501` (insufficient privilege). The probe is rolled
+back and verification does not certify the deployment.
+
+The verifier certifies only the tables the model selects. Classifying every table in the
+database as selected or deliberately global stays a consumer model test, as do grants, other
+credentials and functions or views over protected tables.
 
 ## Limits and consumer obligations
 
 Use separate migration authority and a restricted runtime login: no owner/superuser/BYPASSRLS,
-privileged memberships, schema CREATE or policy-altering rights. Audit the full table inventory,
-both policy expressions, table flags and extra permissive policies. Runtime setup does not
-certify deployed policies/roles. Missing/empty settings deny rows and reject inserts under the
-matching policies. Permission/grant checks within a tenant remain consumer-owned.
+privileged memberships, schema CREATE or policy-altering rights. Run the
+[verifier](#verify-the-deployment) with that login after every migration; runtime setup alone
+does not certify deployed policies/roles. Audit the tables the model doesn't select yourself.
+Missing/empty settings deny rows and reject inserts under the matching policies.
+Permission/grant checks within a tenant remain consumer-owned.
 
 Use scoped, unpooled DbContext options and ordinary reset-enabled, non-multiplexed Npgsql.
-An already-open connection is supported when this context begins the transaction. Adopted
-transactions and ambient transactions are rejected; DbContext pooling, singleton/cross-operation
-options, other transaction interceptors replacing/altering setup, and provider failover/execution-
-strategy recovery have no support guarantee. External transaction poolers need a separate real
+An already-open connection is supported when this context begins the transaction, or when it
+adopts an open owner transaction from its operation scope with same-tenant adoption. Other
+adopted transactions and ambient transactions are rejected;
+DbContext pooling, singleton/cross-operation options, other transaction interceptors
+replacing/altering setup, and provider failover/execution-strategy recovery have no support
+guarantee. External transaction poolers need a separate real
 proxy proof; transaction-local lifetime alone is not a tested deployment guarantee. Connection
 scope is unsupported behind transaction-mode or statement-mode external poolers: they would
 carry the session setting to other clients, and Gloaming cannot detect them.
@@ -263,10 +515,17 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 
 [Independent consumer](../tests/Postgres.Tests/ConsumerDatabase.cs),
 [mixed uuid/text consumer](../tests/Postgres.Tests/LedgerDatabase.cs),
+[adopting consumer](../tests/Postgres.Tests/JournalDatabase.cs),
+[audit history consumer](../tests/Postgres.Tests/AuditHistoryDatabase.cs),
+[scaffolding consumer](../tests/Postgres.Tests/ScaffoldedDatabase.cs) with its
+[generated migrations](../tests/Postgres.Tests/ScaffoldedMigrations),
 [policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
 [text](../tests/Postgres.Tests/RowSecurityTests.cs) and
-[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership and
-[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs) exercise this without
+[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership,
+[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs),
+[scaffolding](../tests/Postgres.Tests/ScaffoldingTests.cs),
+[same-tenant adoption](../tests/Postgres.Tests/AdoptionTests.cs) and the
+[verifier](../tests/Postgres.Tests/InventoryTests.cs) exercise this without
 Wholesale, Access or HTTP dependencies. Run from the repository root:
 
 ```bash

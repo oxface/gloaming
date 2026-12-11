@@ -81,6 +81,9 @@ public enum ProjectionStatus
 }
 
 /// <summary>Commit uncertainty requires a fresh retained-state read, never automatic reducer retry.</summary>
+/// <param name="Status">The terminal outcome.</param>
+/// <param name="Page">The page a projection turn read when it ends <see cref="ProjectionStatus.Applied"/> or <see cref="ProjectionStatus.NoWork"/>; otherwise null.</param>
+/// <param name="Error">The failure behind a failed, cancelled or indeterminate outcome, combined with any cleanup failure; an acknowledged commit can carry only a cleanup failure.</param>
 public sealed record ProjectionResult(
     ProjectionStatus Status,
     FeedPage? Page = null,

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -24,8 +25,9 @@ internal sealed class DueIntentStorage
                 "ConfigurePostgresDueIntents must map the provided occurrence record."
             );
 
-        PostgresDueIntentConfiguration.ValidateIdentifier(schema);
-        PostgresDueIntentConfiguration.ValidateIdentifier(table);
+        PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
+        PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
+
         var store = StoreObjectIdentifier.Table(table, schema);
         Dictionary<string, string> columns = new(StringComparer.Ordinal)
         {
@@ -135,22 +137,40 @@ internal sealed class DueIntentStorage
             );
     }
 
-    internal static void ValidateStored(DueIntentRecord row)
+    internal static OutgoingMessage Rebuild(DueIntentRecord row)
+    {
+        ValidateLifecycle(row);
+        try
+        {
+            return row.Message();
+        }
+        catch (Exception error) when (error is ArgumentException or JsonException)
+        {
+            throw new InvalidDataException("The retained occurrence envelope is invalid.", error);
+        }
+    }
+
+    // Suppression decides by identity, time and state; it never rebuilds the envelope.
+    internal static void ValidateLifecycle(DueIntentRecord row)
     {
         try
         {
             _ = new DueIntentKey(row.ScopeKey, row.ScheduleId, row.OccurrenceId);
             RequireInstant(row.DueAt);
-            _ = row.Message();
             if (!Enum.IsDefined(row.State))
                 throw new ArgumentOutOfRangeException(nameof(row));
         }
         catch (ArgumentException error)
         {
             throw new InvalidDataException(
-                "The retained occurrence key, time, state or envelope is invalid.",
+                "The retained occurrence key, time or state is invalid.",
                 error
             );
         }
     }
+
+    // The provider reads JSONB before any envelope rule runs; a payload it cannot read fails
+    // the whole query, with or without EF's detailed-error wrapper.
+    internal static bool Unreadable(Exception error) =>
+        error is JsonException || error.InnerException is JsonException;
 }

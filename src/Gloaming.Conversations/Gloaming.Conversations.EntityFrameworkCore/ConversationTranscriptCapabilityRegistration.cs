@@ -1,0 +1,29 @@
+using Gloaming.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Gloaming.Conversations.EntityFrameworkCore;
+
+/// <summary>Registers model-selected tracked-save validation for the visible transcript.</summary>
+public static class ConversationTranscriptCapabilityRegistration
+{
+    /// <summary>Registers validation for one context; the scoped context installs ConfigureGloamingCapabilities.</summary>
+    /// <remarks>The first registration of this capability for a context wins; later calls are ignored.</remarks>
+    /// <param name="services">The application's service collection.</param>
+    /// <param name="partitionKey">Returns the context's admitted partition key. It is called only when a save inserts an entry.</param>
+    public static IServiceCollection AddConversationTranscriptValidation<TContext>(
+        this IServiceCollection services,
+        Func<TContext, string> partitionKey
+    )
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(partitionKey);
+
+        return services.TryAddGloamingCapability<TContext>(
+            ConversationTranscriptRules.CapabilityKey,
+            CapabilityPhase.Validate,
+            (_, context) =>
+                ConversationTranscriptRules.ValidateTracked(context, () => partitionKey(context))
+        );
+    }
+}

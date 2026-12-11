@@ -124,6 +124,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         var services = DemoComposition.CreateServices(connection);
+        services.AddSingleton(DemoOrganizations.Admitted());
         services.AddStockIssueInbox();
         await using var provider = services.BuildServiceProvider();
         Guid id = Guid.NewGuid();

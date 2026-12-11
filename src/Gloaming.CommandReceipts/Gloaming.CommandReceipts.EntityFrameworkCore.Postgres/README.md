@@ -24,8 +24,10 @@ services.AddDbContext<OrdersDatabase>((provider, options) =>
 ```
 
 Native EF migrations, schema placement, connection/provider configuration and deployment belong
-to the consumer. Explicit schema/table names must fit PostgreSQL's standard 63 UTF-8 byte
-identifier limit; silent truncation must not alias differently locked names. No operation migrates,
+to the consumer. Schema and table names are quoted PostgreSQL identifiers: each must be nonblank,
+contain no NUL character and have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer
+identifier and would alias differently locked names. `ConfigureCommandReceipts` rejects any other
+name with an `ArgumentException` for that parameter. No operation migrates,
 provisions resources, starts workers or commits. As an
 alternative to DI/interception, construct `PostgresCommandReceipts<OrdersDatabase>(database)` and
 call `ValidateCommandReceiptChanges` from **both** native sync/async save overrides before base

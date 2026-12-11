@@ -165,7 +165,7 @@ public static class SalesHttpRowSecurity
                 "The Sales HTTP runtime role, policies or tenant baseline are unsafe."
             );
 
-        // The same HTTP process must not retain a second credential that bypasses Sales isolation.
+        // The HTTP host uses a separate global Access/Inventory credential with bounded authority.
         await using var access = new NpgsqlConnection(accessConnection);
         await access.OpenAsync(cancellationToken);
         await using var accessCheck = new NpgsqlCommand(
@@ -177,13 +177,24 @@ public static class SalesHttpRowSecurity
                 AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                     WHERE n.nspname = 'sales' AND c.relkind IN ('r', 'p')
                         AND has_table_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'))
+                AND NOT EXISTS (SELECT 1
+                    FROM (VALUES
+                        ('access.audit_entries'::regclass, 'UPDATE,REFERENCES'),
+                        ('access."__EFMigrationsHistory"'::regclass, 'SELECT,INSERT,UPDATE,REFERENCES')
+                    ) AS protected(table_id, forbidden_column_privileges)
+                    JOIN pg_class c ON c.oid = protected.table_id
+                    WHERE pg_has_role(r.oid, c.relowner, 'MEMBER')
+                        OR has_any_column_privilege(r.oid, c.oid, protected.forbidden_column_privileges)
+                        OR has_table_privilege(r.oid, c.oid, 'DELETE,TRUNCATE,TRIGGER' ||
+                            CASE WHEN current_setting('server_version_num')::integer >= 170000
+                                THEN ',MAINTAIN' ELSE '' END))
             FROM pg_roles r WHERE r.rolname = current_user
             """,
             access
         );
         if (await accessCheck.ExecuteScalarAsync(cancellationToken) is not true)
             throw new InvalidOperationException(
-                "The HTTP Access/Inventory credential must have no Sales table authority."
+                "The HTTP Access/Inventory credential must be restricted, with no Sales table authority, Access audit mutation or migration history privileges."
             );
     }
 }

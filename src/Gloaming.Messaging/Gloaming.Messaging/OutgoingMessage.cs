@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging;
 
@@ -6,16 +7,21 @@ namespace Gloaming.Messaging;
 public sealed class OutgoingMessage
 {
     /// <summary>Creates an immutable wire envelope and clones its JSON payload.</summary>
+    /// <remarks>
+    /// Business text containing NUL or an unpaired UTF-16 surrogate is rejected with
+    /// <see cref="ArgumentException"/>, because PostgreSQL text cannot store it. Unusable trace
+    /// context is omitted instead of rejected.
+    /// </remarks>
     /// <param name="messageId">Delivery identity retained unchanged across publication retries.</param>
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
     /// <param name="messageName">Stable wire-contract alias, independent of CLR type names and routing.</param>
     /// <param name="schemaVersion">Positive version of the named wire contract.</param>
-    /// <param name="payload">Already serialized, non-null JSON with at most 64 nested containers and 1 MiB of canonical PostgreSQL jsonb text; serialization policy belongs to the consumer.</param>
+    /// <param name="payload">Already serialized, non-null JSON admitted by <see cref="JsonAdmission"/>: at most 64 nested containers, 1 MiB of canonical PostgreSQL jsonb text and only values jsonb can store; serialization policy belongs to the consumer.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata. This neither admits a tenant nor grants authority.</param>
     /// <param name="correlationId">Optional conversation identity; does not deduplicate delivery.</param>
     /// <param name="causationId">Optional identity of the immediate cause of this message.</param>
-    /// <param name="traceParent">Optional explicitly supplied W3C upstream context; invalid values do not reject business work.</param>
-    /// <param name="traceState">Optional opaque W3C vendor state; not an identity or admission credential.</param>
+    /// <param name="traceParent">Optional explicitly supplied W3C upstream context, retained only in the 55-character lowercase W3C form; any other value is omitted, so invalid values do not reject business work.</param>
+    /// <param name="traceState">Optional opaque W3C vendor state, retained only with a retained parent and when it is at most 512 printable ASCII or tab characters; otherwise omitted. Not an identity or admission credential.</param>
     public OutgoingMessage(
         Guid messageId,
         string routeKey,
@@ -44,18 +50,22 @@ public sealed class OutgoingMessage
             ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
         if (causationId is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(causationId);
+        EnvelopeText.RequireStorable(routeKey, nameof(routeKey));
+        EnvelopeText.RequireStorable(messageName, nameof(messageName));
+        EnvelopeText.RequireStorable(tenantKey, nameof(tenantKey));
+        EnvelopeText.RequireStorable(correlationId, nameof(correlationId));
+        EnvelopeText.RequireStorable(causationId, nameof(causationId));
 
         MessageId = messageId;
         RouteKey = routeKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
         // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = CanonicalJson.Admit(payload, "message payload");
+        Payload = JsonAdmission.Admit(payload, "message payload");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
-        TraceParent = traceParent;
-        TraceState = traceState;
+        (TraceParent, TraceState) = EnvelopeText.TraceContext(traceParent, traceState);
     }
 
     /// <summary>Serializes a typed payload using explicit consumer options and returns a non-generic envelope.</summary>

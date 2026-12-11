@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import {
   dirname,
   extname,
@@ -14,13 +20,28 @@ type Reference = {
   line: number;
   markdown: boolean;
   definition?: boolean;
+  // Set when extraction cannot tell which target the reference names.
+  reason?: string;
 };
-type ReferenceIssue = {
-  file: string;
-  line: number;
-  target: string;
-  reason: string;
-};
+// A source that cannot be read safely has no line or target.
+type ReferenceIssue =
+  | { file: string; line: number; target: string; reason: string }
+  | { file: string; reason: string };
+
+// Markdown and MSBuild decode character references before using a path. The check has
+// no entity table, so it reports such a target instead of checking its literal text.
+const unsupportedReference = "character references are not supported";
+
+// The repository-relative path a filesystem path resolves to after following every
+// symbolic link, or undefined when it resolves outside the repository.
+function resolvedInside(realRoot: string, path: string): string | undefined {
+  const resolved = relative(realRoot, realpathSync(path));
+  return isAbsolute(resolved) ||
+    resolved === ".." ||
+    resolved.startsWith(`..${sep}`)
+    ? undefined
+    : resolved.split(sep).join("/");
+}
 
 // Blank CommonMark code spans in linear time. An opening backtick run closes on the
 // next run of exactly its length; a backslash escapes the first backtick of an opener.
@@ -83,7 +104,8 @@ function markdownProse(source: string): string {
           marker &&
           marker[1]![0] === fence.marker &&
           marker[1]!.length >= fence.length &&
-          marker[2]!.trim() === ""
+          // CommonMark: only spaces and tabs may follow a closing fence.
+          /^[ \t]*$/.test(marker[2]!)
         ) {
           fence = undefined;
         }
@@ -102,8 +124,21 @@ function markdownProse(source: string): string {
     );
 }
 
+// The line of each offset, for offsets that never decrease. The cursor counts each line
+// ending once, so numbering every reference in a file takes linear time.
+function lineCounter(text: string): (offset: number) => number {
+  let line = 1;
+  let cursor = 0;
+  return (offset) => {
+    for (; cursor < offset; cursor++) if (text[cursor] === "\n") line++;
+    return line;
+  };
+}
+
 function markdownReferences(source: string): Reference[] {
-  const prose = markdownProse(source);
+  // CommonMark ends a line at LF, CRLF or CR.
+  const prose = markdownProse(source.replace(/\r\n?/g, "\n"));
+  const lineAt = lineCounter(prose);
   const references: Reference[] = [];
   // A definition destination may follow one line ending and its indentation.
   for (const match of prose.matchAll(
@@ -131,7 +166,7 @@ function markdownReferences(source: string): Reference[] {
     }
     references.push({
       target,
-      line: prose.slice(0, match.index).split("\n").length,
+      line: lineAt(match.index),
       markdown: true,
       definition: !match[0].startsWith("]"),
     });
@@ -144,31 +179,64 @@ function projectReferences(source: string): Reference[] {
     match.replace(/[^\n]/g, " "),
   );
   const references: Reference[] = [];
+  const lineAt = lineCounter(xml);
+  // A quoted attribute value may contain `>`, so a start tag ends only after its
+  // quoted attributes. A tag that does not end there is reported, not skipped. A name
+  // inside an earlier start tag, such as in a quoted value, is text rather than a tag.
+  const attributes = /(?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*/y;
+  const tagEnd = /\s*\/?>/y;
+  let scanned = 0;
   for (const tag of xml.matchAll(
-    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)\b([^>]+)>/g,
+    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)(?=[\s/>])/g,
   )) {
-    const attribute =
+    if (tag.index < scanned) continue;
+    const line = lineAt(tag.index);
+    attributes.lastIndex = tag.index + tag[0].length;
+    const startTag = attributes.exec(xml)!;
+    scanned = tagEnd.lastIndex = attributes.lastIndex;
+    if (!tagEnd.test(xml)) {
+      references.push({
+        target: tag[0],
+        line,
+        markdown: false,
+        reason: "start tag is not well-formed",
+      });
+      continue;
+    }
+    const name =
       tag[1] === "Project"
         ? "Path"
         : tag[1] === "Import"
           ? "Project"
           : "Include";
-    const value = new RegExp(`\\b${attribute}\\s*=\\s*["']([^"']+)["']`).exec(
-      tag[2]!,
-    );
+    let value: string | undefined;
+    for (const attribute of startTag[0].matchAll(
+      /\s+([^\s=>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+    )) {
+      if (attribute[1] === name) {
+        value = attribute[2] ?? attribute[3];
+        break;
+      }
+    }
     if (!value) continue;
-    const decoded = value[1]!
+    // Only the five predefined entities are decoded; MSBuild splits the decoded value.
+    if (/&(?!(?:quot|apos|lt|gt|amp);)/.test(value)) {
+      references.push({
+        target: value,
+        line,
+        markdown: false,
+        reason: unsupportedReference,
+      });
+      continue;
+    }
+    const decoded = value
       .replace(/&quot;/g, '"')
       .replace(/&apos;/g, "'")
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&amp;/g, "&");
     for (const target of decoded.split(";")) {
-      references.push({
-        target,
-        line: xml.slice(0, tag.index).split("\n").length,
-        markdown: false,
-      });
+      references.push({ target, line, markdown: false });
     }
   }
   return references;
@@ -188,6 +256,17 @@ export function checkRepository(root: string) {
   const owned = new Set(
     paths.filter((path) => existsSync(resolve(root, path))),
   );
+  // Listed paths that exist as directory entries, including dangling links.
+  const present = new Set(
+    paths.filter((path) => {
+      try {
+        lstatSync(resolve(root, path));
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+  );
   const directories = new Set<string>(["."]);
   for (const path of owned) {
     let parent = dirname(path);
@@ -197,20 +276,47 @@ export function checkRepository(root: string) {
     }
   }
   const issues: ReferenceIssue[] = [];
+  const realRoot = realpathSync(root);
+  const owns = (path: string) =>
+    statSync(resolve(root, path)).isDirectory()
+      ? directories.has(path || ".")
+      : owned.has(path);
   let markdownTargets = 0;
   let projectTargets = 0;
   let skippedProjectExpressions = 0;
-  for (const file of [...owned].sort()) {
+  for (const file of [...present].sort()) {
     const extension = extname(file).toLowerCase();
     if (![".md", ".csproj", ".slnx", ".props", ".targets"].includes(extension))
       continue;
-    const source = readFileSync(resolve(root, file), "utf8");
+    // Read only a regular file whose resolved path stays in the repository. A link,
+    // even one to an owned file or to nothing, is reported instead of being followed.
+    const sourcePath = resolve(root, file);
+    if (
+      !lstatSync(sourcePath).isFile() ||
+      resolvedInside(realRoot, sourcePath) === undefined
+    ) {
+      issues.push({
+        file,
+        reason: "source is not a regular file inside the repository",
+      });
+      continue;
+    }
+    const source = readFileSync(sourcePath, "utf8");
     const references =
       extension === ".md"
         ? markdownReferences(source)
         : projectReferences(source);
     for (const reference of references) {
       let target = reference.target;
+      if (reference.reason) {
+        issues.push({
+          file,
+          line: reference.line,
+          target,
+          reason: reference.reason,
+        });
+        continue;
+      }
       if (reference.markdown) {
         if (reference.definition && !target) {
           issues.push({
@@ -227,6 +333,21 @@ export function checkRepository(root: string) {
           /^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)
         )
           continue;
+        // An entity or numeric reference not preceded by an escaping backslash. It may
+        // encode `#` or `?`, so the whole destination is checked before it is split.
+        if (
+          /(?<!\\)(?:\\\\)*&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);/.test(
+            target,
+          )
+        ) {
+          issues.push({
+            file,
+            line: reference.line,
+            target,
+            reason: unsupportedReference,
+          });
+          continue;
+        }
         target = target.split(/[?#]/)[0]!;
         try {
           target = decodeURIComponent(target).replace(
@@ -263,12 +384,15 @@ export function checkRepository(root: string) {
         reason = "target must be relative and inside the repository";
       } else if (!existsSync(absolute)) {
         reason = "target does not exist";
-      } else if (
-        !(statSync(absolute).isDirectory()
-          ? directories.has(path || ".")
-          : owned.has(path))
-      ) {
-        reason = "target has no tracked or non-ignored source";
+      } else {
+        const resolved = resolvedInside(realRoot, absolute);
+        if (resolved === undefined) {
+          reason = "target resolves outside the repository";
+        } else if (!owns(path) || !owns(resolved)) {
+          // The referenced path and the file it resolves to must both be owned, so a
+          // link cannot stand in for ignored output.
+          reason = "target has no tracked or non-ignored source";
+        }
       }
       if (reason)
         issues.push({

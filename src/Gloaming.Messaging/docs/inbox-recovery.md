@@ -29,18 +29,19 @@ decisions and policy exceptions abort accounting, preserving both errors in
 InboxFailureAccountingException (derived from AggregateException).
 These are trusted application-code obligations, not a sandbox against context misuse.
 
-Omission retains indefinite retry by the existing positive InboxProcessingOptions.RetryDelay,
-with technical code `processing-failed`. No default poison threshold is supplied. Admission,
-decoding and the meaning of recoverable/permanent failure remain consumer-owned.
+Omission retains indefinite retry **for handler, save and completion failures** by the existing
+positive InboxProcessingOptions.RetryDelay, with technical code `processing-failed`.
 
-The processor locks the delivery identity before it reads the retained envelope. When that
-envelope cannot be materialized, for example a payload deeper than the reader accepts or a
-value that the current IncomingMessage validation rejects, no delivery exists for the policy to
-classify. The processor then records a delayed retry with RetryDelay and the technical code
-`materialization-failed`, commits it and rethrows the decoding or validation failure. Later
-deliveries in the subscription remain eligible; repair or remove the retained row through native
-operations. A database error while reading the envelope is not a decoding failure: it does not
-charge a delivery or enter accounting. The optional worker retries that poll in a fresh scope.
+A provider read error is not evidence of a bad envelope and does not enter failure accounting.
+If the retained values were read but cannot be materialized as an IncomingMessage, the processor
+invokes the same keyed policy's `DecideMaterializationFailure(InboxMaterializationFailure)`
+under the original delivery lock after savepoint rollback. The input carries subscription,
+producer, message identity, the original error and proposed counts, but no envelope. A policy
+that does not override this method, or no registered policy, dead-letters immediately with
+`materialization-failed`. An override selects delayed retry or dead-letter using the same
+rules; a retry budget is consumer policy. The handler is never called for this row. After
+committing accounting the processor rethrows the original error. Later deliveries remain
+eligible; a redrive without repair repeats the same materialization and accounting.
 
 ## What commits after a failure
 

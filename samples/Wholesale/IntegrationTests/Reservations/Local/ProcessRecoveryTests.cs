@@ -24,12 +24,14 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         var token = deadline.Token;
         string sales = await postgres.CreateDatabaseAsync(token),
             inventory = await postgres.CreateDatabaseAsync(token);
-        var environment = new Dictionary<string, string>
-        {
-            ["Transport"] = "local",
-            ["ConnectionStrings__Sales"] = sales,
-            ["ConnectionStrings__Inventory"] = inventory,
-        };
+        var environment = DemoOrganizations.Admit(
+            new()
+            {
+                ["Transport"] = "local",
+                ["ConnectionStrings__Sales"] = sales,
+                ["ConnectionStrings__Inventory"] = inventory,
+            }
+        );
         await using (
             var missing = new ChildHost(
                 typeof(LocalWorkflowComposition).Assembly,

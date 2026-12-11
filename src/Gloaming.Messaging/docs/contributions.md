@@ -27,10 +27,11 @@ guards. Cover both native `SaveChanges(bool)` overload paths. The constructor in
 model without opening a connection. Missing/changed mappings fail before operation I/O.
 
 Consumer migrations deploy `contribution_sets` and `contributions` before writers start. Schema
-and table names are configurable quoted identifiers of at most63 UTF-8 bytes; column names/types
+and table names are configurable and follow the package's
+[identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers); column names/types
 and complete keys are fixed. Set identity is ordinal `(ScopeKey, WorkId, GenerationId)`. Content
 adds ordinal ContributorId to that key and has a restrictive complete-key foreign key to its set.
-Scope/contributor IDs are nonblank, at most256 .NET characters and cannot rely on case folding.
+Scope/contributor IDs are nonblank, at most 256 .NET characters and cannot rely on case folding.
 Contributor IDs cannot contain NUL. Scope is independent of optional envelope TenantKey.
 
 Expected identities/count and full retained terminal templates are versioned JSONB represented
@@ -72,7 +73,7 @@ uncertain registration must recover its original key/result.
 
 A later fresh transaction calls `AddAsync(key, contributorId, new ContributionValue(name,
 schemaVersion, payload), token)`, then saves/commits. The operation locks the generation until
-commit, reads at most101 retained contributions, and admits only an explicit expected identity.
+commit, reads at most 101 retained contributions, and admits only an explicit expected identity.
 The contribution clones its non-null JSON with at most 64 nested containers; deeper values fail
 with `JsonException` before staging. Retained terminal-envelope wrappers accommodate that same
 payload depth. Source document disposal cannot change it. Equal
@@ -84,7 +85,9 @@ Object order and numeric lexical formatting do not distinguish equal JSON values
 Producer payloads and terminal templates require unique object property names recursively, including
 objects inside arrays and escaped-equivalent names. JSONB discards earlier duplicates; rejecting
 that ambiguous shape before staging keeps equal retries and native saved-evidence checks coherent.
-Other native JSONB limits apply at save time. Payload schemas remain opaque; the protocol does not
+Terminal templates are message envelopes, so [envelope admission](../Gloaming.Messaging/README.md#payload-admission)
+rejects values JSONB cannot store when they are constructed. Other native JSONB limits on producer
+payloads apply at save time. Payload schemas remain opaque; the protocol does not
 interpret fields or select a serializer/reader. Bound allowed payload sizes in the consumer.
 
 A new identity below the selected count returns Accepted. Reaching it stages Completed plus the

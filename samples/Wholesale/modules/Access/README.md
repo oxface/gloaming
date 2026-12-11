@@ -5,6 +5,25 @@ memberships. It remains consumer source, with separate Contracts and persistence
 identity/admission queries require no selected tenant; the independently adoptable actor
 and tenancy libraries have no dependency on Access.
 
+## Admitted Organizations
+
+`AdmittedOrganizations` in Access.Contracts is the deployment's set of exact Organization IDs
+admitted to workflow messages, worker scheduling and the Worker's workflow operator roles.
+Sales and Inventory refuse any other Organization on those paths; the deadline worker scans each
+admitted Organization. The set grants no membership: human operations still pass membership
+admission below.
+
+The Worker host binds the set from the `AdmittedOrganizations` configuration array through
+[`AdmittedOrganizationsConfiguration`](../../Worker/AdmittedOrganizationsConfiguration.cs) and
+registers one instance. An empty set, a blank ID, surrounding whitespace or a repeated ID is
+refused at startup. Comparison is ordinal, so differently cased IDs are refused. Workflow
+operator roles select an admitted `Organization`, defaulting to the first one configured.
+
+```sh
+AdmittedOrganizations__0=wholesale-alpha
+AdmittedOrganizations__1=wholesale-beta
+```
+
 ## Membership administration
 
 `IMembershipAdministration` exposes an authorized point read, SuspendAsync and

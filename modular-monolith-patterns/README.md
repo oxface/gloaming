@@ -18,8 +18,14 @@ npx --yes @oxface/modular-monolith-patterns@VERSION install
 Installation creates `.agents/skills/modular-monolith-patterns/` with `SKILL.md` and all
 supporting documents. `--target PATH` selects another explicit skill directory. `--update`
 replaces an unchanged managed installation after review; edited, unmanaged or additional files
-are preserved through a conflict. Symlink destinations/ancestors are rejected. Dry runs create
-no destination folders. The installer changes no project manifests, agent instructions or
+are preserved through a conflict. Symlink destinations/ancestors are rejected. Installs and dry
+runs alike first refuse a destination ancestor that is not a directory. On Linux and macOS they
+also refuse an ancestor owned by another user (root may own it) or writable by other users without
+the sticky bit; group write is accepted only for the user's primary group, such as a per-user
+private group. The check reads permission bits only, not access control lists. Missing parent
+folders are then created one at a time without group or world write, and each is checked. Where
+the primary group is shared, keep the destination's ancestors free of group write. Dry runs
+create no destination folders. The installer changes no project manifests, agent instructions or
 Git index. Reload the consuming agent's skill discovery when needed.
 
 The bundle is built from these source documents, with repository links pinned to its source
@@ -98,5 +104,10 @@ Run from the Gloaming checkout. The checks compile the installer, build the refe
 pack an actual tarball, and install/test that tarball in separate temporary consumer repositories.
 To keep the tested tarball, run `npm --prefix modular-monolith-patterns run pack:check -- DIRECTORY`
 with an absolute, empty output directory. This is also the release workflow's preparation command.
+It refuses an output path containing a symbolic link, a directory owned by another user (root may
+own ancestors) or a directory that other users can write without the sticky bit, and it checks
+the output directory again before copying the tested tarball into it. The build reads
+only regular files as package documents and license, and replaces the copied `LICENSE` instead of
+writing through an existing link.
 The package contains no runtime npm dependencies or install lifecycle hooks. Local bundles
 record dirty-source status; hosted release preparation requires the clean, exact candidate commit.

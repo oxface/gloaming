@@ -25,13 +25,15 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
     internal string Sales => sales;
     internal string Inventory => inventory;
     internal Dictionary<string, string> Environment =>
-        new()
-        {
-            ["Transport"] = "local",
-            ["ConnectionStrings__Sales"] = sales,
-            ["ConnectionStrings__Inventory"] = inventory,
-            ["LeaseSeconds"] = "2",
-        };
+        DemoOrganizations.Admit(
+            new()
+            {
+                ["Transport"] = "local",
+                ["ConnectionStrings__Sales"] = sales,
+                ["ConnectionStrings__Inventory"] = inventory,
+                ["LeaseSeconds"] = "2",
+            }
+        );
 
     internal static async Task<LocalWorkflowProof> CreateAsync(
         PostgreSqlFixture postgres,
@@ -44,7 +46,12 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         string inventory = await postgres.CreateDatabaseAsync(token);
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddLocalReservationDemo(sales, inventory, TimeSpan.FromSeconds(2));
+        services.AddLocalReservationDemo(
+            sales,
+            inventory,
+            DemoOrganizations.Admitted(),
+            TimeSpan.FromSeconds(2)
+        );
         if (interceptor is not null)
             services.AddDbContext<InventoryDbContext>(options =>
                 options.AddInterceptors(interceptor)

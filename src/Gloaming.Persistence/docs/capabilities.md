@@ -47,10 +47,11 @@ keys remain rejected. Default HTTP/AppHost/transport rollout remains separate.
 
 ## Deferred context
 
-Automatic stamping, automatic RLS policy scaffolding, tenant transfer, additional providers
-and shared/inherited/split entity mappings remain unsupported. The optional PostgreSQL adapter
-supplies explicit policy operations and bounded read/write isolation; it requires restricted
-runtime credentials and deployed policies. An interceptor alone does not provide database enforcement.
+Automatic stamping, tenant transfer, additional providers and shared/inherited/split entity
+mappings remain unsupported. The optional PostgreSQL adapter supplies explicit policy operations,
+opt-in policy scaffolding in EF migrations and bounded read/write isolation; it requires
+restricted runtime credentials and deployed policies. An interceptor alone does not provide
+database enforcement.
 
 Deferred features need executable contract proofs before support can be claimed.
 

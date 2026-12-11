@@ -78,6 +78,25 @@ public sealed class EnvelopeTests
         );
     }
 
+    [Theory]
+    [InlineData("depth")]
+    [InlineData("size")]
+    public void DetailsBeyondTheAdmissionLimitsFailBeforeStaging(string limit)
+    {
+        var details =
+            limit == "depth"
+                ? AuditConsumer.NestedArrays(65)
+                : AuditConsumer.CanonicalBytes(1024 * 1024 + 1);
+
+        var failure = Assert.ThrowsAny<JsonException>(() => AuditConsumer.Entry(details: details));
+
+        if (limit == "size")
+            Assert.Equal(
+                "The audit details value exceeds 1048576 bytes of canonical JSON.",
+                failure.Message
+            );
+    }
+
     [Fact]
     public void AnonymousAndTenantlessAreExplicitAndIndependentOfOptionalInitiator()
     {

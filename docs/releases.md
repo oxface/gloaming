@@ -54,6 +54,32 @@ For a deliberate next version, use Release Please's `Release-As` override. The d
 Actions token can open release PRs and create tags when allowed by repository settings. An
 optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publishing credentials.
 
+## Changelog selection
+
+The [NuGet changelog](../CHANGELOG.md) describes changes relevant to package consumers.
+The root component in [Release Please's config](../release-please-config.json) excludes
+GitHub automation, repository checks, application patterns, and standalone sample, test, and
+benchmark directories. Add new standalone sample, test, and benchmark directories alongside
+libraries to the exclusion list. The npm component has its own selection.
+
+The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
+when at least one reported path is outside the excluded directories, such as library source,
+a central dependency pin, or the [pack arguments](../eng/release/pack.rsp). Keep
+artifact-defining settings in these shared package inputs, not in the workflow that calls
+the pack command.
+
+For a rename, Release Please uses the destination path, not the old path. Moving shipped
+source into an excluded sample or test directory can therefore hide a package change from
+release notes. If the move changes shipped behavior, include a corresponding change outside
+the exclusions, such as updating the owning package's README to describe the removal. Before
+squash-merging, verify that this change and the move will land in the same release-facing
+commit.
+
+The filter matches directories, not individual files or commit scopes. For repository-only
+changes outside the exclusions (such as root npm tooling pins), use a non-releasing type
+such as `chore`, `ci`, `docs`, or `test`. For package changes, write release-facing subjects
+that describe what consumers need to know.
+
 ## Configure publishing
 
 1. In GitHub, open **Settings → Environments**. For `nuget` and `npm`, set **Deployment
@@ -62,7 +88,10 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 2. Configure trusted publishing on both registries for GitHub owner `oxface`, repository
    `gloaming`, and workflow filename `release.yml` (not the Actions display name).
    - **NuGet.org → account menu → Trusted Publishing**: add the policy under the owner of the
-     Gloaming packages with environment `nuget`, covering the released packages.
+     Gloaming packages with environment `nuget`, covering the released packages. Before merging
+     a release PR that adds a new package ID, verify the policy allows first-time publishing
+     for that ID. The first release containing [`Gloaming.Json`](../src/Gloaming.Json/README.md)
+     needs this scope because Messaging and EF event storage depend on it.
    - **npmjs.com → `@oxface/modular-monolith-patterns` → Settings → Trusted Publisher**:
      use GitHub Actions with environment `npm` and allow direct `npm publish`.
 

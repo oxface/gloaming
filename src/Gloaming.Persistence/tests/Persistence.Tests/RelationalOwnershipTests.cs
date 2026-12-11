@@ -6,7 +6,6 @@ using RelationalOwnershipConsumer;
 namespace Gloaming.PersistenceTests;
 
 public sealed class RelationalOwnershipTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static readonly string[] ExpectedColumns =
     [

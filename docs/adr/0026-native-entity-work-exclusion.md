@@ -1,6 +1,7 @@
 # ADR 0026: native entity-work exclusion
 
-Status: accepted architecture decision; executable proof removed by the 2026-12-09 amendment.
+Date: 2026-10-24. Status: Implemented. This is application guidance; the 2026-12-09
+amendment removed its executable proof.
 
 ## Context
 

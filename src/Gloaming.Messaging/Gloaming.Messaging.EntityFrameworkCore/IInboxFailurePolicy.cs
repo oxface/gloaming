@@ -9,4 +9,9 @@ public interface IInboxFailurePolicy<TDbContext>
 {
     /// <summary>Select retry eligibility or dead-letter state after local work has rolled back.</summary>
     InboxFailureDecision Decide(InboxFailure failure);
+
+    /// <summary>Select retry or dead-letter state when no delivery can be built from the retained row.</summary>
+    /// <remarks>The default stops automatic processing with the technical code materialization-failed.</remarks>
+    InboxFailureDecision DecideMaterializationFailure(InboxMaterializationFailure failure) =>
+        new InboxFailureDecision.DeadLetter("materialization-failed");
 }

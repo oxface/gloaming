@@ -9,7 +9,34 @@ namespace Gloaming.Agents.Workflows;
 /// <summary>Bounded native in-process turns; graph, admission, head selection and transaction remain caller-owned.</summary>
 public static class NativeWorkflowExecution
 {
-    /// <summary>Constructs MAF's JSON checkpoint manager without changing native serialization or routing.</summary>
+    /// <summary>Constructs MAF's JSON checkpoint manager over the selected native store.</summary>
+    /// <remarks>
+    /// <para>
+    /// MAF 1.28.0 writes the checkpoint with its own serializer options: camelCase property names,
+    /// case-insensitive property matching, null values omitted and numbers readable from strings.
+    /// When <see cref="JsonSerializer.IsReflectionEnabledByDefault"/> is <see langword="true"/>,
+    /// those options also resolve consumer messages, request and response payloads and executor
+    /// state; the selected options are not consulted for them and do not change stored names.
+    /// </para>
+    /// <para>
+    /// MAF uses the selected options only for types its own options cannot resolve, and applies
+    /// their <see cref="JsonSerializerOptions.AllowOutOfOrderMetadataProperties"/> value to its
+    /// own reader. When <paramref name="serializerOptions"/> is <see langword="null"/>, the selected
+    /// options are <see cref="JsonSerializerDefaults.Web"/> with
+    /// <see cref="DefaultJsonTypeInfoResolver"/> metadata and out-of-order metadata allowed.
+    /// </para>
+    /// <para>
+    /// Restore retained checkpoints with options compatible with those that wrote them. Without
+    /// out-of-order metadata, MAF rejects a checkpoint whose <c>$type</c> property is no longer
+    /// first. For types the selected options serialize, a different naming policy or converter
+    /// changes the stored form.
+    /// </para>
+    /// </remarks>
+    /// <param name="store">The native checkpoint store.</param>
+    /// <param name="serializerOptions">
+    /// MAF's custom serializer options, or <see langword="null"/> for the defaults above.
+    /// </param>
+    /// <returns>A native checkpoint manager.</returns>
     public static CheckpointManager Checkpoints(
         ICheckpointStore<JsonElement> store,
         JsonSerializerOptions? serializerOptions = null
@@ -50,6 +77,60 @@ public static class NativeWorkflowExecution
             cancellationToken: cancellationToken
         );
         return await Drain(run, observe, cancellationToken);
+    }
+
+    /// <summary>
+    /// Starts with the declared input type without checkpointing and drains through the native pending-request halt.
+    /// </summary>
+    /// <remarks>
+    /// Pending requests are not answered or retained. A failed or cancelled drain requests native
+    /// cancellation. Disposal is awaited and can be delayed by executors that do not cooperate.
+    /// A drain failure takes precedence over failures when requesting cancellation or disposing
+    /// the run. After successful drain and disposal, caller cancellation is checked before
+    /// returning events.
+    /// </remarks>
+    public static async Task<IReadOnlyList<WorkflowEvent>> StartWithoutCheckpointsAsync<TInput>(
+        Workflow graph,
+        TInput input,
+        Action<WorkflowEvent>? observe = null,
+        CancellationToken cancellationToken = default
+    )
+        where TInput : notnull
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(input);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var run = await InProcessExecution.RunStreamingAsync(
+            graph,
+            input,
+            cancellationToken: cancellationToken
+        );
+        IReadOnlyList<WorkflowEvent> events;
+        bool drainFailed = false;
+        try
+        {
+            events = await Drain(run, observe, cancellationToken, preserveDrainFailure: true);
+        }
+        catch
+        {
+            drainFailed = true;
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await run.DisposeAsync();
+            }
+            catch when (drainFailed)
+            {
+                // Keep the drain failure primary if native cleanup also fails.
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return events;
     }
 
     /// <summary>Restores the selected checkpoint, answers only the matching native typed request and returns continuation events.</summary>
@@ -95,7 +176,8 @@ public static class NativeWorkflowExecution
     private static async Task<IReadOnlyList<WorkflowEvent>> Drain(
         StreamingRun run,
         Action<WorkflowEvent>? observe,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool preserveDrainFailure = false
     )
     {
         var events = new List<WorkflowEvent>();
@@ -134,7 +216,15 @@ public static class NativeWorkflowExecution
         }
         catch
         {
-            await run.CancelRunAsync();
+            try
+            {
+                await run.CancelRunAsync();
+            }
+            catch when (preserveDrainFailure)
+            {
+                // A native cancellation callback must not replace the drain failure.
+            }
+
             throw;
         }
     }

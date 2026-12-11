@@ -2,19 +2,49 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  copyFileSync,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
   mkdirSync,
+  mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
+
+// Inputs are read only from regular files, never through a link to content elsewhere.
+function readRegularFile(path: string) {
+  assert(lstatSync(path).isFile(), `${path} is not a regular file.`);
+  const descriptor = openSync(
+    path,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+  );
+  try {
+    assert(fstatSync(descriptor).isFile(), `${path} is not a regular file.`);
+    return readFileSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 const metadata = JSON.parse(
-  readFileSync(join(root, "package.json"), "utf8"),
+  readRegularFile(join(root, "package.json")).toString("utf8"),
 ) as { name: string; version: string };
+const documents = readdirSync(root)
+  .filter((name) => name.endsWith(".md"))
+  .sort()
+  .map(
+    (name) =>
+      [name, readRegularFile(join(root, name)).toString("utf8")] as const,
+  );
+const license = readRegularFile(resolve(root, "../LICENSE"));
 const revision = spawnSync("git", ["rev-parse", "HEAD"], {
   cwd: root,
   encoding: "utf8",
@@ -45,10 +75,8 @@ const compile = spawnSync(
 assert.equal(compile.status, 0, "Compile the skill installer before bundling.");
 mkdirSync(output, { recursive: true });
 const files: Record<string, string> = {};
-for (const name of readdirSync(root)
-  .filter((name) => name.endsWith(".md"))
-  .sort()) {
-  const content = readFileSync(join(root, name), "utf8").replaceAll(
+for (const [name, source] of documents) {
+  const content = source.replaceAll(
     "https://github.com/oxface/gloaming/blob/main/",
     `https://github.com/oxface/gloaming/blob/${sha}/`,
   );
@@ -70,7 +98,14 @@ writeFileSync(
     2,
   ) + "\n",
 );
-copyFileSync(resolve(root, "../LICENSE"), join(root, "LICENSE"));
+// Replace the copied license by rename, so an existing link is replaced rather than written through.
+const staging = mkdtempSync(join(root, ".license-"));
+try {
+  writeFileSync(join(staging, "LICENSE"), license, { flag: "wx" });
+  renameSync(join(staging, "LICENSE"), join(root, "LICENSE"));
+} finally {
+  rmSync(staging, { recursive: true, force: true });
+}
 console.log(
   `Bundled ${Object.keys(files).length} skill documents for ${metadata.name}@${metadata.version}.`,
 );

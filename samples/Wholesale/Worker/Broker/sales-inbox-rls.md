@@ -1,11 +1,11 @@
 # Admitted Sales reservation replies under RLS
 
 The optional `process-sales-replies` role processes retained reservation outcomes using
-the existing PostgreSQL inbox processor and worker. Each process serves one explicitly
-admitted Organization (`wholesale-alpha` or `wholesale-beta`); replicas may compete for that
-Organization. Every attempt gets its own immutable tenant and `sales.reservation-worker`
-system actor through scoped DI factories. This finite policy supplies no dynamic tenant
-discovery, human membership lookup or initiator impersonation.
+the existing PostgreSQL inbox processor and worker. Each process serves one Organization from
+its configured [admitted Organizations](../../modules/Access/README.md#admitted-organizations);
+replicas may compete for that Organization. Every attempt gets its own immutable tenant and
+`sales.reservation-worker` system actor through scoped DI factories. This policy supplies no
+dynamic tenant discovery, human membership lookup or initiator impersonation.
 
 The existing processor begins its native transaction, and the existing `.UseRls()` interceptor
 automatically establishes `app.tenant_key` before its raw claim SQL runs. RLS restricts that
@@ -48,16 +48,18 @@ verifies the finite role/policy inventory afterward. A post-commit verification 
 leave that setup installed. Existing roles/policies cause failure rather than reconciliation;
 there is no migration, password rotation, upgrade, backfill or automatic repair protocol.
 
-Start each worker with its runtime connection and admitted Organization:
+Start each worker with its runtime connection, the admitted Organizations and its Organization:
 
 ```sh
 ConnectionStrings__SalesReplies='Host=localhost;Database=sales;Username=wholesale_sales_replies;Password=local-replies' \
+AdmittedOrganizations__0=wholesale-alpha AdmittedOrganizations__1=wholesale-beta \
 Organization=wholesale-alpha \
   dotnet run --project samples/Wholesale/Worker -- --role process-sales-replies
 ```
 
-Start a separate instance with `Organization=wholesale-beta` for Beta. Unknown, differently
-cased or whitespace-modified Organizations reject before database connections. Remove inherited
+Start a separate instance with `Organization=wholesale-beta` for Beta. A missing admitted set or
+an unconfigured, differently cased or whitespace-modified Organization rejects before database
+connections. Remove inherited
 `ConnectionStrings__SalesRepliesSetup`, `SalesDispatchSetup`, `SalesDispatch`, `Sales`, `Inventory`,
 `Access`, `Setup`, `SalesMigrations`, `RabbitMq` and `Parameters__postgres-password` values from
 the worker environment. Nonempty values reject before any connection. These known-key checks

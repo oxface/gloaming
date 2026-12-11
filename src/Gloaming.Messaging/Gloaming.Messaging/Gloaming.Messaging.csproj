@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface and native messaging trace and metric instrumentation.</Description>
+    <PackageTags>messaging;message-envelopes;outbox;inbox</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Gloaming.Messaging.EntityFrameworkCore.Postgres" />
-    <Compile Include="../../Shared/CanonicalJson.cs" Link="CanonicalJson.cs" />
+    <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
   </ItemGroup>
 </Project>

@@ -1,8 +1,9 @@
 # Native EF event stores and aggregate rebuilding
 
 The package references the package-free EventSourcing core, Events.History integrity checks,
-Gloaming.EntityFrameworkCore, EF Core Relational and DI abstractions. It does not reference a database provider, tenancy, business Contracts or
-an event codec. PostgreSQL is the verified runtime; other relational providers are not certified.
+Gloaming.Json payload admission, Gloaming.EntityFrameworkCore, EF Core Relational and DI
+abstractions. It does not reference a database provider, tenancy, business Contracts or an
+event codec. PostgreSQL is the verified runtime; other relational providers are not certified.
 
 For [shared save composition](../../Gloaming.EntityFrameworkCore/README.md), required-inline-state
 configuration declares the event-streams requirement. Register AddEventStreamValidation<TContext>()
@@ -23,7 +24,9 @@ The library admits and clones payloads before tracking (see [payload admission](
 consumers select aliases, schemas and decoding.
 
 Map one IInlineStateRecord row per complete stream key, its Version as a native concurrency
-token, and its RecordedAt. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
+token, and its RecordedAt. The row's primary key is its foreign key to the complete stream primary
+key; you choose those property names, and the library fills them from the header through the
+native model. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
 registers the required aggregate. Call ValidateEventStreamChanges() in **both** native
 SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before calling base.
 It validates complete event/state/header metadata participation before SQL. An omitted append
@@ -159,19 +162,21 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 ## Payload admission
 
 Each event payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576
-bytes) of canonical JSON, the same rule as
-[message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission).
+bytes) of canonical JSON, and only numbers and strings PostgreSQL JSONB can store: the same rule
+as [message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
+applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule).
 Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
 so numbers count in full positional notation and input whitespace does not count.
 `AppendAsync` rejects a violation with `JsonException` while it encodes the batch, before
-anything is tracked, even when the mapping's serializer or parser allowed more. The limit is a
-fixed constant, not an option.
+anything is tracked, even when the mapping's serializer or parser allowed more. The limits are
+fixed constants, not options.
 
 The bound keeps every appended payload readable by the
 [committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).
 It covers the payload only: other envelope columns, rows written outside `AppendAsync` and
 stored rows read by history, rebuild or regeneration are not checked. Consumers still bound
-their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md).
+their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md)
+and [ADR 0044](../../../docs/adr/0044-json-admission-package.md).
 
 ## Executable examples
 

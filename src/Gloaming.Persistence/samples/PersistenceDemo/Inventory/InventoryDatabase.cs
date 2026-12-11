@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Samples.Wholesale.PersistenceDemo.Inventory;
+namespace Gloaming.Samples.PersistenceDemo.Inventory;
 
 public static class InventoryDatabase
 {

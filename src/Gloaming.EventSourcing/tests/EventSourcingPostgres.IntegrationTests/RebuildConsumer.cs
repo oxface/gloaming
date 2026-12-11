@@ -20,9 +20,10 @@ internal sealed class LedgerStream : IEventStreamRecord
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+// The inline key name is consumer-selected; the library resolves it from the mapped foreign key.
 internal sealed class BalanceRow : IInlineStateRecord
 {
-    public Guid StreamId { get; set; }
+    public Guid LedgerId { get; set; }
     public long Version { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
     public JsonElement State { get; set; }
@@ -43,11 +44,11 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
         model.Entity<StoredEventRecord>().Property(row => row.Payload).HasColumnType("jsonb");
         var balance = model.Entity<BalanceRow>();
         balance.ToTable("balances", "ledger");
-        balance.HasKey(row => row.StreamId);
+        balance.HasKey(row => row.LedgerId);
         balance
             .HasOne<LedgerStream>()
             .WithMany()
-            .HasForeignKey(row => row.StreamId)
+            .HasForeignKey(row => row.LedgerId)
             .OnDelete(DeleteBehavior.Restrict);
         balance.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
         balance.Property(row => row.State).HasColumnType("jsonb");
@@ -140,7 +141,7 @@ internal sealed class LedgerStateMapping(bool fail = false)
     : AggregateStateMapping<Ledger, BalanceRow>
 {
     public override Ledger ToAggregate(BalanceRow state) =>
-        new(state.StreamId, state.Version, state.State.Deserialize<Balance>()!);
+        new(state.LedgerId, state.Version, state.State.Deserialize<Balance>()!);
 
     public override BalanceRow ToRow(Ledger aggregate) =>
         fail
@@ -264,7 +265,7 @@ internal static class RebuildConsumer
         var header = await database.Set<LedgerStream>().SingleAsync(row => row.Id == id, Token);
         var balance = await database
             .Set<BalanceRow>()
-            .SingleAsync(row => row.StreamId == id, Token);
+            .SingleAsync(row => row.LedgerId == id, Token);
         Assert.Equal(version, header.Version);
         Assert.Equal(header.Version, balance.Version);
         Assert.Equal(header.UpdatedAt, balance.RecordedAt);

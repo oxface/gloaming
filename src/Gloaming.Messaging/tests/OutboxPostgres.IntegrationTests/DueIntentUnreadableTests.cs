@@ -1,0 +1,291 @@
+using System.Text.Json;
+using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Gloaming.Messaging.Tests;
+
+// Since payload admission, only direct SQL can retain an occurrence that current admission rejects.
+[Collection("Messaging PostgreSQL")]
+public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private static readonly DateTimeOffset Due = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData("depth")]
+    [InlineData("budget")]
+    [InlineData("name")]
+    public async Task UnreleasableOccurrencesStayPendingWithoutBlockingTheirScope(string defect)
+    {
+        string connection = await SetupAsync();
+        var first = await SeedAsync(connection, 1);
+        var released = await SeedAsync(connection, 2);
+        var second = await SeedAsync(connection, 3);
+        var later = await SeedAsync(connection, 4);
+        await CorruptAsync(connection, first.Key, defect);
+        await CorruptAsync(connection, second.Key, defect);
+        var retained = await RetainedAsync(connection, first.Key);
+
+        await using (var releaser = Open(connection))
+        {
+            await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
+            // Unreleasable rows neither fail the call nor count toward the maximum.
+            Assert.Equal(
+                new[] { released.MessageId, later.MessageId },
+                await new PostgresDueIntents<TimerDatabase>(releaser).ReleaseAsync(
+                    "global",
+                    Due.AddHours(1),
+                    2,
+                    Token
+                )
+            );
+            Assert.Equal(4, await releaser.SaveChangesAsync(Token));
+
+            // Skipped rows stay locked with the released ones until the caller commits.
+            await using (var competitor = Open(connection))
+            {
+                await using var competing = await competitor.Database.BeginTransactionAsync(Token);
+                Assert.Empty(
+                    await new PostgresDueIntents<TimerDatabase>(competitor).ReleaseAsync(
+                        "global",
+                        Due.AddHours(1),
+                        100,
+                        Token
+                    )
+                );
+                await competing.RollbackAsync(Token);
+            }
+
+            await transaction.CommitAsync(Token);
+        }
+
+        Assert.Equal(DueIntentState.Pending, await StateAsync(connection, first.Key));
+        Assert.Equal(DueIntentState.Pending, await StateAsync(connection, second.Key));
+        Assert.Equal(DueIntentState.Released, await StateAsync(connection, released.Key));
+        Assert.Equal(DueIntentState.Released, await StateAsync(connection, later.Key));
+        Assert.Equal(retained, await RetainedAsync(connection, first.Key));
+        await using (var read = Open(connection))
+            Assert.Equal(
+                new[] { released.MessageId, later.MessageId }.Order(),
+                (
+                    await read.Set<OutboxMessageRecord>()
+                        .Select(row => row.MessageId)
+                        .ToArrayAsync(Token)
+                ).Order()
+            );
+
+        // With only unreleasable rows left, release fails visibly and names the first.
+        await using (var releaser = Open(connection))
+        {
+            await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
+            var failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                new PostgresDueIntents<TimerDatabase>(releaser).ReleaseAsync(
+                    "global",
+                    Due.AddHours(1),
+                    100,
+                    Token
+                )
+            );
+            Assert.Contains(first.Key.OccurrenceId.ToString(), failure.Message);
+            await transaction.RollbackAsync(Token);
+        }
+
+        // Suppression cancels by identity without rebuilding the envelope.
+        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(connection, first.Key));
+        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(connection, second.Key));
+        Assert.Equal(
+            DueIntentSuppression.AlreadyCancelled,
+            await SuppressAsync(connection, first.Key)
+        );
+        Assert.Equal(DueIntentState.Cancelled, await StateAsync(connection, first.Key));
+        Assert.Equal(DueIntentState.Cancelled, await StateAsync(connection, second.Key));
+        Assert.Equal(retained, await RetainedAsync(connection, first.Key));
+
+        await using (var releaser = Open(connection))
+        {
+            await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
+            Assert.Empty(
+                await new PostgresDueIntents<TimerDatabase>(releaser).ReleaseAsync(
+                    "global",
+                    Due.AddHours(1),
+                    100,
+                    Token
+                )
+            );
+            await transaction.RollbackAsync(Token);
+        }
+    }
+
+    [Theory]
+    [InlineData("depth", DueIntentState.Released, DueIntentSuppression.AlreadyReleased)]
+    [InlineData("depth", DueIntentState.Cancelled, DueIntentSuppression.AlreadyCancelled)]
+    [InlineData("name", DueIntentState.Released, DueIntentSuppression.AlreadyReleased)]
+    public async Task SuppressionReportsTerminalUnreadableOccurrences(
+        string defect,
+        DueIntentState state,
+        DueIntentSuppression expected
+    )
+    {
+        string connection = await SetupAsync();
+        var occurrence = await SeedAsync(connection, 1);
+        await CorruptAsync(connection, occurrence.Key, defect);
+        await SqlAsync(
+            connection,
+            $"UPDATE timers.due_intents SET state = {(int)state} WHERE occurrence_id = '{occurrence.Key.OccurrenceId}'"
+        );
+
+        Assert.Equal(expected, await SuppressAsync(connection, occurrence.Key));
+        Assert.Equal(state, await StateAsync(connection, occurrence.Key));
+    }
+
+    [Fact]
+    public async Task UnreadableSuppressionRollsBackWithItsTransaction()
+    {
+        string connection = await SetupAsync();
+        var occurrence = await SeedAsync(connection, 1);
+        await CorruptAsync(connection, occurrence.Key, "depth");
+        await using (var database = Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            await transaction.CreateSavepointAsync("before_suppression", Token);
+            Assert.Equal(
+                DueIntentSuppression.Suppressed,
+                await new PostgresDueIntents<TimerDatabase>(database).SuppressAsync(
+                    occurrence.Key,
+                    Token
+                )
+            );
+            Assert.Equal(0, await database.SaveChangesAsync(Token));
+            await transaction.RollbackToSavepointAsync("before_suppression", Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                database.SaveChangesAsync(Token)
+            );
+            await transaction.RollbackAsync(Token);
+        }
+
+        Assert.Equal(DueIntentState.Pending, await StateAsync(connection, occurrence.Key));
+    }
+
+    private async Task<string> SetupAsync()
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using var database = Open(connection);
+        await database.Database.EnsureCreatedAsync(Token);
+        return connection;
+    }
+
+    private static async Task<(DueIntentKey Key, Guid MessageId)> SeedAsync(
+        string connection,
+        int minutes
+    )
+    {
+        var key = new DueIntentKey("global", Guid.NewGuid(), Guid.NewGuid());
+        var message = new OutgoingMessage(
+            Guid.NewGuid(),
+            "global-route",
+            "reminder.ready",
+            7,
+            JsonSerializer.SerializeToElement(new { minutes })
+        );
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        new PostgresDueIntents<TimerDatabase>(database).Stage(
+            key,
+            Due.AddMinutes(minutes),
+            message
+        );
+        await database.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+        return (key, message.MessageId);
+    }
+
+    private static Task CorruptAsync(string connection, DueIntentKey key, string defect)
+    {
+        string change = defect switch
+        {
+            "depth" => $"payload = '{new string('[', 70) + new string(']', 70)}'::jsonb",
+            "budget" =>
+                $"payload = '[{string.Join(",", Enumerable.Repeat("1e131000", 9))}]'::jsonb",
+            _ => "message_name = ''",
+        };
+        return SqlAsync(
+            connection,
+            $"UPDATE timers.due_intents SET {change} WHERE occurrence_id = '{key.OccurrenceId}'"
+        );
+    }
+
+    private static async Task<DueIntentSuppression> SuppressAsync(
+        string connection,
+        DueIntentKey key
+    )
+    {
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var result = await new PostgresDueIntents<TimerDatabase>(database).SuppressAsync(
+            key,
+            Token
+        );
+        await database.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+        return result;
+    }
+
+    private static async Task<DueIntentState> StateAsync(string connection, DueIntentKey key)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            $"SELECT state FROM timers.due_intents WHERE occurrence_id = '{key.OccurrenceId}'",
+            database
+        );
+        return (DueIntentState)(int)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    // Digest of the retained envelope columns, so a skipped or cancelled row stays unchanged.
+    private static async Task<string> RetainedAsync(string connection, DueIntentKey key)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            $"""
+            SELECT md5(concat_ws('|', due_at, message_id, destination, message_name, schema_version,
+                                 payload::text, tenant_key, correlation_id, causation_id))
+            FROM timers.due_intents WHERE occurrence_id = '{key.OccurrenceId}'
+            """,
+            database
+        );
+        return (string)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    private static async Task SqlAsync(string connection, string sql)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(sql, database);
+        await command.ExecuteNonQueryAsync(Token);
+    }
+
+    private static TimerDatabase Open(string connection) =>
+        new(new DbContextOptionsBuilder<TimerDatabase>().UseNpgsql(connection).Options);
+
+    private sealed class TimerDatabase(DbContextOptions<TimerDatabase> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder model)
+        {
+            model.ConfigurePostgresOutbox("timers", "outbox");
+            model.ConfigurePostgresDueIntents("timers");
+        }
+
+        public override async Task<int> SaveChangesAsync(
+            bool acceptAllChangesOnSuccess,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await this.ValidateDueIntentChangesAsync(cancellationToken);
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+    }
+}

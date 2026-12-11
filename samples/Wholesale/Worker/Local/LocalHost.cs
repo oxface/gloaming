@@ -15,9 +15,11 @@ internal static class LocalHost
     {
         var builder = Host.CreateApplicationBuilder(args);
         string role = builder.Configuration["role"] ?? "run";
+        var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
         builder.Services.AddLocalReservationDemo(
             Required("ConnectionStrings:Sales"),
             Required("ConnectionStrings:Inventory"),
+            admitted,
             TimeSpan.FromSeconds(builder.Configuration.GetValue("LeaseSeconds", 10))
         );
         if (role == "run")
@@ -39,7 +41,9 @@ internal static class LocalHost
             return;
         }
 
-        string organization = builder.Configuration["Organization"] ?? "wholesale-alpha";
+        string organization = AdmittedOrganizationsConfiguration
+            .SelectOrganization(builder.Configuration, admitted)
+            .Value;
         if (role == "seed")
         {
             await LocalWorkflowSetup.SeedAsync(

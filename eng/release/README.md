@@ -12,8 +12,13 @@ From the repository root, using the pinned .NET SDK:
 dotnet pack @eng/release/pack.rsp --output .artifacts/packages
 ```
 
-Native `IsPackable` settings select the libraries. The committed `VersionPrefix` in
-[src/Version.props](../../src/Version.props), imported by the library build properties, supplies the package version.
+Native `IsPackable` settings select the libraries. A library added to the solution under
+`src/Gloaming.<Family>/Gloaming.<Package>/` with a matching `Gloaming.<Package>.csproj`
+(such as [`Gloaming.Json`](../../src/Gloaming.Json/README.md)) joins the same NuGet train
+and is discovered by PackageSmoke without a separate Release Please component. Its project file
+sets the package's capability-specific `Description` and `PackageTags`; the build fails without
+them. The committed
+`VersionPrefix` in [src/Version.props](../../src/Version.props) supplies the package version.
 Packaged README links resolve against the version's release tag, `gloaming-v<VersionPrefix>`;
 set `GloamingReadmeRef` to override that Git ref.
 The README rendering target stays repository-only; it is not shipped as consumer build tooling.

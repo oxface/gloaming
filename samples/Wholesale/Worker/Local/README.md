@@ -49,12 +49,14 @@ business success, and a timeout does not prove a participant made no change.
 
 ## Run
 
-Use two disposable PostgreSQL databases and configure both connection strings. No RabbitMQ setting
+Use two disposable PostgreSQL databases and configure both connection strings and the
+[admitted Organizations](../../modules/Access/README.md#admitted-organizations). No RabbitMQ setting
 or broker is required. Setup applies existing module migrations; worker startup never migrates or seeds.
 
 ```sh
 export ConnectionStrings__Sales='Host=localhost;Database=local_sales;Username=postgres;Password=local'
 export ConnectionStrings__Inventory='Host=localhost;Database=local_inventory;Username=postgres;Password=local'
+export AdmittedOrganizations__0=wholesale-alpha AdmittedOrganizations__1=wholesale-beta
 dotnet run --project samples/Wholesale/Worker -- --transport local --role setup
 dotnet run --project samples/Wholesale/Worker -- --transport local --role seed --StockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd
 dotnet run --project samples/Wholesale/Worker -- --transport local --role seed --StockId 40e38f42-6f51-416b-bdec-d9e84a5d1575
@@ -66,8 +68,9 @@ In another terminal with the same environment, use `--role read --OrderId ...`, 
 `--role retry-compensation --OrderId ... --OperationId ...` after a refused compensation.
 Retain/reuse that operation ID for equal retries; a new operator decision needs a new ID.
 Sales retains the original result through its [receipt adoption](../../modules/Sales/command-receipts.md),
-so a repeated old retry cannot signal a later pause. The default Organization is
-wholesale-alpha; wholesale-beta is also admitted. Seed creates five units at version 2. The example
+so a repeated old retry cannot signal a later pause. Operator roles select `Organization`, which
+must be admitted; the default is the first admitted Organization. Seed creates five units at
+version 2. The example
 requests two first-line units and six second-line units, reaching Compensated. Quantities of two on
 both lines reach Reserved. Stock IDs must be new. LeaseSeconds controls the native publication lease
 and defaults to 10; no forced-expiry or process-fault switches are supplied.

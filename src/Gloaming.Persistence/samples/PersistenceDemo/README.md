@@ -6,15 +6,15 @@ Tenancy accessor. The application supplies owner values, migrations, transaction
 SaveChanges and commits. It references neither ActorIdentity nor the Wholesale application.
 
 ```bash
-export WHOLESALE_DEMO_CONNECTION_STRING='<disposable PostgreSQL connection string>'
+export PERSISTENCE_DEMO_CONNECTION_STRING='<disposable PostgreSQL connection string>'
 dotnet run --project src/Gloaming.Persistence/samples/PersistenceDemo/PersistenceDemo.csproj
 ```
 
 [Program](Program.cs) explicitly migrates Inventory and Sales, then creates or reads one row
-per module for each of two selected tenants. Repeated execution retains those rows. No
-transaction spans the two contexts; the same native cached model reads the current scope's
-tenant through the mapped accessor. Quantities/names are demonstration data, not a stock or
-customer management feature.
+per module for each of `demo-alpha` and `demo-beta`. Repeated execution against the same
+disposable database retains those rows. No transaction spans the two contexts; the same native
+cached model reads the current scope's tenant through the mapped accessor. Quantities and names
+are demonstration data, not a stock or customer management feature.
 
 [InventoryDbContext](Inventory/InventoryDbContext.cs) shows an owned row, an independent
 soft-deletion filter and a global table. [SalesDbContext](Sales/SalesDbContext.cs) also contains

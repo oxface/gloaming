@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Establishes Gloaming actor identity in native ASP.NET Core after policy authentication and before consumer authorization handlers.</Description>
+    <PackageTags>actor-identity;identity;aspnetcore;authentication</PackageTags>
+  </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../Gloaming.ActorIdentity/Gloaming.ActorIdentity.csproj" />

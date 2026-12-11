@@ -15,8 +15,11 @@ model.ConfigurePostgresOutbox("personnel", "outgoing");
 model.ConfigurePostgresDueIntents("personnel", "due_intents");
 ```
 
-Consumer migrations create both tables. Schema/table identifiers must fit PostgreSQL's 63-byte
-limit without truncation. Keep the provided complete key, columns, JSONB, ordinal `C` scope,
+Consumer migrations create both tables. `ConfigurePostgresDueIntents` enforces the package's
+[quoted-identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers)
+for its schema and table names. `ConfigurePostgresOutbox` does not use that guard; choose outbox
+schema and table names within PostgreSQL's 63-byte identifier limit to avoid truncation.
+Keep the provided complete key, columns, JSONB, ordinal `C` scope,
 state concurrency token, unconditional unique MessageId and microsecond timestamp mapping.
 Additional filters/RLS and native indexes are consumer-owned. Converted keys, extra mapped
 properties, inheritance, owned/split/view mappings and reduced due-time precision are unsupported.
@@ -93,12 +96,25 @@ await transaction.CommitAsync(token);
 // Existing outbox dispatch executes independently after this commit.
 ```
 
-Release locks at most 1..100 Pending rows with DueAt <= cutoff, ordered by due time and complete
-schedule/occurrence identity. `FOR UPDATE SKIP LOCKED` permits competing releasers; it supplies
-neither FIFO/fairness nor proof of an empty backlog when zero rows are returned. Native locks
-last through caller commit/rollback. No expiring lease or external publication occurs here.
+Release stages at most `maximum` (1–100) Pending occurrences with DueAt <= cutoff, ordered
+by due time and complete schedule/occurrence identity. It scans at most 100 candidates to
+allow progress past invalid envelopes without opening an unbounded scan. `FOR UPDATE SKIP LOCKED`
+permits competing releasers; it supplies neither FIFO/fairness nor proof of an empty backlog.
+Native locks last through caller commit/rollback. There is no expiring lease or publication here.
 
-Suppress takes the same row lock and returns a proposal until the caller commits:
+An unreadable envelope stays Pending; the releaser skips it and emits a warning with its
+schedule/occurrence IDs through the context's logger factory, without logging envelope values.
+If none of the selected candidates can be released, `InvalidDataException` identifies the first
+invalid occurrence. Roll back and dispose the failed context, then suppress the occurrence by
+complete key or repair it. If the scan limit is reached with no valid work, suppression is
+necessary before that call can reach healthy work farther back. No automatic cancellation occurs.
+
+Suppress takes the same row lock and returns a proposal until the caller commits. It checks
+identity and lifecycle, not envelope validity. If the provider cannot decode the JSONB value,
+suppression updates just the lifecycle by key in the caller's transaction, without materializing
+the occurrence or waiting for `SaveChanges`. The save guard reads the lifecycle by key to
+confirm that cancellation still exists, including after a savepoint rollback. Commit is still
+required; roll back the caller's transaction if the surrounding operation fails.
 
 | Result | Meaning |
 | --- | --- |
@@ -150,8 +166,10 @@ rename; pause/drain them for the consumer's forward migration.
 The test-owned [Personnel/Growth consumers](../tests/Fixtures/DueTimeIntent/README.md) adopt
 these operations with different business generations and schemas. Provider tests retain actual
 lock races, cancelled waits, process replacement and old/new payload readers.
-[Contract tests](../tests/OutboxPostgres.IntegrationTests/DueIntentContractTests.cs) cover immutable
+The [contract tests](../tests/OutboxPostgres.IntegrationTests/DueIntentContractTests.cs) cover immutable
 participation, repeated saves, savepoint rollback, native async reads and unsupported mappings.
+[Unreadable-row proofs](../tests/OutboxPostgres.IntegrationTests/DueIntentUnreadableTests.cs)
+cover progress past invalid envelopes, cancellation by key and transaction rollback.
 Before 1.0, a release may change this protocol without reading rows stored by an earlier
 Gloaming version; its migration notes then state the consumer's migration or drain.
 

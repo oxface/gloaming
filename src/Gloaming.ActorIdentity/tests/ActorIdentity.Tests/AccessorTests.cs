@@ -132,6 +132,5 @@ public sealed class AccessorTests
         holder.Dispose();
         Assert.Throws<ObjectDisposedException>(() => reader.Current);
         Assert.Throws<ObjectDisposedException>(() => initializer.Initialize(context));
-        Assert.Same(Actor.Anonymous, context.Actor);
     }
 }

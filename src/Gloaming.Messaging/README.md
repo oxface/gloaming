@@ -5,7 +5,7 @@ selected sequential workers. Transport configuration and business contracts belo
 
 | Package | Responsibility |
 | --- | --- |
-| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface and internal native trace/metric instrumentation. BCL only. |
+| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface and internal native trace/metric instrumentation. References only Gloaming.Json for payload admission. |
 | [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | Provided records, mapping/save guards, typed callable roles and keyed handlers; no worker/Hosting dependency. |
 | [Gloaming.Messaging.EntityFrameworkCore.Hosting](Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md) | Optional sequential workers, polling options, fresh scopes and native host supervision. |
 | [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | JSONB/database-time mapping, outbox leases, inbox deduplication, locked local processing, finite due-time handoff and [technical contribution sets](docs/contributions.md). |
@@ -27,11 +27,10 @@ See [inbox setup and transaction ownership](docs/inbox.md).
 See [worker recovery and shutdown](docs/worker-recovery.md) for shared RabbitMQ lifecycle
 mechanics, consumer-selected fail-stop/native recovery, restart and cancellation obligations.
 See [failed inbox work and authorized retry](docs/inbox-recovery.md) for durable failure
-accounting, consumer-selected dead-letter state, receipt-generation/revision-conditional retry
+accounting, unreadable-envelope recovery, receipt-generation/revision-conditional retry
 and upgrade obligations.
-See [outbox dead letters and operator retry](docs/outbox-recovery.md) for publication-failure
-observations, lease fencing, acceptance uncertainty, inspection, completion/accounting supervision
-and restricted-grant upgrades.
+See [outbox dead letters and operator retry](docs/outbox-recovery.md) for envelope rebuild and
+publication failures, lease fencing, acceptance uncertainty, inspection, supervision and grants.
 See [outbox backlog and worker health](docs/outbox-observability.md) for the callable route
 snapshot, native consumer gauges/readiness and metadata-only authority.
 See [completed-outbox retention](docs/outbox-retention.md) for an authorized, finite cleanup

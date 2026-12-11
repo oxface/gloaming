@@ -17,4 +17,6 @@ Gloaming package or a required application architecture.
 
 Schemas, migration IDs and wire data are preserved. The Exports/Rendering CLR namespaces
 and sample assemblies were renamed during consolidation; there are no external consumers.
-The shared Linux child-process harness lives in [repository test support](../../../../tests/Support/ChildHost.cs).
+The shared Linux child-process harness lives in [repository test support](../../../../tests/Support/Processes/ChildHost.cs).
+Messaging's own [telemetry probe](../TestSupport/MessagingTelemetryProbe.cs) is a separate
+non-packable project that the inbox and outbox suites reference.

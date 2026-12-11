@@ -5,6 +5,7 @@ using Gloaming.Events.Serialization;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.RabbitMQ;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Microsoft.EntityFrameworkCore;
@@ -198,7 +199,8 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
             IssueStock,
             StockIssueMessageAdmission.SalesProducer,
             StockIssueMessageAdmission.Subscription,
-            message => _ = StockIssueMessageAdmission.Validate(message),
+            (message, organizations) =>
+                _ = StockIssueMessageAdmission.Validate(message, organizations),
             token
         );
 
@@ -253,7 +255,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         string route,
         string producer,
         string subscription,
-        Action<IncomingMessage> validate,
+        Action<IncomingMessage, AdmittedOrganizations> validate,
         CancellationToken token
     )
         where TDatabase : DbContext
@@ -303,16 +305,18 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         BasicGetResult delivery,
         string producer,
         string subscription,
-        Action<IncomingMessage> validate,
+        Action<IncomingMessage, AdmittedOrganizations> validate,
         CancellationToken token
     )
         where TDatabase : DbContext
     {
+        await using var scope = scopes.CreateAsyncScope();
+        var organizations = scope.ServiceProvider.GetRequiredService<AdmittedOrganizations>();
         IncomingMessage message;
         try
         {
             message = Decode(delivery, producer);
-            validate(message);
+            validate(message, organizations);
         }
         catch (Exception failure)
             when (failure
@@ -325,7 +329,6 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
             return "invalid-envelope";
         }
 
-        await using var scope = scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<TDatabase>();
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var inbox = scope.ServiceProvider.GetRequiredService<IInbox<TDatabase>>();

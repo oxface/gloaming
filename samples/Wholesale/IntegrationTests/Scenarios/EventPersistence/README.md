@@ -10,7 +10,7 @@ shows independent Gloaming adoption without Wholesale.
 
 [DemoComposition](DemoComposition.cs) selects Inventory services, a scoped deterministic clock
 and tenancy. [DemoJourneys](DemoJourneys.cs) migrates Inventory and imports the unchanged
-[Inventory literals](../../../../../src/Gloaming.Events/samples/EventCodecDemo/Fixtures/README.md)
+[Inventory literals](../../Fixtures/Inventory/README.md)
 in separate admitted Organization scopes. The same stock-position GUID exists for Alpha and
 Beta; Beta quantities are doubled by consumer-owned fixture policy.
 
@@ -19,8 +19,7 @@ reads, actual SQL predicates, tenant isolation, captured-head consistency, malfo
 native schema constraints and forward migration from the existing availability catalog.
 The `--scenario history` child executes fixture import, append, issue and repair through
 live module Contracts; its expected six lines are asserted by the native process test.
-Only Inventory fixture literals are copied into this test executable. Purchasing literals
-remain with Events codec/history proofs and are not rewritten or deleted.
+The test executable copies these JSON envelopes from its own fixture directory.
 
 ## Commands and inline state
 

@@ -1,7 +1,7 @@
 # 0030: Native Kafka adapters preserve existing delivery authority
 
-Date: 2026-10-25. Status: implemented as application guidance; executable proof removed by the
-2026-12-08 amendment.
+Date: 2026-10-25. Status: Implemented. This is application guidance; the 2026-12-08
+amendment removed its executable proof.
 
 ## Decision
 
