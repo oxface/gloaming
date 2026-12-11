@@ -98,7 +98,9 @@ function markdownProse(source: string): string {
         comment = true;
         return line;
       }
-      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      // The line has no LF, CR or CRLF left, so a Unicode line or paragraph separator,
+      // which does not end a CommonMark line, belongs to the info string.
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/s.exec(line);
       if (fence) {
         if (
           marker &&
@@ -140,9 +142,15 @@ function markdownReferences(source: string): Reference[] {
   const prose = markdownProse(source.replace(/\r\n?/g, "\n"));
   const lineAt = lineCounter(prose);
   const references: Reference[] = [];
-  // A definition destination may follow one line ending and its indentation.
+  // A definition destination may follow one line ending and its indentation. Only LF
+  // starts a line here: JavaScript's multiline `^` would also match after U+2028 and
+  // U+2029. A destination ends only at a space, tab or line ending. Other characters
+  // stay in the target, as GitHub's renderer keeps them: Unicode whitespace, vertical
+  // tab, form feed and other control characters, and NUL as U+FFFD. Ending the target
+  // at one would check a shorter, existing path. GitHub does skip a vertical tab or form
+  // feed before an inline link's destination, though not before a definition's.
   for (const match of prose.matchAll(
-    /\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/gm,
+    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/g,
   )) {
     let cursor = match.index + match[0].length;
     let target = "";
@@ -158,7 +166,7 @@ function markdownReferences(source: string): Reference[] {
           target += char + prose[++cursor]!;
           continue;
         }
-        if (/\s/.test(char) || (char === ")" && depth === 0)) break;
+        if (/[ \t\n]/.test(char) || (char === ")" && depth === 0)) break;
         if (char === "(") depth++;
         if (char === ")") depth--;
         target += char;
