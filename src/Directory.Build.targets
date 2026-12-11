@@ -27,6 +27,33 @@
       Text="$(MSBuildProjectFile) must set a capability-specific Description and PackageTags."
     />
   </Target>
+  <!-- A package that reads a sibling's internals depends on that sibling's exact version, because
+       every Gloaming assembly keeps AssemblyVersion 1.0.0.0 and the runtime would otherwise bind
+       it to another release's internals. NuGet records project references as minimum versions;
+       this target rewrites the marked ones as exact ranges before the nuspec is generated. -->
+  <Target
+    Name="PinGloamingFriendDependencies"
+    AfterTargets="_GetProjectReferenceVersions"
+    Condition="'$(IsGloamingPackage)' == 'true' and '$(IsPackable)' == 'true'"
+  >
+    <ItemGroup>
+      <_GloamingExactProject
+        Include="@(ProjectReference->'%(FullPath)')"
+        Condition="'%(ProjectReference.GloamingExactVersion)' == 'true'"
+      />
+      <_GloamingMinimumReference
+        Include="@(_ProjectReferencesWithVersions)"
+        Exclude="@(_GloamingExactProject)"
+      />
+      <_GloamingExactReference
+        Include="@(_ProjectReferencesWithVersions)"
+        Exclude="@(_GloamingMinimumReference)"
+      />
+      <_GloamingExactReference ProjectVersion="[%(ProjectVersion)]" />
+      <_ProjectReferencesWithVersions Remove="@(_GloamingExactReference)" />
+      <_ProjectReferencesWithVersions Include="@(_GloamingExactReference)" />
+    </ItemGroup>
+  </Target>
   <!-- Repository-only pack preparation; this task is not included in consumer packages. -->
   <UsingTask
     TaskName="RenderGloamingPackageReadme"

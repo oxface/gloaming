@@ -64,6 +64,9 @@ internal static class RepositoryProjects
 
 internal sealed record ProjectDeclaration(string Name, string FilePath, XDocument Document)
 {
+    // The ProjectReference metadata that src/Directory.Build.targets packs as an exact range.
+    public const string ExactVersion = "GloamingExactVersion";
+
     public static ProjectDeclaration Load(string path)
     {
         string fullPath = Path.GetFullPath(path);
@@ -80,6 +83,15 @@ internal sealed record ProjectDeclaration(string Name, string FilePath, XDocumen
     public string[] Projects =>
         Items("ProjectReference")
             .Select(include => Path.GetFileNameWithoutExtension(include))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+    // Project references that pack records as an exact-version dependency.
+    public string[] ExactProjects =>
+        Document
+            .Descendants("ProjectReference")
+            .Where(item => (string?)item.Attribute(ExactVersion) == "true")
+            .Select(item => Path.GetFileNameWithoutExtension((string)item.Attribute("Include")!))
             .Order(StringComparer.Ordinal)
             .ToArray();
 

@@ -36,11 +36,34 @@ The [package smoke](../tests/PackageSmoke/README.md) restores the selected versi
 package from the packed archives. Hosted acceptance is a separate verification.
 
 Sibling dependencies use the SDK's ordinary minimum-version metadata, without an artificial
-exact train or upper bound. Consumers pin selected roots and retain locks. The package smoke
+exact train or upper bound, except between [friend-coupled packages](#friend-coupled-packages).
+Consumers pin selected roots and retain locks. The package smoke
 restores every Gloaming package at the reviewed package-train version; mixed trains are not
 certified by that result. Package SemVer is independent of MAF and
 of application product versions. Dependency minima are resolution constraints, not a promise
 that arbitrary future versions or native formats are compatible.
+
+### Friend-coupled packages
+
+Two packages use internal members of a sibling through `InternalsVisibleTo`:
+
+| Package | Exact dependency | Internal use |
+| --- | --- | --- |
+| `Gloaming.Messaging.EntityFrameworkCore.Postgres` | `Gloaming.Messaging` | Messaging trace and metric attempts ([ADR 0012](adr/0012-durable-diagnostic-context-and-native-telemetry.md)) |
+| `Gloaming.Persistence.EntityFrameworkCore.Postgres` | `Gloaming.Persistence.EntityFrameworkCore` | The supported tenant-ownership table shape that RLS requires |
+
+Internal members can change in any release, and every Gloaming assembly keeps
+`AssemblyVersion` 1.0.0.0, so the runtime binds a friend to any release of its sibling without a
+load error. A changed internal signature then fails at first use, and changed internal behavior
+runs silently. Each friend package therefore depends directly on the same version of its
+sibling, as an exact range. NuGet restore rejects a sibling from another release that requires a
+different version (`NU1107`) and a direct reference to an older version (`NU1605`). A direct
+reference to a newer version raises only the `NU1608` warning; that combination is unsupported.
+Select one Gloaming version for every package you reference.
+
+The [architecture tests](../tests/Architecture.Tests/PackageDependencyTests.cs) list every
+friend grant and require the exact dependency for each one, and the package smoke checks the
+packed range for every grant in the restored assemblies.
 
 ## Four separate obligations
 

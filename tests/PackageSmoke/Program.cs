@@ -1,5 +1,7 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Xml.Linq;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Json;
 using Gloaming.Messaging;
@@ -17,6 +19,43 @@ foreach (var file in assemblies)
         AssemblyName.GetAssemblyName(file).Version == new Version(1, 0, 0, 0),
         $"{Path.GetFileName(file)} changed its AssemblyVersion."
     );
+
+// With that fixed identity, a package that reads a sibling's internals would bind to another
+// release's sibling, so its packed dependency on that sibling must be the exact version.
+var packageRoot = Metadata("NuGetPackageRoot");
+var packageVersion = Metadata("GloamingPackageVersion");
+var friendPairs = 0;
+foreach (var file in assemblies)
+{
+    var grantor = Assembly.Load(AssemblyName.GetAssemblyName(file));
+    var grantorName = grantor.GetName().Name!;
+    foreach (var grant in grantor.GetCustomAttributes<InternalsVisibleToAttribute>())
+    {
+        var friend = new AssemblyName(grant.AssemblyName).Name!;
+        var nuspec = Path.Combine(
+            packageRoot,
+            friend.ToLowerInvariant(),
+            packageVersion.ToLowerInvariant(),
+            $"{friend.ToLowerInvariant()}.nuspec"
+        );
+        Check(File.Exists(nuspec), $"{grantorName} grants internals to unrestored {friend}.");
+        var ranges = XDocument
+            .Load(nuspec)
+            .Descendants()
+            .Where(element =>
+                element.Name.LocalName == "dependency"
+                && (string?)element.Attribute("id") == grantorName
+            )
+            .Select(element => (string?)element.Attribute("version"))
+            .ToArray();
+        Check(
+            ranges.Length > 0 && ranges.All(range => range == $"[{packageVersion}]"),
+            $"{friend} must depend on exactly {grantorName} {packageVersion}, not "
+                + $"'{string.Join("', '", ranges)}'."
+        );
+        friendPairs++;
+    }
+}
 
 var supplied = Environment.GetEnvironmentVariable("GLOAMING_PACKAGE_TEST_CONNECTION_STRING")
     ?? throw new InvalidOperationException(
@@ -80,7 +119,8 @@ try
     }
 
     Console.WriteLine(
-        $"PASS package smoke: {assemblies.Length} Gloaming assemblies; DI composition; PostgreSQL outbox round trip"
+        $"PASS package smoke: {assemblies.Length} Gloaming assemblies; {friendPairs} exact friend "
+            + "dependencies; DI composition; PostgreSQL outbox round trip"
     );
 }
 finally
@@ -96,6 +136,19 @@ static void Check(bool condition, string message)
 {
     if (!condition)
         throw new InvalidOperationException(message);
+}
+
+// Build values that PackageSmoke.csproj records in the program's assembly metadata.
+static string Metadata(string key)
+{
+    var value = Assembly
+        .GetEntryAssembly()!
+        .GetCustomAttributes<AssemblyMetadataAttribute>()
+        .SingleOrDefault(attribute => attribute.Key == key)
+        ?.Value;
+    return string.IsNullOrEmpty(value)
+        ? throw new InvalidOperationException($"PackageSmoke was built without {key}.")
+        : value;
 }
 
 sealed class SmokeDatabase(DbContextOptions<SmokeDatabase> options) : DbContext(options)

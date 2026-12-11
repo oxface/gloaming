@@ -17,7 +17,9 @@ Native `IsPackable` settings select the libraries. A library added to the soluti
 (such as [`Gloaming.Json`](../../src/Gloaming.Json/README.md)) joins the same NuGet train
 and is discovered by PackageSmoke without a separate Release Please component. Its project file
 sets the package's capability-specific `Description` and `PackageTags`; the build fails without
-them. The committed
+them. A package that uses a sibling's internals marks its `ProjectReference` to that sibling with
+`GloamingExactVersion="true"`, which packs the dependency as an exact range
+([friend-coupled packages](../../docs/compatibility.md#friend-coupled-packages)). The committed
 `VersionPrefix` in [src/Version.props](../../src/Version.props) supplies the package version.
 Packaged README links resolve against the version's release tag, `gloaming-v<VersionPrefix>`;
 set `GloamingReadmeRef` to override that Git ref.
