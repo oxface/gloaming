@@ -92,8 +92,11 @@ Assert each behavior at the cheapest level that can detect its regression. Add a
 process, browser or package case when that boundary creates a distinct failure. Use literal
 consumer payloads and migration inputs with independently stated expected outcomes.
 Test the configured Gloaming or application behavior when it depends on a framework.
-Architecture checks enforce the module and package dependency boundaries. Use executable
-adoption tests to verify a fixture's behavior.
+Architecture checks enforce the module and package dependency boundaries. They read each
+shipping package's project file in place and check its compiled references, so a new package
+fails until it has a reviewed row in the
+[package dependency table](Architecture.Tests/PackageDependencyTests.cs).
+Use executable adoption tests to verify a fixture's behavior.
 
 The [package guide](../eng/release/README.md) packs candidates with the native SDK and the
 [PackageSmoke consumer](PackageSmoke/README.md) restores and runs them. It needs a disposable

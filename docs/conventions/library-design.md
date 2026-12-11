@@ -25,8 +25,9 @@ operational decisions remain consumer-owned.
 
 Provide independent expected outcomes and relevant failure proofs: native rollback and
 concurrency, uncertain completion and process recovery where the capability claims them.
-Before 1.0, do not add proofs for data stored by earlier Gloaming versions. A new package joins the package smoke consumer automatically;
-add executable adoption in the owning suite or Wholesale when the capability needs it. Actual
+Before 1.0, do not add proofs for data stored by earlier Gloaming versions. A new package joins the package smoke consumer automatically,
+and its dependencies need a reviewed row in the architecture tests' package table. Add
+executable adoption in the owning suite or Wholesale when the capability needs it. Actual
 provider tests establish provider support; an abstraction alone does not.
 
 Account for credentials, schema rollout, old/new writers and readers, stored identities,
