@@ -119,6 +119,7 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
     [InlineData("gap")]
     [InlineData("order")]
     [InlineData("duplicate")]
+    [InlineData("regression")]
     [InlineData("time")]
     [InlineData("offset")]
     [InlineData("identity")]
@@ -133,8 +134,16 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         var action = () => new LedgerRebuilder(database, fault).RebuildAsync(id, Token);
         if (fault == "null")
             await Assert.ThrowsAsync<ArgumentNullException>(action);
-        else if (fault is "gap" or "order" or "duplicate")
-            await Assert.ThrowsAsync<EventHistoryException>(action);
+        else if (fault is "gap" or "order" or "duplicate" or "regression")
+        {
+            var exception = await Assert.ThrowsAsync<EventHistoryException>(action);
+            Assert.Equal(
+                fault == "regression"
+                    ? EventHistoryFailure.RecordedTimeRegression
+                    : EventHistoryFailure.UnexpectedVersion,
+                exception.Failure
+            );
+        }
         else
             await Assert.ThrowsAsync<InvalidDataException>(action);
         Assert.Empty(database.ChangeTracker.Entries());

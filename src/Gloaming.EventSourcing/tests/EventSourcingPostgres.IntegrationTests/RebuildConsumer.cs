@@ -179,6 +179,8 @@ internal sealed class FaultyLedgerHistoryReader(
             events.Reverse();
         if (fault == "duplicate")
             events[1] = events[0];
+        if (fault == "regression")
+            events[0] = events[0] with { RecordedAt = events[1].RecordedAt.AddTicks(1) };
         if (fault == "time")
             events[0] = events[0] with { RecordedAt = observedStream.CreatedAt.AddMinutes(-1) };
         if (fault == "offset")
