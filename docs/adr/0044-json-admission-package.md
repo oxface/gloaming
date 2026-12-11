@@ -15,7 +15,9 @@ pattern and hid a reusable mechanism from consumers whose other writers fill the
 The rule is the public `JsonAdmission.Admit(JsonElement value, string subject)` in a new
 package, [`Gloaming.Json`](../../src/Gloaming.Json/README.md). It returns an independently
 owned copy with the original text and throws `JsonException` for excess depth or size. The
-limits stay fixed and internal; consumers read them from the contract, not from constants.
+limits stay fixed. The byte budget is internal; the depth is public as
+`JsonAdmission.MaximumDepth` so that readers of wrappers around admitted values derive their
+depth from it ([0048](0048-envelope-payload-admission.md)).
 The method accepts JSON `null`; each caller keeps its own required-value checks and wording.
 
 `Gloaming.Messaging` and `Gloaming.EventSourcing.EntityFrameworkCore` reference the package.

@@ -25,7 +25,7 @@ public sealed partial class PostgresDueIntents<TContext>
     }
 
     /// <summary>Stages one immutable occurrence; performs no I/O, save or commit. A retained key or delivery ID cannot be reused.</summary>
-    /// <remarks>Payload objects require unique property names recursively; ambiguous JSON is rejected before native staging.</remarks>
+    /// <remarks>Envelope admission already rejects payload objects that repeat a property name, which JSONB would collapse to the last one.</remarks>
     public void Stage(DueIntentKey key, DateTimeOffset dueAt, OutgoingMessage message)
     {
         try
@@ -33,7 +33,6 @@ public sealed partial class PostgresDueIntents<TContext>
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(message);
             DueIntentStorage.RequireInstant(dueAt);
-            PostgresJsonValues.RequireUniqueProperties(message.Payload);
             scope.RequireTransaction(database);
             RequireUntracked(key);
 

@@ -74,21 +74,26 @@ uncertain registration must recover its original key/result.
 A later fresh transaction calls `AddAsync(key, contributorId, new ContributionValue(name,
 schemaVersion, payload), token)`, then saves/commits. The operation locks the generation until
 commit, reads at most 101 retained contributions, and admits only an explicit expected identity.
-The contribution clones its non-null JSON with at most 64 nested containers; deeper values fail
-with `JsonException` before staging. Retained terminal-envelope wrappers accommodate that same
+The contribution admits its non-null JSON with the
+[message payload rule](../Gloaming.Messaging/README.md#payload-admission): at most 64 nested
+containers, 1 MiB of canonical JSON, only values JSONB can store and no repeated property names.
+A violation fails with `JsonException` before staging. Each later addition, including an equal
+retry, reads up to 101 retained values under the generation lock and admits each again, so when
+every retained value was admitted, an addition renders at most 101 MiB of them. A value another
+writer stored beyond the budget is rendered in full before that readback admission rejects it,
+and every later addition to the generation then fails with `JsonException`; an eligible timeout
+reads no values and still closes it. Retained terminal-envelope wrappers accommodate the same
 payload depth. Source document disposal cannot change it. Equal
 identity/name/schema/JSON-value repeat returns Duplicate without another notice. Different complete
 content throws `ContributionConflictException`, including after terminal closure. Original wire
 content remains the comparison basis; business upcasting/normalization is a consumer decision.
 Object order and numeric lexical formatting do not distinguish equal JSON values; array order does.
 
-Producer payloads and terminal templates require unique object property names recursively, including
-objects inside arrays and escaped-equivalent names. JSONB discards earlier duplicates; rejecting
-that ambiguous shape before staging keeps equal retries and native saved-evidence checks coherent.
-Terminal templates are message envelopes, so [envelope admission](../Gloaming.Messaging/README.md#payload-admission)
-rejects values JSONB cannot store when they are constructed. Other native JSONB limits on producer
-payloads apply at save time. Payload schemas remain opaque; the protocol does not
-interpret fields or select a serializer/reader. Bound allowed payload sizes in the consumer.
+Producer payloads and terminal templates have unique object property names recursively, including
+objects inside arrays and escaped-equivalent names. JSONB discards earlier duplicates; admission
+rejects that ambiguous shape when the value or envelope is constructed, which keeps equal retries
+and native saved-evidence checks coherent. Payload schemas remain opaque; the protocol does not
+interpret fields or select a serializer/reader. Consumers still bound raw input sizes.
 
 A new identity below the selected count returns Accepted. Reaching it stages Completed plus the
 original outbox notice in the same transaction. Already retained content remains readable. A new

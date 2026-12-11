@@ -82,9 +82,10 @@ its processor owns save/completion/commit. Do not nest a new transaction.
 
 AuditEntry requires a nonempty ID, attribution, nonblank source/action/subject type/
 outcome, positive detail schema version and non-null/non-undefined JSON. Details hold at most
-64 nested JSON containers and 1 MiB of canonical JSON, the
+64 nested JSON containers and 1 MiB of canonical JSON, the limits of the
 [`Gloaming.Json` admission rule](../../Gloaming.Json/README.md#admission-rule) shared with
-messages and event appends. SubjectKey is the
+messages and event appends; unlike message payloads, they may repeat a property name.
+SubjectKey is the
 optional item/aggregate ID; null permits a subject-wide or global event without inventing
 an item ID. Supplied optional subject/tenant/reason strings cannot be
 blank. Accepted strings are preserved

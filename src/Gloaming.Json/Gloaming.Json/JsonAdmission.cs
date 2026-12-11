@@ -9,7 +9,7 @@ namespace Gloaming.Json;
 /// </summary>
 public static class JsonAdmission
 {
-    private const int MaximumDepth = 64;
+    private const int Depth = 64;
 
     // Canonical size: the UTF-8 length of PostgreSQL's jsonb text rendering, not the raw input.
     private const int MaximumBytes = 1024 * 1024;
@@ -25,10 +25,16 @@ public static class JsonAdmission
     private const long MaximumExponent = 1_073_741_822;
 
     /// <summary>
+    /// The most nested JSON containers an admitted value can have: 64. A reader of a stored
+    /// wrapper around an admitted value allows this depth plus the wrapper's own containers.
+    /// </summary>
+    public static int MaximumDepth => Depth;
+
+    /// <summary>
     /// Admits a value of at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes)
     /// of canonical JSON: the UTF-8 length of the text PostgreSQL renders from the stored JSONB
     /// value. Numbers and strings must also be values PostgreSQL JSONB can store. The limits are
-    /// fixed.
+    /// fixed. Objects may repeat a property name.
     /// </summary>
     /// <param name="value">
     /// A defined JSON value, possibly from a parser or serializer that allowed more depth. JSON
@@ -57,7 +63,50 @@ public static class JsonAdmission
     /// Counts duplicate object members conservatively. This is not a limit on the length of raw
     /// input. Admission assumes a UTF-8 database encoding.
     /// </remarks>
-    public static JsonElement Admit(JsonElement value, string subject)
+    public static JsonElement Admit(JsonElement value, string subject) =>
+        Admit(value, subject, allowDuplicateProperties: true);
+
+    /// <summary>
+    /// Admits a value within the same limits as <see cref="Admit(JsonElement, string)"/> and,
+    /// when <paramref name="allowDuplicateProperties"/> is <see langword="false"/>, only if no
+    /// object repeats a property name. PostgreSQL JSONB keeps only the last of repeated names, so
+    /// a value with them is not stored as admitted.
+    /// </summary>
+    /// <param name="value">
+    /// A defined JSON value, possibly from a parser or serializer that allowed more depth or
+    /// repeated property names. JSON <c>null</c> is admitted; reject it in the caller when the
+    /// value is required.
+    /// </param>
+    /// <param name="subject">
+    /// The caller-supplied label for a rejected value, such as "message payload". Do not
+    /// include the payload or other sensitive data in this label.
+    /// </param>
+    /// <param name="allowDuplicateProperties">
+    /// Whether an object at any nesting level may repeat a property name. Names are compared
+    /// ordinally after decoding escapes, as JSONB compares keys.
+    /// </param>
+    /// <returns>
+    /// An independently owned copy with the original JSON text. The source document may be
+    /// disposed after this call.
+    /// </returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
+    /// </exception>
+    /// <exception cref="JsonException">
+    /// <paramref name="value"/> violates a limit of <see cref="Admit(JsonElement, string)"/>,
+    /// or repeats a property name in one object when <paramref name="allowDuplicateProperties"/>
+    /// is <see langword="false"/>. The message does not include the name.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
+    /// <remarks>
+    /// This is not a limit on the length of raw input. Admission assumes a UTF-8 database
+    /// encoding.
+    /// </remarks>
+    public static JsonElement Admit(
+        JsonElement value,
+        string subject,
+        bool allowDuplicateProperties
+    )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
         if (value.ValueKind == JsonValueKind.Undefined)
@@ -66,16 +115,47 @@ public static class JsonAdmission
         byte[] utf8 = Encoding.UTF8.GetBytes(value.GetRawText());
         // Match the retained readers' default 64-container depth even when the producer
         // parsed or serialized its document with a larger limit.
-        using var document = JsonDocument.Parse(
-            utf8,
-            new JsonDocumentOptions { MaxDepth = MaximumDepth }
-        );
+        using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = Depth });
         if (CanonicalLength(utf8, subject) > MaximumBytes)
             throw new JsonException(
                 $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
             );
 
+        if (!allowDuplicateProperties)
+            RequireUniqueProperties(document.RootElement, subject);
+
         return document.RootElement.Clone();
+    }
+
+    // The native AllowDuplicateProperties parser option names the repeated property in its
+    // message; admission messages never include any part of the value.
+    private static void RequireUniqueProperties(JsonElement root, string subject)
+    {
+        var pending = new Stack<JsonElement>();
+        pending.Push(root);
+        while (pending.TryPop(out var value))
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in value.EnumerateObject())
+                {
+                    if (!names.Add(property.Name))
+                        throw new JsonException(
+                            $"The {subject} repeats a property name within one object, and PostgreSQL JSONB keeps only the last one."
+                        );
+
+                    if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        pending.Push(property.Value);
+                }
+            }
+            else if (value.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in value.EnumerateArray())
+                    if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        pending.Push(item);
+            }
+        }
     }
 
     // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
@@ -85,7 +165,7 @@ public static class JsonAdmission
     // string that jsonb cannot store throws when the count reaches it.
     private static long CanonicalLength(ReadOnlySpan<byte> utf8, string subject)
     {
-        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = MaximumDepth });
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
         // One entry per open container: whether a later item needs a ", " separator.
         var hasItems = new Stack<bool>();
         bool afterPropertyName = false;

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
@@ -39,7 +40,10 @@ public sealed class ContributionValue
     /// <summary>Owned opaque non-null JSON. Business meaning remains with its reader.</summary>
     public JsonElement Payload { get; }
 
-    /// <summary>Clones a complete non-null contribution with at most 64 nested containers independently of the source document lifetime.</summary>
+    /// <summary>Admits and clones a complete non-null contribution independently of the source document lifetime.</summary>
+    /// <param name="name">Stable consumer-selected content contract name.</param>
+    /// <param name="schemaVersion">Positive content schema version.</param>
+    /// <param name="payload">Non-null JSON admitted by <see cref="JsonAdmission"/> as message payloads are: at most 64 nested containers, 1 MiB of canonical PostgreSQL jsonb text, only values jsonb can store and no property name repeated within an object. A violation throws <see cref="JsonException"/>.</param>
     public ContributionValue(string name, int schemaVersion, JsonElement payload)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -47,13 +51,13 @@ public sealed class ContributionValue
         if (payload.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             throw new ArgumentException("A contribution requires non-null JSON.", nameof(payload));
 
-        // Match native JSON materialization rather than admitting an unreadable retained row.
-        using var document = JsonDocument.Parse(payload.GetRawText());
-        PostgresJsonValues.RequireUniqueProperties(document.RootElement);
-
         Name = name;
         SchemaVersion = schemaVersion;
-        Payload = document.RootElement.Clone();
+        Payload = JsonAdmission.Admit(
+            payload,
+            "contribution payload",
+            allowDuplicateProperties: false
+        );
     }
 
     internal bool Same(ContributionValue other) =>
@@ -84,8 +88,6 @@ public sealed class ContributionTimeout
         ArgumentNullException.ThrowIfNull(signal);
         ArgumentNullException.ThrowIfNull(outcome);
         DueIntentStorage.RequireInstant(dueAt);
-        PostgresJsonValues.RequireUniqueProperties(signal.Payload);
-        PostgresJsonValues.RequireUniqueProperties(outcome.Payload);
         if (signal.MessageId == outcome.MessageId)
             throw new ArgumentException(
                 "Use independent timeout signal and outcome delivery identities."
@@ -122,7 +124,6 @@ public sealed class ContributionSetDefinition
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(completion);
-        PostgresJsonValues.RequireUniqueProperties(completion.Payload);
 
         string[] identities = expected.Take(101).ToArray();
         if (identities.Length is < 1 or > 100)
