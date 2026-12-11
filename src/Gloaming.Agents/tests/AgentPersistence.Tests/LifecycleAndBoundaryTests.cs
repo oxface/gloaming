@@ -16,26 +16,6 @@ namespace AgentPersistenceTests;
 public sealed partial class PersistenceTests
 {
     [Fact]
-    public void Packages_SelectedCapabilities_KeepDependenciesIndependent()
-    {
-        var transcript = typeof(EfConversationTranscript<>)
-            .Assembly.GetReferencedAssemblies()
-            .Select(x => x.Name!);
-        Assert.DoesNotContain(transcript, x =>
-            x.StartsWith("Microsoft.Agents", StringComparison.Ordinal)
-            || x.StartsWith("Npgsql", StringComparison.Ordinal)
-        );
-        Assert.DoesNotContain(
-            typeof(EfChatHistoryProvider<>).Assembly.GetReferencedAssemblies(),
-            x => x.Name!.Contains("Workflows", StringComparison.Ordinal)
-        );
-        Assert.DoesNotContain(
-            typeof(NativeWorkflowExecution).Assembly.GetReferencedAssemblies(),
-            x => x.Name!.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
     public async Task Writers_MissingTransaction_RejectBeforeStoringRecords()
     {
         await using var database = DemoContext.Open(await DatabaseAsync());

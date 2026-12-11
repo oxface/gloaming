@@ -1,13 +1,6 @@
 using ArchUnitNET.Domain;
 using ArchUnitNET.Loader;
 using ArchUnitNET.xUnitV3;
-using Gloaming.ActorIdentity;
-using Gloaming.ActorIdentity.AspNetCore;
-using Gloaming.Events.History;
-using Gloaming.Events.Serialization;
-using Gloaming.EventSourcing;
-using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Samples.Wholesale.Api;
@@ -15,8 +8,6 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
-using Gloaming.Tenancy;
-using Gloaming.Tenancy.AspNetCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
@@ -38,22 +29,12 @@ public sealed class SampleModuleBoundaryTests
         typeof(IStockCatalog).Assembly,
         typeof(ICustomerProfiles).Assembly,
     ];
-    private static readonly ReflectionAssembly[] Libraries =
-    [
-        typeof(ActorId).Assembly,
-        typeof(TenantId).Assembly,
-        typeof(ActorContextMiddleware).Assembly,
-        typeof(TenantContextMiddleware).Assembly,
-        typeof(TenantOwnershipExtensions).Assembly,
-        typeof(SerializedEvent).Assembly,
-        typeof(EventHistory).Assembly,
-        typeof(IEventStreamRecord).Assembly,
-        typeof(IEventSourcedAggregate<>).Assembly,
-        typeof(Gloaming.Messaging.OutgoingMessage).Assembly,
-        typeof(Gloaming.Messaging.Workflows.WorkflowStatus).Assembly,
-        typeof(Gloaming.Messaging.EntityFrameworkCore.IOutbox<>).Assembly,
-        typeof(Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresOutboxDispatcher<>).Assembly,
-    ];
+
+    // Every shipping package, so a new package is checked without editing this list.
+    private static readonly ReflectionAssembly[] Libraries = RepositoryProjects
+        .Packages.Keys.Order(StringComparer.Ordinal)
+        .Select(package => ReflectionAssembly.Load(package))
+        .ToArray();
     private static readonly Architecture Architecture = new ArchLoader()
         .LoadAssemblies([
             .. Modules,
@@ -108,6 +89,26 @@ public sealed class SampleModuleBoundaryTests
         foreach (ReflectionAssembly library in Libraries)
         foreach (ReflectionAssembly forbidden in Modules.Concat(Contracts))
             NoDependency(library, forbidden);
+    }
+
+    // Access and Sales store state; only Inventory selects event sourcing.
+    [Theory]
+    [InlineData("Access")]
+    [InlineData("Access.Contracts")]
+    [InlineData("Sales")]
+    [InlineData("Sales.Contracts")]
+    public void StateStoredModulesUseNoEventSourcingTypes(string module)
+    {
+        var eventSourcing = Libraries
+            .Where(library =>
+                library
+                    .GetName()
+                    .Name!.StartsWith("Gloaming.EventSourcing", StringComparison.Ordinal)
+            )
+            .ToArray();
+        Assert.NotEmpty(eventSourcing);
+        foreach (ReflectionAssembly forbidden in eventSourcing)
+            NoDependency(ReflectionAssembly.Load(module), forbidden);
     }
 
     [Fact]

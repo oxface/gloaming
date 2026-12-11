@@ -30,10 +30,6 @@ public sealed partial class RunnerTests
         Assert.All(report.Attempts.Where(x => x.TargetId == "agent"), x =>
             Assert.True(x.Artifacts.ContainsKey("conversation"))
         );
-        Assert.DoesNotContain(typeof(EvaluationRunner).Assembly.GetReferencedAssemblies(), x =>
-            x.Name!.StartsWith("Microsoft.Agents", StringComparison.Ordinal)
-            || x.Name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
-        );
         await using var output = new MemoryStream();
         await report.WriteJsonAsync(output, cancellationToken: Token);
         output.Position = 0;
