@@ -1,6 +1,6 @@
 # 0046: PostgreSQL-storable message admission
 
-Date: 2026-12-10. Status: accepted; implemented for owner review.
+Date: 2026-12-10. Status: Implemented.
 
 The PostgreSQL inbox casts each payload to JSONB and binds envelope text to text columns.
 Admission ([0040](0040-canonical-message-payload-budget.md), [0044](0044-json-admission-package.md))

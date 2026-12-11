@@ -1,6 +1,6 @@
 # ADR 0005: Aggregate write contract and configured native append
 
-Status: accepted aggregate contract, originally owner-reviewed on 2026-10-06.
+Date: 2026-10-06. Status: Implemented.
 The original prepared append surface is superseded by [ADR 0008](0008-native-optimistic-aggregate-rebuilding.md);
 the current EF store stages writes directly.
 

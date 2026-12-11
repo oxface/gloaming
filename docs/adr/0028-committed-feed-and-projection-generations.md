@@ -1,6 +1,6 @@
 # 0028: Explicit committed feed and secondary projection generations
 
-Date: 2026-10-24. Status: implemented for owner review.
+Date: 2026-10-24. Status: Implemented.
 
 ## Context and decision
 

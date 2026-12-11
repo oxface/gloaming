@@ -1,7 +1,6 @@
 # 0021: Optional native RabbitMQ session lifecycle
 
-Date: 2026-10-22. Status: accepted and implemented in the optional native RabbitMQ session package.
-The original owner-approved scope dates to 2026-10-22; current setup and limits are
+Date: 2026-10-22. Status: Implemented. Current setup and limits are
 [in the package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).
 
 ## Context

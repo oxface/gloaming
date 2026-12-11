@@ -1,6 +1,6 @@
 # 0023: Explicit logical command receipts in native PostgreSQL transactions
 
-Date: 2026-10-23. Status: accepted and implemented.
+Date: 2026-10-23. Status: Implemented.
 The [package contract](../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
 owns exact setup, supported model, failure and deployment obligations.
 

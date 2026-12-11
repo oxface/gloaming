@@ -1,7 +1,7 @@
 # 0042: Event payload admission
 
-Date: 2026-12-09. Status: accepted; implemented for owner review. The shared implementation
-moved to the `Gloaming.Json` package under [0044](0044-json-admission-package.md).
+Date: 2026-12-09. Status: Implemented. The shared implementation moved to the `Gloaming.Json`
+package under [0044](0044-json-admission-package.md).
 
 The committed feed captures each source row as JSONB, parses at most 65 nested containers and
 returns at most 16 MiB of envelope text per page ([0028](0028-committed-feed-and-projection-generations.md),

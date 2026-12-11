@@ -1,6 +1,6 @@
 # 0036: Isolate release authority from consumer execution
 
-Date: 2026-11-28. Status: implemented; release gating amended by
+Date: 2026-11-28. Status: Implemented. Release gating is amended by
 [0038](0038-publish-on-release-merge.md).
 
 A workflow step is not a credential boundary. Product consumer code or its transitive

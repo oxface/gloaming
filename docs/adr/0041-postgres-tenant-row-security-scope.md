@@ -1,24 +1,20 @@
 # 0041: PostgreSQL tenant row security scope
 
-Date: 2026-12-09. Status: accepted by the maintainer; uuid ownership (G1), policy-only tables and
-the verifier (G2a), connection-scoped reads (G3) and same-tenant adoption (G4) are implemented,
-the rest is pending for v0.4.0.
+Date: 2026-12-09. Status: Accepted. Ownership mapped to `uuid` (G1), policy-only tables and a
+deployed-policy verifier (G2a), policy scaffolding (G2b), opt-in connection-scoped reads (G3,
+variant A) and opt-in same-tenant adoption (G4) are in effect on `main`. Exempt-role lanes (G5)
+are pending for v0.4.0.
 
 ## Context
 
 `Gloaming.Persistence.EntityFrameworkCore.Postgres` supplies optional tenant row-level security
 (RLS) for consumer-owned tables. Its only consumer, Umbrine, is adopting RLS for six
-tenant-owned module contexts and 179 tables. It requested five extensions, G1–G5. Two of them
-reverse statements in the
-[package contract](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md):
-G3 adds connection-scoped state, which the contract says the package does not have, and G2 adds
-the policy scaffolding the contract defers. No earlier ADR recorded the RLS design, so this one
-records the current contract first and then the accepted extensions.
+tenant-owned module contexts and 179 tables. It requested five extensions, G1–G5. This record
+sets out the transaction-local baseline and the extensions that amend it. The
+[package contract](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
+describes the supported setup and limits.
 
-All five extensions target v0.4.0. API names below are the shapes the implementation cards
-build. Their exact signatures still receive line-by-line review in each implementation PR.
-
-## Current contract, retained
+## Transaction-local baseline
 
 - `HasTenantOwnership(...).WithRls(settingName)` selects a context for setup. One context uses
   one qualified lowercase setting name.
@@ -26,8 +22,10 @@ build. Their exact signatures still receive line-by-line review in each implemen
   `set_config(setting, tenant, true)` on the native transaction before EF publishes it. Setup
   refuses a non-empty baseline and verifies the returned value. If setup fails, it disposes the
   native transaction.
-- Every reader, non-query and scalar command on a selected context needs that context's own
-  initialized transaction and `RequireTenant()`. Saves need a caller transaction.
+- By default, reader, non-query and scalar commands on a selected context require that
+  context's own initialized transaction and `RequireTenant()`. [G3](#g3-opt-in-connection-scoped-reads-variant-a-only)
+  permits commands outside a transaction on an initialized connection. Saves still require
+  a caller transaction.
 - Commit or full rollback ends the setting. Savepoints are created after setup and keep it.
 - By default the package rejects adopted transactions (`TransactionUsed`); G4 adds an opt-in.
   It also rejects ambient transactions, `Multiplexing` and `NoResetOnClose`.

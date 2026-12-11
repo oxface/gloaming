@@ -1,7 +1,7 @@
 # 0024: Retained finite occurrences and atomic outbox handoff
 
-Date: 2026-10-24. Status: accepted design; implementation receives the repository's normal
-owner review. The [owning contract](../../src/Gloaming.Messaging/docs/due-intents.md) defines
+Date: 2026-10-24. Status: Implemented.
+The [owning contract](../../src/Gloaming.Messaging/docs/due-intents.md) defines
 the complete public setup, supported model and limits.
 
 Personnel reminders and Growth preparation repeat occurrence storage, pre-handoff suppression

@@ -1,6 +1,6 @@
 # ADR 0043: Recovery when a retained message envelope cannot be rebuilt
 
-Date: 2026-12-09. Status: implemented for maintainer review.
+Date: 2026-12-09. Status: Implemented.
 
 [ADR 0040](0040-canonical-message-payload-budget.md) continues to apply at every envelope
 construction. Privileged SQL can retain values outside that contract. A deterministic decode or

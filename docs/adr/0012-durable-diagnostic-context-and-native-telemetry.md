@@ -1,6 +1,6 @@
 # ADR 0012: durable diagnostic context and native telemetry
 
-Status: accepted and implemented, 2026-10-10.
+Date: 2026-10-10. Status: Implemented.
 
 ## Context
 
