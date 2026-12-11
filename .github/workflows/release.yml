@@ -179,6 +179,103 @@ jobs:
           artifact-ids: ${{ needs.nuget.outputs.artifact_id }}
           digest-mismatch: error
           path: ${{ runner.temp }}/packages
+      # A rerun or recovery finds versions that NuGet already serves. Each must have the
+      # prepared package's content before the release is announced; nuget.org adds only its
+      # repository signature. This step reads registry content before the NuGet API key exists.
+      - name: Prove each package NuGet already serves is identical
+        env:
+          VERSION: ${{ needs.select.outputs.nuget_version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          same_entries() {
+            python3 - "$1" "$2" <<'PY'
+          import hashlib
+          import sys
+          import zipfile
+
+
+          def entries(path):
+              with zipfile.ZipFile(path) as archive:
+                  return sorted(
+                      (entry.filename, digest(archive, entry))
+                      for entry in archive.infolist()
+                      if entry.filename != ".signature.p7s"
+                  )
+
+
+          def digest(archive, entry):
+              sha256 = hashlib.sha256()
+              with archive.open(entry) as stream:
+                  for chunk in iter(lambda: stream.read(1 << 20), b""):
+                      sha256.update(chunk)
+              return sha256.hexdigest()
+
+
+          try:
+              prepared, served = entries(sys.argv[1]), entries(sys.argv[2])
+          except Exception as error:
+              print(f"  unreadable archive: {type(error).__name__}")
+              sys.exit(2)
+          for name in sorted({name for name, _ in set(prepared) ^ set(served)}):
+              print(f"  different entry: {ascii(name)}")
+          sys.exit(0 if prepared == served else 1)
+          PY
+          }
+
+          packages=("$RUNNER_TEMP"/packages/*.nupkg)
+          if (( ${#packages[@]} == 0 )); then
+            printf '::error::The release artifact contains no NuGet packages.\n'
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/served"
+          : > "$RUNNER_TEMP/nuget-served"
+          failed=0
+          for package in "${packages[@]}"; do
+            file=${package##*/}
+            id=${file%."$VERSION".nupkg}
+            if [[ "$id" == "$file" || ! "$id" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
+              printf '::error::%s is not a package of version %s.\n' "$file" "$VERSION"
+              failed=1
+              continue
+            fi
+            lower=${id,,}
+            copy="$RUNNER_TEMP/served/$lower.$VERSION.nupkg"
+            if ! status=$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' \
+                --retry 3 --max-time 300 --max-filesize 268435456 --output "$copy" --write-out '%{http_code}' \
+                "https://api.nuget.org/v3-flatcontainer/$lower/$VERSION/$lower.$VERSION.nupkg"); then
+              printf '::error::Could not read %s %s from NuGet.\n' "$id" "$VERSION"
+              failed=1
+              continue
+            fi
+            case "$status" in
+              # Not served yet: the push below must create it, and fails if NuGet already has it.
+              404) ;;
+              200)
+                result=0
+                same_entries "$package" "$copy" || result=$?
+                case "$result" in
+                  0)
+                    printf '%s\n' "$package" >> "$RUNNER_TEMP/nuget-served"
+                    printf '::notice::%s %s on NuGet has the prepared content.\n' "$id" "$VERSION"
+                    ;;
+                  1)
+                    printf '::error::%s %s on NuGet differs from the prepared package.\n' "$id" "$VERSION"
+                    failed=1
+                    ;;
+                  *)
+                    printf '::error::Could not read %s %s from NuGet.\n' "$id" "$VERSION"
+                    failed=1
+                    ;;
+                esac
+                ;;
+              *)
+                printf '::error::NuGet answered HTTP %s for %s %s.\n' "$status" "$id" "$VERSION"
+                failed=1
+                ;;
+            esac
+          done
+          exit "$failed"
       - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         id: login
         with:
@@ -186,7 +283,15 @@ jobs:
       - name: Push the packages and adjacent symbols
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+        run: |
+          set -euo pipefail
+          for package in "$RUNNER_TEMP"/packages/*.nupkg; do
+            # A served package was proven identical; pushing it again with --skip-duplicate
+            # completes its adjacent symbols. Any other package must be new to NuGet.
+            skip=()
+            if grep -Fqx -- "$package" "$RUNNER_TEMP/nuget-served"; then skip=(--skip-duplicate); fi
+            dotnet nuget push "$package" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" "${skip[@]}"
+          done
 
   publish-npm:
     name: Publish to npm
@@ -213,16 +318,77 @@ jobs:
           artifact-ids: ${{ needs.npm.outputs.artifact_id }}
           digest-mismatch: error
           path: ${{ runner.temp }}/packages
+      # A version npm already serves must be the prepared tarball (its sha512 SRI). npm writes
+      # provenance naming this run's GITHUB_REF and GITHUB_SHA, so a run of a later commit
+      # must not publish a missing version from an older tag.
       - name: Publish the prepared tarball with trusted publishing
         env:
           VERSION: ${{ needs.select.outputs.npm_version }}
+          RELEASE_SHA: ${{ needs.select.outputs.npm_sha }}
         run: |
-          published=$(npm view "@oxface/modular-monolith-patterns@$VERSION" version 2>/dev/null || true)
-          if [[ "$published" == "$VERSION" ]]; then
-            printf '::notice::@oxface/modular-monolith-patterns@%s is already published.\n' "$VERSION"
+          set -euo pipefail
+          shopt -s nullglob
+          package="@oxface/modular-monolith-patterns@$VERSION"
+          tarballs=("$RUNNER_TEMP"/packages/*.tgz)
+          if (( ${#tarballs[@]} != 1 )); then
+            printf '::error::The release artifact must contain exactly one npm tarball.\n'
+            exit 1
+          fi
+          tarball=${tarballs[0]}
+          metadata="$RUNNER_TEMP/npm-metadata.json"
+          if ! status=$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 3 --max-time 120 --header 'Accept: application/vnd.npm.install-v1+json' \
+              --output "$metadata" --write-out '%{http_code}' \
+              https://registry.npmjs.org/@oxface%2fmodular-monolith-patterns); then
+            printf '::error::Could not read %s from npm.\n' "$package"
+            exit 1
+          fi
+          served=''
+          case "$status" in
+            200)
+              # Prints the served version's SRI, nothing when npm does not list the version,
+              # and fails unless a listed version has exactly one sha512 SRI.
+              if ! served=$(node -e '
+                const [file, version] = process.argv.slice(1);
+                try {
+                  const { versions } = JSON.parse(require("node:fs").readFileSync(file, "utf8"));
+                  if (typeof versions === "object" && versions !== null) {
+                    if (!Object.hasOwn(versions, version)) process.exit(0);
+                    const integrity = versions[version]?.dist?.integrity;
+                    if (/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)) {
+                      console.log(integrity);
+                      process.exit(0);
+                    }
+                  }
+                } catch {}
+                process.exit(1);' "$metadata" "$VERSION"); then
+                printf '::error::Could not read the sha512 integrity of %s from npm.\n' "$package"
+                exit 1
+              fi
+              ;;
+            404) ;;
+            *)
+              printf '::error::npm answered HTTP %s for %s.\n' "$status" "$package"
+              exit 1
+              ;;
+          esac
+          if [[ -n "$served" ]]; then
+            prepared=$(node -p '"sha512-" + require("node:crypto").createHash("sha512")
+              .update(require("node:fs").readFileSync(process.argv[1])).digest("base64")' "$tarball")
+            if [[ "$served" != "$prepared" ]]; then
+              printf '::error::%s on npm differs from the prepared tarball (%s, prepared %s).\n' \
+                "$package" "$served" "$prepared"
+              exit 1
+            fi
+            printf '::notice::%s on npm has the prepared content.\n' "$package"
             exit 0
           fi
-          npm publish "$RUNNER_TEMP"/packages/*.tgz --access public --provenance --ignore-scripts --registry https://registry.npmjs.org
+          if [[ "$RELEASE_SHA" != "$GITHUB_SHA" ]]; then
+            printf '::error::%s is missing from npm, but this run of %s would publish provenance naming that commit instead of the tag commit %s. Release a new version instead.\n' \
+              "$package" "$GITHUB_SHA" "$RELEASE_SHA"
+            exit 1
+          fi
+          npm publish "$tarball" --access public --provenance --ignore-scripts --registry https://registry.npmjs.org
 
   announce:
     name: Publish the GitHub releases
