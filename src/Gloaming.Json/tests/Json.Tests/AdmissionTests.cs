@@ -12,6 +12,7 @@ public sealed class AdmissionTests
         string json = new string('[', depth) + "1" + new string(']', depth);
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
 
+        Assert.Equal(64, JsonAdmission.MaximumDepth);
         if (depth > 64)
         {
             Assert.ThrowsAny<JsonException>(() =>
@@ -60,5 +61,14 @@ public sealed class AdmissionTests
             JsonAdmission.Admit(document.RootElement, null!)
         );
         Assert.Throws<ArgumentException>(() => JsonAdmission.Admit(document.RootElement, " "));
+        Assert.Equal(
+            "value",
+            Assert
+                .Throws<ArgumentException>(() => JsonAdmission.Admit(default, "value", false))
+                .ParamName
+        );
+        Assert.Throws<ArgumentException>(() =>
+            JsonAdmission.Admit(document.RootElement, " ", false)
+        );
     }
 }
