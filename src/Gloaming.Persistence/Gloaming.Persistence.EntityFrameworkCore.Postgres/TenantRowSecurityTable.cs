@@ -7,10 +7,14 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 /// <param name="ColumnType">The policy shape the column type selects.</param>
 /// <param name="RestrictivePolicies">Other restrictive policies on the table. They only narrow
 /// access, so they are reported for review rather than failing verification.</param>
+/// <param name="ExemptRoles">The roles of the table's deployed <c>gloaming_tenant_exempt</c>
+/// policy, in ordinal order, which matched the roles the model declares. Sessions holding their
+/// privileges read and write every row. Empty when the model declares none.</param>
 public sealed record TenantRowSecurityTable(
     string Table,
     string Column,
     string Setting,
     TenantColumnType ColumnType,
-    IReadOnlyList<string> RestrictivePolicies
+    IReadOnlyList<string> RestrictivePolicies,
+    IReadOnlyList<string> ExemptRoles
 );

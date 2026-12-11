@@ -2,8 +2,7 @@
 
 Date: 2026-12-09. Status: Accepted. Ownership mapped to `uuid` (G1), policy-only tables and a
 deployed-policy verifier (G2a), policy scaffolding (G2b), opt-in connection-scoped reads (G3,
-variant A) and opt-in same-tenant adoption (G4) are in effect on `main`. Exempt-role lanes (G5)
-are pending for v0.4.0.
+variant A), opt-in same-tenant adoption (G4) and exempt-role lanes (G5) are in effect on `main`.
 
 ## Context
 
@@ -320,6 +319,26 @@ schema owner. Tenant contexts are unchanged. Their filters and validators still 
 **No core Persistence or Tenancy change is required.** The exclusivity check uses an existing
 public API, and `TenantContext.Tenantless()` already exists.
 
+**Amendment, recorded with the implementation:**
+
+- Exempt roles are unquoted lowercase role names, each listed once. `public`, `none` and `pg_`
+  names are refused everywhere a role is accepted: PostgreSQL reads even a quoted `"public"` in
+  a policy's role list as `PUBLIC`, which would exempt every session.
+- The lane keeps one record per verified open connection, like G3's session record, and drops
+  it when the connection leaves the Open state. A caller-supplied open connection is verified
+  only when the lane begins a transaction on it.
+- The verifier renders the expected exempt clauses on the same temporary probe tables as
+  `gloaming_tenant`, with no hard-coded expression. `DisableTenantRowSecurity` also drops the
+  exempt policy if it exists, so it reverses either form of `EnableTenantRowSecurity`.
+- An ownership filter on a lane model throws `TenantRequiredException` before the lane sees a
+  connection. That is still fail-closed; the lane's own model check covers unfiltered paths.
+- The G2b annotation gains an optional `exemptRoles` array, in ordinal order and written only
+  when the selection declares roles, so annotations of tables without roles are unchanged. The
+  strict parser accepts it as the only optional property and applies the declaration's role
+  rules. Every scaffolded drop also runs `DROP POLICY IF EXISTS gloaming_tenant_exempt`, so a
+  role change, an adoption of helper-deployed policies and a deselection replace or remove both
+  reserved policies.
+
 Rejected alternatives:
 
 - `BYPASSRLS`: it applies to every table in the database, including tables with policies
@@ -357,8 +376,8 @@ Rejected alternatives:
 
 The package contract will state connection mode, adoption, policy-only selection, scaffolding
 and lanes as optional modes over the unchanged transaction-local default. The new runtime state
-is the per-open-connection record from G3 and the per-owner transaction lifetime record from G4.
-Tenancy and base Persistence keep their interfaces. Umbrine can adopt RLS without wrapping every
-read in a transaction, while keeping atomic cross-module writes and model-derived policies. Its
-future cross-organization work gets a lane whose authority is visible in deployed policies and
-checked by the verifier.
+is the per-open-connection record from G3, the per-owner transaction lifetime record from G4 and
+the lane's per-connection verification record from G5. Tenancy and base Persistence keep their
+interfaces. Umbrine can adopt RLS without wrapping every read in a transaction, while keeping
+atomic cross-module writes and model-derived policies. Its future cross-organization work gets a
+lane whose authority is visible in deployed policies and checked by the verifier.
