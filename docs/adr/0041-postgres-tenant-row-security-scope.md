@@ -161,7 +161,10 @@ would leave the owner's EF transaction pointing at a native object that a later 
 reuse. For the same reason, while the lifetime is open, every other context carrying the
 interceptor is refused commit and rollback of its native transaction before any SQL, leaving
 the lifetime open. This covers a `UseRls` context without a setting: it performs no setup and
-no adoption check, so EF lets it adopt any transaction. Its own transactions are unaffected.
+no adoption check, so EF lets it adopt any transaction. It also covers a context built with
+another operation scope's provider, which can't see the owner's scope: each lifetime's owner is
+also recorded process-wide, keyed weakly by native transaction and holding the owner's EF
+connection weakly, and the end check consults that record. Its own transactions are unaffected.
 Disposing an adopted EF transaction doesn't end the native transaction, because EF doesn't own
 it. The adopting context's command guard, save check and savepoint operations require the
 lifetime to still be open on the same native object. Npgsql reuses one native transaction
@@ -171,9 +174,10 @@ Savepoint rollback in the adopting context keeps the tenant. A rejected, failed 
 adoption check records nothing and leaves the transaction to its owner, which ends and disposes
 it.
 
-This is per-owner lifetime state, one record per open owner transaction in the operation scope.
-It is not lifecycle state shared across participants: there is no join count, commit
-coordination or participant registry, and the owner's own command guard is unchanged.
+This is per-owner lifetime state, one record per open owner transaction in the operation scope,
+plus the process-wide owner record that only the end check reads; adoption stays bound to the
+operation scope. It is not lifecycle state shared across participants: there is no join count,
+commit coordination or participant registry, and the owner's own command guard is unchanged.
 Gloaming observes lifetimes through EF. Committing, rolling back or disposing the native
 transaction directly, with transaction-control SQL, or through a context built without `UseRls`
 bypasses that observation and is unsupported; it already leaves the owner's own EF transaction

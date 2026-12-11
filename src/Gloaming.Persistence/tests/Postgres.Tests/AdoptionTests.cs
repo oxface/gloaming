@@ -168,24 +168,35 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     // A context with UseRls but no selected entity performs no setup and doesn't opt in, so EF
     // lets it adopt the owner's transaction. Ending it would commit or roll back the owner's work
     // while the owner's lifetime stayed open on a native object that a later begin can reuse,
-    // so commit and rollback are rejected before any SQL, also with the owner's transaction id.
-    // Disposing the adopted wrapper never ends a transaction the context didn't begin. The owner
-    // then still commits or rolls back both contexts' writes together.
+    // so commit and rollback are rejected before any SQL, also with the owner's transaction id
+    // and when another operation scope's provider built the context, which can't see the
+    // owner's scope. Disposing the adopted wrapper never ends a transaction the context didn't
+    // begin. The owner then still commits or rolls back both contexts' writes together.
     [Theory]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, true)]
-    [InlineData(false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, true)]
     public async Task AContextWithoutASettingCannotEndTheOwnersTransaction(
         bool commit,
         bool asynchronous,
-        bool ownerId
+        bool ownerId,
+        bool otherScope
     )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using (var operation = new AdoptionOperation(proof, ProofDatabase.Alpha))
+        await using (
+            var other = otherScope ? new AdoptionOperation(proof, ProofDatabase.Alpha) : null
+        )
         {
             var notes = operation.Notes;
             await using var transaction = await notes.Database.BeginTransactionAsync(Token);
@@ -193,7 +204,9 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
             await notes.SaveChangesAsync(Token);
             var native = transaction.GetDbTransaction();
 
-            await using (var plain = operation.Adopting<PlainDatabase>(native.Connection!))
+            await using (
+                var plain = (other ?? operation).Adopting<PlainDatabase>(native.Connection!)
+            )
             {
                 await AdoptAsync(plain, transaction, asynchronous, ownerId);
                 var adopted = plain.Database.CurrentTransaction!;
@@ -239,20 +252,29 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     // setting still commits and rolls back its own transactions: on another connection while
     // the owner's transaction is open, and on the owner's connection after the owner disposed
     // its transaction, when Npgsql reuses the native object that the ended lifetime recorded.
+    // The same holds when another operation scope's provider built the context.
     [Theory]
-    [InlineData("reused", true, true)]
-    [InlineData("reused", true, false)]
-    [InlineData("reused", false, true)]
-    [InlineData("separate", true, true)]
-    [InlineData("separate", false, false)]
+    [InlineData("reused", true, true, false)]
+    [InlineData("reused", true, false, false)]
+    [InlineData("reused", false, true, false)]
+    [InlineData("separate", true, true, false)]
+    [InlineData("separate", false, false, false)]
+    [InlineData("reused", true, false, true)]
+    [InlineData("reused", false, true, true)]
+    [InlineData("separate", true, true, true)]
+    [InlineData("separate", false, false, true)]
     public async Task AContextWithoutASettingStillEndsItsOwnTransactions(
         string connection,
         bool commit,
-        bool asynchronous
+        bool asynchronous,
+        bool otherScope
     )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using (var operation = new AdoptionOperation(proof, ProofDatabase.Alpha))
+        await using (
+            var other = otherScope ? new AdoptionOperation(proof, ProofDatabase.Alpha) : null
+        )
         {
             var notes = operation.Notes;
             await notes.Database.OpenConnectionAsync(Token);
@@ -272,7 +294,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
                         }.ConnectionString
                     )
                     : null;
-            await using var plain = operation.Adopting<PlainDatabase>(separate ?? owned);
+            await using var plain = (other ?? operation).Adopting<PlainDatabase>(separate ?? owned);
             await using var own = asynchronous
                 ? await plain.Database.BeginTransactionAsync(Token)
                 : plain.Database.BeginTransaction();

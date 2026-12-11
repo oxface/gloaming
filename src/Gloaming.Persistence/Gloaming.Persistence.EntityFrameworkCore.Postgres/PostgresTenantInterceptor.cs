@@ -16,7 +16,9 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 // transaction for protected commands. With RlsScope.TransactionOrConnection it also initializes
 // each connection EF opens and records that open lifetime's tenant until the connection leaves
 // the Open state. That record is the only connection state; there is no lease state machine.
-// Every initialized transaction is recorded in the scope's RlsTransactionLifetimes. With
+// Every initialized transaction is recorded in the scope's RlsTransactionLifetimes, and its owner
+// in the process-wide RlsTransactionOwners, which refuses every other context's commit and
+// rollback while that lifetime is open. With
 // RlsAdoption.SameSettingAndTenant, an adopted transaction is accepted only while such a record
 // is open for the same setting and tenant, and the adopting context stays bound to that one
 // record: once the owner's lifetime ends, the adopter's commands and transaction operations are
@@ -520,6 +522,8 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // Rejects an adopter bound to a lifetime, even after that lifetime ended, and any context
     // but the owner while a lifetime is open on the native transaction. A context without a
     // setting adopts without a check or an adoption record, so only the lifetime catches it.
+    // That context may come from another operation scope, so the process-wide owner record is
+    // consulted rather than this scope's lifetimes.
     private void RejectForeignEnding(TransactionEventData eventData, DbTransaction transaction)
     {
         if (
@@ -528,10 +532,10 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
                 && _adopted.TryGetValue(context, out var adoption)
                 && adoption.TransactionId == eventData.TransactionId
             )
-            || (
-                Lifetimes.Find(transaction) is { } lifetime
-                && Lifetimes.IsOpen(lifetime)
-                && !IsOwner(lifetime, eventData)
+            || RlsTransactionOwners.HeldByAnother(
+                transaction,
+                eventData.TransactionId,
+                eventData.Context?.GetService<IRelationalConnection>()
             )
         )
             throw new InvalidOperationException(

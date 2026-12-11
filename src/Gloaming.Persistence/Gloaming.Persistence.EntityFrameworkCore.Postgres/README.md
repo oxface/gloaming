@@ -75,8 +75,9 @@ idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
 optional `adoption` defaults to `RlsAdoption.Reject`; see
 [same-tenant adoption](#opt-in-same-tenant-adoption) for `RlsAdoption.SameSettingAndTenant`.
 Every context of one type within an operation scope uses the same values. There is no general
-native-interceptor registry or connection-lease state machine; the operation scope records only
-the open transactions its selected contexts began, for adoption.
+native-interceptor registry or connection-lease state machine. The operation scope records only
+the open transactions its selected contexts began, for adoption, and the process records each
+such transaction's owner, so that no other context carrying the interceptor ends it.
 
 ## Policy-only tables
 
@@ -274,9 +275,10 @@ The adopting context stays bound to the one lifetime it joined, and only the own
 adopting context's commit and rollback are always rejected. While the owner's lifetime is open,
 commit and rollback through any other context that carries the interceptor are rejected too,
 before any SQL and without ending the lifetime. That includes a context with `UseRls` but no
-selected entity, which performs no setup, so EF lets it adopt the transaction unchecked. The
-owner is matched by its EF connection, not by transaction id alone, which `UseTransaction` lets
-a caller choose. Such a context still commits and rolls back the transactions it begins itself.
+selected entity, which performs no setup, so EF lets it adopt the transaction unchecked, and a
+context built with another operation scope's provider. The owner is matched by its EF
+connection, not by transaction id alone, which `UseTransaction` lets a caller choose. Such a
+context still commits and rolls back the transactions it begins itself.
 Disposing an adopted EF transaction never ends the native transaction, because EF doesn't own
 it. The adopting context's commands, saves and savepoints are accepted only while that lifetime
 is open on the same native object. Npgsql reuses the native transaction object for the next
@@ -307,11 +309,12 @@ Limits:
 The [adoption proofs](../tests/Postgres.Tests/AdoptionTests.cs) commit and roll back both
 contexts' writes together under their policies, reject the adopting context's commit and
 rollback, also under the owner's transaction id, and reject both for a context without a
-selected entity, after which the owner still commits or rolls back atomically; that context
-still ends its own transactions, including on a reused native object. They exercise sync and
-async adoption and every rejection above, roll back a savepoint in the adopting context, and
-cancel adoption before and during the check. They end the owner's transaction by commit,
-rollback and dispose, reuse the native object for a new owner or caller transaction, and show
+selected entity, also when another operation scope's provider built it, after which the owner
+still commits or rolls back atomically; that context still ends its own transactions, including
+on a reused native object. They exercise sync and async adoption and every rejection above, roll
+back a savepoint in the adopting context, and cancel adoption before and during the check. They
+end the owner's transaction by commit, rollback and dispose, reuse the native object for a new
+owner or caller transaction, and show
 that the retained adopting context's saves, queries, savepoints, commit and rollback are
 rejected while the replacement stays usable.
 
