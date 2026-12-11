@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.4.0](https://github.com/oxface/gloaming/compare/gloaming-v0.3.0...gloaming-v0.4.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* JsonAdmission.Admit, message envelope construction and event appends reject numbers outside PostgreSQL numeric's range, exponents beyond plus or minus 1,073,741,822, and \u0000 or unpaired surrogate escapes with JsonException. Message envelopes reject business text containing NUL or unpaired surrogates with ArgumentException, and omit trace context that is not a lowercase 55-character W3C parent with at most 512 characters of printable ASCII or tab state. PostgreSQL could not store the rejected values; retained trace context that is now unusable is omitted when an envelope is rebuilt.
+* **persistence:** UseRls adds an optional adoption argument, changing its compiled signature. Rebuild consumers against the new package; existing calls keep their source behavior and still reject adopted transactions by default.
+* **messaging:** A retained inbox row whose envelope cannot be rebuilt now moves to the dead-letter list with the failure code materialization-failed instead of being retried indefinitely. IInboxFailurePolicy<TDbContext> gains the default interface member DecideMaterializationFailure(InboxMaterializationFailure), which returns that dead-letter decision; consumers with custom inbox failure policies should review it and override it to return RetryAfter where retrying is preferred.
+* **agents:** Gloaming.Agents.EntityFrameworkCore, Gloaming.Agents.Workflows.EntityFrameworkCore and Gloaming.Conversations.EntityFrameworkCore depend on Gloaming.EntityFrameworkCore. Their mappings declare the agent-history, agent-checkpoints and conversation-transcript save capabilities, so a context that installs ConfigureGloamingCapabilities must register the matching Add...Validation call or every save fails; contexts without the coordinator keep calling the manual validators. The mappings now bound history Id and ParentId and checkpoint SessionId, CheckpointId and ParentId to 200 characters: add a migration that alters these columns, after checking that no retained value is longer. Store methods and the manual validators now reject keys longer than 200 characters, including MAF checkpoint session IDs and restored history session keys.
+* **auditing:** AuditEntry throws JsonException when Details nests more than 64 JSON containers or exceeds 1 MiB of canonical JSON. Selecting Gloaming.Auditing.EntityFrameworkCore now also restores Gloaming.Json.
+* **eventsourcing:** IInlineStateRecord no longer declares StreamId. Rows that implement it implicitly keep their own key property and need no change; remove explicit `IInlineStateRecord.StreamId` implementations and read the row's own key property instead of reading StreamId through the interface.
+* **auditing:** Saving again with unchanged staged audits requires read access to those rows in the original transaction. Use a fresh context for a new operation.
+* **tenancy:** Register HTTP tenant services with AddHttpTenantContext() or a tenancy preset rather than hand-wiring the holder and options. Let ASP.NET Core activate TenantContextMiddleware; its constructor now requires the registered routing guard.
+* **tenancy:** Applications that call UseRouting(), UseExceptionHandler() or UseStatusCodePagesWithReExecute() after UseHttpTenantContext() now fail requests that route to an endpoint there. Endpoints using ShortCircuit() or MapShortCircuit() must declare AllowTenantless() unless the default requirement is TenantlessAllowed.
+* **eventsourcing:** EventStore.AppendAsync rejects an event payload deeper than 64 nested JSON containers or larger than 1 MiB (1,048,576 bytes) of canonical PostgreSQL jsonb text with JsonException, before tracking any row of the batch. The limit is a fixed internal constant. Stored rows are not rewritten. Feeds over EventStore journals need a page byte limit above 1 MiB; 2 MiB suffices for the supplied StoredEventRecord envelope.
+
+### Features
+
+* **agents:** register AI store guards with the save coordinator ([4263507](https://github.com/oxface/gloaming/commit/4263507b3b2e2025e1f6e97933d6206e1665229a))
+* **json:** expose canonical JSON admission in its own package ([17c00e5](https://github.com/oxface/gloaming/commit/17c00e58a2619b34172242d70c2ea67131ba5336))
+* **persistence:** accept Guid uuid tenant ownership for PostgreSQL RLS (G1) ([475c939](https://github.com/oxface/gloaming/commit/475c93998b7a144711d06a3266aae75e5c438b45))
+* **persistence:** add policy-only RLS tables and a deployed-policy verifier (G2 verifier) ([#160](https://github.com/oxface/gloaming/issues/160)) ([67d0a97](https://github.com/oxface/gloaming/commit/67d0a974255d27d6f7cded8933955c4c14be31ce))
+* **persistence:** adopt same-tenant PostgreSQL transactions (G4) ([#186](https://github.com/oxface/gloaming/issues/186)) ([54296f6](https://github.com/oxface/gloaming/commit/54296f628200226e05bc66a9bf336afb22deaac5))
+* **persistence:** opt-in connection-scoped PostgreSQL RLS reads (G3, variant A) ([c2e18c5](https://github.com/oxface/gloaming/commit/c2e18c54e5a816b307416a160249edd7511dc954))
+* **persistence:** scaffold RLS policies from the model in EF migrations (G2 scaffolding) ([a013581](https://github.com/oxface/gloaming/commit/a0135812937f9ce87618c51b718ff627d060fb30))
+
+
+### Bug Fixes
+
+* admit only PostgreSQL-storable messages at intake ([#197](https://github.com/oxface/gloaming/issues/197)) ([e894dd0](https://github.com/oxface/gloaming/commit/e894dd05306d1418af54dbee184832d473bc4515))
+* align PostgreSQL identifier diagnostics by grammar ([722d2c2](https://github.com/oxface/gloaming/commit/722d2c2fd35df848ded082851cc955952b390f68))
+* **auditing:** admit audit details within the JSON admission limits ([89d5d13](https://github.com/oxface/gloaming/commit/89d5d131fcd9016409c3227856c450922e250e3c))
+* **auditing:** verify stored staged rows before saving again ([db605f9](https://github.com/oxface/gloaming/commit/db605f928f26e7ade60baa6b7005d03b8ed5f03d))
+* **deps:** take .NET 10.0.16 servicing for GHSA-jhxf-6qff-p2jg ([34580fd](https://github.com/oxface/gloaming/commit/34580fd803343ff82a92872fab589e3148f85def))
+* **eventsourcing:** bound event payloads at append ([82c592e](https://github.com/oxface/gloaming/commit/82c592e26c36cc21dcacc6521cf57cc357f4138a))
+* **eventsourcing:** count feed page bytes in UTF-8 on every server encoding ([1a408fd](https://github.com/oxface/gloaming/commit/1a408fd99e27607d33325d9b877f2fba0ff31d15))
+* **eventsourcing:** restore spaces in feed diagnostics ([264e390](https://github.com/oxface/gloaming/commit/264e39007fd418c5689d2b9432307a9be59b2c27))
+* **messaging:** recover unreadable retained envelopes ([ba815ce](https://github.com/oxface/gloaming/commit/ba815ce38ed179df28696301efbd7f0813da517c))
+* **packages:** describe each package by its capability ([4705635](https://github.com/oxface/gloaming/commit/47056357fd855f1b4cec0f95e875a8a72b61d731))
+* **persistence:** reserve 0 in TenantColumnType (G1) ([1f3a1c9](https://github.com/oxface/gloaming/commit/1f3a1c9fabfb5ec2b78e6d4dad8cb3c506baa331))
+* **persistence:** unsubscribe open connections when the RLS scope ends (G3) ([19247e4](https://github.com/oxface/gloaming/commit/19247e407e83868647947ad8e2d16a25f8533ca4))
+* report blank identifiers using the grammar diagnostic ([6b2329f](https://github.com/oxface/gloaming/commit/6b2329f6c4a0b97e3ba1fdbf2e31133f3312485c))
+* **tenancy:** detect short-circuit endpoints by every marker ShortCircuit() adds ([4d7e45f](https://github.com/oxface/gloaming/commit/4d7e45f1fbbd791f6a2f4dfb0378d8a3920754aa))
+* **tenancy:** fail closed when routing skips tenant establishment ([ff786db](https://github.com/oxface/gloaming/commit/ff786dbecee8b54545b1aa2334e8473d93255d37))
+* **tenancy:** require the routing guard for direct HTTP composition ([f987b46](https://github.com/oxface/gloaming/commit/f987b46209ccdd32ecf46ff7229ecf3c08a8586f))
+* **workflows:** honor checkpoint-free turn shutdown ([12e8551](https://github.com/oxface/gloaming/commit/12e855137aea29488b7bbdd31a084ca072e14c32))
+* **workflows:** preserve execution failure during cleanup ([b3e7ed8](https://github.com/oxface/gloaming/commit/b3e7ed8dd28b500443feafe430da3c879dfbd80c))
+* **workflows:** share the native drain with evaluations ([839e917](https://github.com/oxface/gloaming/commit/839e91737b769c2281c6faf7e2a9aa1d9d5ff207))
+
+
+### Code Refactoring
+
+* **eventsourcing:** drop the unused inline-state stream identity ([66fb1eb](https://github.com/oxface/gloaming/commit/66fb1eba698b21fd846fd2b130900472b5ec969f))
+
 ## [0.3.0](https://github.com/oxface/gloaming/compare/gloaming-v0.2.0...gloaming-v0.3.0) (2026-12-08)
 
 
