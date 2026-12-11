@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.3...modular-monolith-patterns-v0.2.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **auditing:** Saving again with unchanged staged audits requires read access to those rows in the original transaction. Use a fresh context for a new operation.
+
+### Bug Fixes
+
+* **auditing:** verify stored staged rows before saving again ([db605f9](https://github.com/oxface/gloaming/commit/db605f928f26e7ade60baa6b7005d03b8ed5f03d))
+* **skill:** create installer parents without group or world write ([ff97be8](https://github.com/oxface/gloaming/commit/ff97be8b385e0efa29e2bc5ece6fa3f31355302a))
+* **skill:** refuse installer parents that other users can change ([1a4fb18](https://github.com/oxface/gloaming/commit/1a4fb1827b727adb5ba3037295ede5d78027e58b))
+* **skill:** stop the skill build and pack:check from following links ([3edbdba](https://github.com/oxface/gloaming/commit/3edbdba8248d764dee092b1360806f779e106df9))
+
 ## [0.1.3](https://github.com/oxface/gloaming/compare/modular-monolith-patterns-v0.1.2...modular-monolith-patterns-v0.1.3) (2026-12-08)
 
 
