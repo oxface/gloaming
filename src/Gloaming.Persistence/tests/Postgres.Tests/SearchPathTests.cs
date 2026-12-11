@@ -7,8 +7,9 @@ using Npgsql;
 namespace Gloaming.Persistence.Postgres.Tests;
 
 // The interceptor's setup and adoption-check SQL call pg_catalog.current_setting and
-// pg_catalog.set_config, so functions of the same name earlier on the search path can't fake
-// the tenant setting. Each shadow below lies in the direction that would weaken isolation.
+// pg_catalog.set_config and compare under pg_catalog."C", so functions or a collation of the
+// same name earlier on the search path can't fake the tenant setting. Each shadow below lies
+// in the direction that would weaken isolation.
 public sealed class SearchPathTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     private const string SettingSql = """
@@ -61,34 +62,57 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres) : IClassFixture<
         }
     }
 
-    // A current_setting that reports the tenant for a cleared setting, first on this
-    // transaction's search path: the adoption check must still read the cleared value.
-    [Fact]
-    public async Task TheAdoptionCheckReadsTheSettingDespiteAShadowingCurrentSetting()
+    // Shadows first on this transaction's search path that would accept a setting the owner's
+    // tenant no longer matches exactly: a current_setting that reports the tenant for a
+    // cleared setting, and a case-insensitive "C" collation for a case-changed setting. The
+    // adoption check must still reject both.
+    [Theory]
+    [InlineData("current_setting")]
+    [InlineData("collation")]
+    public async Task TheAdoptionCheckIgnoresSearchPathShadows(string shadow)
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(
-            $"""
-            CREATE FUNCTION public.current_setting(text, boolean) RETURNS text
-                LANGUAGE sql AS $$
-                SELECT COALESCE(
-                    NULLIF(pg_catalog.current_setting($1, $2), ''),
-                    {Literal(ProofDatabase.Alpha)}
-                )
-                $$;
-            """,
+            shadow == "collation"
+                ? """
+                CREATE COLLATION public."C" (
+                    provider = icu, locale = 'und-u-ks-level2', deterministic = false
+                );
+                """
+                : $"""
+                CREATE FUNCTION public.current_setting(text, boolean) RETURNS text
+                    LANGUAGE sql AS $$
+                    SELECT COALESCE(
+                        NULLIF(pg_catalog.current_setting($1, $2), ''),
+                        {Literal(ProofDatabase.Alpha)}
+                    )
+                    $$;
+                """,
             Token
         );
         await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
         var notes = operation.Notes;
         await using var transaction = await notes.Database.BeginTransactionAsync(Token);
         var native = (NpgsqlTransaction)transaction.GetDbTransaction();
-        await ExecuteAsync(
-            native,
-            $"SELECT pg_catalog.set_config('{ProofDatabase.Setting}', '', true)"
-        );
+        string? value = shadow == "collation" ? ProofDatabase.Alpha.ToUpperInvariant() : null;
+        await using (
+            var set = new NpgsqlCommand(
+                "SELECT pg_catalog.set_config(@setting, @value, true)",
+                native.Connection,
+                native
+            )
+        )
+        {
+            set.Parameters.AddWithValue("setting", ProofDatabase.Setting);
+            set.Parameters.AddWithValue("value", value ?? "");
+            await set.ExecuteNonQueryAsync(Token);
+        }
+
         await ExecuteAsync(native, "SET LOCAL search_path = public, pg_catalog");
-        Assert.Null(await notes.Database.SqlQueryRaw<string>(SettingSql).SingleAsync(Token));
+        Assert.Equal(
+            value,
+            await notes.Database.SqlQueryRaw<string>(SettingSql).SingleAsync(Token)
+        );
 
         await using var journal = operation.Adopting<JournalDatabase>(native.Connection!);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
