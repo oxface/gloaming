@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
@@ -147,8 +148,11 @@ public sealed class ContributionRecord
 
 internal sealed record ContributionEnvelope(int Protocol, OutgoingMessage Message)
 {
-    // Two retained wrapper objects surround the independently bounded 64-level payload.
-    internal static readonly JsonSerializerOptions Json = new() { MaxDepth = 66 };
+    // Two retained wrapper objects surround the admitted payload (ADR 0034).
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        MaxDepth = JsonAdmission.MaximumDepth + 2,
+    };
 
     internal static string Write(OutgoingMessage message) =>
         JsonSerializer.Serialize(new ContributionEnvelope(1, message), Json);

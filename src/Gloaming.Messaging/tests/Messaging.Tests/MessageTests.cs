@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -78,6 +79,55 @@ public sealed class MessageTests
             else
                 Assert.ThrowsAny<JsonException>(construct);
         }
+    }
+
+    // JSONB keeps only the last of repeated object keys, so an envelope that stores or publishes
+    // its payload would silently lose the earlier values.
+    [Theory]
+    [InlineData("""{"x":1,"x":2}""")]
+    [InlineData("""{"outer":[{"x":1,"x":2}]}""")]
+    [InlineData("""{"x":1,"\u0078":2}""")]
+    public void RepeatedPropertyNamesFailEveryEnvelopeConstruction(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var element = document.RootElement;
+        Action[] constructions =
+        [
+            () => _ = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, element),
+            () => _ = new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, element),
+            () => _ = OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, element, new()),
+        ];
+
+        foreach (var construct in constructions)
+            Assert.Equal(
+                "The message payload repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
+                Assert.Throws<JsonException>(construct).Message
+            );
+    }
+
+    [Fact]
+    public void TypedExtensionDataThatRepeatsADeclaredPropertyFailsConstruction()
+    {
+        var repeated = new ExtendedItem
+        {
+            Quantity = 1,
+            Extra = new() { ["Quantity"] = JsonSerializer.SerializeToElement(2) },
+        };
+        var distinct = new ExtendedItem
+        {
+            Quantity = 1,
+            Extra = new() { ["Note"] = JsonSerializer.SerializeToElement("kept") },
+        };
+
+        Assert.Throws<JsonException>(() =>
+            OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, repeated, new())
+        );
+        Assert.Equal(
+            """{"Quantity":1,"Note":"kept"}""",
+            OutgoingMessage
+                .FromPayload(Guid.NewGuid(), "r", "m", 1, distinct, new())
+                .Payload.GetRawText()
+        );
     }
 
     [Fact]
@@ -278,4 +328,12 @@ public sealed class MessageTests
     }
 
     private sealed record WireItem(string DisplayName);
+
+    private sealed class ExtendedItem
+    {
+        public int Quantity { get; init; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement> Extra { get; init; } = [];
+    }
 }

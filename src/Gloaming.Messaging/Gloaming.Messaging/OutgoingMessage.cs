@@ -16,7 +16,7 @@ public sealed class OutgoingMessage
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
     /// <param name="messageName">Stable wire-contract alias, independent of CLR type names and routing.</param>
     /// <param name="schemaVersion">Positive version of the named wire contract.</param>
-    /// <param name="payload">Already serialized, non-null JSON admitted by <see cref="JsonAdmission"/>: at most 64 nested containers, 1 MiB of canonical PostgreSQL jsonb text and only values jsonb can store; serialization policy belongs to the consumer.</param>
+    /// <param name="payload">Already serialized, non-null JSON admitted by <see cref="JsonAdmission"/>: at most 64 nested containers, 1 MiB of canonical PostgreSQL jsonb text, only values jsonb can store and no property name repeated within an object; serialization policy belongs to the consumer.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata. This neither admits a tenant nor grants authority.</param>
     /// <param name="correlationId">Optional conversation identity; does not deduplicate delivery.</param>
     /// <param name="causationId">Optional identity of the immediate cause of this message.</param>
@@ -61,7 +61,7 @@ public sealed class OutgoingMessage
         MessageName = messageName;
         SchemaVersion = schemaVersion;
         // Own the payload independently of the caller's JsonDocument lifetime.
-        Payload = JsonAdmission.Admit(payload, "message payload");
+        Payload = JsonAdmission.Admit(payload, "message payload", allowDuplicateProperties: false);
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;

@@ -44,10 +44,10 @@ remain outside the tracked-write contract.
 
 ## Occurrence, delivery and scope
 
-Producer payloads must have unique object property names at every nesting level. JSONB discards
-earlier duplicate properties; Stage rejects that ambiguous shape before I/O so proposed/stored
-envelopes and repeated native saves agree. This structural requirement does not interpret payload
-names, schemas or business meaning. Other native JSONB input limits still apply at save time.
+Envelope payloads have unique object property names at every nesting level:
+[envelope admission](../Gloaming.Messaging/README.md#payload-admission) rejects repeated names,
+which JSONB would discard, so proposed and stored envelopes and repeated native saves agree.
+This structural requirement does not interpret payload names, schemas or business meaning.
 
 `DueIntentKey(scopeKey, scheduleId, occurrenceId)` identifies one retained occurrence. Scope is
 an explicit nonblank ordinal key of at most 256 .NET characters; the two IDs are nonempty GUIDs.

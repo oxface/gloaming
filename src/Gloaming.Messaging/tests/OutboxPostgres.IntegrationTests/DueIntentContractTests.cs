@@ -307,14 +307,16 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.Throws<ArgumentException>(() =>
+            // The envelope refuses the shape, so Stage never receives it.
+            Assert.Throws<JsonException>(() =>
                 new PostgresDueIntents<ContractDatabase>(database).Stage(
                     Key(),
                     Due,
                     new(Guid.NewGuid(), "route", "opaque.content", 1, source.RootElement)
                 )
             );
-            await transaction.RollbackAsync(Token);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
         }
 
         await ExpectedAsync(connection, 0, 0, 0);

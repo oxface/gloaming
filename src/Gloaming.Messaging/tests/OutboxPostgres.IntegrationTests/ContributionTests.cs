@@ -514,7 +514,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         using var ambiguous = JsonDocument.Parse(text);
         string connection = await SetupAsync();
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAsync<JsonException>(() =>
             WriteAsync(connection, database =>
                 new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
                     Key,
@@ -524,21 +524,64 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 )
             )
         );
-        var message = new OutgoingMessage(
-            Guid.NewGuid(),
-            "route",
-            "notice",
-            1,
-            ambiguous.RootElement
+        // Terminal templates are envelopes, so no definition or timeout can hold this shape.
+        Assert.Throws<JsonException>(() =>
+            new OutgoingMessage(Guid.NewGuid(), "route", "notice", 1, ambiguous.RootElement)
         );
-        Assert.Throws<ArgumentException>(() =>
-            new ContributionSetDefinition(AllExpected, 2, message, null)
+        await ExpectedAsync(connection, ContributionSetState.Open, 0, 0, true);
+    }
+
+    // 1e131000 is storable, but JSONB renders it as 131,001 digits: eight such numbers fit the
+    // 1 MiB canonical budget and nine do not. Each retained contribution is read back under
+    // the generation lock, so the budget bounds what a later contribution materializes.
+    [Fact]
+    public async Task OverBudgetNumericContributionIsRefusedBeforeStagingAndAnEqualRetrySucceeds()
+    {
+        string connection = await SetupAsync();
+        using var within = JsonDocument.Parse(
+            "[" + string.Join(',', Enumerable.Repeat("1e131000", 8)) + "]"
         );
-        Assert.Throws<ArgumentException>(() =>
-            new ContributionTimeout(Due, message, Message(Guid.NewGuid(), "outcome"))
+        using var over = JsonDocument.Parse(
+            "[" + string.Join(',', Enumerable.Repeat("1e131000", 9)) + "]"
         );
-        Assert.Throws<ArgumentException>(() =>
-            new ContributionTimeout(Due, Message(Guid.NewGuid(), "signal"), message)
+
+        Assert.Equal(
+            "The contribution payload exceeds 1048576 bytes of canonical JSON.",
+            Assert
+                .Throws<JsonException>(() => new ContributionValue("numbers", 1, over.RootElement))
+                .Message
+        );
+        await ExpectedAsync(connection, ContributionSetState.Open, 0, 0, true);
+
+        var admitted = new ContributionValue("numbers", 1, within.RootElement);
+        Assert.Equal(ContributionResult.Accepted, await AddAsync(connection, "a", admitted));
+        Assert.Equal(
+            ContributionResult.Duplicate,
+            await AddAsync(connection, "a", new("numbers", 1, within.RootElement))
+        );
+        Assert.Equal(ContributionResult.Completed, await AddAsync(connection, "b", Value(23)));
+        await ExpectedAsync(connection, ContributionSetState.Completed, 2, 1, true);
+    }
+
+    // Both are valid JSON within the budget that PostgreSQL JSONB refuses to store: 16,384
+    // fraction digits exceed numeric's 16,383, and jsonb text cannot hold NUL.
+    [Theory]
+    [InlineData("[1e-16384]")]
+    [InlineData("""["\u0000"]""")]
+    public async Task UnstorableContributionValueIsRefusedBeforeStaging(string text)
+    {
+        using var unstorable = JsonDocument.Parse(text);
+        string connection = await SetupAsync();
+
+        await Assert.ThrowsAsync<JsonException>(() =>
+            WriteAsync(connection, database =>
+                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                    Key,
+                    "a",
+                    new("consumer.content", 7, unstorable.RootElement),
+                    Token
+                )
+            )
         );
         await ExpectedAsync(connection, ContributionSetState.Open, 0, 0, true);
     }

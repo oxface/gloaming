@@ -153,9 +153,13 @@ rejects any other name with an `ArgumentException` for that parameter.
 
 Envelopes admit at most 1 MiB of canonical JSON: the UTF-8 length of the payload's PostgreSQL
 JSONB text rendering, in which every number appears in full positional form. See
-[payload admission](../Gloaming.Messaging/README.md#payload-admission). Intake and staging
-reject a larger payload with `JsonException` before any SQL runs, and inbox processing and outbox
-dispatch apply the same budget when they read an envelope back.
+[payload admission](../Gloaming.Messaging/README.md#payload-admission). Contribution values
+follow the same rule. Intake, staging and contribution registration receive payloads admitted
+before any SQL runs, so this provider writes only payloads within the budget. Inbox processing,
+outbox dispatch, due-intent release and contribution additions and timeouts admit an envelope
+again when they rebuild it from a row. That check rejects a row another writer stored beyond
+the budget only after PostgreSQL has rendered it and the worker has read it in full, so it does
+not bound the read.
 
 ## Observability
 

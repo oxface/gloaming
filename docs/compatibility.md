@@ -90,9 +90,11 @@ even when the Gloaming implementation is unchanged. Regenerate fixtures only for
 reviewed application contract, never to conceal an incompatible reader.
 
 Messages and contribution values are limited to 64 JSON containers
-([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite is supplied. Message
+([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite is supplied. Their
 payloads are also limited to 1 MiB of canonical JSON, counted as PostgreSQL renders the stored
-JSONB value ([canonical payload budget](adr/0040-canonical-message-payload-budget.md)). Event
+JSONB value ([canonical payload budget](adr/0040-canonical-message-payload-budget.md)), and
+cannot repeat a property name within an object
+([envelope payload admission](adr/0048-envelope-payload-admission.md)). Event
 store appends apply the same depth and size limits to event payloads
 ([event payload admission](adr/0042-event-payload-admission.md)), and audit entries to their
 details ([audit details admission](adr/0045-audit-details-admission.md)). `Gloaming.Messaging`,

@@ -1,7 +1,8 @@
 # Gloaming.Json
 
 Admission of JSON values for durable storage as PostgreSQL JSONB. The package references only
-the .NET runtime libraries. [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission)
+the .NET runtime libraries. [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
+[contribution values](../Gloaming.Messaging/docs/contributions.md)
 and [event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
 apply it to every payload, and [audit entries](../Gloaming.Auditing/docs/transactional-audit.md#details-admission)
 to their details; consumers can apply the same bound to their own writers.
@@ -60,10 +61,34 @@ See [ADR 0040](../../docs/adr/0040-canonical-message-payload-budget.md) for the 
 [ADR 0044](../../docs/adr/0044-json-admission-package.md) for the package and
 [ADR 0046](../../docs/adr/0046-postgresql-storable-message-admission.md) for the storable values.
 
+## Repeated property names
+
+JSONB keeps only the last of an object's repeated property names, so a stored value can differ
+from the admitted one. `JsonAdmission.Admit(value, subject, allowDuplicateProperties: false)`
+applies the same limits and also rejects, with `JsonException`, any object that repeats a
+property name at any nesting level. Names are compared ordinally after decoding escapes, so
+`{"a":1,"\u0061":2}` is rejected, while `{"a":1,"A":2}` and the same name in separate objects
+are admitted. The message names the subject but not the property. The two-argument method, and
+`allowDuplicateProperties: true`, admit repeated names and count every occurrence toward the
+budget. Message envelopes and contribution values disallow them; event payloads and audit
+details allow them. See [ADR 0048](../../docs/adr/0048-envelope-payload-admission.md).
+
+## Wrapper depth
+
+`JsonAdmission.MaximumDepth` is the admitted depth, 64. A reader of a stored document that
+wraps an admitted value in its own containers allows this depth plus those containers, so the
+two limits cannot drift apart:
+
+```csharp
+// A retained envelope adds two objects around the admitted payload.
+var options = new JsonSerializerOptions { MaxDepth = JsonAdmission.MaximumDepth + 2 };
+```
+
 ## Tests
 
 The [admission suite](tests/Json.Tests/Json.Tests.csproj) checks depth, ownership, argument
-errors, the size arithmetic at the budget boundary and each numeric and string limit edge. It
+errors, repeated property names, the size arithmetic at the budget boundary and each numeric and
+string limit edge. It
 needs no infrastructure:
 
 ```sh
