@@ -617,6 +617,34 @@ test("CLI renders each issue and error on one line with control characters and w
   });
 });
 
+test("CLI fails and escapes each line Git writes to standard error while listing files", () => {
+  // Git does not follow a linked .gitignore. It names the unread file without quoting it,
+  // so a line ending in the directory name starts a new line of the warning.
+  repository({ "README.md": "[ok](ok.md)", "ok.md": "" }, (root) => {
+    const directory = join(root, "a\n::error::forged");
+    mkdirSync(directory);
+    symlinkSync("../ok.md", join(directory, ".gitignore"));
+    const run = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("check-references.ts", import.meta.url))],
+      { cwd: root, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
+    );
+    assert.equal(run.status, 1);
+    assert.equal(
+      run.stderr,
+      [
+        "git ls-files: warning: unable to access 'a",
+        "git ls-files: ::error::forged/.gitignore': Too many levels of symbolic links",
+        "",
+      ].join("\n"),
+    );
+    assert.match(
+      run.stdout,
+      /0 broken references\. Git wrote 2 lines to standard error\.$/m,
+    );
+  });
+});
+
 test("CLI discovers the repository from a subdirectory and passes for portable source links", () => {
   repository(
     { "docs/README.md": "[source](../source.cs)", "source.cs": "" },

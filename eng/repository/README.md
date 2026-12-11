@@ -128,8 +128,11 @@ The supported checks are deliberately bounded:
   of each unread source, and exit unsuccessfully. Each diagnostic is one line: control,
   format and line-separator characters, a leading whitespace character or colon, and the
   second `#` of each `##[` are written as `\u{hex}` escapes, so a file name or target cannot
-  add lines to a diagnostic or make it a GitHub Actions workflow command. Warnings that Git
-  writes while listing files are passed through unescaped.
+  add lines to a diagnostic or make it a GitHub Actions workflow command. Each line that Git
+  writes to standard error while listing files, such as a warning that an ignore file is
+  unreadable, is reported the same way after `git ls-files:` and fails the check, because the
+  listing decides which paths are owned. Git names paths in these lines unquoted, so a path
+  with a line ending spans two diagnostics.
 
 This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
 interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
