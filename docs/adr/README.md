@@ -26,7 +26,7 @@ such a link.
 | [0004 Module Contracts](0004-module-contracts-and-native-composition.md) | Sample business-call isolation and native host composition. |
 | [0005 Aggregate write contract](0005-aggregate-write-contract-and-native-append.md) | Package-free bookkeeping; original prepared append surface superseded by 0008. |
 | [0006 Required inline aggregate](0006-transactional-main-inline-state.md) | Same-transaction event/header/main-state participation. |
-| [0008 Native optimistic rebuilding](0008-native-optimistic-aggregate-rebuilding.md) | Direct staging, header stamps and separate full replay; replaces cooperative pre-read admission. |
+| [0008 Native optimistic rebuilding](0008-native-optimistic-aggregate-rebuilding.md) | Direct staging, header stamps and separate full replay; replaces cooperative pre-read admission. Accepted: the maintenance association's move into 0047's shared module is pending. |
 | [0009 Transactional outbox](0009-module-owned-transactional-outbox.md) | Caller-owned intent and separately fenced publication. |
 | [0010 Durable inbox](0010-durable-inbox-local-processing.md) | Retained intake and bounded local processing; failure path refined by 0018. |
 | [0011 Explicit audit](0011-explicit-transactional-audit.md) | Selected accepted-change participation; native provider configuration. |
@@ -62,5 +62,6 @@ such a link.
 | [0044 JSON admission package](0044-json-admission-package.md) | One public `JsonAdmission` in a dependency-free `Gloaming.Json` package, referenced by Messaging and event storage; library packages do not share linked source. |
 | [0045 Audit details admission](0045-audit-details-admission.md) | `AuditEntry` admits `Details` with the shared depth and 1 MiB canonical budget before staging; no audit options or retained-data migration. |
 | [0046 PostgreSQL-storable message admission](0046-postgresql-storable-message-admission.md) | Admission rejects numbers and string escapes JSONB cannot store and envelope text with NUL; unusable trace context is omitted, not rejected. |
+| [0047 Shared staged participation](0047-shared-staged-participation.md) | Accepted: one internal module in `Gloaming.EntityFrameworkCore` for lease, transaction pin, latch and stored verification, reached by exact-version friends with their own release check; capabilities keep proposals, rules and messages. Outbox `Enqueue` verification reads by key and selects only generated columns. No adoption step in effect. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.
