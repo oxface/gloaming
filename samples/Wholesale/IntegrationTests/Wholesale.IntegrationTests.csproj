@@ -14,8 +14,8 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
     <ProjectReference Include="../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/Gloaming.Tenancy.EntityFrameworkCore.Postgres.csproj" />
-    <ProjectReference Include="../Api/Wholesale.Api.csproj" />
-    <ProjectReference Include="../Worker/Wholesale.Worker.csproj" />
+    <ProjectReference Include="../Api/Wholesale.Api.csproj" ChildHost="true" />
+    <ProjectReference Include="../Worker/Wholesale.Worker.csproj" ChildHost="true" />
     <ProjectReference Include="../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../../../tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
     <ProjectReference Include="../../../tests/Support/Processes/TestSupport.Processes.csproj" />
@@ -23,4 +23,5 @@
     <None Update="Fixtures/Inventory/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <Import Project="../../../tests/Support/Processes/ChildHost.targets" />
 </Project>
