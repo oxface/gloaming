@@ -78,12 +78,13 @@ matrix execution, strict metric completeness, cooperative lifecycle and wrapped 
 caps. See [ADR 0032](adr/0032-typed-evaluation-execution.md) for the decision and review status.
 
 [Native agent persistence](../src/Gloaming.Agents/README.md) optionally integrates MAF's own
-checkpoint/history interfaces. Its separate [visible transcript](../src/Gloaming.Conversations/README.md)
-retains generic consumer payloads without a MAF dependency. Context snapshots, native checkpoints
-and the business-selected head compose in a caller-owned transaction; graph definitions, admission,
-model calls and external-effect recovery remain consumer responsibilities. Existing core packages
-acquire no AI dependencies. See [ADR 0031](adr/0031-native-agent-persistence.md) for the decision
-and review status.
+checkpoint/history interfaces. The independent
+[Conversations family](../src/Gloaming.Conversations/README.md) retains visible transcripts of
+generic consumer payloads without a MAF dependency. Context snapshots, native checkpoints, visible
+entries and the business-selected head compose in a caller-owned transaction; graph definitions,
+admission, model calls and external-effect recovery remain consumer responsibilities. Existing core
+packages acquire no AI dependencies. See [ADR 0031](adr/0031-native-agent-persistence.md) for the
+decision and review status.
 
 Select only the documented package closure. ActorIdentity and Tenancy cores are independent
 and package-free. Persistence ownership requires neither context family. Event sourcing needs
