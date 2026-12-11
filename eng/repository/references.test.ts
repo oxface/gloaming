@@ -226,6 +226,99 @@ test("ends Markdown lines at CR and CRLF as well as LF", () => {
   );
 });
 
+test("opens a fence whose info string contains a Unicode line or paragraph separator", () => {
+  // CommonMark ends lines only at LF, CR and CRLF, so these belong to the info string.
+  for (const separator of ["\u2028", "\u2029"]) {
+    for (const fence of ["```", "~~~"]) {
+      assert.deepEqual(
+        brokenTargets(
+          [
+            `${fence}${separator}js`,
+            "[x](missing.md)",
+            fence,
+            "[y](missing.md)",
+            fence,
+          ].join("\n"),
+        ),
+        [missing(4)],
+      );
+    }
+    // Text after a closing marker keeps the fence open.
+    assert.deepEqual(
+      brokenTargets(
+        [
+          "```",
+          `\`\`\`${separator}`,
+          "[x](missing.md)",
+          "```",
+          "[y](missing.md)",
+        ].join("\n"),
+      ),
+      [missing(5)],
+    );
+  }
+});
+
+test("starts a reference definition only after a CommonMark line ending", () => {
+  for (const separator of ["\u2028", "\u2029"]) {
+    assert.deepEqual(brokenTargets(`text${separator}[d]: missing.md`), []);
+  }
+});
+
+test("ends a link destination only at a space, tab or line ending", () => {
+  // GitHub's renderer keeps these characters in a destination, rendering NUL as U+FFFD,
+  // so each link is broken. Ending the target at one would check an existing path.
+  const broken = (line: number, target: string) => ({
+    line,
+    target,
+    reason: "target does not exist",
+  });
+  for (const space of [
+    "\u00a0",
+    "\u2028",
+    "\u3000",
+    "\0",
+    "\x01",
+    "\v",
+    "\f",
+  ]) {
+    assert.deepEqual(
+      brokenTargets(
+        [
+          `[x](ok.md${space}missing.md)`,
+          `[d]: ok.md${space}missing.md`,
+          `[e]:${space}ok.md`,
+        ].join("\n"),
+      ),
+      [
+        broken(1, `ok.md${space}missing.md`),
+        broken(2, `ok.md${space}missing.md`),
+        broken(3, `${space}ok.md`),
+      ],
+    );
+  }
+  for (const space of ["\u00a0", "\u2028", "\u3000", "\0", "\x01"]) {
+    assert.deepEqual(brokenTargets(`[y](${space}ok.md)`), [
+      broken(1, `${space}ok.md`),
+    ]);
+  }
+  // GitHub skips a vertical tab or form feed before an inline link's destination.
+  for (const space of ["\v", "\f"]) {
+    assert.deepEqual(
+      brokenTargets(`[y](${space}ok.md) [z](${space}missing.md)`),
+      [missing(1)],
+    );
+  }
+  assert.deepEqual(
+    brokenTargets(
+      ['[x](ok.md "title") [y](\tok.md\t"title")', "[z](", "ok.md", ")"].join(
+        "\n",
+      ),
+    ),
+    [],
+  );
+});
+
 test("reports a local destination containing a character reference instead of checking it literally", () => {
   repository(
     {
@@ -308,6 +401,73 @@ test("reads a project reference after a quoted attribute value that contains a c
   );
 });
 
+test("reads comment syntax inside CDATA sections and processing instructions as text", () => {
+  // MSBuild evaluates each reference here; the sections around it are property values.
+  repository(
+    {
+      "Example.csproj": [
+        "<Project>",
+        "<PropertyGroup><A><![CDATA[<!--]]></A></PropertyGroup>",
+        '<ItemGroup><ProjectReference Include="missing.csproj" /></ItemGroup>',
+        "<PropertyGroup><B><![CDATA[-->]]></B></PropertyGroup>",
+        "<PropertyGroup><C><?note <!--?></C></PropertyGroup>",
+        '<ItemGroup><None Include="missing.json" /></ItemGroup>',
+        "<PropertyGroup><D><?note -->?></D></PropertyGroup>",
+        "<!-- <![CDATA[ -->",
+        '<ItemGroup><Compile Include="missing.cs" /></ItemGroup>',
+        "<!-- ]]> -->",
+        '<PropertyGroup><E><![CDATA[<None Include="text.json" />]]></E></PropertyGroup>',
+        "</Project>",
+      ].join("\n"),
+    },
+    (root) => {
+      const missingProjectTarget = (line: number, target: string) => ({
+        file: "Example.csproj",
+        line,
+        target,
+        reason: "target does not exist",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        missingProjectTarget(3, "missing.csproj"),
+        missingProjectTarget(6, "missing.json"),
+        missingProjectTarget(9, "missing.cs"),
+      ]);
+    },
+  );
+});
+
+test("reports a project file with a document type declaration instead of reading it", () => {
+  // An entity value may contain comment syntax, and declarations can change what MSBuild reads.
+  repository(
+    {
+      "Example.csproj": [
+        "<!-- <!DOCTYPE ignored> -->",
+        '<!DOCTYPE Project [ <!ENTITY x "<!--"> ]>',
+        '<Project><ItemGroup><ProjectReference Include="missing.csproj" /></ItemGroup>',
+        "<!-- --></Project>",
+      ].join("\n"),
+      "Commented.props":
+        '<!-- <!DOCTYPE Project> --><Project><None Include="missing.json" /></Project>',
+    },
+    (root) => {
+      assert.deepEqual(checkRepository(root).issues, [
+        {
+          file: "Commented.props",
+          line: 1,
+          target: "missing.json",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 2,
+          target: "<!DOCTYPE",
+          reason: "document type declarations are not supported",
+        },
+      ]);
+    },
+  );
+});
+
 test("numbers lines in linear time for large Markdown and project files", () => {
   // Each file has 4,000 references among 200,000 lines. Counting each reference's line
   // from the start of its file took about 22 seconds here; one pass takes under 0.5.
@@ -344,6 +504,32 @@ test("numbers lines in linear time for large Markdown and project files", () => 
       assert.equal(result.markdownTargets, 2 * references + 1);
       assert.equal(result.projectTargets, references + 1);
       assert.ok(elapsed < 3_000, `took ${Math.round(elapsed)} ms`);
+    },
+  );
+});
+
+test("blanks unclosed project-file comments, CDATA sections and processing instructions in linear time", () => {
+  // Searching for the end of every unclosed opener took about 1 second for this file, or
+  // 6 seconds with processing instructions searched too; one pass takes milliseconds.
+  repository(
+    {
+      "Unclosed.props":
+        '<Project><None Include="missing.json" />' +
+        "<!--<?<![CDATA[".repeat(30_000),
+    },
+    (root) => {
+      const start = performance.now();
+      const issues = checkRepository(root).issues;
+      const elapsed = performance.now() - start;
+      assert.deepEqual(issues, [
+        {
+          file: "Unclosed.props",
+          line: 1,
+          target: "missing.json",
+          reason: "target does not exist",
+        },
+      ]);
+      assert.ok(elapsed < 500, `took ${Math.round(elapsed)} ms`);
     },
   );
 });
@@ -613,6 +799,34 @@ test("CLI renders each issue and error on one line with control characters and w
     assert.match(
       run.stderr,
       /^EACCES: permission denied, open '[^\n]*\/locked\\u\{d\}\\u\{a\}\\u\{1b\}\.md'\n$/,
+    );
+  });
+});
+
+test("CLI fails and escapes each line Git writes to standard error while listing files", () => {
+  // Git does not follow a linked .gitignore. It names the unread file without quoting it,
+  // so a line ending in the directory name starts a new line of the warning.
+  repository({ "README.md": "[ok](ok.md)", "ok.md": "" }, (root) => {
+    const directory = join(root, "a\n::error::forged");
+    mkdirSync(directory);
+    symlinkSync("../ok.md", join(directory, ".gitignore"));
+    const run = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("check-references.ts", import.meta.url))],
+      { cwd: root, encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
+    );
+    assert.equal(run.status, 1);
+    assert.equal(
+      run.stderr,
+      [
+        "git ls-files: warning: unable to access 'a",
+        "git ls-files: ::error::forged/.gitignore': Too many levels of symbolic links",
+        "",
+      ].join("\n"),
+    );
+    assert.match(
+      run.stdout,
+      /0 broken references\. Git wrote 2 lines to standard error\.$/m,
     );
   });
 });

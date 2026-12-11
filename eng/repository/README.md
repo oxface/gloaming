@@ -107,10 +107,13 @@ The supported checks are deliberately bounded:
   comments, URI schemes and fragment-only links. Paths stay portable inside the repository.
   Fences and code spans follow CommonMark's backtick rules: a backtick in a fence's info
   string does not open a fence, a code span closes only on a backtick run of its exact
-  length, and an escaped backtick does not open one. Lines end at LF, CRLF or CR, and only
-  spaces and tabs may follow a closing fence marker. A fence marker inside a block-level
-  HTML comment is comment text. A definition destination may start on the next line; a
-  definition without one is reported.
+  length, and an escaped backtick does not open one. Lines end at LF, CRLF or CR, not at
+  Unicode line or paragraph separators, and only spaces and tabs may follow a closing fence
+  marker. As GitHub renders links, a destination ends only at a space, tab or line ending;
+  other whitespace and control characters are part of it, except that a vertical tab or
+  form feed before an inline link's destination is skipped. A fence marker inside a
+  block-level HTML comment is comment text. A definition destination may start on the next
+  line; a definition without one is reported.
   A local destination containing a character reference such as `&amp;` or `&#46;` is
   reported as unsupported rather than checked, unless a backslash escapes its `&`.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
@@ -119,7 +122,11 @@ The supported checks are deliberately bounded:
   ends after its quoted attributes, so a quoted `>` does not end it and an element name
   inside a quoted value is not a tag; a start tag that does not match that form is
   reported. Attribute values decode the five predefined XML entities; a value with any
-  other `&` is reported as unsupported.
+  other `&` is reported as unsupported. Comments, CDATA sections and processing
+  instructions are read from the start of the file, so whichever opens first contains the
+  others' syntax as text, and none of their contents is read as an element. A file with a
+  document type declaration is reported instead of read: an entity value can hold comment
+  syntax, and declarations can change the values MSBuild reads.
 - Symbolic links: read a source only when it is a regular file whose resolved path is inside
   the repository. Report a linked source without reading it, even when it points to an owned
   file or to nothing. A target may be a link, but it must resolve inside the repository, and
@@ -128,8 +135,11 @@ The supported checks are deliberately bounded:
   of each unread source, and exit unsuccessfully. Each diagnostic is one line: control,
   format and line-separator characters, a leading whitespace character or colon, and the
   second `#` of each `##[` are written as `\u{hex}` escapes, so a file name or target cannot
-  add lines to a diagnostic or make it a GitHub Actions workflow command. Warnings that Git
-  writes while listing files are passed through unescaped.
+  add lines to a diagnostic or make it a GitHub Actions workflow command. Each line that Git
+  writes to standard error while listing files, such as a warning that an ignore file is
+  unreadable, is reported the same way after `git ls-files:` and fails the check, because the
+  listing decides which paths are owned. Git names paths in these lines unquoted, so a path
+  with a line ending spans two diagnostics.
 
 This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
 interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
@@ -156,9 +166,9 @@ wrong target, so a broken link can pass. Review link changes in these forms by r
 - Reference definitions are recognized only at the start of a line, so a definition inside
   a block quote (`> [a]: missing.md`) or a list item is not checked.
 
-One input takes quadratic time: each unclosed `<!--` rescans the rest of the file, so 280 KB
-of them takes about 2 seconds. Current documentation is far smaller. Line numbers come from
-one pass over each file.
+One Markdown input takes quadratic time: each unclosed `<!--` rescans the rest of the file,
+so 280 KB of them takes about 2 seconds. Current documentation is far smaller. Project files
+are blanked in one pass. Line numbers come from one pass over each file.
 
 Regression tests create disposable Git repositories under the system temporary directory and
 exercise both valid consumers and actionable failures, including deletion, untracked docs,
