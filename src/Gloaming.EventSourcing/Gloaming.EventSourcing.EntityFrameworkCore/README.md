@@ -343,7 +343,8 @@ Malformed caller input and envelope metadata use native argument errors. Unsuppo
 missing/replaced transactions, invalid observations, empty or repeated append and clock regression
 use InvalidOperationException; see [writer clocks](#writer-clocks) for the synchronized-clock
 obligation. Invalid persisted state and history metadata use InvalidDataException; history
-range gaps/order/time regression use EventHistoryException; an
+range gaps/order, missing or extra trailing positions and time regression use
+EventHistoryException; an
 advanced state observed between reads and expected-version mismatch use DbUpdateConcurrencyException.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
 constraint failures before the header UPDATE. Codec errors, overflow and cancellation propagate.
