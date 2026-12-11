@@ -121,7 +121,7 @@ The [design-time factory](../modules/Access/Access/Persistence/AccessDesignTimeF
 ```bash
 dotnet ef database update --project samples/Wholesale/modules/Access/Access/Access.csproj
 dotnet ef database update --project samples/Wholesale/modules/Inventory/Inventory/Inventory.csproj
-dotnet ef database update --project samples/Wholesale/modules/Sales/Sales/Sales.csproj
+dotnet ef database update --project samples/Wholesale/modules/Sales/Sales/Sales.csproj --context SalesDbContext
 ```
 
 This applies migrations only. Supply the connection through `ConnectionStrings__Access`.
@@ -444,18 +444,30 @@ parameter credentials; empty overrides are used to remove known inherited AppHos
 
 4. Remove the migration credential from HTTP configuration and start HTTP normally.
 
-The finite [installer](SalesHttpRowSecurity.cs) applies explicit ENABLE/FORCE and USING/
-WITH CHECK operations plus only the listed Sales grants in one transaction. It does not
-change ordinary EF migration history, reconcile existing policies or support repeated setup.
-Keep this database separate from the [restricted-role CQRS test fixture](../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md). Future
-policy changes need reviewed consumer migrations; model declarations do not scaffold policies.
+The finite [installer](SalesHttpRowSecurity.cs) checks the owner and runtime roles and applies
+the Sales
+[HTTP policy migration](../modules/Sales/Sales/RowSecurity/HttpPolicies/20261211033834_EnableHttpPolicies.cs).
+It then grants only the listed Sales privileges in a separate transaction. EF commits the migration
+on its own, so a failed grant leaves the policies applied and the runtime role without access.
+The migration uses the explicit `EnableTenantRowSecurity` helpers and has its own history table,
+`sales."__EFHttpPolicyMigrationsHistory"`, so only this optional deployment applies it and the
+ordinary Sales migrations stay policy-free. It does not reconcile policies installed outside
+that history. Keep this database separate from the [restricted-role CQRS test fixture](../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md).
+Policy changes are new migrations in the same history. Model declarations do not scaffold them:
+the ordinary Sales migrations are generated from the model without row security and must stay
+policy-free for hosts that don't select it.
 
-Startup checks the actual two runtime credentials, tenantless Sales baseline, finite table
-flags, policy shape/count and Sales table privileges. It also rejects Access credentials with
-Access audit mutation or migration history privileges. A failed check stops startup.
-This is a bounded catalog check, not certification of policy expression bodies, views/functions,
-other secrets, or subsequent administrative changes. Review those separately. Readiness retains
-its existing connectivity/schema check; it does not continually re-attest RLS policy.
+Startup runs the library's
+[deployed-policy verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+against the same six-table model with the Sales runtime credential. It certifies RLS flags, the
+exact policy expressions, the login's role attributes and ownership, schema `CREATE` and the
+tenantless baseline. Its probe needs a writable endpoint and `TEMPORARY` on the database, which
+PostgreSQL grants to `PUBLIC` by default. Sales also rejects any restrictive policy on these
+tables, because it deploys none. The host then checks its own Sales table privileges and rejects
+Access credentials with Access audit mutation or migration history privileges. A failed check
+stops startup. Views/functions, other secrets and subsequent administrative changes still need
+separate review. Readiness runs the ordinary connectivity/schema check; it does not continually
+re-attest RLS policy.
 Never pass migration credentials to the HTTP host or enable these credentials in transport
 workers. The standard AppHost graph retains its existing credentials; its separate RLS opt-in
 now provisions restricted credentials through explicit setup. Default single-connection
@@ -470,4 +482,6 @@ own native Sales transaction around reads, resource checks and writes.
 
 [HTTP/PostgreSQL proofs](../IntegrationTests/Api/RowSecurityTests.cs) exercise native HTTP
 admission, restricted roles, backend reuse, unfiltered SQL, exact varchar keys, resource
-permissions, raw write rejection and profile/audit rollback.
+permissions, raw write rejection and profile/audit rollback. The
+[policy migration proof](../IntegrationTests/Api/RowSecurityTests.Migrations.cs) applies both
+Sales policy histories to ordinarily migrated storage and reverts them to policy-free tables.

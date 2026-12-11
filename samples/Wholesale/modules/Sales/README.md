@@ -82,9 +82,9 @@ customizer selects six existing ownership mappings with `.WithRls`, including pr
 EF caches this model separately from ordinary Sales options. No relational table/column or
 snapshot changes. Registration installs the optional capability and `UseRls` once.
 This mode requires caller-owned transactions for all EF commands, including queries and
-authorization checks. Its finite host installer supplies reviewed policies and restricted
-credentials; it does not enable grant administration, draft creation/submission, transport
-or workflow rights. The normal registration remains filter/save-validation based.
+authorization checks. Its finite host installer applies the module's HTTP policy migration and
+grants restricted credentials; it does not enable grant administration, draft creation/submission,
+transport or workflow rights. The normal registration remains filter/save-validation based.
 
 The separate [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses
 `AddSalesReservationReplyDatabase` and `AddAdmittedStockReservationReplies` with a host-established
@@ -93,7 +93,23 @@ saves and commit. A different stateless model selects workflow/inbox RLS and kee
 filters; the admitted handler checks existing context rather than initializing it again. The
 original handler continues to establish context from an admitted message before the same workflow
 continuation logic. Its existing `AddStockReservationOrders` registration remains available.
-This consumer profile adds no Gloaming interface, schema migration or general worker bootstrap.
+This consumer profile adds no Gloaming interface, ordinary Sales schema migration or general
+worker bootstrap.
+
+Both selected models use one setting, `SalesRowSecurityPolicies.TenantSetting`. Their policies are
+versioned Sales migrations outside the ordinary Sales history:
+[HTTP policies](Sales/RowSecurity/HttpPolicies/20261211033834_EnableHttpPolicies.cs) for the six
+profile/draft tables and
+[reply policies](Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs) for
+workflow, inbox and command-specific outbox policies. Each has its own context and history table
+in the `sales` schema, so only the deployment that selects it applies it, with the table owner
+after the ordinary migrations. They use the explicit `EnableTenantRowSecurity` helpers rather than
+model scaffolding: the ordinary Sales migrations are generated from the model without row
+security and must stay policy-free for hosts that don't select it. `SalesRowSecurityPolicies`
+applies each history and runs the library's deployed-policy verifier against the matching
+selected model, rejecting restrictive policies Sales doesn't deploy; hosts add their own grant
+checks. Apply the ordinary history with `--context SalesDbContext` when using `dotnet ef`,
+because the assembly also contains the two policy contexts.
 
 ## Executable usage and evidence
 
