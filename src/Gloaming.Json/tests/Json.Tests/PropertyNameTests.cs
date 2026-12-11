@@ -58,6 +58,7 @@ public sealed class PropertyNameTests
         using var tooLarge = JsonDocument.Parse(
             """{"a":1,"a":2,"b":[""" + string.Join(',', Enumerable.Repeat("1e131000", 9)) + "]}"
         );
+        using var unpaired = JsonDocument.Parse("""{"\ud800":1,"\ud800":2}""");
 
         Assert.DoesNotContain(
             "repeats",
@@ -73,6 +74,15 @@ public sealed class PropertyNameTests
             Assert
                 .Throws<JsonException>(() =>
                     JsonAdmission.Admit(tooLarge.RootElement, "value", false)
+                )
+                .Message
+        );
+        // An unpaired surrogate is unstorable before names are decoded and compared.
+        Assert.Equal(
+            "The value contains an escaped NUL or unpaired surrogate, which PostgreSQL text cannot store.",
+            Assert
+                .Throws<JsonException>(() =>
+                    JsonAdmission.Admit(unpaired.RootElement, "value", false)
                 )
                 .Message
         );

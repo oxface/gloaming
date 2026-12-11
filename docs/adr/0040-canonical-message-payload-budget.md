@@ -21,13 +21,14 @@ undercounts.
 
 Admission applies at every envelope construction. Inbox intake, outbox and due-intent staging
 and contribution registration receive envelopes constructed before any SQL runs, and a
-contribution value is admitted when it is constructed, so every payload the library writes is
-admitted; this bounds what a later read renders. Inbox processing, outbox dispatch, due-intent
-release and contribution additions and timeouts admit an envelope again when they rebuild it
-from a stored row. That readback admission is a consistency check: it rejects a row that
-another writer stored beyond the budget, but only after PostgreSQL has rendered the row and the
-worker has read it in full, so it does not bound that read. Recovery of inbox, outbox and
-due-intent rows that fail it is defined by [0043](0043-unreadable-retained-envelope-recovery.md).
+contribution value is admitted when it is constructed, so every message and contribution
+payload the library writes is admitted; this bounds what a later read renders. Inbox
+processing, outbox dispatch, due-intent release and contribution additions and timeouts admit
+an envelope again when they rebuild it from a stored row. That readback admission is a
+consistency check: it rejects a row that another writer stored beyond the budget, but only
+after PostgreSQL has rendered the row and the worker has read it in full, so it does not bound
+that read. Recovery of inbox, outbox and due-intent rows that fail it is defined by
+[0043](0043-unreadable-retained-envelope-recovery.md).
 
 ## Consequences
 

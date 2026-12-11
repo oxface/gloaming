@@ -88,8 +88,7 @@ var options = new JsonSerializerOptions { MaxDepth = JsonAdmission.MaximumDepth 
 
 The [admission suite](tests/Json.Tests/Json.Tests.csproj) checks depth, ownership, argument
 errors, repeated property names, the size arithmetic at the budget boundary and each numeric and
-string limit edge. It
-needs no infrastructure:
+string limit edge. It needs no infrastructure:
 
 ```sh
 dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj

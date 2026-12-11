@@ -77,12 +77,13 @@ commit, reads at most 101 retained contributions, and admits only an explicit ex
 The contribution admits its non-null JSON with the
 [message payload rule](../Gloaming.Messaging/README.md#payload-admission): at most 64 nested
 containers, 1 MiB of canonical JSON, only values JSONB can store and no repeated property names.
-A violation fails with `JsonException` before staging. Each later contribution reads up to 101
-retained values under the generation lock, and admission bounds each value it wrote to 1 MiB
-of rendered JSON; a row another writer stored is rendered in full before readback admission
-rejects it. Retained
-terminal-envelope wrappers accommodate the same payload depth. Source document disposal cannot
-change it. Equal
+A violation fails with `JsonException` before staging. Each later addition, including an equal
+retry, reads up to 101 retained values under the generation lock and admits each again, so when
+every retained value was admitted, an addition renders at most 101 MiB of them. A value another
+writer stored beyond the budget is rendered in full before that readback admission rejects it,
+and every later addition to the generation then fails with `JsonException`; an eligible timeout
+reads no values and still closes it. Retained terminal-envelope wrappers accommodate the same
+payload depth. Source document disposal cannot change it. Equal
 identity/name/schema/JSON-value repeat returns Duplicate without another notice. Different complete
 content throws `ContributionConflictException`, including after terminal closure. Original wire
 content remains the comparison basis; business upcasting/normalization is a consumer decision.

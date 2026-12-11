@@ -165,7 +165,7 @@ public static class JsonAdmission
     // string that jsonb cannot store throws when the count reaches it.
     private static long CanonicalLength(ReadOnlySpan<byte> utf8, string subject)
     {
-        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = MaximumDepth });
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
         // One entry per open container: whether a later item needs a ", " separator.
         var hasItems = new Stack<bool>();
         bool afterPropertyName = false;
