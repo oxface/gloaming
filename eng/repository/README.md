@@ -122,7 +122,11 @@ The supported checks are deliberately bounded:
   ends after its quoted attributes, so a quoted `>` does not end it and an element name
   inside a quoted value is not a tag; a start tag that does not match that form is
   reported. Attribute values decode the five predefined XML entities; a value with any
-  other `&` is reported as unsupported.
+  other `&` is reported as unsupported. Comments, CDATA sections and processing
+  instructions are read from the start of the file, so whichever opens first contains the
+  others' syntax as text, and none of their contents is read as an element. A file with a
+  document type declaration is reported instead of read: an entity value can hold comment
+  syntax, and declarations can change the values MSBuild reads.
 - Symbolic links: read a source only when it is a regular file whose resolved path is inside
   the repository. Report a linked source without reading it, even when it points to an owned
   file or to nothing. A target may be a link, but it must resolve inside the repository, and
@@ -162,9 +166,9 @@ wrong target, so a broken link can pass. Review link changes in these forms by r
 - Reference definitions are recognized only at the start of a line, so a definition inside
   a block quote (`> [a]: missing.md`) or a list item is not checked.
 
-One input takes quadratic time: each unclosed `<!--` rescans the rest of the file, so 280 KB
-of them takes about 2 seconds. Current documentation is far smaller. Line numbers come from
-one pass over each file.
+One Markdown input takes quadratic time: each unclosed `<!--` rescans the rest of the file,
+so 280 KB of them takes about 2 seconds. Current documentation is far smaller. Project files
+are blanked in one pass. Line numbers come from one pass over each file.
 
 Regression tests create disposable Git repositories under the system temporary directory and
 exercise both valid consumers and actionable failures, including deletion, untracked docs,

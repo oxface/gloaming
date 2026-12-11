@@ -401,6 +401,73 @@ test("reads a project reference after a quoted attribute value that contains a c
   );
 });
 
+test("reads comment syntax inside CDATA sections and processing instructions as text", () => {
+  // MSBuild evaluates each reference here; the sections around it are property values.
+  repository(
+    {
+      "Example.csproj": [
+        "<Project>",
+        "<PropertyGroup><A><![CDATA[<!--]]></A></PropertyGroup>",
+        '<ItemGroup><ProjectReference Include="missing.csproj" /></ItemGroup>',
+        "<PropertyGroup><B><![CDATA[-->]]></B></PropertyGroup>",
+        "<PropertyGroup><C><?note <!--?></C></PropertyGroup>",
+        '<ItemGroup><None Include="missing.json" /></ItemGroup>',
+        "<PropertyGroup><D><?note -->?></D></PropertyGroup>",
+        "<!-- <![CDATA[ -->",
+        '<ItemGroup><Compile Include="missing.cs" /></ItemGroup>',
+        "<!-- ]]> -->",
+        '<PropertyGroup><E><![CDATA[<None Include="text.json" />]]></E></PropertyGroup>',
+        "</Project>",
+      ].join("\n"),
+    },
+    (root) => {
+      const missingProjectTarget = (line: number, target: string) => ({
+        file: "Example.csproj",
+        line,
+        target,
+        reason: "target does not exist",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        missingProjectTarget(3, "missing.csproj"),
+        missingProjectTarget(6, "missing.json"),
+        missingProjectTarget(9, "missing.cs"),
+      ]);
+    },
+  );
+});
+
+test("reports a project file with a document type declaration instead of reading it", () => {
+  // An entity value may contain comment syntax, and declarations can change what MSBuild reads.
+  repository(
+    {
+      "Example.csproj": [
+        "<!-- <!DOCTYPE ignored> -->",
+        '<!DOCTYPE Project [ <!ENTITY x "<!--"> ]>',
+        '<Project><ItemGroup><ProjectReference Include="missing.csproj" /></ItemGroup>',
+        "<!-- --></Project>",
+      ].join("\n"),
+      "Commented.props":
+        '<!-- <!DOCTYPE Project> --><Project><None Include="missing.json" /></Project>',
+    },
+    (root) => {
+      assert.deepEqual(checkRepository(root).issues, [
+        {
+          file: "Commented.props",
+          line: 1,
+          target: "missing.json",
+          reason: "target does not exist",
+        },
+        {
+          file: "Example.csproj",
+          line: 2,
+          target: "<!DOCTYPE",
+          reason: "document type declarations are not supported",
+        },
+      ]);
+    },
+  );
+});
+
 test("numbers lines in linear time for large Markdown and project files", () => {
   // Each file has 4,000 references among 200,000 lines. Counting each reference's line
   // from the start of its file took about 22 seconds here; one pass takes under 0.5.
@@ -437,6 +504,32 @@ test("numbers lines in linear time for large Markdown and project files", () => 
       assert.equal(result.markdownTargets, 2 * references + 1);
       assert.equal(result.projectTargets, references + 1);
       assert.ok(elapsed < 3_000, `took ${Math.round(elapsed)} ms`);
+    },
+  );
+});
+
+test("blanks unclosed project-file comments, CDATA sections and processing instructions in linear time", () => {
+  // Searching for the end of every unclosed opener took about 1 second for this file, or
+  // 6 seconds with processing instructions searched too; one pass takes milliseconds.
+  repository(
+    {
+      "Unclosed.props":
+        '<Project><None Include="missing.json" />' +
+        "<!--<?<![CDATA[".repeat(30_000),
+    },
+    (root) => {
+      const start = performance.now();
+      const issues = checkRepository(root).issues;
+      const elapsed = performance.now() - start;
+      assert.deepEqual(issues, [
+        {
+          file: "Unclosed.props",
+          line: 1,
+          target: "missing.json",
+          reason: "target does not exist",
+        },
+      ]);
+      assert.ok(elapsed < 500, `took ${Math.round(elapsed)} ms`);
     },
   );
 });

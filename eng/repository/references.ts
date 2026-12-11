@@ -182,10 +182,49 @@ function markdownReferences(source: string): Reference[] {
   return references;
 }
 
+// The text that ends each section that project-file parsing blanks.
+const xmlSectionEnds: Record<string, string> = {
+  "<!--": "-->",
+  "<![CDATA[": "]]>",
+  "<?": "?>",
+};
+
 function projectReferences(source: string): Reference[] {
-  const xml = source.replace(/<!--[\s\S]*?-->/g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
+  // Blank comments, CDATA sections and processing instructions in one pass from the
+  // start, so whichever opens first wins: comment syntax inside a CDATA section or
+  // processing instruction is text, and CDATA syntax inside a comment is comment text.
+  // Their contents are never elements. A document type declaration can hold comment
+  // syntax in an entity value and declare values MSBuild reads, so it is reported.
+  // Once a section's end is absent, later openers of that kind are skipped unsearched,
+  // which keeps the pass linear.
+  let xml = "";
+  let copied = 0;
+  const unclosed = new Set<string>();
+  const opener = /<!--|<!\[CDATA\[|<\?|<!DOCTYPE/g;
+  for (let open; (open = opener.exec(source));) {
+    if (open[0] === "<!DOCTYPE")
+      return [
+        {
+          target: open[0],
+          line: lineCounter(source)(open.index),
+          markdown: false,
+          reason: "document type declarations are not supported",
+        },
+      ];
+    if (unclosed.has(open[0])) continue;
+    const close = xmlSectionEnds[open[0]]!;
+    const end = source.indexOf(close, open.index + open[0].length);
+    if (end < 0) {
+      unclosed.add(open[0]);
+      continue;
+    }
+    opener.lastIndex = end + close.length;
+    xml +=
+      source.slice(copied, open.index) +
+      source.slice(open.index, opener.lastIndex).replace(/[^\n]/g, " ");
+    copied = opener.lastIndex;
+  }
+  xml += source.slice(copied);
   const references: Reference[] = [];
   const lineAt = lineCounter(xml);
   // A quoted attribute value may contain `>`, so a start tag ends only after its
