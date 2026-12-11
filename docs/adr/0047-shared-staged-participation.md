@@ -1,6 +1,6 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Proposed.
+Date: 2026-12-10. Status: Accepted. No adoption step is in effect on `main` yet.
 
 ## Context
 
@@ -64,6 +64,15 @@ One internal module in `Gloaming.EntityFrameworkCore` owns staged participation.
 implementation above already references that package, directly or transitively. Each
 capability keeps its proposal shape, its rules and its messages.
 
+The decision has three parts that stand together:
+
+- the module is internal, reached only through reviewed `InternalsVisibleTo` grants;
+- the seven packages that hold an implementation above pin the exact version of
+  `Gloaming.EntityFrameworkCore`;
+- each of those friend packages runs its own release check before it first reaches the
+  module ([Visibility](#visibility)); the two existing friend pairs carry the same pin and
+  check for their own grantors.
+
 The module owns:
 
 - **Lease-bound association.** Per-context state is replaced when the context lease changes,
@@ -79,12 +88,14 @@ The module owns:
   exact `DateTimeOffset`. A capability can override the comparison of individual properties;
   the override applies both to tracked values against the snapshot and to stored values
   against tracked values. It can also exclude generated values from the tracked comparison.
-  Stored verification always compares every mapped property.
+  Stored verification compares every property its read selects.
 - **Stored verification.** Every `Unchanged` participant must match native stored values in
   the original transaction. Sync saves use native synchronous key reads; async saves use
   cancellable async reads. Reads happen only for `Unchanged` participants, which in a correct
-  flow an earlier save in the same transaction wrote. Each read selects every mapped column,
-  so the saving role needs `SELECT` on all of them, including the key.
+  flow an earlier save in the same transaction wrote. A read finds the row by its key and, by
+  default, selects every mapped column, so the saving role needs `SELECT` on all of them. The
+  one exception is the outbox `Enqueue` read, which finds the row by its key and selects only
+  the database-generated columns ([Outbox `Enqueue` verification](#outbox-enqueue-verification)).
 
 These checks stay at save time, not only at staging, because the caller owns the transaction
 between the two. It can commit and begin another transaction, possibly at another isolation
@@ -130,7 +141,17 @@ internal static class ParticipantValues
     );
 }
 
-internal sealed record StoredParticipant(EntityEntry Entry, PropertyComparison? Comparison = null);
+internal enum StoredRead
+{
+    AllColumns = 1,
+    KeyAndGenerated = 2, // by key, generated columns only; outbox Enqueue verification only
+}
+
+internal sealed record StoredParticipant(
+    EntityEntry Entry,
+    PropertyComparison? Comparison = null,
+    StoredRead Read = StoredRead.AllColumns
+);
 
 internal static class StoredParticipants
 {
@@ -139,7 +160,8 @@ internal static class StoredParticipants
         ParticipationTransaction requirement
     );
 
-    // Compares every mapped property of each stored row with the entry's current values.
+    // Reads each row by key and compares every selected property with the entry's current
+    // values. A missing row fails verification.
     internal static void Verify(IEnumerable<StoredParticipant> unchanged);
 
     internal static Task VerifyAsync(
@@ -298,33 +320,57 @@ name any tightened guarantee.
    reads, with its PostgreSQL normalization as a comparison override. It keeps its exact-text
    pending check and its row association.
 7. Outbox (`Pinned`): staging and save also require a connected transaction. It keeps its
-   field and exact payload-text checks and its row association. Verifying `Unchanged` rows
-   staged by `IOutbox.Enqueue` is a separate decision, described below.
+   field and exact payload-text checks and its row association. It verifies `Unchanged` rows
+   staged by `IOutbox.Enqueue` with the narrower stored read below, which this step adds to
+   the module, and it carries that section's grant and policy obligations.
 
 ### Outbox `Enqueue` verification
 
-Verifying `Unchanged` rows staged by `IOutbox.Enqueue` would close the outbox gap above, but
-the stored read has a privilege cost. It selects every mapped column, once for each earlier
-saved row on each later save in the transaction. A producer that saves again after enqueueing
-would therefore need `SELECT` on every outbox column, including `message_id` and the payload.
-The documented restricted producer reads only the six generated-default columns and
-deliberately has no payload `SELECT`
-([outbox recovery](../../src/Gloaming.Messaging/docs/outbox-recovery.md),
-[Wholesale RLS](../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md)). The outgoing rows
-that due intents, contributions and workflows verify already carry this cost on a repeated
-save.
+The outbox guard verifies `Unchanged` rows staged by `IOutbox.Enqueue`, closing the outbox
+gap recorded in Context. Its stored read is narrower than the module's default:
 
-A narrower check reads the row by key and compares only the generated columns. It still
-detects premature acceptance and an undone savepoint, because both leave no stored row. The
-tracked guard already rejects later edits, so only raw SQL or bulk writes, which no capability
-covers, could change the stored payload. The narrower check still needs `SELECT` on
-`message_id`, which under the sample's global read policy exposes every queued tenant's
-message identifiers. It also needs a column-limited stored read, which the module does not
-offer; choosing it amends the module's stored-verification rule.
+- **Reads.** The read finds the row by its key, `message_id`, and selects only the
+  database-generated columns: `queued_at`, `available_at`, `revision`, `failure_count`,
+  `failures_since_redrive` and `redrive_count`. It compares them with the tracked values that
+  `INSERT ... RETURNING` populated. It never reads the payload or the other columns the
+  producer supplied.
+- **Detection.** Premature acceptance and an insert undone by a savepoint rollback both leave
+  no row written by this transaction. The read finds no row, or a row that another
+  transaction committed under the same key, whose generated timestamps differ from the
+  tracked ones, and the save is rejected. The tracked guard already rejects later edits and
+  deletes of a staged row, so only raw SQL or bulk writes, which no capability covers, could
+  change the unread columns. As for audit, the check runs only on a later save in the same
+  context lease, for a staged row the context still tracks.
+- **Rule amendment.** The module's stored-verification rule reads every mapped column by
+  default. This decision amends it to allow a read of the key and the database-generated
+  columns, and the outbox `Enqueue` verification is the only participant that uses it.
+  Outgoing rows that due intents, contributions and workflows verify keep the full read.
+- **Producer grant.** A restricted producer that saves again in the same context lease after
+  an enqueued row was saved needs `SELECT` on `message_id`, in addition to its `SELECT` on the
+  six generated columns. It still needs no payload `SELECT` and no lifecycle `UPDATE`
+  ([outbox recovery](../../src/Gloaming.Messaging/docs/outbox-recovery.md)).
 
-The options are full verification with payload `SELECT`, the narrower check with key `SELECT`
-and a column-limited read, or no verification. This decision chooses none of them. Until a
-later decision does, the outbox gap recorded in Context remains.
+The adoption step owns these obligations; this record changes no code, grant or policy:
+
+- The documented restricted producer grant, and the finite provisioning and effective-grant
+  verification that check it, add `SELECT` on `message_id`. Existing producer roles need a
+  reviewed grant update before they run the new binaries.
+- Wholesale's outbox reads become tenant-scoped for the producer, so the producer cannot read
+  another tenant's `message_id`. Today `gloaming_outbox_read`
+  (`FOR SELECT TO PUBLIC USING (true)`) makes every queued row visible to any role with a
+  column `SELECT` grant
+  ([Wholesale RLS](../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md)). The producer's
+  read scope is role-targeted or otherwise excludes the separately granted dispatcher, which
+  keeps cross-tenant visibility for its scan and its lease-fenced updates. The shared policy
+  verifier, used by both role checks, recognizes the new inventory.
+
+#### Considered options
+
+- **Full verification**, reading every outbox column like the other participants. It needs
+  producer `SELECT` on the payload, which the restricted producer deliberately lacks, and
+  adds no detection the narrower read misses on a tracked flow.
+- **No verification**, keeping the recorded gap. A business change could then commit without
+  its message after premature acceptance or an undone savepoint.
 
 ## Consequences
 
@@ -348,3 +394,10 @@ a third form.
 A fix to lease, transaction, latch or stored-verification rules lands once. Capability rules,
 proposal shapes and messages remain local. Raw SQL, bulk writes, omitted staging and omitted
 guards remain outside every capability's contract.
+
+Once the outbox step lands, a later save in the same context lease rejects an `Enqueue` row
+that was prematurely accepted or whose insert a savepoint undid. A staged row detached before
+that save, or a transaction committed with no later save, stays outside the guarantee.
+Restricted producers that save again need `SELECT` on `message_id`. A multi-tenant
+application that grants it scopes its producers' outbox reads by tenant, as Wholesale's
+adoption step does.
