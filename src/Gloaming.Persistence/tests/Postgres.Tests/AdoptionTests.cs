@@ -114,11 +114,17 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
 
     // Only the owner ends the transaction. An adopting context's commit or rollback would leave
     // the owner holding a native object that a later transaction can reuse, so both are rejected
-    // and the owner's lifetime stays open for both contexts.
+    // and the owner's lifetime stays open for both contexts, also when the adopting context
+    // passed UseTransaction the owner's own transaction id.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AnAdoptingContextCannotCommitOrRollBackTheOwnersTransaction(bool asynchronous)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AnAdoptingContextCannotCommitOrRollBackTheOwnersTransaction(
+        bool asynchronous,
+        bool ownerId
+    )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using (var operation = new AdoptionOperation(proof, ProofDatabase.Alpha))
@@ -128,7 +134,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
             await using var journal = operation.Adopting<JournalDatabase>(
                 notes.Database.GetDbConnection()
             );
-            await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), Token);
+            await AdoptAsync(journal, transaction, asynchronous, ownerId);
             var adopted = journal.Database.CurrentTransaction!;
             journal.Entries.Add(
                 new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Joined" }
@@ -157,6 +163,171 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
 
         Assert.Equal(1L, await AdminCountAsync(proof, "journal", "text", "Joined"));
         Assert.Equal(1L, await AdminCountAsync(proof, "journal", "text", "After"));
+    }
+
+    // A context with UseRls but no selected entity performs no setup and doesn't opt in, so EF
+    // lets it adopt the owner's transaction. Ending it would commit or roll back the owner's work
+    // while the owner's lifetime stayed open on a native object that a later begin can reuse,
+    // so commit and rollback are rejected before any SQL, also with the owner's transaction id
+    // and when another operation scope's provider built the context, which can't see the
+    // owner's scope. Disposing the adopted wrapper never ends a transaction the context didn't
+    // begin. The owner then still commits or rolls back both contexts' writes together.
+    [Theory]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, true)]
+    public async Task AContextWithoutASettingCannotEndTheOwnersTransaction(
+        bool commit,
+        bool asynchronous,
+        bool ownerId,
+        bool otherScope
+    )
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await using (var operation = new AdoptionOperation(proof, ProofDatabase.Alpha))
+        await using (
+            var other = otherScope ? new AdoptionOperation(proof, ProofDatabase.Alpha) : null
+        )
+        {
+            var notes = operation.Notes;
+            await using var transaction = await notes.Database.BeginTransactionAsync(Token);
+            notes.Notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Decision" });
+            await notes.SaveChangesAsync(Token);
+            var native = transaction.GetDbTransaction();
+
+            await using (
+                var plain = (other ?? operation).Adopting<PlainDatabase>(native.Connection!)
+            )
+            {
+                await AdoptAsync(plain, transaction, asynchronous, ownerId);
+                var adopted = plain.Database.CurrentTransaction!;
+                if (asynchronous)
+                {
+                    AssertCannotEnd(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
+                    AssertCannotEnd(
+                        await Record.ExceptionAsync(() => adopted.RollbackAsync(Token))
+                    );
+                    await adopted.DisposeAsync();
+                }
+                else
+                {
+                    AssertCannotEnd(Record.Exception(adopted.Commit));
+                    AssertCannotEnd(Record.Exception(adopted.Rollback));
+                    adopted.Dispose();
+                }
+            }
+
+            // The owner's lifetime is intact: a selected context still adopts it, and both
+            // contexts' writes end with the owner.
+            Assert.Same(transaction, notes.Database.CurrentTransaction);
+            await using var journal = operation.Adopting<JournalDatabase>(native.Connection!);
+            await journal.Database.UseTransactionAsync(native, Token);
+            journal.Entries.Add(
+                new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Joined" }
+            );
+            await journal.SaveChangesAsync(Token);
+            if (commit)
+                await transaction.CommitAsync(Token);
+            else
+                await transaction.RollbackAsync(Token);
+        }
+
+        Assert.Equal(
+            commit ? 1L : 0L,
+            await AdminCountAsync(proof, "\"Owned Notes\"", "body", "Decision")
+        );
+        Assert.Equal(commit ? 1L : 0L, await AdminCountAsync(proof, "journal", "text", "Joined"));
+    }
+
+    // The rejection covers only an open lifetime of another context. A context without a
+    // setting still commits and rolls back its own transactions: on another connection while
+    // the owner's transaction is open, and on the owner's connection after the owner disposed
+    // its transaction, when Npgsql reuses the native object that the ended lifetime recorded.
+    // The same holds when another operation scope's provider built the context.
+    [Theory]
+    [InlineData("reused", true, true, false)]
+    [InlineData("reused", true, false, false)]
+    [InlineData("reused", false, true, false)]
+    [InlineData("separate", true, true, false)]
+    [InlineData("separate", false, false, false)]
+    [InlineData("reused", true, false, true)]
+    [InlineData("reused", false, true, true)]
+    [InlineData("separate", true, true, true)]
+    [InlineData("separate", false, false, true)]
+    public async Task AContextWithoutASettingStillEndsItsOwnTransactions(
+        string connection,
+        bool commit,
+        bool asynchronous,
+        bool otherScope
+    )
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await using (var operation = new AdoptionOperation(proof, ProofDatabase.Alpha))
+        await using (
+            var other = otherScope ? new AdoptionOperation(proof, ProofDatabase.Alpha) : null
+        )
+        {
+            var notes = operation.Notes;
+            await notes.Database.OpenConnectionAsync(Token);
+            var owned = notes.Database.GetDbConnection();
+            var transaction = await notes.Database.BeginTransactionAsync(Token);
+            var ended = transaction.GetDbTransaction();
+            if (connection == "reused")
+                await transaction.DisposeAsync();
+
+            // Runtime's pool holds one connection, which the owner keeps; this one is unpooled.
+            await using var separate =
+                connection == "separate"
+                    ? new NpgsqlConnection(
+                        new NpgsqlConnectionStringBuilder(proof.Runtime)
+                        {
+                            Pooling = false,
+                        }.ConnectionString
+                    )
+                    : null;
+            await using var plain = (other ?? operation).Adopting<PlainDatabase>(separate ?? owned);
+            await using var own = asynchronous
+                ? await plain.Database.BeginTransactionAsync(Token)
+                : plain.Database.BeginTransaction();
+            if (connection == "reused")
+                Assert.Same(ended, own.GetDbTransaction());
+
+            // The context has no selected entity, so it sets the tenant itself for this write.
+            await plain.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_catalog.set_config({ProofDatabase.Setting}, {ProofDatabase.Alpha}, true)",
+                Token
+            );
+            await plain.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO workspace.journal (id, partition_key, text) VALUES ({Guid.NewGuid()}, {ProofDatabase.Alpha}, 'Plain')",
+                Token
+            );
+            if (commit && asynchronous)
+                await own.CommitAsync(Token);
+            else if (commit)
+                own.Commit();
+            else if (asynchronous)
+                await own.RollbackAsync(Token);
+            else
+                own.Rollback();
+
+            Assert.Null(plain.Database.CurrentTransaction);
+            if (connection == "separate")
+            {
+                Assert.Same(transaction, notes.Database.CurrentTransaction);
+                await transaction.CommitAsync(Token);
+            }
+        }
+
+        Assert.Equal(commit ? 1L : 0L, await AdminCountAsync(proof, "journal", "text", "Plain"));
     }
 
     // Each mode produces a transaction that must not be adopted:
@@ -430,16 +601,20 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
 
-        // A sleeping current_setting(text, boolean) that only this transaction's search_path
-        // resolves, so the cancellation arrives while the adoption check runs on the server.
+        // The adoption check calls pg_catalog.current_setting, but resolves its text = operator
+        // through the search path, so a sleeping public operator that only this transaction's
+        // search_path puts first holds the check on the server while the cancellation arrives.
         await proof.AdminSqlAsync(
             """
-            CREATE FUNCTION public.current_setting(text, boolean) RETURNS text
+            CREATE FUNCTION public.sleeping_texteq(text, text) RETURNS boolean
                 LANGUAGE plpgsql AS $$
             BEGIN
                 PERFORM pg_catalog.pg_sleep(30);
-                RETURN pg_catalog.current_setting($1, $2);
+                RETURN pg_catalog.texteq($1, $2);
             END $$;
+            CREATE OPERATOR public.= (
+                LEFTARG = text, RIGHTARG = text, FUNCTION = public.sleeping_texteq
+            );
             """,
             Token
         );
@@ -615,6 +790,30 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         Assert.IsType<InvalidOperationException>(failure);
         if (!completed || failure.Message != "Transaction is already completed")
             Assert.Contains(Ended, failure.Message, StringComparison.Ordinal);
+    }
+
+    // Adopts the owner's transaction through EF, optionally under the owner's own transaction id.
+    private static async Task AdoptAsync(
+        DbContext adopting,
+        IDbContextTransaction owner,
+        bool asynchronous,
+        bool ownerId
+    )
+    {
+        var native = owner.GetDbTransaction();
+        if (asynchronous && ownerId)
+            await adopting.Database.UseTransactionAsync(native, owner.TransactionId, Token);
+        else if (asynchronous)
+            await adopting.Database.UseTransactionAsync(native, Token);
+        else if (ownerId)
+            adopting.Database.UseTransaction(native, owner.TransactionId);
+        else
+            adopting.Database.UseTransaction(native);
+
+        Assert.Equal(
+            ownerId,
+            adopting.Database.CurrentTransaction!.TransactionId == owner.TransactionId
+        );
     }
 
     private static async Task EndAsync(IDbContextTransaction transaction, string end)

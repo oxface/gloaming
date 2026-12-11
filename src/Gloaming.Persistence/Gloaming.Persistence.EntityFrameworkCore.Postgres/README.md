@@ -75,8 +75,9 @@ idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
 optional `adoption` defaults to `RlsAdoption.Reject`; see
 [same-tenant adoption](#opt-in-same-tenant-adoption) for `RlsAdoption.SameSettingAndTenant`.
 Every context of one type within an operation scope uses the same values. There is no general
-native-interceptor registry or connection-lease state machine; the operation scope records only
-the open transactions its selected contexts began, for adoption.
+native-interceptor registry or connection-lease state machine. The operation scope records only
+the open transactions its selected contexts began, for adoption, and the process records each
+such transaction's owner, so that no other context carrying the interceptor ends it.
 
 ## Policy-only tables
 
@@ -123,9 +124,16 @@ still begins and ends the native transaction. This package adds no request trans
 
 The interceptor's `TransactionStarted`/async callback receives the native transaction before EF
 publishes `CurrentTransaction`. It executes a separate parameterized
-`set_config(setting, tenant, true)` using that exact native transaction. The setup refuses a
-nonempty authorizing baseline and verifies the returned tenant. If setup fails/cancels, it
-disposes the unpublished native transaction, rolling it back before the failed attempt returns.
+`pg_catalog.set_config(setting, tenant, true)` using that exact native transaction. The setup
+refuses a nonempty authorizing baseline and verifies the returned tenant. If setup
+fails/cancels, it disposes the unpublished native transaction, rolling it back before the
+failed attempt returns.
+Setup and the [adoption check](#opt-in-same-tenant-adoption) call `pg_catalog.current_setting`
+and `pg_catalog.set_config` by schema-qualified name, and the check compares under
+`pg_catalog."C"`, so a function or collation of the same name earlier on the search path can't
+take their place; the [search-path proofs](../tests/Postgres.Tests/SearchPathTests.cs) shadow
+each. Their comparison operators still resolve through the search path, so keep schemas where
+untrusted roles can create objects off the runtime role's search path.
 The command guard checks transaction presence and exact connection/transaction identity; it
 performs no setup and rewrites no SQL/results. The existing save capability rejects saves
 without a caller transaction before EF can choose an implicit save-only transaction.
@@ -162,9 +170,9 @@ var notes = await database.Notes.ToArrayAsync(cancellationToken);
 ```
 
 When EF opens the context's connection itself (`ConnectionOpened`/async), the interceptor runs
-a separate parameterized `set_config(setting, tenant, false)`. As in transaction setup, it
-refuses a nonempty baseline and verifies the returned tenant. Only then does it record that
-this open connection belongs to the operation tenant. The record ends when the connection
+a separate parameterized `pg_catalog.set_config(setting, tenant, false)`. As in transaction
+setup, it refuses a nonempty baseline and verifies the returned tenant. Only then does it record
+that this open connection belongs to the operation tenant. The record ends when the connection
 leaves the Open state, including a close outside EF; a reopen outside EF is not initialized. If
 setup fails or is cancelled, the interceptor closes the connection before the failed open
 returns, so the context cannot use an unverified session.
@@ -250,9 +258,9 @@ value.
 Each transaction a selected context begins and initializes is recorded in the operation scope
 as one owner lifetime. `TransactionUsed`/async accepts a transaction only when it is such a
 lifetime, still open, for the adopting context's setting name and the operation tenant. It then
-runs one parameterized read, `current_setting(setting, true)`, on the transaction and requires
-the value to still equal the tenant exactly, compared under `COLLATE "C"`. Rejected, with the
-transaction left untouched:
+runs one parameterized read, `pg_catalog.current_setting(setting, true)`, on the transaction and
+requires the value to still equal the tenant exactly, compared under `COLLATE pg_catalog."C"`.
+Rejected, with the transaction left untouched:
 
 - an empty or cleared setting, or one set to another tenant;
 - another setting name;
@@ -264,21 +272,32 @@ transaction left untouched:
 - ambient transactions, `Multiplexing` and `NoResetOnClose`.
 
 The adopting context stays bound to the one lifetime it joined, and only the owner ends it: the
-adopting context's commit and rollback are always rejected. Its commands, saves and savepoints
-are accepted only while that lifetime is open on the same native object. Npgsql reuses the
-native transaction object for the next transaction on the same physical connection; once the
-owner's transaction ends, an adopting context that still holds the object is rejected before
-any SQL, even when the object carries a newer transaction. Savepoints the adopting context
-creates come after the setting, so rolling back to them keeps the tenant. A rejected, failed or
-cancelled adoption check records nothing and never ends or disposes the transaction; its owner
-rolls it back as usual. Cancelling during the check cancels that statement on the server, which
-aborts the transaction like any other cancelled statement, so the owner can only roll it back.
+adopting context's commit and rollback are always rejected. While the owner's lifetime is open,
+commit and rollback through any other context that carries the interceptor are rejected too,
+before any SQL and without ending the lifetime. That includes a context with `UseRls` but no
+selected entity, which performs no setup, so EF lets it adopt the transaction unchecked, and a
+context built with another operation scope's provider. The owner is matched by its EF
+connection, not by transaction id alone, which `UseTransaction` lets a caller choose. Such a
+context still commits and rolls back the transactions it begins itself.
+Disposing an adopted EF transaction never ends the native transaction, because EF doesn't own
+it. The adopting context's commands, saves and savepoints are accepted only while that lifetime
+is open on the same native object. Npgsql reuses the native transaction object for the next
+transaction on the same physical connection; once the owner's transaction ends, an adopting
+context that still holds the object is rejected before any SQL, even when the object carries a
+newer transaction. Savepoints the adopting context creates come after the setting, so rolling
+back to them keeps the tenant. A rejected, failed or cancelled adoption check records nothing
+and never ends or disposes the transaction; its owner rolls it back as usual. Cancelling during
+the check cancels that statement on the server, which aborts the transaction like any other
+cancelled statement, so the owner can only roll it back.
 
 Limits:
 
 - Gloaming observes the lifetime through EF. Commit, roll back and dispose the transaction
   only through the owner, never directly on the native transaction, with transaction-control
-  SQL, or through an unselected context.
+  SQL, or through a context built without `UseRls`; Gloaming can't reject those.
+- A context without a selected entity has no command or savepoint guard. Once it adopts an
+  owner's transaction, only its commit and rollback are refused; its SQL and savepoints run in
+  the owner's transaction unchecked.
 - The owner and the adopting contexts share one operation scope and its tenant. This is the
   owner's lifetime only; there is no join count or coordinated commit across participants.
 - The adopting context receives the connection already open, so connection scope doesn't
@@ -289,11 +308,15 @@ Limits:
 
 The [adoption proofs](../tests/Postgres.Tests/AdoptionTests.cs) commit and roll back both
 contexts' writes together under their policies, reject the adopting context's commit and
-rollback, exercise sync and async adoption and every rejection above, roll back a savepoint in
-the adopting context, and cancel adoption before and during the check. They end the owner's
-transaction by commit, rollback and dispose, reuse the native object for a new owner or caller
-transaction, and show that the retained adopting context's saves, queries, savepoints, commit
-and rollback are rejected while the replacement stays usable.
+rollback, also under the owner's transaction id, and reject both for a context without a
+selected entity, also when another operation scope's provider built it, after which the owner
+still commits or rolls back atomically; that context still ends its own transactions, including
+on a reused native object. They exercise sync and async adoption and every rejection above, roll
+back a savepoint in the adopting context, and cancel adoption before and during the check. They
+end the owner's transaction by commit, rollback and dispose, reuse the native object for a new
+owner or caller transaction, and show
+that the retained adopting context's saves, queries, savepoints, commit and rollback are
+rejected while the replacement stays usable.
 
 ## Versioned policies protect reads and writes
 
