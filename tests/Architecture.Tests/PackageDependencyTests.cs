@@ -25,6 +25,11 @@ public sealed class PackageDependencyTests
         "InternalsVisibleTo",
     ];
     private static readonly string[] IncludeOnly = ["Include"];
+    private static readonly string[] IncludeAndExactVersion =
+    [
+        "Include",
+        ProjectDeclaration.ExactVersion,
+    ];
 
     private static readonly Dictionary<string, Dependencies> Expected = new(StringComparer.Ordinal)
     {
@@ -93,8 +98,9 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging.EntityFrameworkCore"],
             packages: [Ef, DiAbstractions, "Microsoft.Extensions.Hosting.Abstractions", Logging]
         ),
+        // Dispatch and inbox processing record the internal messaging telemetry.
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.Messaging.EntityFrameworkCore"],
+            projects: ["Gloaming.Messaging", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [Logging, NpgsqlEf]
         ),
         ["Gloaming.Messaging.RabbitMQ"] = Declares(packages: [Logging, "RabbitMQ.Client"]),
@@ -180,12 +186,7 @@ public sealed class PackageDependencyTests
             project
                 .Elements("ItemGroup")
                 .Elements()
-                .Where(item =>
-                    !DependencyItems.Contains(item.Name.LocalName)
-                    || !item.Attributes()
-                        .Select(attribute => attribute.Name.LocalName)
-                        .SequenceEqual(IncludeOnly)
-                )
+                .Where(item => !IsReviewedDependencyItem(item))
                 .Select(item => item.ToString())
         );
     }
@@ -323,14 +324,44 @@ public sealed class PackageDependencyTests
             )
             .Order(StringComparer.Ordinal);
         Assert.Equal(expected, compiled);
+    }
 
-        // A friend sees internals of the exact assembly it builds against, so it must depend on it.
-        foreach (var (package, dependencies) in Expected)
-        foreach (string friend in dependencies.Friends)
-        {
-            Assert.True(RepositoryProjects.Packages.ContainsKey(friend), friend);
-            Assert.Contains(package, RepositoryProjects.Closure(friend));
-        }
+    // A friend sees the internals of the exact grantor assembly it builds against, and every
+    // Gloaming assembly keeps AssemblyVersion 1.0.0.0, so the runtime would bind it to another
+    // release's grantor without complaint. A direct exact-version dependency makes restore reject
+    // that mix, apart from a consumer's direct newer grantor, which NuGet only warns about
+    // (NU1608). Other sibling dependencies keep NuGet's ordinary minimum version.
+    [Fact]
+    public void FriendPackagesDependOnTheirGrantorsExactVersion()
+    {
+        var pinned = Expected
+            .SelectMany(row => row.Value.Friends.Select(friend => $"{friend} -> {row.Key}"))
+            .Order(StringComparer.Ordinal);
+        var declared = RepositoryProjects
+            .Packages.SelectMany(package =>
+                package.Value.ExactProjects.Select(grantor => $"{package.Key} -> {grantor}")
+            )
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(pinned, declared);
+    }
+
+    private static bool IsReviewedDependencyItem(XElement item)
+    {
+        // Child metadata elements would change what is packed or referenced without showing in
+        // the declaration that the rules above read.
+        if (!DependencyItems.Contains(item.Name.LocalName) || item.HasElements)
+            return false;
+
+        string[] attributes = item.Attributes()
+            .Select(attribute => attribute.Name.LocalName)
+            .ToArray();
+        if (attributes.SequenceEqual(IncludeOnly))
+            return true;
+
+        // A friend's reference to its grantor packs as an exact version.
+        return item.Name.LocalName == "ProjectReference"
+            && attributes.SequenceEqual(IncludeAndExactVersion)
+            && (string?)item.Attribute(ProjectDeclaration.ExactVersion) == "true";
     }
 
     private static Dependencies Declares(

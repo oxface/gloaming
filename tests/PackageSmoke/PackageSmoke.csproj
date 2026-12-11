@@ -16,6 +16,9 @@
       Include="@(GloamingLibrary->'%(Filename)')"
       Version="[$(GloamingPackageVersion)]"
     />
+    <!-- The program reads restored nuspecs from this restore's package folder. -->
+    <AssemblyMetadata Include="NuGetPackageRoot" Value="$(NuGetPackageRoot)" />
+    <AssemblyMetadata Include="GloamingPackageVersion" Value="$(GloamingPackageVersion)" />
   </ItemGroup>
 
   <Target Name="RequireGloamingPackageVersion">

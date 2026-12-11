@@ -4,7 +4,10 @@
     <PackageTags>postgresql;row-level-security;multi-tenancy;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
+    <ProjectReference
+      Include="../Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj"
+      GloamingExactVersion="true"
+    />
     <ProjectReference Include="../../Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />

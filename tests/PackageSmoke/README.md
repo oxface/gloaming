@@ -9,7 +9,10 @@ build and central package settings do not apply. It references a package for eac
 project under `src/Gloaming.*/`, at the exact version you select. Its [NuGet configuration](nuget.config)
 maps `Gloaming.*` to `.artifacts/packages` only and everything else to NuGet.org.
 
-The program checks that each restored Gloaming assembly keeps `AssemblyVersion` 1.0.0.0,
+The program checks that each restored Gloaming assembly keeps `AssemblyVersion` 1.0.0.0. For
+every `InternalsVisibleTo` grant in those assemblies, it checks that the restored friend
+package's nuspec depends on exactly the selected version of the granting package
+([friend-coupled packages](../../docs/compatibility.md#friend-coupled-packages)). It then
 composes a native DI container with the PostgreSQL outbox and its save validation, and
 round-trips one outbox message through a temporary database that it creates and drops. It
 calls `Gloaming.Json` directly to admit the payload before handing it to the message envelope.
