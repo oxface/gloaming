@@ -11,7 +11,7 @@ namespace Gloaming.Persistence.Postgres.Tests;
 // Tenantless lanes with exempt-role policies (ADR 0041, G5). The lane context and its separate
 // login read and write across tenants; the ordinary runtime login stays tenant-scoped, can't
 // assume the lane role, and fails verification once it becomes a member of it.
-public sealed class LaneTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class LaneTests(PostgreSqlFixture postgres)
 {
     private const string Accounts = "workspace.accounts";
 
