@@ -1,11 +1,9 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
-using Gloaming.Persistence.EntityFrameworkCore.Postgres;
+using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
@@ -38,28 +36,8 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
         var proof = new SalesDispatchProof(workflow, runtime);
         try
         {
-            // Install the existing six-table business policy without granting dispatch any access.
-            var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-            foreach (
-                string table in new[]
-                {
-                    "customer_profiles",
-                    "customer_addresses",
-                    "draft_orders",
-                    "draft_order_lines",
-                    "draft_order_grants",
-                    "audit_entries",
-                }
-            )
-                migration.EnableTenantRowSecurity(
-                    table,
-                    table == "audit_entries" ? "tenant_key" : "organization_key",
-                    "app.tenant_key",
-                    "sales"
-                );
-
-            foreach (var operation in migration.Operations.Cast<SqlOperation>())
-                await WorkflowProof.SqlAsync(workflow.SalesConnection, operation.Sql, token);
+            // Apply the six-table business policies without granting dispatch any access.
+            await SalesRowSecurityPolicies.MigrateHttpAsync(workflow.SalesConnection, token);
 
             await using var setup = new ChildHost(
                 typeof(WorkflowComposition).Assembly,

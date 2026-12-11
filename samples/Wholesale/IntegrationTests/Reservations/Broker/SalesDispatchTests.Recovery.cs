@@ -2,6 +2,7 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,17 +20,7 @@ public sealed partial class SalesDispatchTests
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
         await proof.Workflow.StartAsync(Request(), token);
         await proof.Workflow.StartAsync(Request(), token, WorkflowProof.Beta);
-        await proof.SqlAsync(
-            """
-            ALTER TABLE sales.outbox_messages ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE sales.outbox_messages FORCE ROW LEVEL SECURITY;
-            CREATE POLICY gloaming_outbox_enqueue ON sales.outbox_messages FOR INSERT TO PUBLIC
-                WITH CHECK (owner_key COLLATE "C" = NULLIF(current_setting('app.tenant_key', true), ''));
-            CREATE POLICY gloaming_outbox_read ON sales.outbox_messages FOR SELECT TO PUBLIC USING (true);
-            CREATE POLICY gloaming_outbox_delivery ON sales.outbox_messages FOR UPDATE TO PUBLIC USING (true) WITH CHECK (true);
-            """,
-            token
-        );
+        await SalesRowSecurityPolicies.MigrateReplyAsync(proof.Workflow.SalesConnection, token);
         var services = new ServiceCollection();
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(proof.Runtime));
         services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, FailingPublisher>(

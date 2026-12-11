@@ -43,7 +43,7 @@ internal sealed class ReservationReplyRowSecurityModelCustomizer(
         modelBuilder
             .Entity<WorkflowInstanceRecord>()
             .HasTenantOwnership(row => row.TenantKey!, organization, "OrganizationScope")
-            .WithRls("app.tenant_key");
-        modelBuilder.Entity<InboxMessageRecord>().WithRls("app.tenant_key");
+            .WithRls(SalesRowSecurityPolicies.TenantSetting);
+        modelBuilder.Entity<InboxMessageRecord>().WithRls(SalesRowSecurityPolicies.TenantSetting);
     }
 }
