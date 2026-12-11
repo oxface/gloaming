@@ -1,7 +1,7 @@
 # Ordered visible entries
 
 `EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
-EF context. This .NET 10/EF Relational 10.0.16 package has no agent framework or model vendor;
+EF context. This .NET 10 EF Relational package has no agent framework or model vendor;
 its one Gloaming dependency is the [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 
 ```csharp
@@ -33,8 +33,9 @@ entries. Occurrence time does not determine append order and may differ from com
 Scope keys are trusted opaque strings: non-blank and at most 200 characters; they grant no
 authorization. The transcript rejects a blank or longer key with an `ArgumentException` naming
 the parameter.
-Consumer filters can be composed through the returned native entity builder. PostgreSQL 18.6
-is verified; identity comparison under other providers/collations needs its own proof.
+Consumer filters can be composed through the returned native entity builder. PostgreSQL is
+verified at the [provider-proof version](../../../docs/compatibility.md#dependency-baseline);
+identity comparison under other providers/collations needs its own proof.
 
 Writes require the caller's existing transaction and serialize per conversation. Sequence
 allocation uses retained max+1 plus a unique database index; the index does not itself serialize
