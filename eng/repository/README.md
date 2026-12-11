@@ -12,15 +12,17 @@ npm --prefix eng/repository run check
 `check` verifies TypeScript types, tooling formatting, local references, that every
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection
-and the pull-request [title check](#commit-messages). It also checks that every test project
+and registry publication, and the pull-request [title check](#commit-messages). It also
+checks that every test project
 in `Gloaming.slnx` is an Nx project with a `test` target that matches exactly one suite name
 pattern; that case needs the root Nx install (`npm ci --ignore-scripts`) and is skipped
 outside CI when it is missing, as in
 the pre-commit snapshot. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
-workflow and tooling inputs. The tag-selection case runs the workflow's shell with Bash and
-coreutils against stub GitHub commands; it does not publish or execute GitHub's expression
-engine.
+workflow and tooling inputs. The tag-selection and publication cases run the workflow's shell
+with Bash and coreutils against stub GitHub, `curl`, `npm` and `dotnet` commands; the NuGet
+case also runs the workflow's `python3` comparison, so the check needs Python 3 on `PATH`.
+They do not publish, reach a registry or execute GitHub's expression engine.
 
 ## Local commit checks
 
@@ -44,11 +46,12 @@ The checks run without the hook's `GIT_*` variables. `check-staged.ts` itself wr
 the temporary directory and removes it afterwards. That directory isolates the snapshot being
 judged; it is not a sandbox. Every staged file that the checks run or load as code runs with
 your account and environment. Examples are the `eng/repository` package scripts, sources and
-tests, the workflow shell that the tag-selection case executes, formatter configuration and
+tests, the workflow shell that the tag-selection and publication cases execute, formatter
+configuration and
 the dotnet tool manifest that selects CSharpier. Staged tooling can read or change anything
 you can, including the linked `node_modules`, so stage only tooling you would run yourself.
 Commit-message validation runs separately through commitlint. These checks require the
-pinned Node/SDK and restored tools, with no database or broker needed.
+pinned Node/SDK, Python 3 and restored tools, with no database or broker needed.
 
 Native tests, full-solution style/analyzer verification and package adoption run in CI.
 Run relevant checks before review using the

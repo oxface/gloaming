@@ -24,7 +24,8 @@ npm exec --offline --prefix eng/repository -- lefthook install
 ~~~
 
 The last command installs the Git hooks that check staged changes before each commit; see
-[local commit checks](../eng/repository/README.md#local-commit-checks).
+[local commit checks](../eng/repository/README.md#local-commit-checks). The repository check
+also needs Python 3 on `PATH`.
 
 Run the day-to-day commands from the repository root. Test projects belong to a suite by
 name; the [test guide](../tests/README.md#suites) lists them.
