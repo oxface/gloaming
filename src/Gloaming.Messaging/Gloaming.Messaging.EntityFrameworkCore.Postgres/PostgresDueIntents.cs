@@ -114,8 +114,8 @@ public sealed partial class PostgresDueIntents<TContext>
         CancellationToken cancellationToken
     )
     {
-        // No tracked row can exist, so stage nothing. The projection keeps EF filters, and
-        // the conditional native write commits or rolls back with the caller's transaction.
+        // No tracked row can exist, so stage nothing. The conditional native write commits or
+        // rolls back with the caller's transaction.
         var states = await Locked(key).Select(row => row.State).ToArrayAsync(cancellationToken);
         if (states.Length == 0)
             return DueIntentSuppression.Missing;

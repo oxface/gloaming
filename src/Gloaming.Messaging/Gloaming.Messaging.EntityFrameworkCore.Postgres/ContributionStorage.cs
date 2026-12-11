@@ -98,10 +98,6 @@ internal sealed class ContributionStorage
                     && foreign.DeleteBehavior == DeleteBehavior.Restrict
                 )
             || database
-                .Model.FindEntityType(typeof(DueIntentRecord))!
-                .GetDeclaredQueryFilters()
-                .Count != 0
-            || database
                 .Model.FindEntityType(typeof(OutboxMessageRecord))!
                 .GetDeclaredQueryFilters()
                 .Count != 0

@@ -108,10 +108,9 @@ internal sealed class RecurrenceStorage
                 "Recurrence generations require an independent native table."
             );
 
+        // The finite operations constructed above already reject DueIntentRecord filters.
         if (
-            database.Model.FindEntityType(typeof(DueIntentRecord))!.GetDeclaredQueryFilters().Count
-                != 0
-            || database
+            database
                 .Model.FindEntityType(
                     typeof(Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord)
                 )!
@@ -119,7 +118,7 @@ internal sealed class RecurrenceStorage
                 .Count != 0
         )
             throw new InvalidOperationException(
-                "Recurrence requires unfiltered native finite-intent and outbox records."
+                "Recurrence requires an unfiltered native outbox record."
             );
 
         Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);

@@ -21,9 +21,15 @@ for its schema and table names. `ConfigurePostgresOutbox` does not use that guar
 schema and table names within PostgreSQL's 63-byte identifier limit to avoid truncation.
 Keep the provided complete key, columns, JSONB, ordinal `C` scope,
 state concurrency token, unconditional unique MessageId and microsecond timestamp mapping.
-Additional filters/RLS and native indexes are consumer-owned. Converted keys, extra mapped
-properties, inheritance, owned/split/view mappings and reduced due-time precision are unsupported.
-Constructing the operations validates metadata without opening a database connection.
+Additional native indexes, grants and RLS policies are consumer-owned. Converted keys, extra
+mapped properties, inheritance, owned/split/view mappings, EF query filters and reduced due-time
+precision are unsupported. Release locks its bounded batch in native SQL, and EF would apply a
+query filter only after that limit, so hidden occurrences could take every slot and hold their
+locks. Restrict visible occurrences with consumer-deployed RLS policies instead; PostgreSQL
+applies row security before the limit. Superusers and BYPASSRLS roles skip policies, and so
+does the table owner unless the table forces row security. Constructing the operations validates
+metadata, including this rule, without opening a database connection; save validation applies
+the same checks.
 
 Install the model-selected save integration in native scoped context options:
 
@@ -167,7 +173,8 @@ The test-owned [Personnel/Growth consumers](../tests/Fixtures/DueTimeIntent/READ
 these operations with different business generations and schemas. Provider tests retain actual
 lock races, cancelled waits, process replacement and old/new payload readers.
 The [contract tests](../tests/OutboxPostgres.IntegrationTests/DueIntentContractTests.cs) cover immutable
-participation, repeated saves, savepoint rollback, native async reads and unsupported mappings.
+participation, repeated saves, savepoint rollback, native async reads, unsupported mappings
+including query filters, and release under row security.
 [Unreadable-row proofs](../tests/OutboxPostgres.IntegrationTests/DueIntentUnreadableTests.cs)
 cover progress past invalid envelopes, cancellation by key and transaction rollback.
 Before 1.0, a release may change this protocol without reading rows stored by an earlier
