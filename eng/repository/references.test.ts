@@ -226,6 +226,99 @@ test("ends Markdown lines at CR and CRLF as well as LF", () => {
   );
 });
 
+test("opens a fence whose info string contains a Unicode line or paragraph separator", () => {
+  // CommonMark ends lines only at LF, CR and CRLF, so these belong to the info string.
+  for (const separator of ["\u2028", "\u2029"]) {
+    for (const fence of ["```", "~~~"]) {
+      assert.deepEqual(
+        brokenTargets(
+          [
+            `${fence}${separator}js`,
+            "[x](missing.md)",
+            fence,
+            "[y](missing.md)",
+            fence,
+          ].join("\n"),
+        ),
+        [missing(4)],
+      );
+    }
+    // Text after a closing marker keeps the fence open.
+    assert.deepEqual(
+      brokenTargets(
+        [
+          "```",
+          `\`\`\`${separator}`,
+          "[x](missing.md)",
+          "```",
+          "[y](missing.md)",
+        ].join("\n"),
+      ),
+      [missing(5)],
+    );
+  }
+});
+
+test("starts a reference definition only after a CommonMark line ending", () => {
+  for (const separator of ["\u2028", "\u2029"]) {
+    assert.deepEqual(brokenTargets(`text${separator}[d]: missing.md`), []);
+  }
+});
+
+test("ends a link destination only at a space, tab or line ending", () => {
+  // GitHub's renderer keeps these characters in a destination, rendering NUL as U+FFFD,
+  // so each link is broken. Ending the target at one would check an existing path.
+  const broken = (line: number, target: string) => ({
+    line,
+    target,
+    reason: "target does not exist",
+  });
+  for (const space of [
+    "\u00a0",
+    "\u2028",
+    "\u3000",
+    "\0",
+    "\x01",
+    "\v",
+    "\f",
+  ]) {
+    assert.deepEqual(
+      brokenTargets(
+        [
+          `[x](ok.md${space}missing.md)`,
+          `[d]: ok.md${space}missing.md`,
+          `[e]:${space}ok.md`,
+        ].join("\n"),
+      ),
+      [
+        broken(1, `ok.md${space}missing.md`),
+        broken(2, `ok.md${space}missing.md`),
+        broken(3, `${space}ok.md`),
+      ],
+    );
+  }
+  for (const space of ["\u00a0", "\u2028", "\u3000", "\0", "\x01"]) {
+    assert.deepEqual(brokenTargets(`[y](${space}ok.md)`), [
+      broken(1, `${space}ok.md`),
+    ]);
+  }
+  // GitHub skips a vertical tab or form feed before an inline link's destination.
+  for (const space of ["\v", "\f"]) {
+    assert.deepEqual(
+      brokenTargets(`[y](${space}ok.md) [z](${space}missing.md)`),
+      [missing(1)],
+    );
+  }
+  assert.deepEqual(
+    brokenTargets(
+      ['[x](ok.md "title") [y](\tok.md\t"title")', "[z](", "ok.md", ")"].join(
+        "\n",
+      ),
+    ),
+    [],
+  );
+});
+
 test("reports a local destination containing a character reference instead of checking it literally", () => {
   repository(
     {
