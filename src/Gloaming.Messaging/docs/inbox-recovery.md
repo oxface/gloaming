@@ -125,11 +125,11 @@ ListAsync returns a detached InboxDeadLetterPage with at most 100 items (default
 an optional NextCursor. The required subscription/producer select one exact lane; an optional
 FailureCode matches exactly. Blank/over-128-character codes and page sizes outside 1–100 reject.
 Pass NextCursor as InboxDeadLetterQuery.After for the next page; page size may change.
-Cursors bind the lane and filter, and malformed/unsupported/mismatched tokens reject before
-database work. They are positions, not authorization credentials or a multi-page snapshot.
-That binding covers the explicit subscription/producer/failure-code inputs; consumers preserve
-the same authorization, query-filter and RLS context across pages. Hidden consumer filters
-are not encoded in the token.
+Cursors bind the inbox schema/table, lane and filter, and malformed/unsupported/mismatched
+tokens reject before database work. They are positions, not authorization credentials or a
+multi-page snapshot. That binding covers the mapped table and the explicit subscription,
+producer and failure-code inputs; consumers preserve the same authorization, query-filter and
+RLS context across pages. Hidden consumer filters are not encoded in the token.
 
 Ordering is database dead-letter time then database UUID order. In an unchanged result set,
 tied timestamps page without skipping or repeating stable rows. Retried rows disappear, and

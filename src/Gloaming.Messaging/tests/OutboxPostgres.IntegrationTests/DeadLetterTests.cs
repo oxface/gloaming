@@ -146,6 +146,55 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
     }
 
+    [Fact]
+    public async Task ContinuationsStayOnTheirTableWhenRouteFilterAndPositionsMatch()
+    {
+        string connection = await DatabaseAsync(postgres);
+        for (int i = 0; i < 3; i++)
+        {
+            await EnqueueAsync(connection);
+            await FailAsync(connection, Stop);
+        }
+
+        // Identical rows in the same-named table of another schema and another table of the
+        // same schema: only table identity distinguishes their continuations.
+        await SqlAsync(
+            connection,
+            """
+            CREATE SCHEMA archive;
+            CREATE TABLE archive.pending (LIKE messages.pending INCLUDING ALL);
+            INSERT INTO archive.pending SELECT * FROM messages.pending;
+            CREATE TABLE messages.pending_archive (LIKE messages.pending INCLUDING ALL);
+            INSERT INTO messages.pending_archive SELECT * FROM messages.pending;
+            """
+        );
+        Func<OutboxDeadLetterQuery, Task<OutboxDeadLetterPage>>[] tables =
+        [
+            query => ListAsync<OutboxConsumer>(connection, query),
+            query => ListAsync<ArchiveSchemaOutbox>(connection, query),
+            query => ListAsync<ArchiveTableOutbox>(connection, query),
+        ];
+        var firsts = new List<OutboxDeadLetterPage>();
+        foreach (var list in tables)
+        {
+            var first = await list(new(2, "review"));
+            var rest = await list(new(2, "review", first.NextCursor));
+            var all = await list(new(3, "review"));
+            Assert.Equal(all.Items, first.Items.Concat(rest.Items));
+            Assert.Null(rest.NextCursor);
+            Assert.Null(all.NextCursor);
+            firsts.Add(first);
+        }
+
+        Assert.All(firsts, page => Assert.Equal(firsts[0].Items, page.Items));
+        for (int issued = 0; issued < tables.Length; issued++)
+        for (int presented = 0; presented < tables.Length; presented++)
+            if (issued != presented)
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    tables[presented](new(2, "review", firsts[issued].NextCursor))
+                );
+    }
+
     [Theory]
     [InlineData(0, null, null)]
     [InlineData(101, null, null)]
@@ -358,5 +407,37 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 )
             ).SqlState
         );
+    }
+
+    private static async Task<OutboxDeadLetterPage> ListAsync<TDbContext>(
+        string connection,
+        OutboxDeadLetterQuery query
+    )
+        where TDbContext : DbContext
+    {
+        var services = new ServiceCollection();
+        services.AddDbContext<TDbContext>(options => options.UseNpgsql(connection));
+        services.AddPostgresOutboxDeadLetters<TDbContext>();
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+        await using var scope = provider.CreateAsyncScope();
+        return await scope
+            .ServiceProvider.GetRequiredService<IOutboxDeadLetters<TDbContext>>()
+            .ListAsync("exports", query, Token);
+    }
+
+    public sealed class ArchiveSchemaOutbox(DbContextOptions<ArchiveSchemaOutbox> options)
+        : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigurePostgresOutbox("archive", "pending");
+    }
+
+    public sealed class ArchiveTableOutbox(DbContextOptions<ArchiveTableOutbox> options)
+        : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigurePostgresOutbox("messages", "pending_archive");
     }
 }

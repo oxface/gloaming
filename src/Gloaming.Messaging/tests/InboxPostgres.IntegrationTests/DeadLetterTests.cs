@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -15,39 +14,60 @@ namespace Gloaming.Messaging.InboxTests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task SharedCodecPreservesTheExistingInboxCursorRepresentation()
+    public async Task ContinuationsStayOnTheirTableWhenLaneFilterAndPositionsMatch()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
-        await RetainFailureAsync(provider, Message());
-        await RetainFailureAsync(provider, Message());
-        await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        var first = await letters.ListAsync("render", "exports", new(1, "review"), Token);
-        var item = Assert.Single(first.Items);
-        // The format below is the pre-extraction private inbox codec, assembled independently.
-        string[] lane = ["render", "exports", "review"];
-        string fingerprint = Convert.ToHexString(
-            SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(lane))
+        for (int i = 0; i < 3; i++)
+            await RetainFailureAsync(provider, Message());
+
+        // Identical rows in the same-named table of another schema and another table of the
+        // same schema: only table identity distinguishes their continuations.
+        await SqlAsync(
+            connection,
+            """
+            CREATE SCHEMA archive;
+            CREATE TABLE archive.inbox (LIKE receiver.inbox INCLUDING ALL);
+            INSERT INTO archive.inbox SELECT * FROM receiver.inbox;
+            CREATE TABLE receiver.inbox_archive (LIKE receiver.inbox INCLUDING ALL);
+            INSERT INTO receiver.inbox_archive SELECT * FROM receiver.inbox;
+            """
         );
-        string legacy = Convert
-            .ToBase64String(
-                JsonSerializer.SerializeToUtf8Bytes(
-                    new
-                    {
-                        Version = 1,
-                        Scope = fingerprint,
-                        item.DeadLetteredAt,
-                        item.MessageId,
-                    }
-                )
-            )
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
-        Assert.Equal(legacy, first.NextCursor);
-        var next = await letters.ListAsync("render", "exports", new(1, "review", legacy), Token);
-        Assert.NotEqual(item.MessageId, Assert.Single(next.Items).MessageId);
+        var services = new ServiceCollection();
+        services.AddDbContext<ArchiveSchemaInbox>(options => options.UseNpgsql(connection));
+        services.AddDbContext<ArchiveTableInbox>(options => options.UseNpgsql(connection));
+        services.AddPostgresInboxDeadLetters<ArchiveSchemaInbox>();
+        services.AddPostgresInboxDeadLetters<ArchiveTableInbox>();
+        await using var archives = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+        await using var scope = provider.CreateAsyncScope();
+        await using var archiveScope = archives.CreateAsyncScope();
+        Func<InboxDeadLetterQuery, Task<InboxDeadLetterPage>>[] tables =
+        [
+            List<InboxConsumer>(scope.ServiceProvider),
+            List<ArchiveSchemaInbox>(archiveScope.ServiceProvider),
+            List<ArchiveTableInbox>(archiveScope.ServiceProvider),
+        ];
+        var firsts = new List<InboxDeadLetterPage>();
+        foreach (var list in tables)
+        {
+            var first = await list(new(2, "review"));
+            var rest = await list(new(2, "review", first.NextCursor));
+            var all = await list(new(3, "review"));
+            Assert.Equal(all.Items, first.Items.Concat(rest.Items));
+            Assert.Null(rest.NextCursor);
+            Assert.Null(all.NextCursor);
+            firsts.Add(first);
+        }
+
+        Assert.All(firsts, page => Assert.Equal(firsts[0].Items, page.Items));
+        for (int issued = 0; issued < tables.Length; issued++)
+        for (int presented = 0; presented < tables.Length; presented++)
+            if (issued != presented)
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    tables[presented](new(2, "review", firsts[issued].NextCursor))
+                );
     }
 
     [Fact]
@@ -445,6 +465,29 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await Assert.ThrowsAsync<IOException>(() =>
             ProcessAsync(provider, subscription: subscription)
         );
+    }
+
+    private static Func<InboxDeadLetterQuery, Task<InboxDeadLetterPage>> List<TDbContext>(
+        IServiceProvider services
+    )
+        where TDbContext : DbContext
+    {
+        var letters = services.GetRequiredService<IInboxDeadLetters<TDbContext>>();
+        return query => letters.ListAsync("render", "exports", query, Token);
+    }
+
+    public sealed class ArchiveSchemaInbox(DbContextOptions<ArchiveSchemaInbox> options)
+        : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigurePostgresInbox("archive", "inbox");
+    }
+
+    public sealed class ArchiveTableInbox(DbContextOptions<ArchiveTableInbox> options)
+        : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigurePostgresInbox("receiver", "inbox_archive");
     }
 
     private sealed class ReadCapture : DbCommandInterceptor
