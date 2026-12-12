@@ -32,6 +32,8 @@ type ReferenceIssue =
 // no entity table, so it reports such a target instead of checking its literal text.
 const unsupportedReference = "character references are not supported";
 
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
 // The repository-relative path a filesystem path resolves to after following every
 // symbolic link, or undefined when it resolves outside the repository.
 function resolvedInside(realRoot: string, path: string): string | undefined {
@@ -126,13 +128,19 @@ function markdownProse(source: string): string {
     );
 }
 
-// The line of each offset, for offsets that never decrease. The cursor counts each line
-// ending once, so numbering every reference in a file takes linear time.
+// The line of each offset, for offsets that never decrease. LF, CRLF and a lone CR each end
+// a line, as in XML and CommonMark. The cursor counts each line ending once, so numbering
+// every reference in a file takes linear time.
 function lineCounter(text: string): (offset: number) => number {
   let line = 1;
   let cursor = 0;
   return (offset) => {
-    for (; cursor < offset; cursor++) if (text[cursor] === "\n") line++;
+    for (; cursor < offset; cursor++)
+      if (
+        text[cursor] === "\n" ||
+        (text[cursor] === "\r" && text[cursor + 1] !== "\n")
+      )
+        line++;
     return line;
   };
 }
@@ -149,34 +157,92 @@ function markdownReferences(source: string): Reference[] {
   // tab, form feed and other control characters, and NUL as U+FFFD. Ending the target
   // at one would check a shorter, existing path. GitHub does skip a vertical tab or form
   // feed before an inline link's destination, though not before a definition's.
-  for (const match of prose.matchAll(
-    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/g,
-  )) {
-    let cursor = match.index + match[0].length;
-    let target = "";
+  // A definition label, as GitHub's renderer reads it, holds at most 1,000 characters
+  // and no unescaped bracket, though it may span lines. GitHub does not count the
+  // indentation of a continuation line, so each run of spaces, tabs and line endings is
+  // one step of the pattern; a lookahead capture matches the whole run, so it can be read
+  // in only one way. The pattern then allows 1,000 steps, which admits every such label
+  // and keeps the repeated group from overflowing the call stack. A blank line ends a
+  // label in GitHub, but a line holding only a code span or comment is blanked here, so
+  // a label is read across blank lines: such text may be checked although GitHub does
+  // not link it. An attempt from one line start stops at the next unescaped `[`, so label
+  // scans never overlap.
+  const opener =
+    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[(?:[^\\[\]\n \t]|\\[^\n]|\\(?=\n)|(?=([ \t\n]+))\1){1,1000}\]:[ \t]*(?:\n[ \t]*)?/g;
+  // An angle-bracket destination holds no unescaped line ending, `<` or `>`. As GitHub's
+  // renderer reads it, a backslash there escapes the next character, whatever it is. An
+  // opener's `<` follows `(`, `:` or whitespace, never a backslash, so the scan from one
+  // `<` stops at the next opener's `<` and scans from successive openers never overlap.
+  for (let match; (match = opener.exec(prose));) {
+    const start = opener.lastIndex;
+    // An opener may skip a line ending before its destination, and a reference definition
+    // may start that line. Scanning then resumes at the start of the line rather than
+    // after the destination; a later opener cannot return there, so no line is rescanned
+    // more than once. Otherwise scanning resumes after the destination. A line ending
+    // inside a definition's label, which precedes its last `]`, does not count.
+    const lineEnding = match[0].lastIndexOf("\n");
+    const lineStart =
+      lineEnding < match[0].lastIndexOf("]")
+        ? undefined
+        : match.index + lineEnding + 1;
+    let cursor = start;
+    let target: string;
     if (prose[cursor] === "<") {
-      const end = prose.indexOf(">", cursor + 1);
-      if (end < 0) continue;
+      let end = cursor + 1;
+      for (; end < prose.length; end++) {
+        const char = prose[end]!;
+        if (char === "\\" && end + 1 < prose.length) end++;
+        else if (char === "<" || char === ">" || char === "\n" || char === "\\")
+          break;
+      }
       target = prose.slice(cursor + 1, end);
+      // Without a closing `>` there is no link, and the text after `<` is read. GitHub
+      // continues a destination past an escaped line ending only until a block such as a
+      // heading interrupts the paragraph, and it strips the next line's indentation. Such
+      // a destination is reported instead of checked, and the text after `<` is read too.
+      const continued = prose[end] === ">" && target.includes("\n");
+      if (continued)
+        references.push({
+          target,
+          line: lineAt(match.index),
+          markdown: true,
+          reason: "destination continues past a line ending",
+        });
+      if (prose[end] !== ">" || continued) {
+        opener.lastIndex = lineStart ?? opener.lastIndex;
+        continue;
+      }
+      cursor = end + 1;
     } else {
       let depth = 0;
       for (; cursor < prose.length; cursor++) {
         const char = prose[cursor]!;
-        if (char === "\\" && cursor + 1 < prose.length) {
-          target += char + prose[++cursor]!;
+        // CommonMark escapes only ASCII punctuation; another backslash is literal.
+        if (
+          char === "\\" &&
+          /[!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~\\]/.test(prose[cursor + 1] ?? "")
+        ) {
+          cursor++;
           continue;
         }
         if (/[ \t\n]/.test(char) || (char === ")" && depth === 0)) break;
         if (char === "(") depth++;
         if (char === ")") depth--;
-        target += char;
       }
+      target = prose.slice(start, cursor);
     }
+    opener.lastIndex = lineStart ?? cursor;
     references.push({
       target,
       line: lineAt(match.index),
       markdown: true,
       definition: !match[0].startsWith("]"),
+      // GitHub renders a link inside a destination when the outer link is incomplete, so a
+      // destination holding a link opener could hide a live link. It is reported even when
+      // the outer link is complete.
+      ...(target.includes("](")
+        ? { reason: "destination contains another link opener" }
+        : {}),
     });
   }
   return references;
@@ -221,7 +287,7 @@ function projectReferences(source: string): Reference[] {
     opener.lastIndex = end + close.length;
     xml +=
       source.slice(copied, open.index) +
-      source.slice(open.index, opener.lastIndex).replace(/[^\n]/g, " ");
+      source.slice(open.index, opener.lastIndex).replace(/[^\r\n]/g, " ");
     copied = opener.lastIndex;
   }
   xml += source.slice(copied);
@@ -233,10 +299,14 @@ function projectReferences(source: string): Reference[] {
   const attributes = /(?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*/y;
   const tagEnd = /\s*\/?>/y;
   let scanned = 0;
+  // MSBuild matches item element names case-insensitively, and a solution file's Project
+  // element too, but rejects any other casing of Import.
   for (const tag of xml.matchAll(
-    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)(?=[\s/>])/g,
+    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)(?=[\s/>])/gi,
   )) {
-    if (tag.index < scanned) continue;
+    const element = tag[1]!.toLowerCase();
+    if (tag.index < scanned || (element === "import" && tag[1] !== "Import"))
+      continue;
     const line = lineAt(tag.index);
     attributes.lastIndex = tag.index + tag[0].length;
     const startTag = attributes.exec(xml)!;
@@ -251,9 +321,9 @@ function projectReferences(source: string): Reference[] {
       continue;
     }
     const name =
-      tag[1] === "Project"
+      element === "project"
         ? "Path"
-        : tag[1] === "Import"
+        : element === "import"
           ? "Project"
           : "Include";
     let value: string | undefined;
@@ -355,7 +425,18 @@ export function checkRepository(root: string) {
       });
       continue;
     }
-    const source = readFileSync(sourcePath, "utf8");
+    // MSBuild reads a project file with a UTF-16 or UTF-32 byte order mark, so decoding it
+    // as UTF-8 would find no references. A source that is not valid UTF-8 is reported
+    // instead of decoded with replacement characters. The decoder removes a UTF-8 byte
+    // order mark, as MSBuild and GitHub's Markdown renderer skip it.
+    let source: string;
+    try {
+      source = utf8.decode(readFileSync(sourcePath));
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      issues.push({ file, reason: "source is not valid UTF-8" });
+      continue;
+    }
     const references =
       extension === ".md"
         ? markdownReferences(source)
@@ -402,12 +483,14 @@ export function checkRepository(root: string) {
           });
           continue;
         }
-        target = target.split(/[?#]/)[0]!;
+        // As GitHub's renderer does, remove backslash escapes before reading the target
+        // as a URL: an escaped `#` or `?` still ends the path, and a decoded `%5C` is a
+        // literal backslash rather than an escape of the character after it.
+        target = target
+          .replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~\\])/g, "$1")
+          .split(/[?#]/)[0]!;
         try {
-          target = decodeURIComponent(target).replace(
-            /\\([!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~\\])/g,
-            "$1",
-          );
+          target = decodeURIComponent(target);
         } catch {
           issues.push({
             file,

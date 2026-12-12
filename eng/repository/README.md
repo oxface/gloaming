@@ -111,26 +111,50 @@ The supported checks are deliberately bounded:
   Unicode line or paragraph separators, and only spaces and tabs may follow a closing fence
   marker. As GitHub renders links, a destination ends only at a space, tab or line ending;
   other whitespace and control characters are part of it, except that a vertical tab or
-  form feed before an inline link's destination is skipped. A fence marker inside a
-  block-level HTML comment is comment text. A definition destination may start on the next
-  line; a definition without one is reported.
+  form feed before an inline link's destination is skipped. Outside angle brackets, a
+  backslash escapes only ASCII punctuation, as in CommonMark; before any other character,
+  including a space or tab that then ends the destination, it is part of the target. Escapes
+  are removed before percent-decoding, as GitHub links: `%5C` is a literal backslash, and an
+  escaped `#` or `?` still ends the path. A destination in angle brackets ends at the first
+  unescaped `>`, where a backslash escapes any character, as GitHub's renderer reads it.
+  When an unescaped line ending or `<` comes first there is no link, and the text after the
+  `<` is read for links. A destination that
+  continues past an escaped line ending is reported instead of checked, and the text after
+  its `<` is read too, because GitHub ends it where a block such as a heading interrupts
+  the paragraph and strips the next line's indentation. A destination that contains
+  another link opener `](` is reported instead of checked, because GitHub renders the inner
+  link when the outer one is incomplete. A fence marker inside a block-level HTML comment
+  is comment text. A definition destination may start on the next line; a definition
+  without one is reported. A definition label may span lines and hold escaped brackets, as
+  GitHub reads it; an unescaped bracket ends it. GitHub also ends a label at a blank line,
+  but the check reads past one, so such text may be checked although GitHub does not link
+  it.
   A local destination containing a character reference such as `&amp;` or `&#46;` is
   reported as unsupported rather than checked, unless a backslash escapes its `&`.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
-  including semicolon lists and linked fixtures. Normalize native backslashes. A start tag
-  ends after its quoted attributes, so a quoted `>` does not end it and an element name
-  inside a quoted value is not a tag; a start tag that does not match that form is
-  reported. Attribute values decode the five predefined XML entities; a value with any
-  other `&` is reported as unsupported. Comments, CDATA sections and processing
+  including semicolon lists and linked fixtures. Item element names and a solution's
+  Project element match in any case, as MSBuild reads them; Import and attribute names
+  match only exactly, because MSBuild rejects other casings. Normalize native backslashes.
+  A start tag ends after its quoted attributes, so a quoted `>` does not end it and an
+  element name inside a quoted value is not a tag; a start tag that does not match that
+  form is reported. Attribute values decode the five predefined XML entities; a value with
+  any other `&` is reported as unsupported. Comments, CDATA sections and processing
   instructions are read from the start of the file, so whichever opens first contains the
   others' syntax as text, and none of their contents is read as an element. A file with a
   document type declaration is reported instead of read: an entity value can hold comment
-  syntax, and declarations can change the values MSBuild reads.
+  syntax, and declarations can change the values MSBuild reads. Lines end at LF, CRLF or CR,
+  as MSBuild numbers them.
 - Symbolic links: read a source only when it is a regular file whose resolved path is inside
   the repository. Report a linked source without reading it, even when it points to an owned
   file or to nothing. A target may be a link, but it must resolve inside the repository, and
   both the referenced path and the file it resolves to must be tracked or non-ignored.
+- Encoding: read each source as UTF-8 and skip a leading UTF-8 byte order mark, as MSBuild
+  and GitHub's renderer do. Report a source that is not valid UTF-8 instead of reading it.
+  MSBuild reads a project file with a UTF-16 or UTF-32 byte order mark, which no UTF-8
+  reading would find references in. Without a byte order mark, MSBuild reads a project file
+  as UTF-8 too, but a Markdown file in another encoding that happens to be valid UTF-8,
+  such as ASCII text in UTF-16, is read as UTF-8 and can yield no references.
 - Report file and line for each missing/nonportable/unowned/unsupported target and the file
   of each unread source, and exit unsuccessfully. Each diagnostic is one line: control,
   format and line-separator characters, a leading whitespace character or colon, and the
@@ -167,8 +191,12 @@ wrong target, so a broken link can pass. Review link changes in these forms by r
   a block quote (`> [a]: missing.md`) or a list item is not checked.
 
 One Markdown input takes quadratic time: each unclosed `<!--` rescans the rest of the file,
-so 280 KB of them takes about 2 seconds. Current documentation is far smaller. Project files
-are blanked in one pass. Line numbers come from one pass over each file.
+so 280 KB of them takes about 2 seconds. Current documentation is far smaller. Repeated
+`](` or `](<` openers take linear time: scanning resumes after each destination, at the `<`
+of an angle-bracket destination that has no link or is reported, or at the start of the
+destination's line when the opener skipped a line ending, and the scan of an
+angle-bracket destination stops at the next opener's `<`. Project files are blanked in one
+pass. Line numbers come from one pass over each file.
 
 Regression tests create disposable Git repositories under the system temporary directory and
 exercise both valid consumers and actionable failures, including deletion, untracked docs,

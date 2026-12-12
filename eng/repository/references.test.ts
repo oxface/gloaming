@@ -259,10 +259,302 @@ test("opens a fence whose info string contains a Unicode line or paragraph separ
   }
 });
 
+test("treats a backslash in a destination as an escape only before ASCII punctuation", () => {
+  // GitHub renders each destination below as `ok.md%5C`: a backslash before a space or tab
+  // is literal, so the space or tab ends the destination. Reading past it checked a file
+  // named after the whole text instead.
+  const files = ['ok.md\\ "t"', 'ok.md\\\t"t"'];
+  repository(
+    {
+      "README.md": [
+        '[x](ok.md\\ "t")',
+        "",
+        '[d]: ok.md\\ "t"',
+        "",
+        '[y](ok.md\\\t"t")',
+      ].join("\n"),
+      ...Object.fromEntries(files.map((file) => [file, ""])),
+    },
+    (root) => {
+      const broken = (line: number) => ({
+        file: "README.md",
+        line,
+        target: "ok.md\\",
+        reason: "target does not exist",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        broken(1),
+        broken(3),
+        broken(5),
+      ]);
+    },
+  );
+});
+
+test("removes backslash escapes before percent-decoding a destination", () => {
+  // GitHub renders the first four destinations with `%5C` kept, so each links to a path
+  // with a literal backslash, which does not exist. Decoding `%5C` before removing
+  // escapes made it escape the next character and checked `guide.md` instead. GitHub
+  // renders line 9 as a link to `guide.md#setup`: an escaped `#` still starts a fragment.
+  repository(
+    {
+      "docs/README.md": [
+        "[x](guide%5C.md)",
+        "[y](docs%5C/guide.md)",
+        "[z](<guide%5C.md>)",
+        "",
+        "[d]: guide%5C.md",
+        "",
+        "[e](guide\\\\.md)",
+        "",
+        "[f](guide.md\\#setup)",
+      ].join("\n"),
+      "docs/guide.md": "",
+      "docs/docs/guide.md": "",
+    },
+    (root) => {
+      const broken = (line: number, target: string) => ({
+        file: "docs/README.md",
+        line,
+        target,
+        reason: "target does not exist",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        broken(1, "guide%5C.md"),
+        broken(2, "docs%5C/guide.md"),
+        broken(3, "guide%5C.md"),
+        broken(5, "guide%5C.md"),
+        broken(7, "guide\\\\.md"),
+      ]);
+    },
+  );
+});
+
+test("reads a reference definition whose label spans lines or holds escaped brackets", () => {
+  // GitHub links a label to each definition below. A label may hold line endings and a
+  // bracket only when it is escaped; a backslash before a line ending is literal. The
+  // escaped `](` on line 15 is label text, not an inline link. GitHub reads a label of up
+  // to 1,000 characters, so it links line 19 but not line 21. It strips the indentation
+  // of each continuation line before counting, as on line 24, and a line that holds only
+  // a code span or a comment is label text, not a blank line.
+  const markdown = [
+    "[foo",
+    "bar]: missing.md",
+    "",
+    "[a\\]b]: missing.md",
+    "",
+    "[a",
+    "b",
+    "c]: missing.md",
+    "",
+    "[a\\",
+    "b\\[c]: missing.md",
+    "",
+    "  [a",
+    "    b]: missing.md",
+    "[a\\](ok.md)",
+    "c]: missing.md",
+    "",
+    "[a\\\\]: missing.md",
+    `[${"a".repeat(1_000)}]: missing.md`,
+    "",
+    `[${"a".repeat(1_001)}]: missing.md`,
+    "",
+    "[h",
+    `${" ".repeat(1_200)}i]: missing.md`,
+    "",
+    "[j",
+    "`x`",
+    "k]: missing.md",
+    "",
+    "[l",
+    "    <!-- c -->",
+    "m]: missing.md",
+    "",
+    "[n\u00a0o]: missing.md",
+    "",
+    "[e[f]: missing.md",
+  ].join("\n");
+  assert.deepEqual(brokenTargets(markdown), [
+    missing(1),
+    missing(4),
+    missing(6),
+    missing(10),
+    missing(13),
+    missing(15),
+    missing(18),
+    missing(19),
+    missing(23),
+    missing(26),
+    missing(30),
+    missing(34),
+  ]);
+});
+
 test("starts a reference definition only after a CommonMark line ending", () => {
   for (const separator of ["\u2028", "\u2029"]) {
     assert.deepEqual(brokenTargets(`text${separator}[d]: missing.md`), []);
   }
+});
+
+test("reports a destination that contains another link opener instead of checking either", () => {
+  // GitHub renders only the inner link of `[a](x[c](missing.md)`, because the outer one has
+  // no closing parenthesis, and only the outer link of `[b](<y [c](ok.md)>)`. Scanning
+  // resumes after each destination, so one that holds `](` is reported, not checked.
+  const nested = (line: number, target: string) => ({
+    line,
+    target,
+    reason: "destination contains another link opener",
+  });
+  assert.deepEqual(
+    brokenTargets(
+      [
+        "[a](x[c](missing.md)",
+        "",
+        "[b](<y [c](ok.md)>)",
+        "",
+        "[d]: z](ok.md)",
+      ].join("\n"),
+    ),
+    [
+      nested(1, "x[c](missing.md)"),
+      nested(3, "y [c](ok.md)"),
+      nested(5, "z](ok.md)"),
+    ],
+  );
+  // An angle-bracket destination ends at the first unescaped `>`, and there is no link when
+  // an unescaped line ending or `<` comes first. The text after the `<`, including a
+  // definition after a blank line, is then still read. As GitHub renders it, a backslash
+  // there escapes any character, including a line ending: the destinations on lines 7 and
+  // 10 link to `missing%5C%0A.md`. GitHub ends such a destination where a block such as a
+  // heading interrupts the paragraph, though, so it is reported instead of checked, and
+  // the text after its `<` is read: GitHub renders line 14 as a heading and links `[y]` to
+  // the definition on line 15.
+  const continued = (line: number, target: string) => ({
+    line,
+    target,
+    reason: "destination continues past a line ending",
+  });
+  assert.deepEqual(
+    brokenTargets(
+      [
+        "[a](<x [c](missing.md)",
+        "[b](<y",
+        "",
+        "[d]: missing.md",
+        ">) [e](<ok.md>) [f](<missing.md>)",
+        "[g](<x\\>missing.md>) [h](<ok.md<x>)",
+        "[i](<missing\\",
+        ".md>)",
+        "",
+        "[k]: <missing\\",
+        ".md>",
+        "",
+        "[x](<#\\",
+        "# h\\",
+        '[ref]: missing.md ">"',
+        "",
+        "[y][ref]",
+      ].join("\n"),
+    ),
+    [
+      missing(1),
+      missing(4),
+      missing(5),
+      { line: 6, target: "x\\>missing.md", reason: "target does not exist" },
+      continued(7, "missing\\\n.md"),
+      continued(10, "missing\\\n.md"),
+      continued(13, '#\\\n# h\\\n[ref]: missing.md "'),
+      missing(15),
+    ],
+  );
+});
+
+test("reads a reference definition on the line where a destination after a line ending starts", () => {
+  // An inline opener may skip line endings before its destination. GitHub renders both
+  // definitions below as links to `missing.md`; the first destination resolves to the
+  // file's directory and the second does not exist.
+  assert.deepEqual(
+    brokenTargets(
+      [
+        "# Title ](",
+        "[a/..#]: missing.md",
+        "",
+        "Text ](",
+        "",
+        "  [d]: missing.md",
+        "",
+        "[x][a/..#] [y][d]",
+      ].join("\n"),
+    ),
+    [
+      missing(2),
+      { line: 4, target: "[d]:", reason: "target does not exist" },
+      missing(6),
+    ],
+  );
+});
+
+test("scans repeated link openers in linear time", async (t) => {
+  // Before each destination was scanned once, the first two files took seconds and 20,000
+  // `](` openers on one line ran out of memory. A scan that does not stop at the next `<`,
+  // or that rescans a destination's line more than once, is quadratic in the others.
+  const timed = (markdown: string, lines: number[]) =>
+    repository({ "README.md": markdown }, (root) => {
+      const start = performance.now();
+      const issues = checkRepository(root).issues;
+      const elapsed = performance.now() - start;
+      assert.deepEqual(
+        issues.map((issue) => ("line" in issue ? issue.line : 0)),
+        lines,
+      );
+      assert.ok(elapsed < 500, `took ${Math.round(elapsed)} ms`);
+    });
+  await t.test("repeated `](` on one line", () =>
+    timed(`[a](${"](".repeat(5_000)}\n[z](missing.md)`, [1, 2]),
+  );
+  await t.test("lines of `](<` before a distant `>`", () =>
+    timed(`${"](<x\n".repeat(5_000)}>\n[z](missing.md)`, [5_002]),
+  );
+  await t.test("repeated `](<` on one line", () =>
+    timed(`${"](<".repeat(100_000)}\n[z](missing.md)`, [2]),
+  );
+  await t.test("repeated `](` after a line ending", () =>
+    timed(`[a](\n${"](".repeat(100_000)}\n[z](missing.md)`, [1, 2, 3]),
+  );
+  await t.test("lines that open a definition label", () =>
+    timed(`${"[a\\]\n".repeat(100_000)}\n[z](missing.md)`, [100_002]),
+  );
+  // A run of spaces read as more than one step could be split in exponentially many ways.
+  await t.test("a definition label with a run of spaces", () =>
+    timed(`[a${" ".repeat(30)}b\n[z](missing.md)`, [2]),
+  );
+  // A regular expression with a repeated group overflowed the call stack here, so this
+  // case checks only that the scan completes.
+  await t.test("one long `](<` destination", () =>
+    repository(
+      { "README.md": `](<${"a".repeat(12_000_000)}\n[z](missing.md)` },
+      (root) =>
+        assert.deepEqual(
+          checkRepository(root).issues.map((issue) =>
+            "line" in issue ? issue.line : 0,
+          ),
+          [2],
+        ),
+    ),
+  );
+  await t.test("one long definition label", () =>
+    repository(
+      { "README.md": `[${"a".repeat(12_000_000)}\n\n[z](missing.md)` },
+      (root) =>
+        assert.deepEqual(
+          checkRepository(root).issues.map((issue) =>
+            "line" in issue ? issue.line : 0,
+          ),
+          [3],
+        ),
+    ),
+  );
 });
 
 test("ends a link destination only at a space, tab or line ending", () => {
@@ -355,6 +647,56 @@ test("reports a local destination containing a character reference instead of ch
   );
 });
 
+test("reports a source that is not valid UTF-8 and reads past a UTF-8 byte order mark", () => {
+  // MSBuild reads a project file with a UTF-16 or UTF-32 byte order mark, which decoding
+  // as UTF-8 would turn into a file without references. GitHub skips a UTF-8 byte order
+  // mark, so a reference definition can start right after it.
+  const project = '<Project><Compile Include="missing.cs" /></Project>';
+  const utf16 = (text: string) => Buffer.from(`\ufeff${text}`, "utf16le");
+  const utf32 = (text: string, bigEndian: boolean) => {
+    const units = [...`\ufeff${text}`].map((char) => char.codePointAt(0)!);
+    const bytes = Buffer.alloc(units.length * 4);
+    units.forEach((unit, index) =>
+      bigEndian
+        ? bytes.writeUInt32BE(unit, index * 4)
+        : bytes.writeUInt32LE(unit, index * 4),
+    );
+    return bytes;
+  };
+  repository({}, (root) => {
+    const sources: Record<string, Buffer> = {
+      "Latin1.md": Buffer.from("[x](caf\u00e9.md)", "latin1"),
+      "Utf16.csproj": utf16(project),
+      "Utf16.md": utf16("[x](missing.md)"),
+      "Utf16Big.props": utf16(project).swap16(),
+      "Utf32.targets": utf32(project, false),
+      "Utf32Big.csproj": utf32(project, true),
+      "Utf8Bom.md": Buffer.from("\ufeff[d]: missing.md\n[x](caf\u00e9.md)"),
+      "caf\u00e9.md": Buffer.from(""),
+    };
+    for (const [path, bytes] of Object.entries(sources))
+      writeFileSync(join(root, path), bytes);
+    const notUtf8 = (file: string) => ({
+      file,
+      reason: "source is not valid UTF-8",
+    });
+    assert.deepEqual(checkRepository(root).issues, [
+      notUtf8("Latin1.md"),
+      notUtf8("Utf16.csproj"),
+      notUtf8("Utf16.md"),
+      notUtf8("Utf16Big.props"),
+      notUtf8("Utf32.targets"),
+      notUtf8("Utf32Big.csproj"),
+      {
+        file: "Utf8Bom.md",
+        line: 1,
+        target: "missing.md",
+        reason: "target does not exist",
+      },
+    ]);
+  });
+});
+
 test("reads a project reference after a quoted attribute value that contains a closing bracket", () => {
   repository(
     {
@@ -397,6 +739,77 @@ test("reads a project reference after a quoted attribute value that contains a c
           reason: "start tag is not well-formed",
         },
       ]);
+    },
+  );
+});
+
+test("checks item and solution project elements whose names differ in case, as MSBuild reads them", () => {
+  // MSBuild matches item types and a solution's Project element case-insensitively, but
+  // rejects other casings of a project file's Import and of attribute names.
+  repository(
+    {
+      "Example.slnx": '<Solution><PROJECT Path="missing.csproj" /></Solution>',
+      "Example.csproj": [
+        "<Project><ItemGroup>",
+        '<compile Include="missing.cs" />',
+        '<PROJECTREFERENCE Include="missing.csproj" />',
+        '<none Include="ok.json;missing.json" />',
+        '<content Include="missing.txt" />',
+        '<embeddedResource Include="missing.resx" />',
+        '<additionalfiles Include="missing.xml" />',
+        "</ItemGroup></Project>",
+      ].join("\n"),
+      "ok.json": "{}",
+    },
+    (root) => {
+      const result = checkRepository(root);
+      assert.deepEqual(
+        result.issues.map((issue) =>
+          "line" in issue ? `${issue.line}: ${issue.target}` : issue.reason,
+        ),
+        [
+          "2: missing.cs",
+          "3: missing.csproj",
+          "4: missing.json",
+          "5: missing.txt",
+          "6: missing.resx",
+          "7: missing.xml",
+          "1: missing.csproj",
+        ],
+      );
+      assert.equal(result.projectTargets, 8);
+    },
+  );
+});
+
+test("numbers project-file lines at CR and CRLF line endings, as MSBuild does", () => {
+  // MSBuild counts CR, CRLF and LF each as one line ending: an invalid item in place of the
+  // None element below is reported on line 5 of each file. Counting only LF put the
+  // CR-only references on line 1.
+  const lines = [
+    "<Project>",
+    "<!-- a",
+    " b -->",
+    "<ItemGroup>",
+    '<None Include="missing.json" />',
+    "</ItemGroup></Project>",
+  ];
+  repository(
+    {
+      "Cr.props": lines.join("\r"),
+      "Crlf.props": lines.join("\r\n"),
+      "Mixed.props": [lines.slice(0, 3).join("\r"), ...lines.slice(3)].join(
+        "\n",
+      ),
+      "Doctype.props": ["<!-- a", "-->", "<!DOCTYPE Project>"].join("\r"),
+    },
+    (root) => {
+      assert.deepEqual(
+        checkRepository(root).issues.map((issue) =>
+          "line" in issue ? `${issue.file}:${issue.line}` : issue.file,
+        ),
+        ["Cr.props:5", "Crlf.props:5", "Doctype.props:3", "Mixed.props:5"],
+      );
     },
   );
 });
@@ -753,7 +1166,7 @@ test("CLI renders each issue and error on one line with control characters and w
   repository(
     {
       "README.md": [
-        "[x](<miss\ning\x1b.md>)",
+        "[x](<miss\u2028ing\x1b.md>)",
         "[y](missing.md##[warning]forged)",
       ].join("\n"),
       "Example.csproj":
@@ -775,8 +1188,8 @@ test("CLI renders each issue and error on one line with control characters and w
           "\\u{20}::notice::spaced.md:1: missing.md: target does not exist",
           "\\u{3a}:error::forged.md:1: missing.md: target does not exist",
           "Example.csproj:1: miss\\u{d}\\u{a}ing\\u{1b}.json: target does not exist",
-          "README.md:1: miss\\u{a}ing\\u{1b}.md: target does not exist",
-          "README.md:3: missing.md#\\u{23}[warning]forged: target does not exist",
+          "README.md:1: miss\\u{2028}ing\\u{1b}.md: target does not exist",
+          "README.md:2: missing.md#\\u{23}[warning]forged: target does not exist",
           "docs/#\\u{23}[error]y.md:1: missing.md: target does not exist",
           "docs/a\\u{d}\\u{a}b\\u{1b}[31m.md:1: missing.md: target does not exist",
           "",
