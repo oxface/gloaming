@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
@@ -33,16 +32,14 @@ internal sealed class ReservationReplyRowSecurityModelCustomizer(
     public override void Customize(ModelBuilder modelBuilder, DbContext context)
     {
         base.Customize(modelBuilder, context);
-        var sales = (SalesDbContext)context;
-        var organization = Expression.Lambda<Func<string>>(
-            Expression.Property(
-                Expression.Constant(sales),
-                nameof(SalesDbContext.RequiredOrganizationKey)
-            )
-        );
         modelBuilder
             .Entity<WorkflowInstanceRecord>()
-            .HasTenantOwnership(row => row.TenantKey!, organization, "OrganizationScope")
+            .HasTenantOwnership(
+                row => row.TenantKey!,
+                (SalesDbContext)context,
+                sales => sales.RequiredOrganizationKey,
+                "OrganizationScope"
+            )
             .WithRls(SalesRowSecurityPolicies.TenantSetting);
         modelBuilder.Entity<InboxMessageRecord>().WithRls(SalesRowSecurityPolicies.TenantSetting);
     }

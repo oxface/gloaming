@@ -1,6 +1,8 @@
+using System.Linq.Expressions;
 using Gloaming.Persistence.EntityFrameworkCore;
 using GuidOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EntityFrameworkCoreTests;
@@ -185,6 +187,94 @@ public sealed class OwnershipTests
         AssertInvalidWrite(context);
     }
 
+    // The context-parameter overload configures ownership outside OnModelCreating, here in a
+    // native model customizer, and binds the filter to each querying context.
+    [Fact]
+    public void ACachedCustomizedModelFiltersByEachQueryingContext()
+    {
+        using var first = new CustomizedContext(CustomizedOptions(), Alpha);
+        using var second = new CustomizedContext(CustomizedOptions(), Beta);
+        Assert.Same(first.Model, second.Model);
+
+        string alphaQuery = first.Accounts.ToQueryString();
+        string betaQuery = second.Accounts.ToQueryString();
+
+        Assert.Contains(Alpha.ToString(), alphaQuery, StringComparison.Ordinal);
+        Assert.DoesNotContain(Beta.ToString(), alphaQuery, StringComparison.Ordinal);
+        Assert.Contains(Beta.ToString(), betaQuery, StringComparison.Ordinal);
+        Assert.DoesNotContain(Alpha.ToString(), betaQuery, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SaveValidationAcceptsCustomizedOwnership()
+    {
+        using var context = new CustomizedContext(CustomizedOptions(), Beta);
+        context.Accounts.Add(Row(Beta));
+        context.ValidateTenantChanges(() => Beta);
+
+        context.Accounts.Add(Row(Alpha));
+        var failure = Assert.Throws<TenantOwnershipException>(() =>
+            context.ValidateTenantChanges(() => Beta)
+        );
+        Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
+        Assert.Equal(
+            ["IsolationBoundary"],
+            context
+                .Model.FindEntityType(typeof(AccountReference))!
+                .GetDeclaredQueryFilters()
+                .Select(filter => filter.Key)
+        );
+    }
+
+    [Fact]
+    public void ContextParameterKeysThatDoNotReadAContextMemberAreRejected()
+    {
+        using var context = new CustomizedContext(CustomizedOptions(), Alpha);
+        Guid captured = Alpha;
+
+        AssertRejectedKey(context, _ => captured);
+        AssertRejectedKey(context, selected => Guid.Parse(selected.Workspace.ToString()));
+    }
+
+    [Fact]
+    public void ContextParameterOwnershipRequiresTheContext()
+    {
+        var entity = new ModelBuilder().Entity<AccountReference>();
+        var failure = Assert.Throws<ArgumentNullException>(() =>
+            entity.HasTenantOwnership(
+                row => row.WorkspaceKey,
+                (CustomizedContext)null!,
+                selected => selected.Workspace,
+                "IsolationBoundary"
+            )
+        );
+        Assert.Equal("context", failure.ParamName);
+    }
+
+    private static void AssertRejectedKey(
+        CustomizedContext context,
+        Expression<Func<CustomizedContext, Guid>> requiredTenant
+    )
+    {
+        var entity = new ModelBuilder().Entity<AccountReference>();
+        entity.ToTable("accounts");
+        entity.Property(row => row.WorkspaceKey);
+        var failure = Assert.Throws<TenantOwnershipException>(() =>
+            entity.HasTenantOwnership(
+                row => row.WorkspaceKey,
+                context,
+                requiredTenant,
+                "IsolationBoundary"
+            )
+        );
+        Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
+        Assert.EndsWith(
+            "The key expression must read a member of the DbContext instance.",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+    }
+
     private static void AssertInvalidWrite(GuidConsumerContext context)
     {
         context.Accounts.Add(Row(Alpha));
@@ -206,6 +296,39 @@ public sealed class OwnershipTests
         new DbContextOptionsBuilder()
             .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
             .Options;
+
+    private static DbContextOptions CustomizedOptions() =>
+        new DbContextOptionsBuilder()
+            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
+            .ReplaceService<IModelCustomizer, OwnershipCustomizer>()
+            .Options;
+
+    private sealed class CustomizedContext(DbContextOptions options, Guid workspace)
+        : DbContext(options)
+    {
+        public DbSet<AccountReference> Accounts => Set<AccountReference>();
+        public Guid Workspace => workspace;
+    }
+
+    private sealed class OwnershipCustomizer(ModelCustomizerDependencies dependencies)
+        : RelationalModelCustomizer(dependencies)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            var account = modelBuilder.Entity<AccountReference>();
+            account.ToTable("accounts", "custom_workspace");
+            account.HasKey(row => row.Id);
+            account.Property(row => row.Id).ValueGeneratedNever();
+            account.Property(row => row.Label).IsRequired();
+            account.HasTenantOwnership(
+                row => row.WorkspaceKey,
+                (CustomizedContext)context,
+                selected => selected.Workspace,
+                "IsolationBoundary"
+            );
+        }
+    }
 
     private sealed class DisabledTokenContext(DbContextOptions options, Guid workspace)
         : GuidConsumerContext(options, workspace)
