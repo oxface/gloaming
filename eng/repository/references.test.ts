@@ -265,6 +265,147 @@ test("starts a reference definition only after a CommonMark line ending", () => 
   }
 });
 
+test("reports a destination that contains another link opener instead of checking either", () => {
+  // GitHub renders only the inner link of `[a](x[c](missing.md)`, because the outer one has
+  // no closing parenthesis, and only the outer link of `[b](<y [c](ok.md)>)`. Scanning
+  // resumes after each destination, so one that holds `](` is reported, not checked.
+  const nested = (line: number, target: string) => ({
+    line,
+    target,
+    reason: "destination contains another link opener",
+  });
+  assert.deepEqual(
+    brokenTargets(
+      [
+        "[a](x[c](missing.md)",
+        "",
+        "[b](<y [c](ok.md)>)",
+        "",
+        "[d]: z](ok.md)",
+      ].join("\n"),
+    ),
+    [
+      nested(1, "x[c](missing.md)"),
+      nested(3, "y [c](ok.md)"),
+      nested(5, "z](ok.md)"),
+    ],
+  );
+  // An angle-bracket destination ends at the first unescaped `>`, and there is no link when
+  // an unescaped line ending or `<` comes first. The text after the `<`, including a
+  // definition after a blank line, is then still read. As GitHub renders it, a backslash
+  // there escapes any character, including a line ending: the destinations on lines 7 and
+  // 10 link to `missing%5C%0A.md`. GitHub ends such a destination where a block such as a
+  // heading interrupts the paragraph, though, so it is reported instead of checked, and
+  // the text after its `<` is read: GitHub renders line 14 as a heading and links `[y]` to
+  // the definition on line 15.
+  const continued = (line: number, target: string) => ({
+    line,
+    target,
+    reason: "destination continues past a line ending",
+  });
+  assert.deepEqual(
+    brokenTargets(
+      [
+        "[a](<x [c](missing.md)",
+        "[b](<y",
+        "",
+        "[d]: missing.md",
+        ">) [e](<ok.md>) [f](<missing.md>)",
+        "[g](<x\\>missing.md>) [h](<ok.md<x>)",
+        "[i](<missing\\",
+        ".md>)",
+        "",
+        "[k]: <missing\\",
+        ".md>",
+        "",
+        "[x](<#\\",
+        "# h\\",
+        '[ref]: missing.md ">"',
+        "",
+        "[y][ref]",
+      ].join("\n"),
+    ),
+    [
+      missing(1),
+      missing(4),
+      missing(5),
+      { line: 6, target: "x\\>missing.md", reason: "target does not exist" },
+      continued(7, "missing\\\n.md"),
+      continued(10, "missing\\\n.md"),
+      continued(13, '#\\\n# h\\\n[ref]: missing.md "'),
+      missing(15),
+    ],
+  );
+});
+
+test("reads a reference definition on the line where a destination after a line ending starts", () => {
+  // An inline opener may skip line endings before its destination. GitHub renders both
+  // definitions below as links to `missing.md`; the first destination resolves to the
+  // file's directory and the second does not exist.
+  assert.deepEqual(
+    brokenTargets(
+      [
+        "# Title ](",
+        "[a/..#]: missing.md",
+        "",
+        "Text ](",
+        "",
+        "  [d]: missing.md",
+        "",
+        "[x][a/..#] [y][d]",
+      ].join("\n"),
+    ),
+    [
+      missing(2),
+      { line: 4, target: "[d]:", reason: "target does not exist" },
+      missing(6),
+    ],
+  );
+});
+
+test("scans repeated link openers in linear time", async (t) => {
+  // Before each destination was scanned once, the first two files took seconds and 20,000
+  // `](` openers on one line ran out of memory. A scan that does not stop at the next `<`,
+  // or that rescans a destination's line more than once, is quadratic in the others.
+  const timed = (markdown: string, lines: number[]) =>
+    repository({ "README.md": markdown }, (root) => {
+      const start = performance.now();
+      const issues = checkRepository(root).issues;
+      const elapsed = performance.now() - start;
+      assert.deepEqual(
+        issues.map((issue) => ("line" in issue ? issue.line : 0)),
+        lines,
+      );
+      assert.ok(elapsed < 500, `took ${Math.round(elapsed)} ms`);
+    });
+  await t.test("repeated `](` on one line", () =>
+    timed(`[a](${"](".repeat(5_000)}\n[z](missing.md)`, [1, 2]),
+  );
+  await t.test("lines of `](<` before a distant `>`", () =>
+    timed(`${"](<x\n".repeat(5_000)}>\n[z](missing.md)`, [5_002]),
+  );
+  await t.test("repeated `](<` on one line", () =>
+    timed(`${"](<".repeat(100_000)}\n[z](missing.md)`, [2]),
+  );
+  await t.test("repeated `](` after a line ending", () =>
+    timed(`[a](\n${"](".repeat(100_000)}\n[z](missing.md)`, [1, 2, 3]),
+  );
+  // A regular expression with a repeated group overflowed the call stack here, so this
+  // case checks only that the scan completes.
+  await t.test("one long `](<` destination", () =>
+    repository(
+      { "README.md": `](<${"a".repeat(12_000_000)}\n[z](missing.md)` },
+      (root) =>
+        assert.deepEqual(
+          checkRepository(root).issues.map((issue) =>
+            "line" in issue ? issue.line : 0,
+          ),
+          [2],
+        ),
+    ),
+  );
+});
+
 test("ends a link destination only at a space, tab or line ending", () => {
   // GitHub's renderer keeps these characters in a destination, rendering NUL as U+FFFD,
   // so each link is broken. Ending the target at one would check an existing path.
@@ -803,7 +944,7 @@ test("CLI renders each issue and error on one line with control characters and w
   repository(
     {
       "README.md": [
-        "[x](<miss\ning\x1b.md>)",
+        "[x](<miss\u2028ing\x1b.md>)",
         "[y](missing.md##[warning]forged)",
       ].join("\n"),
       "Example.csproj":
@@ -825,8 +966,8 @@ test("CLI renders each issue and error on one line with control characters and w
           "\\u{20}::notice::spaced.md:1: missing.md: target does not exist",
           "\\u{3a}:error::forged.md:1: missing.md: target does not exist",
           "Example.csproj:1: miss\\u{d}\\u{a}ing\\u{1b}.json: target does not exist",
-          "README.md:1: miss\\u{a}ing\\u{1b}.md: target does not exist",
-          "README.md:3: missing.md#\\u{23}[warning]forged: target does not exist",
+          "README.md:1: miss\\u{2028}ing\\u{1b}.md: target does not exist",
+          "README.md:2: missing.md#\\u{23}[warning]forged: target does not exist",
           "docs/#\\u{23}[error]y.md:1: missing.md: target does not exist",
           "docs/a\\u{d}\\u{a}b\\u{1b}[31m.md:1: missing.md: target does not exist",
           "",
