@@ -14,7 +14,10 @@ public static class MessagingFailureCodes
     /// </summary>
     public const string MaterializationFailed = "materialization-failed";
 
-    /// <summary>An inbox handler failed and no failure policy is registered for the subscription.</summary>
+    /// <summary>
+    /// Inbox handling failed in the handler, its save or completion, and no failure policy is
+    /// registered for the subscription.
+    /// </summary>
     public const string ProcessingFailed = "processing-failed";
 
     /// <summary>Outbox publication failed and no failure policy is registered.</summary>

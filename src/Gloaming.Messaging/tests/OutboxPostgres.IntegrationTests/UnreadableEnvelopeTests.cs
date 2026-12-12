@@ -61,7 +61,15 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
             );
         Assert.Equal(later.MessageId, Assert.Single(publisher.Messages).MessageId);
         var listed = Assert.Single(
-            (await StoreAsync(connection, store => store.ListAsync("exports", new(), Token))).Items
+            (
+                await StoreAsync(connection, store =>
+                    store.ListAsync(
+                        "exports",
+                        new(FailureCode: MessagingFailureCodes.MaterializationFailed),
+                        Token
+                    )
+                )
+            ).Items
         );
         Assert.Equal(unreadable.MessageId, listed.MessageId);
         Assert.Equal("materialization-failed", listed.LastFailureCode);
