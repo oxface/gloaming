@@ -1,7 +1,7 @@
 # Transport-independent message envelopes
 
-Transport-independent .NET 10 incoming/outgoing envelopes, `IMessagePublisher` and internal
-native messaging trace/metric instrumentation. The only dependency is
+Transport-independent .NET 10 incoming/outgoing envelopes, `IMessagePublisher` and native
+messaging trace/metric instrumentation for transports and providers. The only dependency is
 [Gloaming.Json](../../Gloaming.Json/README.md) for payload admission. No EF, hosting,
 transport, tenancy, actor identity or event-sourcing dependency.
 
@@ -85,8 +85,46 @@ need a valid envelope. These recovery paths do not relax admission or migrate re
 ## Observability
 
 See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
-activity/meter names, failure logs and host-owned exporter configuration.
-The PostgreSQL operations use core instrumentation through internal friend access, which
-[ADR 0049](../../../docs/adr/0049-package-boundaries-without-friend-access.md) replaces with
-public instrumentation in the core, and emit their own optional ILogger failure logs. The core
-has no logging or OTel dependency.
+activity/meter names, failure logs and host-owned exporter configuration. Hosts subscribe with
+`MessagingInstrumentation.ActivitySourceName` and `MessagingInstrumentation.MeterName`, both
+`Gloaming.Messaging`. The core has no logging or OTel dependency.
+
+### Instrumenting a transport or provider
+
+The PostgreSQL inbox processor and outbox dispatcher instrument each attempt through public
+API, and another provider or transport that dispatches or processes retained messages can emit
+the same signals:
+
+```csharp
+using var attempt = MessagingInstrumentation.StartDispatch(message);
+try
+{
+    await publisher.PublishAsync(message, cancellationToken);
+    attempt.Complete(recorded ? MessagingCompletion.Published : MessagingCompletion.ClaimLost);
+}
+catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+{
+    attempt.Cancel();
+    throw;
+}
+catch (Exception failure)
+{
+    attempt.Fail(failure);
+    throw;
+}
+```
+
+`StartDispatch(OutgoingMessage)` and `StartProcess(IncomingMessage)` start a
+`gloaming.outbox.dispatch` or `gloaming.inbox.process` span under the current activity, linked
+to the envelope's retained trace context and tagged with its message, correlation and causation
+IDs. When a retained row no longer forms an envelope, `StartDispatch(Guid)` and
+`StartProcess(Guid)` carry the message ID only. `Complete` accepts `Published` or `ClaimLost`
+for a dispatch and `Processed` for processing; `Cancel` and `Fail` record a cancelled or failed
+attempt, and an attempt disposed without an outcome counts as failed. Disposal ends the span
+and records the attempt counter and duration histogram, tagged only with `operation` and
+`result`, even when no listener samples the span. Keep the attempt on one asynchronous flow,
+because its span is the current activity until disposal; it is not thread-safe.
+
+The API records traces and metrics only. Failure logs, retries, failure accounting and where
+an attempt begins and ends remain the provider's code; the PostgreSQL operations emit their own
+optional `ILogger` failure log while the attempt is current.

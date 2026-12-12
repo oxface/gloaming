@@ -1,10 +1,11 @@
 # 0049: Package boundaries without friend access
 
 Date: 2026-12-12. Status: Accepted. The architecture test that limits `InternalsVisibleTo` to
-each package's own test assemblies is in effect; it lists the two existing friend pairs for
-removal. Their public replacements, the public form of the
-[0047](0047-shared-staged-participation.md) module and the removal of the recurrence package's
-copy of the due-intent transaction check are pending.
+each package's own test assemblies is in effect, and so is the public messaging
+instrumentation that replaced the `MessagingTelemetry` friend pair. The test lists the
+remaining `TenantOwnershipShape` pair for removal. Its public replacement, the public form of
+the [0047](0047-shared-staged-participation.md) module and the removal of the recurrence
+package's copy of the due-intent transaction check are pending.
 
 ## Context
 

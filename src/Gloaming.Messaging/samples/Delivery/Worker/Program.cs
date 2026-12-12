@@ -1,3 +1,4 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -38,10 +39,10 @@ builder
     )
     .WithTracing(tracing =>
         tracing
-            .AddSource("Gloaming.Messaging")
+            .AddSource(MessagingInstrumentation.ActivitySourceName)
             .AddSource("RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber")
     )
-    .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
+    .WithMetrics(metrics => metrics.AddMeter(MessagingInstrumentation.MeterName));
 
 // Each long-lived transport belongs to this process. Scoped dispatch/intake operations
 // reuse its channel sequentially; they do not create a broker connection per message.
