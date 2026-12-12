@@ -259,6 +259,38 @@ test("opens a fence whose info string contains a Unicode line or paragraph separ
   }
 });
 
+test("treats a backslash in a destination as an escape only before ASCII punctuation", () => {
+  // GitHub renders each destination below as `ok.md%5C`: a backslash before a space or tab
+  // is literal, so the space or tab ends the destination. Reading past it checked a file
+  // named after the whole text instead.
+  const files = ['ok.md\\ "t"', 'ok.md\\\t"t"'];
+  repository(
+    {
+      "README.md": [
+        '[x](ok.md\\ "t")',
+        "",
+        '[d]: ok.md\\ "t"',
+        "",
+        '[y](ok.md\\\t"t")',
+      ].join("\n"),
+      ...Object.fromEntries(files.map((file) => [file, ""])),
+    },
+    (root) => {
+      const broken = (line: number) => ({
+        file: "README.md",
+        line,
+        target: "ok.md\\",
+        reason: "target does not exist",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        broken(1),
+        broken(3),
+        broken(5),
+      ]);
+    },
+  );
+});
+
 test("starts a reference definition only after a CommonMark line ending", () => {
   for (const separator of ["\u2028", "\u2029"]) {
     assert.deepEqual(brokenTargets(`text${separator}[d]: missing.md`), []);
