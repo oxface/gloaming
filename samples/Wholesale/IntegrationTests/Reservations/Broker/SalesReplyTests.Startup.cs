@@ -6,6 +6,12 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
 public sealed partial class SalesReplyTests
 {
+    // The library certifies the selected tenant policies and the login; the host checks its own
+    // grant inventory and command-specific outbox policies.
+    private const string LibraryVerifier = "PostgreSQL tenant row security verification failed:";
+    private const string HostVerifier =
+        "The Sales reply role, policy inventory or grants are unsafe.";
+
     [Theory(Timeout = 60_000)]
     [InlineData("ConnectionStrings__SalesRepliesSetup")]
     [InlineData("ConnectionStrings__SalesDispatchSetup")]
@@ -121,22 +127,26 @@ public sealed partial class SalesReplyTests
     }
 
     [Theory(Timeout = 60_000)]
-    [InlineData("admin-login")]
-    [InlineData("bypassrls")]
-    [InlineData("membership")]
-    [InlineData("revoked-owner")]
-    [InlineData("inbox-envelope-update")]
-    [InlineData("outbox-payload-read")]
-    [InlineData("outbox-delivery-update")]
-    [InlineData("other-table-column")]
-    [InlineData("disabled-rls")]
-    [InlineData("no-force")]
-    [InlineData("extra-policy")]
-    [InlineData("implicit-with-check")]
-    [InlineData("missing-update")]
-    [InlineData("tenant-baseline")]
-    [InlineData("outbox-policy")]
-    public async Task RuntimeRejectsUnsafeRolesPoliciesAndEffectiveColumnGrants(string fault)
+    [InlineData("admin-login", LibraryVerifier)]
+    [InlineData("bypassrls", LibraryVerifier)]
+    [InlineData("membership", HostVerifier)]
+    [InlineData("revoked-owner", HostVerifier)]
+    [InlineData("inbox-envelope-update", HostVerifier)]
+    [InlineData("outbox-payload-read", HostVerifier)]
+    [InlineData("outbox-delivery-update", HostVerifier)]
+    [InlineData("other-table-column", HostVerifier)]
+    [InlineData("disabled-rls", LibraryVerifier)]
+    [InlineData("no-force", LibraryVerifier)]
+    [InlineData("extra-policy", LibraryVerifier)]
+    [InlineData("restrictive-policy", "Sales tables have unreviewed restrictive policies:")]
+    [InlineData("implicit-with-check", LibraryVerifier)]
+    [InlineData("missing-update", HostVerifier)]
+    [InlineData("tenant-baseline", LibraryVerifier)]
+    [InlineData("outbox-policy", HostVerifier)]
+    public async Task RuntimeRejectsUnsafeRolesPoliciesAndEffectiveColumnGrants(
+        string fault,
+        string verifier
+    )
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesReplyProof.CreateAsync(postgres, rabbit, token);
@@ -165,6 +175,8 @@ public sealed partial class SalesReplyTests
                     "no-force" => "ALTER TABLE sales.inbox_messages NO FORCE ROW LEVEL SECURITY",
                     "extra-policy" =>
                         "CREATE POLICY unsafe_extra ON sales.inbox_messages USING (true)",
+                    "restrictive-policy" =>
+                        "CREATE POLICY unreviewed ON sales.workflow_instances AS RESTRICTIVE USING (true)",
                     "implicit-with-check" =>
                         "DROP POLICY gloaming_tenant ON sales.workflow_instances; CREATE POLICY gloaming_tenant ON sales.workflow_instances USING (true)",
                     "missing-update" =>
@@ -172,7 +184,7 @@ public sealed partial class SalesReplyTests
                     "tenant-baseline" =>
                         $"ALTER ROLE {role} SET app.tenant_key = 'wholesale-alpha'",
                     "outbox-policy" =>
-                        "DROP POLICY gloaming_outbox_enqueue ON sales.outbox_messages",
+                        "DROP POLICY wholesale_outbox_enqueue ON sales.outbox_messages",
                     _ => throw new InvalidOperationException("Unknown startup fault."),
                 },
                 token
@@ -184,11 +196,7 @@ public sealed partial class SalesReplyTests
 
         await using var worker = proof.StartWorker(environment: environment);
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-        Assert.Contains(
-            "The Sales reply role, policy inventory or grants are unsafe.",
-            worker.Output,
-            StringComparison.Ordinal
-        );
+        Assert.Contains(verifier, worker.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("Application started", worker.Output, StringComparison.Ordinal);
     }
 
