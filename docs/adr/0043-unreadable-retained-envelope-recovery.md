@@ -25,8 +25,22 @@ Native provider, storage and commit failures are not evidence of envelope reject
   check. When JSONB cannot materialize into the tracked record, use a conditional state-only write
   in the same transaction. Never automatically cancel an occurrence on failed release.
 
+Contribution sets and recurring intents are outside this recovery. Each of their operations acts
+on one generation the caller selects, and no intake, publication or release loop passes over
+them, so an unreadable row stalls only its own generation. An operation that cannot rebuild a
+retained contribution-set definition, contribution or recurrence progress throws
+`InvalidDataException`, with any decoder or constructor error as its inner exception, before it
+stages anything. Stopping a recurring generation reads neither its definition nor its progress,
+and a contribution timeout reads no contributions. No operation closes a contribution generation
+without its definition, but its finite timeout can be suppressed by key while it is pending; a
+released signal fails at its receiver under that inbox's failure policy. Repairing or removing
+such a row is consumer SQL.
+
 No new storage state, migration, retained-data compatibility path or operator authority. Retry
 preserves the retained envelope, so retry without repair can fail again. See the current
 [inbox](../../src/Gloaming.Messaging/docs/inbox-recovery.md),
-[outbox](../../src/Gloaming.Messaging/docs/outbox-recovery.md) and
-[due-intent](../../src/Gloaming.Messaging/docs/due-intents.md) contracts.
+[outbox](../../src/Gloaming.Messaging/docs/outbox-recovery.md),
+[due-intent](../../src/Gloaming.Messaging/docs/due-intents.md),
+[contribution](../../src/Gloaming.Messaging/docs/contributions.md#save-recovery-and-deployment) and
+[recurrence](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md#calendar-compatibility-cancellation-and-deployment)
+contracts.

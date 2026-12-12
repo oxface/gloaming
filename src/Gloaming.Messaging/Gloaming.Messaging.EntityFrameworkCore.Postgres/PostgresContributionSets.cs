@@ -71,16 +71,26 @@ public sealed class PostgresContributionSets<TContext>
                     nameof(contributorId)
                 );
 
-            var received = await database
-                .Set<ContributionRecord>()
-                .AsNoTracking()
-                .Where(content =>
-                    content.ScopeKey == key.ScopeKey
-                    && content.WorkId == key.WorkId
-                    && content.GenerationId == key.GenerationId
-                )
-                .Take(101)
-                .ToArrayAsync(cancellationToken);
+            ContributionRecord[] received;
+            try
+            {
+                received = await database
+                    .Set<ContributionRecord>()
+                    .AsNoTracking()
+                    .Where(content =>
+                        content.ScopeKey == key.ScopeKey
+                        && content.WorkId == key.WorkId
+                        && content.GenerationId == key.GenerationId
+                    )
+                    .Take(101)
+                    .ToArrayAsync(cancellationToken);
+            }
+            catch (Exception error) when (DueIntentStorage.Unreadable(error))
+            {
+                // The provider decodes each retained payload before any value rule runs.
+                throw new InvalidDataException(ContributionRecord.Invalid, error);
+            }
+
             if (
                 received.Length > definition.Expected.Count
                 || received.Any(content =>

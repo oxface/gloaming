@@ -61,34 +61,46 @@ public sealed class ContributionSetRecord
             State = ContributionSetState.Open,
         };
 
+    // Every rebuild failure of the retained set is InvalidDataException; the decoder's or a
+    // constructor's own error stays available as the inner exception.
     internal ContributionSetDefinition Definition()
     {
-        _ = new ContributionSetKey(ScopeKey, WorkId, GenerationId);
-        var expected = JsonSerializer.Deserialize<ExpectedSet>(Expected);
-        if (
-            expected?.Protocol != 1
-            || expected.Identities is null
-            || Revision < 1
-            || !Enum.IsDefined(State)
-            || DueAt is null && (TimeoutSignal is not null || TimeoutOutcome is not null)
-            || DueAt is not null && (TimeoutSignal is null || TimeoutOutcome is null)
-        )
-            throw new InvalidDataException(
-                "Unsupported or invalid retained contribution-set definition."
-            );
+        try
+        {
+            _ = new ContributionSetKey(ScopeKey, WorkId, GenerationId);
+            var expected = JsonSerializer.Deserialize<ExpectedSet>(Expected);
+            if (
+                expected?.Protocol != 1
+                || expected.Identities is null
+                || Revision < 1
+                || !Enum.IsDefined(State)
+                || DueAt is null && (TimeoutSignal is not null || TimeoutOutcome is not null)
+                || DueAt is not null && (TimeoutSignal is null || TimeoutOutcome is null)
+            )
+                throw new InvalidDataException(
+                    "Unsupported or invalid retained contribution-set definition."
+                );
 
-        return new(
-            expected.Identities,
-            expected.Required,
-            ContributionEnvelope.Read(Completion),
-            DueAt is { } due
-                ? new(
-                    due,
-                    ContributionEnvelope.Read(TimeoutSignal!),
-                    ContributionEnvelope.Read(TimeoutOutcome!)
-                )
-                : null
-        );
+            return new(
+                expected.Identities,
+                expected.Required,
+                ContributionEnvelope.Read(Completion),
+                DueAt is { } due
+                    ? new(
+                        due,
+                        ContributionEnvelope.Read(TimeoutSignal!),
+                        ContributionEnvelope.Read(TimeoutOutcome!)
+                    )
+                    : null
+            );
+        }
+        catch (Exception error) when (error is ArgumentException or JsonException)
+        {
+            throw new InvalidDataException(
+                "Unsupported or invalid retained contribution-set definition.",
+                error
+            );
+        }
     }
 
     internal void Advance(ContributionSetState state)
@@ -103,6 +115,8 @@ public sealed class ContributionSetRecord
 /// <summary>Read-only immutable named contribution content retained for the complete set generation.</summary>
 public sealed class ContributionRecord
 {
+    internal const string Invalid = "Invalid retained contribution content.";
+
     private ContributionRecord() { }
 
     /// <summary>Ordinal technical scope.</summary>
@@ -142,7 +156,18 @@ public sealed class ContributionRecord
             Payload = value.Payload.Clone(),
         };
 
-    internal ContributionValue Value() => new(Name, SchemaVersion, Payload);
+    // A retained value the constructor rejects is InvalidDataException, like the set definition.
+    internal ContributionValue Value()
+    {
+        try
+        {
+            return new(Name, SchemaVersion, Payload);
+        }
+        catch (Exception error) when (error is ArgumentException or JsonException)
+        {
+            throw new InvalidDataException(Invalid, error);
+        }
+    }
 }
 
 internal sealed record ContributionEnvelope(int Protocol, OutgoingMessage Message)
