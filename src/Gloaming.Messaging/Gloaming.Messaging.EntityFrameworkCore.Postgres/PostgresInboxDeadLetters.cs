@@ -1,6 +1,4 @@
 using System.Linq.Expressions;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -10,6 +8,19 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
     where TDbContext : DbContext
 {
     private readonly PostgresInboxStorage storage = new(database);
+    private readonly DeadLetterPager<InboxMessageRecord, InboxDeadLetter> pager = new(
+        database,
+        "inbox",
+        row => new DeadLetterKey<InboxMessageRecord>
+        {
+            Record = row,
+            DeadLetteredAt = row.DeadLetteredAt!.Value,
+            MessageId = row.MessageId,
+            FailureCode = row.LastFailureCode,
+        },
+        Metadata,
+        item => (item.DeadLetteredAt, item.MessageId)
+    );
     private static readonly Expression<Func<InboxMessageRecord, InboxDeadLetter>> Metadata =
         row => new InboxDeadLetter(
             row.SubscriptionKey,
@@ -39,56 +50,19 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
         ArgumentNullException.ThrowIfNull(query);
-        ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, 100);
-        if (query.FailureCode is { } code && (string.IsNullOrWhiteSpace(code) || code.Length > 128))
-            throw new ArgumentException(
-                "Use a nonblank failure code of at most 128 characters.",
-                nameof(query)
-            );
 
-        string scope = Convert.ToHexString(
-            SHA256.HashData(
-                JsonSerializer.SerializeToUtf8Bytes(
-                    new[] { subscriptionKey, producerKey, query.FailureCode }
-                )
-            )
+        var request = pager.Admit(
+            [subscriptionKey, producerKey],
+            (query.PageSize, query.FailureCode, query.After)
         );
-        var cursor = query.After is null ? null : DeadLetterCursor.Decode(query.After, scope);
         cancellationToken.ThrowIfCancellationRequested();
         storage.RequireFreshContext();
 
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.ReadCommitted,
+        var (items, next) = await pager.ReadAsync(
+            DeadLetters(subscriptionKey, producerKey),
+            request,
             cancellationToken
         );
-        var rows = DeadLetters(subscriptionKey, producerKey);
-        if (query.FailureCode is not null)
-            rows = rows.Where(row => row.LastFailureCode == query.FailureCode);
-        if (cursor is not null)
-            rows = rows.Where(row =>
-                EF.Functions.GreaterThan(
-                    ValueTuple.Create(row.DeadLetteredAt!.Value, row.MessageId),
-                    ValueTuple.Create(cursor.DeadLetteredAt, cursor.MessageId)
-                )
-            );
-
-        var observed = await rows.OrderBy(row => row.DeadLetteredAt)
-            .ThenBy(row => row.MessageId)
-            .Select(Metadata)
-            .Take(query.PageSize + 1)
-            .ToArrayAsync(cancellationToken);
-        var items = observed.Take(query.PageSize).ToArray();
-        string? next =
-            observed.Length > query.PageSize
-                ? new DeadLetterCursor(
-                    1,
-                    scope,
-                    items[^1].DeadLetteredAt,
-                    items[^1].MessageId
-                ).Encode()
-                : null;
-        await transaction.CommitAsync(cancellationToken);
         return new(items, next);
     }
 

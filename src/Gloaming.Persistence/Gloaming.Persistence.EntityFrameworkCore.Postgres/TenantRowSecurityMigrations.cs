@@ -14,11 +14,12 @@ public static class TenantRowSecurityMigrations
 {
     /// <summary>Scaffolds the policy of every table selected with <c>WithRls</c> or
     /// <c>WithRlsPolicy</c> into EF migrations. Each selected table carries a
-    /// <c>Gloaming:TenantRowSecurity</c> annotation with its policy column, setting and column type.
-    /// EF's model differ records the annotation in the snapshot and in <c>CreateTable</c> and
-    /// <c>AlterTable</c> operations; the migrations SQL generator turns those operations into
-    /// policy SQL when the migration is applied or scripted. Tables that are not selected get no
-    /// policy SQL.
+    /// <c>Gloaming:TenantRowSecurity</c> annotation with its policy column, setting, column type
+    /// and any exempt roles. EF's model differ records the annotation in the snapshot and in
+    /// <c>CreateTable</c> and <c>AlterTable</c> operations; the migrations SQL generator turns
+    /// those operations into the <c>gloaming_tenant</c> policy, and the
+    /// <c>gloaming_tenant_exempt</c> policy for exempt roles, when the migration is applied or
+    /// scripted. Tables that are not selected get no policy SQL.
     /// <para>Install it in both the design-time options and the options that apply migrations.
     /// Without it, the annotation in a migration is ignored and the table changes apply without
     /// policies; run <see cref="TenantRowSecurityInventory"/> after applying migrations to detect

@@ -299,6 +299,15 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 $"CREATE POLICY wide ON {Entries} FOR SELECT USING (true)",
                 $"{Entries}: extra permissive policy wide widens access."
             },
+            // The lane's policy name is no exemption on a table whose model declares no lane.
+            {
+                $$"""
+                CREATE ROLE {role}_lane NOLOGIN;
+                CREATE POLICY gloaming_tenant_exempt ON {{Audit}} FOR ALL TO {role}_lane
+                    USING (true) WITH CHECK (true);
+                """,
+                $"{Audit}: extra permissive policy gloaming_tenant_exempt widens access."
+            },
             // Missing policy on the policy-only table.
             {
                 $"DROP POLICY gloaming_tenant ON {Audit}",

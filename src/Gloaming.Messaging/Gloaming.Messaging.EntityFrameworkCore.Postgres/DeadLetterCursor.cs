@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
-// Shared position encoding only; each store owns its lane/filter scope and lifecycle queries.
+// Position encoding for DeadLetterPager, which supplies the scope each token must match.
 internal sealed record DeadLetterCursor(
     int Version,
     string Scope,

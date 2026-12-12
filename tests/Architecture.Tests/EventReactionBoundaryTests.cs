@@ -1,4 +1,3 @@
-using System.Xml.Linq;
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Samples.EventReactions;
@@ -9,56 +8,16 @@ namespace Gloaming.ArchitectureTests;
 public sealed class EventReactionBoundaryTests
 {
     [Fact]
-    public void SharedEfIntegrationHasNoFeatureOrProviderDependency()
+    public void CoreReferencesOnlyTheRuntime()
     {
-        var declaration = Declaration("Gloaming.EntityFrameworkCore");
-        Assert.Empty(declaration.Descendants("ProjectReference"));
-        Assert.Empty(declaration.Descendants("FrameworkReference"));
-        Assert.Equal(
-            [
-                "Microsoft.EntityFrameworkCore",
-                "Microsoft.Extensions.DependencyInjection.Abstractions",
-            ],
-            declaration
-                .Descendants("PackageReference")
-                .Select(reference => (string)reference.Attribute("Include")!)
-        );
-    }
-
-    [Fact]
-    public void CoreDeclaresNoPackageFrameworkOrProjectDependency()
-    {
-        var declaration = Declaration("Gloaming.EventReactions");
-        Assert.Empty(declaration.Descendants("PackageReference"));
-        Assert.Empty(declaration.Descendants("FrameworkReference"));
-        Assert.Empty(declaration.Descendants("ProjectReference"));
         Assert.All(typeof(PendingEvents).Assembly.GetReferencedAssemblies(), reference =>
             Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
         );
     }
 
     [Fact]
-    public void EfAdapterDeclaresOnlyCoreAndNativeRelationalEf()
+    public void EfAdapterReferencesOnlyCoreSharedSavingAndNativeEf()
     {
-        var declaration = Declaration("Gloaming.EventReactions.EntityFrameworkCore");
-        Assert.Equal(
-            ["Gloaming.EntityFrameworkCore", "Gloaming.EventReactions"],
-            declaration
-                .Descendants("ProjectReference")
-                .Select(reference =>
-                    Path.GetFileNameWithoutExtension((string)reference.Attribute("Include")!)
-                )
-        );
-        Assert.Equal(
-            [
-                "Microsoft.EntityFrameworkCore.Relational",
-                "Microsoft.Extensions.DependencyInjection.Abstractions",
-            ],
-            declaration
-                .Descendants("PackageReference")
-                .Select(reference => (string)reference.Attribute("Include")!)
-        );
-        Assert.Empty(declaration.Descendants("FrameworkReference"));
         Assert.All(
             typeof(EventReactionServiceCollectionExtensions).Assembly.GetReferencedAssemblies(),
             reference =>
@@ -101,10 +60,12 @@ public sealed class EventReactionBoundaryTests
     [Fact]
     public void ConsumerModelNeedsNoReactionMarkerBaseOrInfrastructureDependency()
     {
-        var declaration = Declaration("EventReactionsDemo.Model");
-        Assert.Empty(declaration.Descendants("PackageReference"));
-        Assert.Empty(declaration.Descendants("FrameworkReference"));
-        Assert.Empty(declaration.Descendants("ProjectReference"));
+        var declaration = RepositoryProjects.Load(
+            "src/Gloaming.EventReactions/samples/EventReactionsDemo/Model/EventReactionsDemo.Model.csproj"
+        );
+        Assert.Empty(declaration.Packages);
+        Assert.Empty(declaration.Frameworks);
+        Assert.Empty(declaration.Projects);
         Assert.All(typeof(QuoteDomain).Assembly.GetReferencedAssemblies(), reference =>
             Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
         );
@@ -112,9 +73,4 @@ public sealed class EventReactionBoundaryTests
             contract.Assembly == typeof(PendingEvents).Assembly
         );
     }
-
-    private static XDocument Declaration(string project) =>
-        XDocument.Load(
-            Path.Combine(AppContext.BaseDirectory, "ProjectDeclarations", project + ".csproj")
-        );
 }

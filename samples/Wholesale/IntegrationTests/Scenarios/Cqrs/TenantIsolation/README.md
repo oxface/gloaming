@@ -90,7 +90,8 @@ The proof supports draft reads and commits an existing-draft line edit.
 Creation requires creator-grant insertion/Inventory access, and submission needs allowances
 and its required reactions. Those flows are not adopted with these credentials. Workers
 need separate intake/claim/handler/completion designs: business setup cannot cover SQL that
-runs earlier or in another transaction. Default HTTP/AppHost credentials remain unchanged.
+runs earlier or in another transaction. The default HTTP/AppHost composition does not use these
+credentials.
 
 Superusers and BYPASSRLS bypass policies. FORCE subjects ordinary owner reads to policies,
 but the owner retains DDL authority. A runtime credential holder can forge app.tenant_key;

@@ -100,5 +100,4 @@ The adapter establishes canonical actor attribution through native request authe
 authorization; it does not implement an OIDC client, user directory or session management.
 Provider/proxy deployment and principal mutation/re-execution topologies need consumer-specific
 proofs. No universal claims mapping, nested context rebinding or transport propagation is
-selected. The interface, ordering constraints and limits above are the local supported contract;
-repository reports distinguish earlier adapter proofs from later sample browser/provider runs.
+selected. The interface, ordering constraints and limits above are the local supported contract.

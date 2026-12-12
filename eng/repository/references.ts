@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -98,7 +98,9 @@ function markdownProse(source: string): string {
         comment = true;
         return line;
       }
-      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      // The line has no LF, CR or CRLF left, so a Unicode line or paragraph separator,
+      // which does not end a CommonMark line, belongs to the info string.
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/s.exec(line);
       if (fence) {
         if (
           marker &&
@@ -140,9 +142,15 @@ function markdownReferences(source: string): Reference[] {
   const prose = markdownProse(source.replace(/\r\n?/g, "\n"));
   const lineAt = lineCounter(prose);
   const references: Reference[] = [];
-  // A definition destination may follow one line ending and its indentation.
+  // A definition destination may follow one line ending and its indentation. Only LF
+  // starts a line here: JavaScript's multiline `^` would also match after U+2028 and
+  // U+2029. A destination ends only at a space, tab or line ending. Other characters
+  // stay in the target, as GitHub's renderer keeps them: Unicode whitespace, vertical
+  // tab, form feed and other control characters, and NUL as U+FFFD. Ending the target
+  // at one would check a shorter, existing path. GitHub does skip a vertical tab or form
+  // feed before an inline link's destination, though not before a definition's.
   for (const match of prose.matchAll(
-    /\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/gm,
+    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/g,
   )) {
     let cursor = match.index + match[0].length;
     let target = "";
@@ -158,7 +166,7 @@ function markdownReferences(source: string): Reference[] {
           target += char + prose[++cursor]!;
           continue;
         }
-        if (/\s/.test(char) || (char === ")" && depth === 0)) break;
+        if (/[ \t\n]/.test(char) || (char === ")" && depth === 0)) break;
         if (char === "(") depth++;
         if (char === ")") depth--;
         target += char;
@@ -174,10 +182,49 @@ function markdownReferences(source: string): Reference[] {
   return references;
 }
 
+// The text that ends each section that project-file parsing blanks.
+const xmlSectionEnds: Record<string, string> = {
+  "<!--": "-->",
+  "<![CDATA[": "]]>",
+  "<?": "?>",
+};
+
 function projectReferences(source: string): Reference[] {
-  const xml = source.replace(/<!--[\s\S]*?-->/g, (match) =>
-    match.replace(/[^\n]/g, " "),
-  );
+  // Blank comments, CDATA sections and processing instructions in one pass from the
+  // start, so whichever opens first wins: comment syntax inside a CDATA section or
+  // processing instruction is text, and CDATA syntax inside a comment is comment text.
+  // Their contents are never elements. A document type declaration can hold comment
+  // syntax in an entity value and declare values MSBuild reads, so it is reported.
+  // Once a section's end is absent, later openers of that kind are skipped unsearched,
+  // which keeps the pass linear.
+  let xml = "";
+  let copied = 0;
+  const unclosed = new Set<string>();
+  const opener = /<!--|<!\[CDATA\[|<\?|<!DOCTYPE/g;
+  for (let open; (open = opener.exec(source));) {
+    if (open[0] === "<!DOCTYPE")
+      return [
+        {
+          target: open[0],
+          line: lineCounter(source)(open.index),
+          markdown: false,
+          reason: "document type declarations are not supported",
+        },
+      ];
+    if (unclosed.has(open[0])) continue;
+    const close = xmlSectionEnds[open[0]]!;
+    const end = source.indexOf(close, open.index + open[0].length);
+    if (end < 0) {
+      unclosed.add(open[0]);
+      continue;
+    }
+    opener.lastIndex = end + close.length;
+    xml +=
+      source.slice(copied, open.index) +
+      source.slice(open.index, opener.lastIndex).replace(/[^\n]/g, " ");
+    copied = opener.lastIndex;
+  }
+  xml += source.slice(copied);
   const references: Reference[] = [];
   const lineAt = lineCounter(xml);
   // A quoted attribute value may contain `>`, so a start tag ends only after its
@@ -243,16 +290,23 @@ function projectReferences(source: string): Reference[] {
 }
 
 export function checkRepository(root: string) {
-  const paths = execFileSync(
+  const listing = spawnSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
     {
       cwd: root,
       encoding: "utf8",
     },
-  )
-    .split("\0")
-    .filter(Boolean);
+  );
+  if (listing.error) throw listing.error;
+  if (listing.status !== 0)
+    throw new Error(
+      `git ls-files exited with ${listing.status ?? listing.signal}: ${listing.stderr.trimEnd()}`,
+    );
+  // A warning, such as for an unreadable ignore file, can change which paths are owned.
+  // It names paths unquoted, so a line ending in a path splits it across lines.
+  const gitWarnings = listing.stderr.split("\n").filter(Boolean);
+  const paths = listing.stdout.split("\0").filter(Boolean);
   const owned = new Set(
     paths.filter((path) => existsSync(resolve(root, path))),
   );
@@ -403,5 +457,11 @@ export function checkRepository(root: string) {
         });
     }
   }
-  return { markdownTargets, projectTargets, skippedProjectExpressions, issues };
+  return {
+    markdownTargets,
+    projectTargets,
+    skippedProjectExpressions,
+    issues,
+    gitWarnings,
+  };
 }

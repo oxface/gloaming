@@ -35,3 +35,26 @@ rules used by its mapping, store, manual validator and registration. The three m
 deliberate copies under [0044](0044-json-admission-package.md): the packages share no other
 Gloaming dependency, and publishing an append-only partition guard from the feature-independent
 coordinator would add a reusable mechanism that no consumer has needed.
+
+## Amendment 2026-12-11: per-snapshot byte budget
+
+A reducer bounds the number of retained messages, not their size, and the provider accepts no
+reducer at all. So each history store measures the UTF-8 bytes of the reduced snapshot's
+serialized messages before staging it. A snapshot over the budget throws a typed exception, and
+nothing is added or saved. The budget is a constructor option with a default of 8 MiB. Restoration
+does not measure existing snapshots.
+
+The default follows measurements of Umbrine's reducer, a native sliding window that keeps up to
+24 turns, compacts above 128K estimated tokens and preserves the newest two turns. Umbrine admits
+inputs up to the same token estimate. The measurements paired inputs at that limit with
+64K-token outputs, twice the largest output limit of Umbrine's agents that use this provider,
+both sized by MAF's own token estimate; they did not model tool exchanges. Reduced snapshots
+peaked at 1.8 MiB for JSON-shaped text, 3.0 MiB for quote-dense text and 4.5 MiB for text made
+only of characters that MAF escapes. Turns of 8K input and 16K output characters stayed under
+0.6 MiB for JSON-shaped text and 1.4 MiB for escape-only text. 8 MiB admits all of these with room
+to spare, while unreduced 100-turn histories of the same maximum turns reached 75–225 MiB. A
+smaller default would refuse, after the model call, turns that Umbrine's own input admission
+accepts.
+
+The budget bounds one snapshot, not a conversation. Cumulative retention, quotas and pruning stay
+consumer-owned, and incremental history remains deferred.

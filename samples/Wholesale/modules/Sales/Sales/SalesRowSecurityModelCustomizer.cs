@@ -14,7 +14,7 @@ internal sealed class SalesRowSecurityModelCustomizer(ModelCustomizerDependencie
     public override void Customize(ModelBuilder modelBuilder, DbContext context)
     {
         base.Customize(modelBuilder, context);
-        const string setting = "app.tenant_key";
+        const string setting = SalesRowSecurityPolicies.TenantSetting;
         modelBuilder.Entity<CustomerRow>().WithRls(setting);
         modelBuilder.Entity<AddressRow>().WithRls(setting);
         modelBuilder.Entity<DraftOrderRow>().WithRls(setting);

@@ -2,31 +2,10 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
-// Queue authority differs by command: enqueue belongs to an operation tenant; delivery scans all tenants.
+// Queue authority differs by command: enqueue belongs to an operation tenant; delivery scans all
+// tenants. The Sales reply policy migration installs these consumer policies.
 internal static class SalesOutboxPolicies
 {
-    internal static async Task InstallAsync(
-        NpgsqlConnection connection,
-        NpgsqlTransaction transaction,
-        CancellationToken cancellationToken
-    )
-    {
-        await using var command = new NpgsqlCommand(
-            """
-            ALTER TABLE sales.outbox_messages ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE sales.outbox_messages FORCE ROW LEVEL SECURITY;
-            CREATE POLICY gloaming_outbox_enqueue ON sales.outbox_messages FOR INSERT TO PUBLIC
-                WITH CHECK (owner_key COLLATE "C" = NULLIF(current_setting('app.tenant_key', true), ''));
-            CREATE POLICY gloaming_outbox_read ON sales.outbox_messages FOR SELECT TO PUBLIC USING (true);
-            CREATE POLICY gloaming_outbox_delivery ON sales.outbox_messages FOR UPDATE TO PUBLIC
-                USING (true) WITH CHECK (true);
-            """,
-            connection,
-            transaction
-        );
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
-
     internal static async Task<bool> VerifyAsync(
         NpgsqlConnection connection,
         bool requireTenantWrites,
@@ -36,7 +15,7 @@ internal static class SalesOutboxPolicies
         await using var command = new NpgsqlCommand(
             """
             WITH expected(name, operation) AS (VALUES
-                ('gloaming_outbox_enqueue', 'a'), ('gloaming_outbox_read', 'r'), ('gloaming_outbox_delivery', 'w'))
+                ('wholesale_outbox_enqueue', 'a'), ('wholesale_outbox_read', 'r'), ('wholesale_outbox_delivery', 'w'))
             SELECT (NOT @required AND NOT c.relrowsecurity) OR (
                 c.relrowsecurity AND c.relforcerowsecurity
                 AND NOT EXISTS (SELECT 1 FROM expected e WHERE NOT EXISTS (

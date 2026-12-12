@@ -33,13 +33,13 @@ compatible changes. Inventory composes it during historical decoding/full replay
 inline loading reads saved state without replay or repair. Stored facts are not rewritten.
 Projection-meaning changes and reader-before-writer rollout remain consumer decisions.
 See the [codec contract](../../Gloaming.Events/Gloaming.Events.Serialization/README.md).
-The EF store gains no serialization dependency.
+The EF store has no serialization dependency.
 
 ## Explicit consumer operations
 
 The [stock-position command](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md)
 demonstrates one finite operation with progress, bounded native-conflict retries, cancellation
-and process restart. The optional `AggregateRegenerator<TAggregate,TContext>` now owns fresh
+and process restart. The optional `AggregateRegenerator<TAggregate,TContext>` owns fresh
 attempt scopes/read-committed transactions, replay/save/commit, cleanup and typed outcomes over
 the provided rebuilder. An independent ledger adopts it without tenancy/codec dependencies.
 Verified changed-header read races and exact maintenance save-concurrency entries permit retry;

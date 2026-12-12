@@ -175,7 +175,8 @@ aspire wait api --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --n
 
 The finite `--initialize-rls-demo` command creates the two named logins, migrates/seeds the
 ordinary modules using its separate `ConnectionStrings:Setup` authority, grants Access/catalog
-rights, then installs the reviewed Sales policies/grants and checks both runtime roles.
+rights, then applies the Sales HTTP policy migration, grants the Sales runtime role and checks
+both runtime roles.
 Role creation uses PostgreSQL identifier/literal formatting. Existing roles are never altered.
 This is one-shot disposable-demo provisioning, not production role management, password rotation,
 upgrade/backfill or repeatable reconciliation. Failure after role creation can leave partial
@@ -197,9 +198,9 @@ guard rejects nonempty provisioning credentials in the RLS HTTP host. Keep other
 secrets out of the API environment too; this is not a sandbox against arbitrary host secrets.
 
 Starting the graph alone creates no application logins, module schemas, RLS policies or seed rows. Normal HTTP startup
-only checks the finite runtime roles/catalog before accepting requests. This opt-in changes no
-middleware ordering, transaction ownership, Gloaming interfaces.
-The default graph retains its earlier single-credential composition and does **not** claim RLS.
+only checks the finite runtime roles/catalog before accepting requests. The opt-in uses the
+same middleware ordering, transaction ownership and Gloaming interfaces as the default graph.
+The default graph uses a single-credential composition and does **not** claim RLS.
 
 See [runtime proofs](../SystemTests/RowSecurityRuntimeTests.cs) and [browser proofs](../SystemTests/BrowserTests.cs) for executable composition.
 

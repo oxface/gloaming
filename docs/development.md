@@ -10,7 +10,9 @@ Use the .NET SDK selected by global.json and Node selected by the tooling packag
 The SDK uses `patch` roll-forward: prefer the specified version, or use a later installed
 patch in the same feature band when that version is absent. CI installs the specified SDK
 instead of resolving a moving latest-patch channel. Update the version in global.json to
-change the SDK installed by CI.
+change the SDK installed by CI. The SDK major matches the libraries' target framework: the
+net10.0 tests run on the runtime that the .NET 10 SDK installs, so a new SDK major comes with
+the retarget rather than as a separate update.
 
 Restore the pinned tools and dependencies:
 

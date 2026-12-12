@@ -172,8 +172,8 @@ Paging observes live state, without a total count or multi-page snapshot. Retrie
 disappear; re-dead-lettered messages may move forward and appear again. A continuation may
 return an empty page after concurrent changes. Cursors are positions, not authorization;
 the consumer maintains the same admitted filter/RLS/credential context across calls.
-Inbox and outbox share only their private position codec. Their public stores, DTOs and
-transaction protocols remain distinct; existing inbox cursor representation is preserved.
+Inbox and outbox dead letters share one private keyset pager. Their public stores, DTOs,
+retry conditions and transaction protocols remain distinct.
 
 Retry conditionally updates the route/message at the supplied revision only while
 undispatched, dead-lettered and without a current lease. It clears dead-letter state,
