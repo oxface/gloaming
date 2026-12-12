@@ -81,14 +81,14 @@ public sealed partial class SalesReplyTests
         Assert.Equal(
             1,
             await proof.CountAsync(
-                "SELECT count(*) FROM sales.inbox_messages WHERE tenant_key = 'wholesale-beta' AND quarantined_at IS NOT NULL AND revision = 1 AND redrive_count = 0",
+                "SELECT count(*) FROM sales.inbox_messages WHERE tenant_key = 'wholesale-beta' AND dead_lettered_at IS NOT NULL AND revision = 1 AND redrive_count = 0",
                 token
             )
         );
         Assert.Equal(
             1,
             await proof.CountAsync(
-                "SELECT count(*) FROM sales.inbox_messages WHERE tenant_key = 'wholesale-alpha' AND quarantined_at IS NULL AND revision = 2 AND redrive_count = 1",
+                "SELECT count(*) FROM sales.inbox_messages WHERE tenant_key = 'wholesale-alpha' AND dead_lettered_at IS NULL AND revision = 2 AND redrive_count = 1",
                 token
             )
         );
@@ -119,7 +119,7 @@ public sealed partial class SalesReplyTests
         await proof.SqlAsync(
             $"""
             REVOKE UPDATE (processed_at, available_at, revision, failure_count, failures_since_redrive,
-                last_failed_at, last_failure_code, quarantined_at) ON sales.inbox_messages FROM {role}
+                last_failed_at, last_failure_code, dead_lettered_at) ON sales.inbox_messages FROM {role}
             """,
             token
         );
@@ -151,7 +151,7 @@ public sealed partial class SalesReplyTests
         Assert.Equal(
             1,
             await proof.CountAsync(
-                "SELECT count(*) FROM sales.inbox_messages WHERE revision = 1 AND redrive_count = 0 AND quarantined_at IS NOT NULL",
+                "SELECT count(*) FROM sales.inbox_messages WHERE revision = 1 AND redrive_count = 0 AND dead_lettered_at IS NOT NULL",
                 token
             )
         );
@@ -161,7 +161,7 @@ public sealed partial class SalesReplyTests
         proof.SqlAsync(
             """
             UPDATE sales.inbox_messages SET failure_count = 1, failures_since_redrive = 1, revision = 1,
-                last_failed_at = clock_timestamp(), last_failure_code = 'operator-review', quarantined_at = clock_timestamp()
+                last_failed_at = clock_timestamp(), last_failure_code = 'operator-review', dead_lettered_at = clock_timestamp()
             """,
             token
         );

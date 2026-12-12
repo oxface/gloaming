@@ -377,9 +377,9 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             GRANT SELECT(message_id, destination, dispatched_at, dead_lettered_at, lease_token, lease_until), DELETE
                 ON messages.pending TO "{role}";
             ALTER TABLE messages.pending ENABLE ROW LEVEL SECURITY;
-            CREATE POLICY admitted_read ON messages.pending FOR SELECT TO "{role}" USING (owner_key = 'tenant-alpha');
+            CREATE POLICY admitted_read ON messages.pending FOR SELECT TO "{role}" USING (tenant_key = 'tenant-alpha');
             CREATE POLICY completed_delete ON messages.pending FOR DELETE TO "{role}" USING
-                (owner_key = 'tenant-alpha' AND dispatched_at IS NOT NULL AND dead_lettered_at IS NULL AND lease_token IS NULL AND lease_until IS NULL);
+                (tenant_key = 'tenant-alpha' AND dispatched_at IS NOT NULL AND dead_lettered_at IS NULL AND lease_token IS NULL AND lease_until IS NULL);
             """
         );
         string restricted = new NpgsqlConnectionStringBuilder(connection)

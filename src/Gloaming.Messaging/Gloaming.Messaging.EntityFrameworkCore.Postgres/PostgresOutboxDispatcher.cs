@@ -191,7 +191,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
             SET lease_token = @token, lease_until = clock_timestamp() + @duration,
                 attempts = outgoing.attempts + 1, revision = outgoing.revision + 1
             FROM candidate WHERE outgoing.message_id = candidate.message_id
-            RETURNING outgoing.message_id, destination, message_name, schema_version, payload, owner_key,
+            RETURNING outgoing.message_id, destination, message_name, schema_version, payload, tenant_key,
                       correlation_id, causation_id, trace_parent, trace_state
             """
         );

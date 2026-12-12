@@ -278,7 +278,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(PostgresErrorCodes.LockNotAvailable, blocked.SqlState);
             Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
-            // A currently nonquarantined row is inapplicable; no authority to interrupt its processor.
+            // A row that is not dead-lettered is inapplicable; no authority to interrupt its processor.
             Assert.Equal(
                 InboxRetryResult.NotApplied,
                 await RetryAsync(
@@ -539,7 +539,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task TerminatedOldProcessorCannotOverwriteSuccessorsQuarantine()
+    public async Task TerminatedOldProcessorCannotOverwriteSuccessorsDeadLetter()
     {
         string connection = await DatabaseAsync(postgres);
         var entered = new TaskCompletionSource<int>(

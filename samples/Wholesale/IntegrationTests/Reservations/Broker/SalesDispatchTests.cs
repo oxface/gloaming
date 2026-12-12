@@ -175,7 +175,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
                     "message_name",
                     "schema_version",
                     "payload",
-                    "owner_key",
+                    "tenant_key",
                     "correlation_id",
                     "causation_id",
                     "trace_parent",
@@ -280,7 +280,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             insert: false,
             token,
             table: "sales.outbox_messages",
-            condition: "NEW.attempts > OLD.attempts AND NEW.owner_key = 'wholesale-alpha'"
+            condition: "NEW.attempts > OLD.attempts AND NEW.tenant_key = 'wholesale-alpha'"
         );
         await using var first = proof.StartWorker();
         await barrier.WaitForAdvisoryAsync(1, token);
@@ -288,7 +288,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         await WorkflowProof.EventuallyAsync(
             async () =>
                 await proof.CountAsync(
-                    "SELECT count(*) FROM sales.outbox_messages WHERE owner_key = 'wholesale-beta' AND dispatched_at IS NOT NULL",
+                    "SELECT count(*) FROM sales.outbox_messages WHERE tenant_key = 'wholesale-beta' AND dispatched_at IS NOT NULL",
                     token
                 ) == 1,
             token
@@ -296,7 +296,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         Assert.Equal(
             1,
             await proof.CountAsync(
-                "SELECT count(*) FROM sales.outbox_messages WHERE owner_key = 'wholesale-alpha' AND attempts = 0 AND dispatched_at IS NULL",
+                "SELECT count(*) FROM sales.outbox_messages WHERE tenant_key = 'wholesale-alpha' AND attempts = 0 AND dispatched_at IS NULL",
                 token
             )
         );
