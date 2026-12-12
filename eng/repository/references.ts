@@ -157,8 +157,18 @@ function markdownReferences(source: string): Reference[] {
   // tab, form feed and other control characters, and NUL as U+FFFD. Ending the target
   // at one would check a shorter, existing path. GitHub does skip a vertical tab or form
   // feed before an inline link's destination, though not before a definition's.
+  // A definition label, as GitHub's renderer reads it, holds at most 1,000 characters
+  // and no unescaped bracket, though it may span lines. GitHub does not count the
+  // indentation of a continuation line, so each run of spaces, tabs and line endings is
+  // one step of the pattern; a lookahead capture matches the whole run, so it can be read
+  // in only one way. The pattern then allows 1,000 steps, which admits every such label
+  // and keeps the repeated group from overflowing the call stack. A blank line ends a
+  // label in GitHub, but a line holding only a code span or comment is blanked here, so
+  // a label is read across blank lines: such text may be checked although GitHub does
+  // not link it. An attempt from one line start stops at the next unescaped `[`, so label
+  // scans never overlap.
   const opener =
-    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/g;
+    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[(?:[^\\[\]\n \t]|\\[^\n]|\\(?=\n)|(?=([ \t\n]+))\1){1,1000}\]:[ \t]*(?:\n[ \t]*)?/g;
   // An angle-bracket destination holds no unescaped line ending, `<` or `>`. As GitHub's
   // renderer reads it, a backslash there escapes the next character, whatever it is. An
   // opener's `<` follows `(`, `:` or whitespace, never a backslash, so the scan from one
@@ -168,9 +178,13 @@ function markdownReferences(source: string): Reference[] {
     // An opener may skip a line ending before its destination, and a reference definition
     // may start that line. Scanning then resumes at the start of the line rather than
     // after the destination; a later opener cannot return there, so no line is rescanned
-    // more than once. Otherwise scanning resumes after the destination.
+    // more than once. Otherwise scanning resumes after the destination. A line ending
+    // inside a definition's label, which precedes its last `]`, does not count.
     const lineEnding = match[0].lastIndexOf("\n");
-    const lineStart = lineEnding < 0 ? undefined : match.index + lineEnding + 1;
+    const lineStart =
+      lineEnding < match[0].lastIndexOf("]")
+        ? undefined
+        : match.index + lineEnding + 1;
     let cursor = start;
     let target: string;
     if (prose[cursor] === "<") {
