@@ -26,6 +26,18 @@ public sealed class PackageDependencyTests
     ];
     private static readonly string[] IncludeOnly = ["Include"];
 
+    // Friend pairs that ADR 0049 removes: each becomes public API in its grantor. The change that
+    // makes a pair public deletes its entry, and the change that deletes the last entry deletes
+    // this list. Add nothing here.
+    private static readonly Grant[] FriendAccessPendingRemoval =
+    [
+        new("Gloaming.Messaging", "Gloaming.Messaging.EntityFrameworkCore.Postgres"),
+        new(
+            "Gloaming.Persistence.EntityFrameworkCore",
+            "Gloaming.Persistence.EntityFrameworkCore.Postgres"
+        ),
+    ];
+
     private static readonly Dictionary<string, Dependencies> Expected = new(StringComparer.Ordinal)
     {
         ["Gloaming.ActorIdentity"] = Declares(),
@@ -79,10 +91,7 @@ public sealed class PackageDependencyTests
             packages: [NpgsqlEf, DiAbstractions]
         ),
         ["Gloaming.Json"] = Declares(),
-        ["Gloaming.Messaging"] = Declares(
-            projects: ["Gloaming.Json"],
-            friends: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"]
-        ),
+        ["Gloaming.Messaging"] = Declares(projects: ["Gloaming.Json"]),
         ["Gloaming.Messaging.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging"],
             packages: [EfRelational, DiAbstractions]
@@ -111,8 +120,7 @@ public sealed class PackageDependencyTests
         ),
         ["Gloaming.Persistence.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],
-            packages: [EfRelational],
-            friends: ["Gloaming.Persistence.EntityFrameworkCore.Postgres"]
+            packages: [EfRelational]
         ),
         // Migration scaffolding derives from the EF provider's annotation provider and migrations
         // SQL generator (ADR 0041).
@@ -157,7 +165,6 @@ public sealed class PackageDependencyTests
         Assert.Equal(expected.Projects.Order(StringComparer.Ordinal), declaration.Projects);
         Assert.Equal(expected.Packages.Order(StringComparer.Ordinal), declaration.Packages);
         Assert.Equal(expected.Frameworks.Order(StringComparer.Ordinal), declaration.Frameworks);
-        Assert.Equal(expected.Friends.Order(StringComparer.Ordinal), declaration.Friends);
     }
 
     [Theory]
@@ -305,38 +312,52 @@ public sealed class PackageDependencyTests
         AssertNoDependencyInClosure("Gloaming.Agents.Workflows", "Npgsql");
     }
 
+    // Shipped packages grant internal access only to their own test assemblies (ADR 0049): solution
+    // test projects in the package's family, identified by project file name. Grants are read from
+    // the project file and from the compiled assembly, which also carries source attributes and
+    // grants added by imports.
     [Fact]
-    public void FriendAccessIsGrantedOnlyToReviewedDependentPackages()
+    public void InternalsVisibleToNamesOnlyTestAssemblies()
     {
-        var expected = Expected
-            .SelectMany(row => row.Value.Friends.Select(friend => $"{row.Key} -> {friend}"))
-            .Order(StringComparer.Ordinal);
-        var compiled = RepositoryProjects
+        Grant[] grants = RepositoryProjects
             .Packages.Keys.SelectMany(package =>
-                Compiled(package)
-                    .GetCustomAttributes<InternalsVisibleToAttribute>()
-                    .Select(attribute =>
-                        $"{package} -> {new AssemblyName(attribute.AssemblyName).Name}"
-                    )
+                Granted(package).Select(assembly => new Grant(package, assembly))
             )
-            .Order(StringComparer.Ordinal);
-        Assert.Equal(expected, compiled);
+            .ToArray();
 
-        // A friend sees internals of the exact assembly it builds against, so it must depend on it.
-        foreach (var (package, dependencies) in Expected)
-        foreach (string friend in dependencies.Friends)
-        {
-            Assert.True(RepositoryProjects.Packages.ContainsKey(friend), friend);
-            Assert.Contains(package, RepositoryProjects.Closure(friend));
-        }
+        Grant[] undeclared = grants
+            .Where(grant =>
+                !IsOwnTestAssembly(grant) && !FriendAccessPendingRemoval.Contains(grant)
+            )
+            .ToArray();
+        Assert.Empty(undeclared);
+        // A change that removes a pair also removes its entry, so a stale entry cannot let the
+        // grant come back unnoticed.
+        Assert.Empty(FriendAccessPendingRemoval.Except(grants));
     }
 
     private static Dependencies Declares(
         string[]? projects = null,
         string[]? packages = null,
-        string[]? frameworks = null,
-        string[]? friends = null
-    ) => new(projects ?? [], packages ?? [], frameworks ?? [], friends ?? []);
+        string[]? frameworks = null
+    ) => new(projects ?? [], packages ?? [], frameworks ?? []);
+
+    private static IEnumerable<string> Granted(string package) =>
+        RepositoryProjects
+            .Packages[package]
+            .InternalsVisibleTo.Concat(
+                Compiled(package)
+                    .GetCustomAttributes<InternalsVisibleToAttribute>()
+                    .Select(attribute => new AssemblyName(attribute.AssemblyName).Name!)
+            )
+            .Distinct(StringComparer.Ordinal);
+
+    private static bool IsOwnTestAssembly(Grant grant)
+    {
+        string tests = Path.Combine(RepositoryProjects.FamilyDirectory(grant.Package), "tests");
+        return RepositoryProjects.TestProjects.TryGetValue(grant.Assembly, out string? project)
+            && project.StartsWith(tests + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
 
     private static string[] InFamily(string family)
     {
@@ -396,10 +417,7 @@ public sealed class PackageDependencyTests
         }
     }
 
-    private sealed record Dependencies(
-        string[] Projects,
-        string[] Packages,
-        string[] Frameworks,
-        string[] Friends
-    );
+    private sealed record Dependencies(string[] Projects, string[] Packages, string[] Frameworks);
+
+    private sealed record Grant(string Package, string Assembly);
 }

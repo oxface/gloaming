@@ -45,13 +45,14 @@ formats are compatible.
 ## One Gloaming version
 
 Use the same version for every Gloaming package an application references. Mixed Gloaming
-versions are unsupported. Some packages read a sibling package's internal members through
-reviewed friend access, which the
-[architecture tests](../tests/Architecture.Tests/PackageDependencyTests.cs) list, and every
-Gloaming assembly keeps `AssemblyVersion` 1.0.0.0. The runtime therefore loads a package from
-one release beside a sibling from another without a load error. An internal member that
-changed between the two releases can then fail at run time with `MissingMethodException` or
-`TypeLoadException`, or behave as the other release defines it.
+versions are unsupported. Every Gloaming assembly keeps `AssemblyVersion` 1.0.0.0, so the
+runtime loads a package from one release beside a sibling from another without a load error.
+A sibling member that changed between the two releases can then fail at run time with
+`MissingMethodException` or `TypeLoadException`, or behave as the other release defines it.
+Shipped packages grant internal access only to their own test assemblies
+([package boundaries](adr/0049-package-boundaries-without-friend-access.md)); the two packages
+that still read a sibling's internal members are listed for removal in the
+[architecture tests](../tests/Architecture.Tests/PackageDependencyTests.cs).
 
 Restore does not enforce the rule: a minimum-version sibling dependency accepts any newer
 sibling. Keep the versions aligned with one version source, such as one MSBuild property used

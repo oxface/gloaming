@@ -1,6 +1,9 @@
 # ADR 0012: durable diagnostic context and native telemetry
 
-Date: 2026-10-10. Status: Implemented.
+Date: 2026-10-10. Status: Accepted. Retained context and native telemetry are in effect on
+`main`. [0049](0049-package-boundaries-without-friend-access.md) replaces the PostgreSQL
+assembly's friend access to the internal instrumentation with public instrumentation in the
+messaging core; that change is pending.
 
 ## Context
 

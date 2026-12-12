@@ -1,9 +1,13 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Accepted. The architecture tests list every friend grant; the pilot
-and later adoption steps are not in effect on `main` yet. The
-[2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
-exact-version friend dependencies and the friend-side release check.
+Date: 2026-12-10. Status: Accepted. Adoption step 1, the architecture test that limits
+`InternalsVisibleTo` to each package's own test assemblies
+([0049](0049-package-boundaries-without-friend-access.md)), is in effect; the pilot and later
+adoption steps are not in effect on `main` yet. The
+[first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
+exact-version friend dependencies and the friend-side release check. The
+[second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
+internal module and its friend grants with a public extension API.
 
 ## Context
 
@@ -440,3 +444,41 @@ the consumer. Npgsql's EF Core provider adds only a major-version upper bound on
 of the families compared only xUnit v3 pins its own packages exactly. One rule for every
 Gloaming package, kept by the consumer's version management, was chosen over a pin and a check
 for each friend pair.
+
+## Amendment 2026-12-12: public extension API instead of friend access
+
+[0049](0049-package-boundaries-without-friend-access.md) limits `InternalsVisibleTo` to each
+package's own test assemblies. The staged-participation module is therefore a public extension
+API in `Gloaming.EntityFrameworkCore`, not an internal module reached through friend access.
+This replaces:
+
+- the [Decision](#decision)'s opening sentence and its first part: the module is public, in a
+  namespace of its own named for capability authors, and documented for them. It is reached
+  through ordinary references, not reviewed grants. "No public interface changes" now means
+  that no capability's public interface changes;
+- "The interface is internal" and the `internal` modifiers in the interface sketch. The types
+  and members become public; their names and the namespace settle in the pilot review;
+- [Visibility](#visibility): `Gloaming.EntityFrameworkCore` may grant `InternalsVisibleTo` only
+  to its own test suite, `Capability.Tests`, and the seven packages reference it with ordinary
+  minimum-version dependencies. Its paragraph against a public seam no longer applies;
+- adoption step 1, which is now 0049's architecture test;
+- the friend grants in the Consequences; its amendment of
+  [0008](0008-native-optimistic-aggregate-rebuilding.md), where the maintenance association
+  moves into the public module; and its amendment of [0044](0044-json-admission-package.md).
+  The module takes 0049's first form: public API in the lowest package that owns the concept;
+- the first amendment's statement that the internal module and its reviewed grants stay.
+
+The public documentation states what a capability author takes on: the lease association, the
+transaction requirements, the latch, the default comparison and its overrides, and the stored
+reads with the `SELECT` they need. Making the module public does not add the permit framework
+that [0008](0008-native-optimistic-aggregate-rebuilding.md) excludes. Each capability keeps its
+`StagedParticipation` instance private, so other code can add no proposal to it and present no
+evidence its guard accepts. Code that builds its own instance affects only the saves its own
+guard checks, and every check can only reject a save. The API exposes EF's tracking types
+`EntityEntry` and `PropertyValues`, which are part of EF's public API rather than its
+`.Internal` namespaces.
+
+The pilot, its proofs, its stop condition, the adoption order from step 2 on, each capability's
+proposals, rules and messages, and the
+[outbox `Enqueue` verification](#outbox-enqueue-verification) stay as decided. The pilot also
+documents the public API and shows its public API difference.

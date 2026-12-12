@@ -30,6 +30,12 @@ and its dependencies need a reviewed row in the architecture tests' package tabl
 executable adoption in the owning suite or Wholesale when the capability needs it. Actual
 provider tests establish provider support; an abstraction alone does not.
 
+Code that two packages share is public API in the lowest package that owns the concept,
+documented for capability and provider authors. Alternatively it moves into the single package
+that uses it, or the two packages merge when they can't change independently. Packages share
+no source, keep no copies and grant `InternalsVisibleTo` only to their own test assemblies
+([ADR 0049](../adr/0049-package-boundaries-without-friend-access.md)).
+
 Account for credentials, schema rollout, old/new writers and readers, stored identities,
 retention and removal. Required gaps remain open until resolved or explicitly deferred.
 Document supported limitations beside the owning package.

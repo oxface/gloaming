@@ -86,5 +86,7 @@ need a valid envelope. These recovery paths do not relax admission or migrate re
 
 See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
 activity/meter names, failure logs and host-owned exporter configuration.
-The PostgreSQL operations use core instrumentation through internal friend access and
-emit their own optional ILogger failure logs. The core has no logging or OTel dependency.
+The PostgreSQL operations use core instrumentation through internal friend access, which
+[ADR 0049](../../../docs/adr/0049-package-boundaries-without-friend-access.md) replaces with
+public instrumentation in the core, and emit their own optional ILogger failure logs. The core
+has no logging or OTel dependency.
