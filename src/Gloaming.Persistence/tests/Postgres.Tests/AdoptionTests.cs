@@ -14,7 +14,7 @@ namespace Gloaming.Persistence.Postgres.Tests;
 // RlsAdoption.SameSettingAndTenant: a selected context joins, through UseTransaction, the open
 // transaction that another selected context in the same operation scope began on the shared
 // connection, and only for that owner's observed lifetime.
-public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class AdoptionTests(PostgreSqlFixture postgres)
 {
     private const string SettingSql = """
         SELECT NULLIF(current_setting('consumer.partition_key', true), '') AS "Value"

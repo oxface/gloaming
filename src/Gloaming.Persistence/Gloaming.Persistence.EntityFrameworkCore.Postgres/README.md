@@ -9,9 +9,8 @@ Access/FGA policy.
 [ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
 transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1),
 policy-only tables and the deployed-policy verifier (G2a), policy scaffolding (G2b), opt-in
-connection scope (G3, variant A) and same-tenant adoption (G4) are implemented and described
-below. The remaining extension, exempt-role lanes, is not yet; until it ships, this README describes
-the current behavior, including the statements below that the ADR reverses.
+connection scope (G3, variant A), same-tenant adoption (G4) and tenantless lanes with exempt-role
+policies (G5) are implemented and described below.
 
 ## Setup once
 
@@ -352,8 +351,9 @@ text-policy columns. The ownership save validator takes one key type per context
 `WithRls` and `WithRlsPolicy` select runtime setup. Migrations enable table RLS permanently; the
 interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
 Deploy policies with these explicit helpers or [scaffold them](#scaffold-policies-from-the-model).
-EnsureCreated policy creation remains unsupported. The Down helper disables table RLS, so review
-any additional policies before using it.
+EnsureCreated policy creation remains unsupported. The Down helper disables table RLS and drops
+the [lane's exempt policy](#tenantless-lanes) if present, so review any additional policies
+before using it.
 
 ## Scaffold policies from the model
 
@@ -366,9 +366,10 @@ options.UseNpgsql(migrationConnection).UseTenantRowSecurityMigrations();
 ```
 
 Every table selected with `WithRls` or `WithRlsPolicy` then carries a
-`Gloaming:TenantRowSecurity` table annotation with its policy column, setting and column type.
-EF's model differ records it in the snapshot and in the `CreateTable` and `AlterTable`
-operations of generated migrations, like Npgsql's own table annotations:
+`Gloaming:TenantRowSecurity` table annotation with its policy column, setting, column type and,
+when the selection declares them, its [exempt roles](#tenantless-lanes). EF's model differ
+records it in the snapshot and in the `CreateTable` and `AlterTable` operations of generated
+migrations, like Npgsql's own table annotations:
 
 ```csharp
 migrationBuilder.CreateTable(name: "ledger", schema: "workspace", columns: ..., constraints: ...)
@@ -376,24 +377,33 @@ migrationBuilder.CreateTable(name: "ledger", schema: "workspace", columns: ..., 
         "{\"column\":\"owner_id\",\"setting\":\"consumer.tenant_id\",\"columnType\":\"uuid\"}");
 ```
 
+A selection with exempt roles adds an `exemptRoles` array in ordinal order, for example
+`"exemptRoles":["ledger_auditor","ledger_lane"]`. A selection without exempt roles stores no
+`exemptRoles` property, so its annotation is unchanged.
+
 When the migration is applied or scripted, the extension's migrations SQL generator turns these
 operations into the same SQL as the explicit helpers. Npgsql generates every other operation
 unchanged:
 
 - A created table, including in a squashed initial migration, gets ENABLE, FORCE and the
-  `gloaming_tenant` policy after the migration's other commands.
-- Adding the annotation to an existing table drops any `gloaming_tenant` policy before the
-  migration's other commands and creates the policy afterwards. A table whose policy came from
-  the explicit helpers adopts scaffolding this way.
-- Changing the column, setting or column type drops the policy before the migration's other
-  commands, under the table's name before any rename, and recreates it afterwards. This also
-  covers a dropped, renamed or replaced policy column.
+  `gloaming_tenant` policy after the migration's other commands, followed by the
+  `gloaming_tenant_exempt` policy when it declares exempt roles.
+- Adding the annotation to an existing table drops any `gloaming_tenant_exempt` and
+  `gloaming_tenant` policies before the migration's other commands and creates the policies
+  afterwards. A table whose policies came from the explicit helpers adopts scaffolding this way.
+- Changing the column, setting, column type or exempt roles drops both policies before the
+  migration's other commands, under the table's name before any rename, and recreates them
+  afterwards. This also covers a dropped, renamed or replaced policy column. Removing the last
+  exempt role leaves only `gloaming_tenant`.
 - Altering the policy column, such as `varchar(64)` to `varchar(200)`, drops and recreates the
-  policy around it: PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses. The
+  policies around it: PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses. The
   generator finds the column in the migration's target model; a migration without one gets no
   recreation, and PostgreSQL refuses the change.
-- Removing the annotation runs `DROP POLICY IF EXISTS`, NO FORCE and DISABLE. Dropping a table
-  needs no policy SQL.
+- Removing the annotation runs `DROP POLICY IF EXISTS` for both policies, NO FORCE and DISABLE.
+  Dropping a table needs no policy SQL.
+
+Exempt roles must exist when the migration is applied, as for the explicit helper. Provisioning
+them and the lane login stays with the consumer.
 
 Tables the model doesn't select get no policy SQL; the extension never selects a table itself.
 Keep event-feed source tables unselected: a
@@ -444,7 +454,9 @@ probe DDL. Both phases use `pg_get_expr` under `SET LOCAL search_path = pg_catal
 non-built-in functions, operators and collations stay qualified. The resulting expressions
 must match exactly for both clauses. The verifier also checks policy catalog dependencies for
 unexpected operators, including operators the rendered expression doesn't show. Other
-permissive policies fail verification; restrictive policies are returned in `RestrictivePolicies`.
+permissive policies fail verification, except the `gloaming_tenant_exempt` policy of a table
+whose model declares [exempt roles](#tenantless-lanes); restrictive policies are returned in
+`RestrictivePolicies`.
 Unqualified tables resolve in the runtime connection's original search path. Use the same
 database, login and search path that the application uses.
 
@@ -480,6 +492,132 @@ The verifier certifies only the tables the model selects. Classifying every tabl
 database as selected or deliberately global stays a consumer model test, as do grants, other
 credentials and functions or views over protected tables.
 
+## Tenantless lanes
+
+Some work deliberately crosses tenants: global maintenance, transport relays, a privileged
+transfer. A lane gives that work its own DbContext type and its own login, and its only
+database authority is a deployed policy that names an exempt role. It doesn't rely on
+`BYPASSRLS`, which applies to every table in the database and can't be audited per table.
+
+**Declare the exempt role on the tenant context**, which keeps ownership, migrations and
+policies:
+
+```csharp
+accounts.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
+    .WithRls("consumer.tenant_id", exemptRoles: ["accounts_lane"]);
+```
+
+`WithRlsPolicy` takes the same optional `exemptRoles`. Exempt roles are unquoted lowercase
+PostgreSQL role names, each listed once; `public`, `none` and `pg_` roles are refused, because
+PostgreSQL treats even a quoted `"public"` in a policy's role list as `PUBLIC`. **Deploy the
+exempt policy** with the same roles, either by [scaffolding](#scaffold-policies-from-the-model),
+which adds it from the declaration, or with the explicit helper:
+
+```csharp
+migrationBuilder.EnableTenantRowSecurity(
+    table: "accounts", tenantColumn: "tenant_id", settingName: "consumer.tenant_id",
+    schema: "workspace", columnType: TenantColumnType.Uuid,
+    exemptRoles: ["accounts_lane"]);
+```
+
+Besides `gloaming_tenant`, the helper creates a second permissive policy:
+
+```sql
+CREATE POLICY gloaming_tenant_exempt ON "workspace"."accounts" FOR ALL TO "accounts_lane"
+    USING (true) WITH CHECK (true);
+```
+
+PostgreSQL combines permissive policies with OR, so a session that holds the exempt role's
+privileges reads and writes every row, and every other session still gets only
+`gloaming_tenant`. The roles must exist when the migration runs. `DisableTenantRowSecurity`
+drops the exempt policy too, if present. The `gloaming_tenant` and `gloaming_tenant_exempt`
+policy names are reserved for the library.
+
+**Map the lane** as a distinct context type over the same tables, without ownership or tenant
+selection, and exclude its tables from migrations so the tenant context stays the only schema
+owner:
+
+```csharp
+internal sealed class AccountsLane(DbContextOptions<AccountsLane> options) : DbContext(options)
+{
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<Account>()
+            .ToTable("accounts", "workspace", table => table.ExcludeFromMigrations());
+}
+
+services.AddPostgresRowSecurityLane<AccountsLane>();
+services.AddDbContext<AccountsLane>((provider, options) =>
+    options.UseNpgsql(laneConnection).UseRlsLane<AccountsLane>(provider, "accounts_lane"));
+```
+
+The consumer binds `laneConnection`; Gloaming takes no connection name and owns no connection
+string. Every lane operation establishes `TenantContext.Tenantless()`:
+
+```csharp
+tenancy.Initialize(TenantContext.Tenantless());
+var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows.
+```
+
+`UseRlsLane` installs one scoped interceptor, the lane counterpart of `UseRls`. It sets no
+tenant setting. On each connection EF opens and each transaction the lane begins, it runs one
+query and refuses the login unless `current_user` holds the exempt role's privileges
+(`pg_has_role(current_user, role, 'USAGE')`, which is how PostgreSQL applies `TO <role>`
+policies) and is neither a superuser nor `BYPASSRLS`. It then records that open connection
+until it leaves the Open state, as connection scope does. Commands on any other connection are
+rejected, including a connection the caller supplied already open, until the lane begins a
+transaction on it. A login that doesn't hold the role therefore fails at the open instead of
+silently reading nothing or having its writes rejected under the tenant policy. A failed
+verification closes the connection or disposes the transaction before returning. A failed
+transaction check also withdraws the connection's earlier record, so its later commands are
+rejected too.
+
+The lane also refuses, at the first open, transaction or command:
+
+- a model with any `HasTenantOwnership` declaration or any `WithRls`/`WithRlsPolicy`
+  selection. An ownership filter on such a model already throws `TenantRequiredException`
+  before any connection opens;
+- a selected tenant, or an uninitialized tenancy context, so a tenant request scope can't use
+  a lane by accident;
+- `UseRls` on the same context type, in either installation order;
+- a different exempt role for the same context type within one operation scope.
+
+Tenant contexts are unchanged. Their filters and validators still require a tenant and fail on
+a tenantless context, so lanes don't loosen ordinary ownership.
+
+**Provision** a separate lane login that inherits the exempt role, and grant data privileges
+to the role:
+
+```sql
+CREATE ROLE accounts_lane NOLOGIN;
+GRANT USAGE ON SCHEMA workspace TO accounts_lane;
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace.accounts TO accounts_lane;
+CREATE ROLE accounts_lane_login LOGIN PASSWORD '...' INHERIT;
+GRANT accounts_lane TO accounts_lane_login;
+```
+
+The ordinary runtime login must not be a member of an exempt role in any way. A login that
+isn't a member can't `SET ROLE` to it. The [verifier](#verify-the-deployment) reports each
+table's deployed exempt roles in `TenantRowSecurityTable.ExemptRoles` and fails when:
+
+- a declared exempt policy is missing, isn't permissive `FOR ALL` to exactly the declared
+  roles, or has clauses other than PostgreSQL's rendering of `true`. The expected clauses are
+  rendered on the same temporary probe tables as `gloaming_tenant`;
+- a table whose model declares no exempt roles has a `gloaming_tenant_exempt` policy, which
+  is then just another permissive policy;
+- the runtime login is a member of a declared exempt role, directly or transitively, even
+  without `INHERIT` or `SET`, or is that role.
+
+Run it with the runtime connection string the tenant contexts use. If a host configures a
+tenant context with the lane login, verifying that connection string fails, because the lane
+login is a member of the exempt role. Gloaming doesn't otherwise detect that
+misconfiguration, under which the exempt policy would show that context every tenant's rows.
+
+**Limits.** Lane code is privileged maintenance. It validates no ownership, so it must set
+ownership explicitly, and it is the only place a tenant transfer can happen. As with `UseRls`,
+direct ADO.NET commands aren't intercepted, a `SET ROLE` behind EF isn't detected, and
+DbContext pooling is unsupported. Event-feed tables stay outside tenant row security; lanes
+don't change that.
+
 ## Limits and consumer obligations
 
 Use separate migration authority and a restricted runtime login: no owner/superuser/BYPASSRLS,
@@ -505,7 +643,7 @@ connection and do not alter its setting or lifetime behind EF. A credential hold
 the mutable custom GUC.
 This is tenant isolation, not tenant authentication, membership admission, within-tenant
 permissions, ownership stamping, tenant transfer or relationship enforcement. Global/transport
-work needs a separately authorized context/lane.
+work needs a separately authorized [lane](#tenantless-lanes).
 
 Both capability registration and `UseRls` installation are required. Missing registration fails
 at options installation; a selected save detects missing `UseRls`. Omitting all interception can
@@ -519,12 +657,14 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 [audit history consumer](../tests/Postgres.Tests/AuditHistoryDatabase.cs),
 [scaffolding consumer](../tests/Postgres.Tests/ScaffoldedDatabase.cs) with its
 [generated migrations](../tests/Postgres.Tests/ScaffoldedMigrations),
+[lane consumer](../tests/Postgres.Tests/LaneDatabase.cs),
 [policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
 [text](../tests/Postgres.Tests/RowSecurityTests.cs) and
 [uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership,
 [connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs),
 [scaffolding](../tests/Postgres.Tests/ScaffoldingTests.cs),
-[same-tenant adoption](../tests/Postgres.Tests/AdoptionTests.cs) and the
+[same-tenant adoption](../tests/Postgres.Tests/AdoptionTests.cs),
+[lanes](../tests/Postgres.Tests/LaneTests.cs) and the
 [verifier](../tests/Postgres.Tests/InventoryTests.cs) exercise this without
 Wholesale, Access or HTTP dependencies. Run from the repository root:
 
