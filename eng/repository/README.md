@@ -111,16 +111,19 @@ The supported checks are deliberately bounded:
   Unicode line or paragraph separators, and only spaces and tabs may follow a closing fence
   marker. As GitHub renders links, a destination ends only at a space, tab or line ending;
   other whitespace and control characters are part of it, except that a vertical tab or
-  form feed before an inline link's destination is skipped. A destination in angle brackets
-  ends at the first unescaped `>`, where a backslash escapes any character, as GitHub's
-  renderer reads it. When an unescaped line ending or `<` comes first there is no link, and
-  the text after the `<` is read for links. A destination that continues past an escaped
-  line ending is reported instead of checked, and the text after its `<` is read too,
-  because GitHub ends it where a block such as a heading interrupts the paragraph and
-  strips the next line's indentation. A destination that contains another link opener `](`
-  is reported instead of checked, because GitHub renders the inner link when the outer one
-  is incomplete. A fence marker inside a block-level HTML comment is comment text. A
-  definition destination may start on the next line; a definition without one is reported.
+  form feed before an inline link's destination is skipped. Outside angle brackets, a
+  backslash escapes only ASCII punctuation, as in CommonMark; before any other character,
+  including a space or tab that then ends the destination, it is part of the target. A
+  destination in angle brackets ends at the first unescaped `>`, where a backslash escapes
+  any character, as GitHub's renderer reads it. When an unescaped line ending or `<` comes
+  first there is no link, and the text after the `<` is read for links. A destination that
+  continues past an escaped line ending is reported instead of checked, and the text after
+  its `<` is read too, because GitHub ends it where a block such as a heading interrupts
+  the paragraph and strips the next line's indentation. A destination that contains
+  another link opener `](` is reported instead of checked, because GitHub renders the inner
+  link when the outer one is incomplete. A fence marker inside a block-level HTML comment
+  is comment text. A definition destination may start on the next line; a definition
+  without one is reported.
   A local destination containing a character reference such as `&amp;` or `&#46;` is
   reported as unsupported rather than checked, unless a backslash escapes its `&`.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,

@@ -203,7 +203,11 @@ function markdownReferences(source: string): Reference[] {
       let depth = 0;
       for (; cursor < prose.length; cursor++) {
         const char = prose[cursor]!;
-        if (char === "\\" && cursor + 1 < prose.length) {
+        // CommonMark escapes only ASCII punctuation; another backslash is literal.
+        if (
+          char === "\\" &&
+          /[!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~\\]/.test(prose[cursor + 1] ?? "")
+        ) {
           cursor++;
           continue;
         }
