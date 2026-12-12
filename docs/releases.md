@@ -35,9 +35,9 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
 4. Squash-merge the release PR. The **Release** run for that merge then:
    - tags the merge commit and creates a **draft** GitHub Release for each released component;
    - packs each component from its tag, in a read-only job without registry identity;
-   - publishes the archive from that same run in a separate job, with trusted publishing;
-   - publishes the draft GitHub Release only after its registry upload succeeded and any version
-     the registry already served proved identical to the prepared package.
+   - publishes the archive from that same run in a separate job, with trusted publishing, and
+     fails if the registry already has that version;
+   - publishes the draft GitHub Release only after its registry upload succeeded.
 
 Verify the registry versions and that each GitHub Release is no longer a draft. The release
 PR is labeled `autorelease: tagged` as soon as its tags exist.
@@ -113,27 +113,25 @@ To install a selected published skill version, see the [guidance package](../mod
 
 ## Failures and retries
 
-- A failure after the merge leaves the tag and a draft GitHub Release. Rerun the failed jobs on
-  that **Release** run. A rerun publishes only the versions a registry does not serve yet.
-- Before a GitHub Release is published, each publisher proves that a version its registry
-  already serves has the prepared content. npm compares the tarball's sha512 SRI with the
-  version's `dist.integrity`. NuGet compares every package entry by SHA-256 except the
-  repository signature, `.signature.p7s`, that nuget.org adds. Different content, or registry
-  content that cannot be read, fails the job and the release stays a draft. Do not rerun to
-  get past different content: find out how that version was published, and fix forward with
-  a new version.
-- NuGet serves a pushed package only after validating it, which can take several minutes. In
-  that window a rerun fails because NuGet already has the version. Rerun once the package page
-  lists it. Symbol packages are pushed with their packages but not compared.
+- A failure after the merge leaves the tag and a draft GitHub Release. When the failed job
+  uploaded nothing, rerun the failed jobs on that **Release** run; jobs that succeeded keep
+  their result.
+- Publishing fails closed on a version the registry already has. NuGet refuses each package
+  version it already has, and the npm job fails when npm lists the version. The GitHub
+  Release then stays a draft, so a release announces only what its own run published.
+  Rerunning a version that already reached a registry fails by design.
+- After a partial publish, for example when some NuGet packages were pushed before a failure,
+  release the next patch version with a new release PR. If no releasable commit has merged
+  since the tag, use the `Release-As` override. The partly published version keeps its tag
+  and its draft GitHub Release; never move or delete a tag that a registry has accepted.
 - If the run can no longer be rerun, or its Release Please job failed after creating the tags,
   open **Actions → Release → Run workflow** on `main` and enter the tag, such as
-  `gloaming-v0.1.3`. Recovery packs that tag, publishes what is missing and then publishes the
-  draft. It only accepts a lightweight tag of a commit on `main`.
-- npm provenance names the commit of the run that publishes. A run of a later `main` commit
-  than the tag, such as a recovery after `main` advanced, verifies a published npm version but
-  refuses to publish a missing one; release a new version instead.
-- For a source failure in a tagged release, fix forward with a new version. Never move or
-  delete a tag that a registry has accepted, and never overwrite a published version.
+  `gloaming-v0.1.3`. Recovery packs that tag, publishes it and then publishes the draft. It
+  only accepts a lightweight tag of a commit on `main`. npm provenance names the commit of
+  the run that publishes, so npm recovery publishes only from a run of the tag commit; once
+  `main` has advanced, release a new version instead.
+- For a source failure in a tagged release, fix forward with a new version. Never overwrite a
+  published version.
 - Uploads are not an atomic transaction. After a partial or ambiguous result, inspect the
   registries against the exact version. Public install/restore can lag registry acceptance.
 
