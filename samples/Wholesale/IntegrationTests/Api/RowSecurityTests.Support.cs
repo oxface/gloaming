@@ -41,8 +41,6 @@ public sealed partial class CompositionTests
                 GRANT UPDATE (status, revision) ON access.memberships TO "{accessRole}";
                 GRANT SELECT, INSERT ON access.audit_entries TO "{accessRole}";
                 GRANT SELECT ON inventory.stock_availability TO "{accessRole}";
-                -- Seed the earlier publication grant; the finite installer must remove it.
-                GRANT SELECT, INSERT ON sales.outbox_messages TO "{salesRole}";
                 """
             );
             proof.SalesConnection = new NpgsqlConnectionStringBuilder(admin)
