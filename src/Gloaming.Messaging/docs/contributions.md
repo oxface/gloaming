@@ -135,6 +135,21 @@ values in the original transaction, including after savepoint rollback. Successf
 false saves followed by native AcceptAllChanges support repeated validation. Native failure,
 cancellation, conflict or validation failure requires disposal and fresh recovery.
 
+Add and timeout rebuild the generation's retained definition, including its terminal templates,
+under the lock. A definition that direct SQL left outside these rules fails both operations with
+`InvalidDataException`, with any decoder or constructor error as its inner exception, before
+anything is staged. Unlike [unreadable inbox, outbox and due-intent envelopes](../../../docs/adr/0043-unreadable-retained-envelope-recovery.md),
+no operation closes, dead-letters or skips such a generation. Its timeout signal stays pending and
+is released as usual, and the receiver's timeout fails the same way, so the receiving inbox's
+failure policy retries or dead-letters that delivery. While the signal is still pending,
+`PostgresDueIntents<TContext>.SuppressAsync` with the finite key `(ScopeKey, WorkId, GenerationId)`
+suppresses it without reading the definition; after release it returns AlreadyReleased. The
+consumer then moves its current-generation row to a new generation. The set row remains retained,
+and repairing or removing it is consumer SQL with maintenance authority.
+Add also reads and rebuilds every retained contribution of the generation, and one that the
+provider cannot decode or that is outside these rules fails it the same way. Timeout reads no
+contributions, so it still closes such a generation when due.
+
 A lost commit response may already mean success. Fresh equal contribution/timeout attempts read
 retained state and preserve original notice identity. Do not reuse the failed context or blindly
 replay an old proposal. Outbox publication still has its documented acceptance uncertainty and

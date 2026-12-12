@@ -12,7 +12,9 @@ patch in the same feature band when that version is absent. CI installs the spec
 instead of resolving a moving latest-patch channel. Update the version in global.json to
 change the SDK installed by CI. The SDK major matches the libraries' target framework: the
 net10.0 tests run on the runtime that the .NET 10 SDK installs, so a new SDK major comes with
-the retarget rather than as a separate update.
+the retarget rather than as a separate update. The same holds for the .NET release-train
+packages (Microsoft.Extensions, ASP.NET Core, EF Core, Npgsql and `dotnet-ef`): Dependabot
+proposes their minor and patch updates only.
 
 Restore the pinned tools and dependencies:
 

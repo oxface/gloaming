@@ -45,24 +45,39 @@ public sealed class RecurringIntentRecord
             State = RecurringIntentState.Active,
         };
 
+    // Every rebuild failure of the retained progress is InvalidDataException; the decoder's or
+    // the instant check's own error stays available as the inner exception.
     internal RecurrenceCursor Cursor()
     {
-        var cursor = JsonSerializer.Deserialize<RecurrenceCursor>(Progress);
-        if (cursor is null || cursor.Protocol != 1 || Revision < 1 || !Enum.IsDefined(State))
-            throw new InvalidDataException("Unsupported or invalid retained recurrence progress.");
+        RecurrenceCursor? cursor;
+        try
+        {
+            cursor = JsonSerializer.Deserialize<RecurrenceCursor>(Progress);
+            if (cursor is null || cursor.Protocol != 1 || Revision < 1 || !Enum.IsDefined(State))
+                throw new InvalidDataException(
+                    "Unsupported or invalid retained recurrence progress."
+                );
 
-        foreach (
-            var instant in new[]
-            {
-                cursor.Next,
-                cursor.Armed,
-                cursor.Observed,
-                cursor.Window,
-                cursor.Candidate,
-            }
-        )
-            if (instant is { } value)
-                RecurrenceDefinition.RequireInstant(value);
+            foreach (
+                var instant in new[]
+                {
+                    cursor.Next,
+                    cursor.Armed,
+                    cursor.Observed,
+                    cursor.Window,
+                    cursor.Candidate,
+                }
+            )
+                if (instant is { } value)
+                    RecurrenceDefinition.RequireInstant(value);
+        }
+        catch (Exception error) when (error is ArgumentException or JsonException)
+        {
+            throw new InvalidDataException(
+                "Unsupported or invalid retained recurrence progress.",
+                error
+            );
+        }
 
         if (
             cursor.Window is null && cursor.Candidate is not null
