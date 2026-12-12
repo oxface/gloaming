@@ -70,8 +70,9 @@ The schema has a stable GUID primary key, JSONB payload, optional tenant key, da
 queued/available timestamps, dispatched timestamp, lease token/expiry and long attempts.
 Consumer migrations create/update it, including recovery counts, revision, safe failure metadata
 and dead-letter/redrive times. Attempts counts committed claims. The candidate index excludes dispatched/dead-lettered records;
-finite completed retention is separately callable below. Retain the fixed column/key/JSONB/default mapping;
-schema/table names and ownership/filter configuration are customizable.
+finite completed retention is separately callable below. Keep the
+[provided table](#provided-tables); schema/table names and ownership/filter configuration are
+customizable.
 JSONB preserves JSON meaning, not original text formatting, property order or numeric spelling.
 JsonElement is used for an owned opaque payload; no JSON query abstraction is provided.
 
@@ -142,6 +143,26 @@ required. Native grants/RLS apply. Missing commit responses remain ambiguous. Ol
 queue and execute again after evidence deletion. Apply the receipt-generation migrations and
 upgrade all intake/operator callers before enabling cleanup. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
+
+## Provided tables
+
+Every table this package and the recurrence package provide keeps what its `Configure*` method
+maps. Constructing an operation, or resolving a registered one, applies the same method to an
+empty model built with the context's provider conventions and compares the context's
+design-time model with it, once per model and without opening a connection. The table, schema
+and key, each property's column name, store type, length, precision, collation, default, value
+generation and save behavior, and the declared foreign keys, indexes and check constraints must
+match. A context may add indexes, check constraints, annotations, grants and RLS policies, and
+may make a column required or a concurrency token, as tenant ownership does. Extra or shadow
+properties, value converters, inheritance, owned, split, view or shared-table mappings and any
+changed or removed declaration fail with `InvalidOperationException`. The comparison model does
+not apply the context's `ConfigureConventions`, so a pre-convention setting that changes one of
+these columns, such as a default string length, fails the same way.
+
+Query filters are the deliberate difference. Inbox and outbox records accept them: their native
+SQL operations ignore filters, and their dead-letter reads respect them. Occurrence, contribution
+and recurrence records reject them, and the contribution and recurrence operations also require
+an unfiltered outbox record.
 
 ## Identifiers
 

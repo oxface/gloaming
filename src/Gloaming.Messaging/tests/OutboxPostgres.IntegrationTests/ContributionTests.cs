@@ -26,6 +26,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static readonly Guid SignalId = Guid.Parse("00000000-0000-0000-0000-000000000074");
     private static readonly Guid TimeoutId = Guid.Parse("00000000-0000-0000-0000-000000000075");
     private static readonly string[] AllExpected = ["a", "b"];
+    private const string Filtered = "filtered";
 
     [Fact]
     public async Task MaximumPayloadDepthSurvivesRetainedDefinitionAndCompletion()
@@ -629,18 +630,20 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("set-filter")]
-    [InlineData("content-filter")]
-    [InlineData("set-key")]
-    [InlineData("content-key")]
-    [InlineData("revision-token")]
-    [InlineData("completion-type")]
-    [InlineData("roster-type")]
-    [InlineData("deadline-precision")]
-    [InlineData("content-column")]
-    [InlineData("contributor-collation")]
-    [InlineData("foreign-key")]
-    public void IncompatibleContributionModelsFailBeforeAnyConnection(string fault)
+    [InlineData("set-filter", Filtered)]
+    [InlineData("content-filter", Filtered)]
+    [InlineData("set-key", nameof(ContributionSetRecord))]
+    [InlineData("content-key", nameof(ContributionRecord))]
+    [InlineData("revision-token", nameof(ContributionSetRecord))]
+    [InlineData("completion-type", nameof(ContributionSetRecord))]
+    [InlineData("roster-type", nameof(ContributionSetRecord))]
+    [InlineData("deadline-precision", nameof(ContributionSetRecord))]
+    [InlineData("content-column", nameof(ContributionRecord))]
+    [InlineData("contributor-collation", nameof(ContributionRecord))]
+    [InlineData("foreign-key", nameof(ContributionRecord))]
+    [InlineData("name-length", nameof(ContributionRecord))]
+    [InlineData("set-check-constraint", nameof(ContributionSetRecord))]
+    public void IncompatibleContributionModelsFailBeforeAnyConnection(string fault, string record)
     {
         using var database = new FaultyDatabase(
             new DbContextOptionsBuilder<FaultyDatabase>()
@@ -649,8 +652,15 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 .Options,
             fault
         );
-        Assert.Throws<InvalidOperationException>(() =>
-            new PostgresContributionSets<FaultyDatabase>(database)
+        Assert.Equal(
+            record == Filtered
+                ? "Contribution sets, contributions and the outbox they release into accept no query filters."
+                : $"Keep the {record} table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add to them.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    new PostgresContributionSets<FaultyDatabase>(database)
+                )
+                .Message
         );
     }
 
@@ -952,6 +962,12 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                     break;
                 case "contributor-collation":
                     content.Property(row => row.ContributorId).UseCollation("default");
+                    break;
+                case "name-length":
+                    content.Property(row => row.Name).HasMaxLength(64);
+                    break;
+                case "set-check-constraint":
+                    set.Metadata.RemoveCheckConstraint("ck_contribution_set_revision");
                     break;
                 case "foreign-key":
                     content

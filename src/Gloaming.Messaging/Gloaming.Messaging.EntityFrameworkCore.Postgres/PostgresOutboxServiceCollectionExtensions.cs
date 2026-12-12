@@ -32,7 +32,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         services.TryAddScoped<IOutbox<TDbContext>>(provider =>
         {
             var database = provider.GetRequiredService<TDbContext>();
-            PostgresOutboxDispatcher<TDbContext>.ValidateModel(database);
+            PostgresOutboxStorage.ValidateModel(database);
             return new EfOutbox<TDbContext>(database);
         });
         return services;

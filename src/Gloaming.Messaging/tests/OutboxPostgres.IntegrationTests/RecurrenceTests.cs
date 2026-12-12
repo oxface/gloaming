@@ -19,6 +19,12 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
 {
     private const string InvalidProgress = "Unsupported or invalid retained recurrence progress.";
     private const string Row = "row_to_json(intents)::text";
+    private const string Shape =
+        "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add to them.";
+    private const string Filtered =
+        "Recurrence generations and the outbox they release into accept no query filters.";
+    private const string OccurrencesFiltered =
+        "Remove the query filters declared on DueIntentRecord: release locks a bounded batch before EF filters apply. Select work by scope key and restrict rows with PostgreSQL row-level security.";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset Anchor = new(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
@@ -900,16 +906,18 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("generation-filter")]
-    [InlineData("finite-filter")]
-    [InlineData("outbox-filter")]
-    [InlineData("key")]
-    [InlineData("revision-token")]
-    [InlineData("revision-type")]
-    [InlineData("progress-type")]
-    [InlineData("column")]
-    [InlineData("scope-collation")]
-    public void UnsupportedRecurrenceModelsFailBeforeAnyConnection(string fault)
+    [InlineData("generation-filter", Filtered)]
+    [InlineData("finite-filter", OccurrencesFiltered)]
+    [InlineData("outbox-filter", Filtered)]
+    [InlineData("key", Shape)]
+    [InlineData("revision-token", Shape)]
+    [InlineData("revision-type", Shape)]
+    [InlineData("progress-type", Shape)]
+    [InlineData("column", Shape)]
+    [InlineData("scope-collation", Shape)]
+    [InlineData("definition-length", Shape)]
+    [InlineData("state-check-constraint", Shape)]
+    public void UnsupportedRecurrenceModelsFailBeforeAnyConnection(string fault, string message)
     {
         using var database = new FaultyDatabase(
             new DbContextOptionsBuilder<FaultyDatabase>()
@@ -918,8 +926,13 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
                 .Options,
             fault
         );
-        Assert.Throws<InvalidOperationException>(() =>
-            new PostgresRecurringIntents<FaultyDatabase>(database)
+        Assert.Equal(
+            message,
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    new PostgresRecurringIntents<FaultyDatabase>(database)
+                )
+                .Message
         );
     }
 
@@ -1193,6 +1206,12 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
                     break;
                 case "scope-collation":
                     row.Property(value => value.ScopeKey).UseCollation("default");
+                    break;
+                case "definition-length":
+                    row.Property(value => value.Definition).HasMaxLength(1024);
+                    break;
+                case "state-check-constraint":
+                    row.Metadata.RemoveCheckConstraint("ck_recurrence_state");
                     break;
             }
         }
