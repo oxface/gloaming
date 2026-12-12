@@ -1,9 +1,9 @@
 # Local durable reservation workflow
 
-The Worker local-delivery mode runs the existing Sales-owned reservation workflow and Inventory decisions without
-a broker. Sales and Inventory keep separate databases and transactions. Four existing Gloaming
-workers relay each module's outbox and process each module's inbox; no new scheduler or library
-delivery engine is added. The [broker mode](../Broker/compensating-reservations.md) runs another explicit transport topology
+The Worker local-delivery mode runs the Sales-owned reservation workflow and Inventory decisions without
+a broker. Sales and Inventory keep separate databases and transactions. Four standard Gloaming
+workers relay each module's outbox and process each module's inbox; the sample adds no scheduler
+or library delivery engine. The [broker mode](../Broker/compensating-reservations.md) runs another explicit transport topology
 from the same Worker assembly.
 
 ## Handoff and ownership
@@ -16,7 +16,7 @@ Neither relay accesses a receiver DbContext or table. Composition and finite set
 wiring; Sales continues to own the saga, states and compensation rules.
 
 The typed V1 Contracts carry delivery identity, Organization, order/cause IDs and diagnostic context.
-Sales.Contracts now explicitly references Inventory.Contracts for its outcome types. Both Contracts
+Sales.Contracts references Inventory.Contracts for its outcome types. Both Contracts
 remain free of EF and Gloaming dependencies. These are trusted in-process integration entry points,
 not externally authenticated APIs. The module binds producer identity and validates its existing
 business admission rules. Transport wiring controls which components receive these capabilities.

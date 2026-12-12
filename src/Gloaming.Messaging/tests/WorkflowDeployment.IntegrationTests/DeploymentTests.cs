@@ -20,10 +20,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         var before = await Capture(connection, token);
         using (var input = JsonDocument.Parse(File.ReadAllText(Fixture("input-v1.json"))))
             Assert.True(
-                JsonElement.DeepEquals(
-                    input.RootElement,
-                    JsonDocument.Parse(before.InitialInput).RootElement
-                )
+                JsonElement.DeepEquals(input.RootElement, JsonElement.Parse(before.InitialInput))
             );
         Assert.Equal(1, before.Version);
         await Receive(connection, "reply-v1", token);

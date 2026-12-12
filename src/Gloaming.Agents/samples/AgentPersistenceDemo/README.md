@@ -30,4 +30,5 @@ pending-request type correlation, provider failure and active cancellation. Run:
 dotnet test --project src/Gloaming.Agents/tests/AgentPersistence.Tests/AgentPersistence.Tests.csproj
 ```
 
-Tests create/remove their own PostgreSQL 18.6 container through Testcontainers.
+Tests create/remove their own disposable PostgreSQL container through Testcontainers, at the
+[provider-proof version](../../../../docs/compatibility.md#dependency-baseline).

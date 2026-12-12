@@ -28,11 +28,11 @@ All new draft writes require authentication, active Organization admission and a
 antiforgery. Creation grants the creating human its native module Edit permission; changes and
 submission use late resource authorization plus the module's own predicates. A failed allowance
 reaction rolls back both draft and allowance. Changing a draft is a proposal until save/commit.
-The sample supplies initial allowances through finite setup; no allowance administration product
-or general permission engine is introduced.
+The sample supplies initial allowances through finite setup; it supplies no allowance
+administration product or general permission engine.
 
-The optional restricted **Sales HTTP RLS** composition deliberately retains its previous scope:
-profile reads/edits, private existing-draft reads and line changes. It does not register the new
+The optional restricted **Sales HTTP RLS** composition deliberately covers a narrower scope:
+profile reads/edits, private existing-draft reads and line changes. It does not register the
 create/submit routes or widen grant/allowance authority. Its separate role, provisioning and
 transaction-local setup remain explicit. This is a supported alternative composition, not the
 full Sales lifecycle deployment. Broker dispatch and reply processing retain their separate

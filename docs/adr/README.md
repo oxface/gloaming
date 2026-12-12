@@ -26,7 +26,7 @@ such a link.
 | [0004 Module Contracts](0004-module-contracts-and-native-composition.md) | Sample business-call isolation and native host composition. |
 | [0005 Aggregate write contract](0005-aggregate-write-contract-and-native-append.md) | Package-free bookkeeping; original prepared append surface superseded by 0008. |
 | [0006 Required inline aggregate](0006-transactional-main-inline-state.md) | Same-transaction event/header/main-state participation. |
-| [0008 Native optimistic rebuilding](0008-native-optimistic-aggregate-rebuilding.md) | Direct staging, header stamps and separate full replay; replaces cooperative pre-read admission. |
+| [0008 Native optimistic rebuilding](0008-native-optimistic-aggregate-rebuilding.md) | Direct staging, header stamps and separate full replay; replaces cooperative pre-read admission. Accepted: the maintenance association's move into 0047's shared module is pending. |
 | [0009 Transactional outbox](0009-module-owned-transactional-outbox.md) | Caller-owned intent and separately fenced publication. |
 | [0010 Durable inbox](0010-durable-inbox-local-processing.md) | Retained intake and bounded local processing; failure path refined by 0018. |
 | [0011 Explicit audit](0011-explicit-transactional-audit.md) | Selected accepted-change participation; native provider configuration. |
@@ -41,12 +41,12 @@ such a link.
 | [0023 Logical command receipts](0023-logical-command-receipts.md) | Explicit full-key serialization/retained results; native save/commit and module-lifetime evidence. |
 | [0024 Finite due-time intents](0024-finite-due-intent-handoff.md) | Retained occurrence identity, locked suppression and atomic bounded outbox handoff; consumer clock and business policy. |
 | [0025 Bounded recurring intents](0025-bounded-recurring-intents.md) | Optional retained generation/progress and forward calendar evaluation; explicit missed choices and atomic finite staging. |
-| [0026 Native entity-work exclusion](0026-native-entity-work-exclusion.md) | Ordinary transaction advisory locks and a full-key consumer protocol; no new wrapper or FIFO guarantee. |
+| [0026 Native entity-work exclusion](0026-native-entity-work-exclusion.md) | Ordinary transaction advisory locks and a full-key consumer protocol; an untested example and no new wrapper or FIFO guarantee. |
 | [0027 Technical contribution completion](0027-technical-contribution-completion.md) | Retained named content, consumer-selected technical count and one atomic completion/timeout notice; business acceptance remains consumer-owned. |
 | [0028 Committed feed and projection generations](0028-committed-feed-and-projection-generations.md) | Explicit serialized capture, bounded transactional secondary projections and fenced generation selection; consumer source/output/deployment policy. |
 | [0029 Native queue wakeups](0029-native-queue-wakeups.md) | Optional dedicated LISTEN/NOTIFY composition and retained per-worker hints; polling remains authoritative, no new wrapper/runtime. |
 | [0030 Native Kafka recipe](0030-native-kafka-delivery-recipe.md) | Existing inbox/outbox interfaces, native clients and sequential commit-before-offset intake; consumer policy, an untested example and no new library mechanism. |
-| [0031 Native agent persistence](0031-native-agent-persistence.md) | Native MAF checkpoints and history, optional visible transcripts and caller-owned transactions. |
+| [0031 Native agent persistence](0031-native-agent-persistence.md) | Native MAF checkpoints and history, optional visible transcripts and caller-owned transactions; each history snapshot has a byte budget. |
 | [0032 Typed evaluations](0032-typed-evaluation-execution.md) | Independent execution targets, native metrics and bounded attempt execution. |
 | [0033 Compatible library assembly identities](0033-compatible-library-assembly-identities.md) | Stable CLR binding identity, independent package versions and retained-reader obligations. |
 | [0034 Durable JSON depth](0034-durable-json-depth.md) | Admission and technical wrappers agree with retained readers; native feeds enforce independent byte and depth budgets. |
@@ -62,5 +62,6 @@ such a link.
 | [0044 JSON admission package](0044-json-admission-package.md) | One public `JsonAdmission` in a dependency-free `Gloaming.Json` package, referenced by Messaging and event storage; library packages do not share linked source. |
 | [0045 Audit details admission](0045-audit-details-admission.md) | `AuditEntry` admits `Details` with the shared depth and 1 MiB canonical budget before staging; no audit options or retained-data migration. |
 | [0046 PostgreSQL-storable message admission](0046-postgresql-storable-message-admission.md) | Admission rejects numbers and string escapes JSONB cannot store and envelope text with NUL; unusable trace context is omitted, not rejected. |
+| [0047 Shared staged participation](0047-shared-staged-participation.md) | Accepted: one internal module in `Gloaming.EntityFrameworkCore` for lease, transaction pin, latch and stored verification, reached by exact-version friends with their own release check; capabilities keep proposals, rules and messages. Outbox `Enqueue` verification reads by key and selects only generated columns. No adoption step in effect. |
 
 ADR numbers are stable. Gaps preserve earlier decision identities.

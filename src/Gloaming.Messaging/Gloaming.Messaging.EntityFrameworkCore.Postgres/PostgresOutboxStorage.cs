@@ -11,8 +11,6 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 internal sealed class PostgresOutboxStorage
 {
     private readonly DbContext database;
-    internal string Schema { get; }
-    internal string TableName { get; }
     internal string Table { get; }
 
     internal PostgresOutboxStorage(DbContext database)
@@ -20,9 +18,9 @@ internal sealed class PostgresOutboxStorage
         ValidateModel(database);
         this.database = database;
         var entity = database.Model.FindEntityType(typeof(OutboxMessageRecord))!;
-        Schema = entity.GetSchema()!;
-        TableName = entity.GetTableName()!;
-        Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(TableName, Schema);
+        Table = database
+            .GetService<ISqlGenerationHelper>()
+            .DelimitIdentifier(entity.GetTableName()!, entity.GetSchema());
     }
 
     internal static void ValidateModel(DbContext database)

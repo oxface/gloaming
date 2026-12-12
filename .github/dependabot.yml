@@ -130,6 +130,11 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # The SDK major follows the libraries' target framework (net10.0), so a major SDK upgrade
+    # is made deliberately together with the retarget. Feature-band and patch updates still arrive.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     # Keep SDK upgrades in their own PR.
     groups:
       dotnet-sdk:

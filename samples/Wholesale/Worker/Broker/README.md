@@ -137,9 +137,11 @@ mandatory routing. Intake commits before acknowledgement. Sender identity is bou
 configured lane and checked against metadata; production must enforce corresponding broker
 permissions/credentials. Shared demo credentials are not an authenticated producer boundary.
 
-ServiceDefaults and the optional Gloaming OTel adapter subscribe to native messaging spans,
-metrics and RabbitMQ sources. Adapters preserve diagnostic context. This slice proves workflow
-behavior, not another dashboard/export contract; OBS1 contains those separate proofs.
+The worker adds the Messaging meter and the Messaging and RabbitMQ activity sources to its
+native OpenTelemetry configuration. Transport adapters preserve diagnostic context. The
+workflow proofs do not verify telemetry export; the
+[Messaging observability guide](../../../../src/Gloaming.Messaging/docs/observability.md) describes
+the separate Collector-based proofs.
 
 Malformed or unadmitted envelopes, input that the native inbox cannot store as JSONB/text,
 and deliveries that conflict with an existing inbox receipt are negatively acknowledged with

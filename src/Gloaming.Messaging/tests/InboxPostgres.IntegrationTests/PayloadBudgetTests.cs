@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using static Gloaming.Messaging.InboxTests.InboxProof;
 
@@ -60,18 +59,11 @@ public sealed class PayloadBudgetTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task CompactExponentsBeyondTheBudgetAreRejectedBeforeIntake()
     {
+        // Nine 131,001-digit renderings exceed 1 MiB although the raw text is tiny.
+        Assert.ThrowsAny<JsonException>(() => Message(json: Exponents(9)));
+
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);
-        await using (var database = Context(connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            // Nine 131,001-digit renderings exceed 1 MiB although the raw text is tiny.
-            Assert.ThrowsAny<JsonException>(() => Message(json: Exponents(9)));
-            await transaction.CommitAsync(Token);
-        }
-        await using (var read = Context(connection))
-            Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
-
         Assert.Equal(
             InboxReceiveResult.Queued,
             await ReceiveAsync(provider, Message(json: Exponents(8)))
