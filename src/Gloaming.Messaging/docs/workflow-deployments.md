@@ -87,4 +87,4 @@ breaking release therefore needs a deliberate retained-history/late-delivery str
 keeping compatible processing/inspection available or introducing a new consumer-owned workflow
 type for new semantics with explicit routing. Neither blanket deletion nor changing
 `DefinitionVersion` with SQL is a safe general answer. No automatic old/new routing, migration,
-deployment coordinator, version registry, retention policy or compatibility certification is added.
+deployment coordinator, version registry, retention policy or compatibility certification is supplied.

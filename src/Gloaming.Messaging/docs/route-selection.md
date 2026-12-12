@@ -12,8 +12,8 @@ services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, InventoryPublisher>(
     });
 ```
 
-The existing options type is in `Gloaming.Messaging.EntityFrameworkCore`; native claim SQL is
-in `Gloaming.Messaging.EntityFrameworkCore.Postgres`. No transport or sample dependency is added.
+The options type is in `Gloaming.Messaging.EntityFrameworkCore`; native claim SQL is in
+`Gloaming.Messaging.EntityFrameworkCore.Postgres`. Neither depends on a transport or sample.
 `IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
 An empty collection, null entry or whitespace entry throws `ArgumentException` during
 registration or when the dispatcher is resolved, before database I/O. Keys are exact and
@@ -32,8 +32,8 @@ This is a route claim selector, not a router, migration mechanism or authorizati
 It makes no owner/tenant security claim. Database credentials, grants and RLS still determine
 which rows and operations are authorized. Arbitrary publisher code is trusted in its process.
 
-Wholesale proved the burden when real profile updates and Inventory requests shared Sales's
-outbox. Its restricted broker publisher, local reservation publisher and Directory relay now
-select their own routes. Provider PostgreSQL proofs cover unchanged excluded rows, concurrent
-disjoint selection, quoted literal parameterization, copied mutable input and invalid options;
-product proofs cover restricted native broker and Directory executable entrypoints.
+Wholesale's restricted broker publisher and local reservation publisher each select their own
+routes from the Sales outbox; a worker runs one of them. Provider PostgreSQL proofs cover
+unchanged excluded rows, concurrent disjoint selection, quoted literal parameterization, copied
+mutable input and invalid options; product proofs on both entrypoints leave a synthetic
+unselected route untouched.

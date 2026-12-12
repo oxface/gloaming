@@ -16,9 +16,9 @@ selected sequential workers. Transport configuration and business contracts belo
 Each module owns its context, schema/table, publisher and registrations. The family does
 not supply a global bus, shared DbContext or cross-module transaction. Core publisher code
 does not need EF; EF code does not reference Npgsql; PostgreSQL implements its native protocol.
-Only PostgreSQL dispatch/intake/processing is supported. No generic provider dialect is introduced.
+Only PostgreSQL dispatch/intake/processing is supported. There is no generic provider dialect.
 
-Start with [setup, guarantees and deferred capabilities](docs/capabilities.md) and the
+Start with [setup, guarantees and unsupported capabilities](docs/capabilities.md) and the
 [durable delivery example](samples/Delivery/README.md). It keeps module persistence separate,
 with an API-only producer and explicitly selected worker roles. Additional executable
 [consumer policy and deployment fixtures](tests/Fixtures/README.md) belong to the tests.
@@ -28,7 +28,7 @@ See [worker recovery and shutdown](docs/worker-recovery.md) for shared RabbitMQ 
 mechanics, consumer-selected fail-stop/native recovery, restart and cancellation obligations.
 See [failed inbox work and authorized retry](docs/inbox-recovery.md) for durable failure
 accounting, unreadable-envelope recovery, receipt-generation/revision-conditional retry
-and upgrade obligations.
+and schema and grant obligations.
 See [outbox dead letters and operator retry](docs/outbox-recovery.md) for envelope rebuild and
 publication failures, lease fencing, acceptance uncertainty, inspection, supervision and grants.
 See [outbox backlog and worker health](docs/outbox-observability.md) for the callable route
@@ -54,6 +54,7 @@ dotnet test --project src/Gloaming.Messaging/tests/WorkflowPostgres.Tests/Workfl
 dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/InboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/RabbitMq.IntegrationTests/RabbitMq.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/WorkflowDeployment.IntegrationTests/WorkflowDeployment.IntegrationTests.csproj
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
@@ -63,7 +64,7 @@ shared container with separate databases and bounded parallelism; the outbox sui
 sequential collection. Broker tests also require RabbitMQ. Architecture tests remain
 repository-owned.
 
-See [durable message observability](docs/observability.md) for optional W3C context, schema upgrades, native
+See [durable message observability](docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.
 
 See [outbox route selection](docs/route-selection.md) when independently composed publishers share one module outbox.

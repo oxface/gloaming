@@ -19,22 +19,18 @@ each next attempt. See [inbox recovery](../../../../src/Gloaming.Messaging/docs/
 
 ## Explicit setup and execution
 
-Native inbox recovery requires its columns in the Sales forward migration. Apply it before deploying
-the updated processor, with old processors stopped. Existing restricted reply roles also need
-UPDATE on `revision`, `failure_count`, `failures_since_redrive`, `last_failed_at`,
-`last_failure_code` and `quarantined_at`; redrive count/time rights are not granted. Fresh finite
-setup includes these columns and startup validates the exact grant inventory. Updating an already
-provisioned role remains an explicit owner action; setup is not a grant reconciler.
+Native inbox recovery uses the columns that the Sales migrations create. The restricted reply
+role has UPDATE on `processed_at`, `available_at`, `revision`, `failure_count`,
+`failures_since_redrive`, `last_failed_at`, `last_failure_code` and `dead_lettered_at`; it has no
+redrive count/time rights. On the outbox it has INSERT, plus SELECT on the generated insertion
+defaults `queued_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive` and
+`redrive_count`, which EF reads through INSERT RETURNING. It has no outbox payload SELECT or
+lifecycle UPDATE authority. Finite setup grants this exact inventory and startup validates it.
+Setup is not a grant reconciler: changing an already provisioned role is an explicit owner action.
+See [outbox recovery](../../../../src/Gloaming.Messaging/docs/outbox-recovery.md).
 
-The outbox recovery upgrade also requires SELECT on generated insertion defaults `revision`,
-`failure_count`, `failures_since_redrive` and `redrive_count`, alongside the existing
-queued/available timestamps. EF reads these through INSERT RETURNING. Fresh provisioning
-and effective-grant checks include the exact inventory. Apply an explicitly reviewed
-grant update to existing reply roles before upgrading; this adds no outbox payload SELECT
-or lifecycle UPDATE authority. See [outbox rollout](../../../../src/Gloaming.Messaging/docs/outbox-recovery.md).
-
-First apply the existing [module/queue setup](README.md#run-the-executable). The new finite
-setup mode operates on those existing tables and needs no broker or Inventory connection:
+First apply the [module/queue setup](README.md#run-the-executable). The finite setup mode
+operates on those tables and needs no broker or Inventory connection:
 
 ```sh
 ConnectionStrings__SalesRepliesSetup='Host=localhost;Database=sales;Username=postgres;Password=local-owner' \
@@ -131,11 +127,9 @@ transaction interception, persistence/messaging capabilities and native DI/EF/Po
 
 ## Receipt generation and optional retention
 
-Apply the forward AddInboxReceiptGeneration migration with deployment authority before the
-updated binary. Existing full inbox SELECT covers receipt_id; a column-restricted inspection
-or operator role must add that column explicitly. Retry requires the observed ReceiptId and
-revision. The processor role still has no redrive or DELETE authority, and restricted outbox
-dispatch grants are unchanged.
+Full inbox SELECT covers `receipt_id`; a column-restricted inspection or operator role must
+name that column explicitly. Retry requires the observed ReceiptId and revision. The processor
+role has no redrive or DELETE authority.
 
 No automatic Sales cleanup is enabled. A consumer choosing to adopt
 [processed-inbox cleanup](../../../../src/Gloaming.Messaging/docs/inbox-retention.md) separately

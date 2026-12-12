@@ -11,10 +11,11 @@ Retrying an operation in a fresh database scope cannot repair a permanently clos
 
 The [standalone worker](../samples/Delivery/README.md) selects fail-stop
 using RabbitMQ.Client 7.2.2 and native Generic Host APIs. Optional
-[Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md) now supplies shared native
+[Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md) supplies shared native
 session/channel ownership, phase-timeout setup, terminal observation and cleanup. Queue/role,
 host stop/status and recovery policy stay editable consumer composition. Core/EF remain
-transport-independent; no transport manager or new publisher/recovery interface is introduced.
+transport-independent; the RabbitMQ package adds no transport manager or publisher/recovery
+interface.
 
 ## Terminal sessions and restart
 

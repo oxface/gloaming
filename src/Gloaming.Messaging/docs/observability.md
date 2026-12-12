@@ -4,7 +4,7 @@ Messaging retains optional W3C diagnostic context and instruments selected Postg
 dispatch/processing attempts using native .NET APIs. It requires no OTel SDK/exporter,
 Aspire host, broker, tenancy or actor library. Collection is host configuration.
 
-## Capture and schema upgrade
+## Capture and schema
 
 Choose the producer activity explicitly where the consumer maps its outgoing message:
 
@@ -23,11 +23,10 @@ upstream context, which can differ from the producer's original context after tr
 publication. MessageId remains delivery identity; correlation and causation remain business
 metadata. None of these diagnostic fields establishes tenant/producer/actor admission.
 
-Both provided records retain nullable `trace_parent` and `trace_state` text columns.
-Generate/apply a consumer-owned additive migration before running the updated model against
-an existing database. Historical rows get null context and remain executable. Library
-registration does not create tables or perform migrations. Pending outgoing-envelope
-validation includes the captured context, protecting it from replacement before save.
+Both provided records retain nullable `trace_parent` and `trace_state` text columns; rows
+without captured context remain executable. Library registration does not create tables or
+perform migrations. Pending outgoing-envelope validation includes the captured context,
+protecting it from replacement before save.
 
 Inbox deduplication compares existing delivery identity and business content, **excluding
 diagnostic context**. Publication retries can carry different send spans. The first committed
@@ -70,12 +69,10 @@ Subscribe to `ActivitySource` **`Gloaming.Messaging`**:
 
 A link to retained context is supplied at activity creation, so samplers can inspect it.
 Outbox publisher-exception accounting and consumer dead-letter decisions remain failed attempts;
-they never report Published. Unconfirmed accounting faults emit the worker's distinct critical
-supervision diagnostic. OutboxCompletionException likewise emits a distinct critical worker
-diagnostic and faults that worker without another poll. Completion failures remain ambiguous
-and do not invoke publication policy; completion-stage requested cancellation reports cancelled
-while preserving the typed fault for direct callers;
-see [outbox recovery](outbox-recovery.md). No new telemetry instrument or sensitive payload attribute is added.
+they never report Published. Unconfirmed accounting and completion faults each emit a distinct
+critical worker diagnostic, and completion-stage requested cancellation reports cancelled
+([fault contract](outbox-recovery.md#accounting-and-completion-faults-supervision)).
+These faults add no telemetry instrument or sensitive payload attribute.
 Each retry receives its own activity; an existing local ambient parent is preserved.
 NoWork polls and database faults before an envelope is read do not create a message activity.
 Native DB instrumentation can independently cover the selection and read. A retained envelope
@@ -122,7 +119,7 @@ The only dimensions are `operation` (`dispatch`, `process`) and `result` (`publi
 do not depend on trace sampling; process termination before disposal cannot emit a finished
 attempt. They do not count every committed lease, broker delivery or business effect.
 No per-message/tenant/route labels, backlog gauges or alert policy are supplied by this meter.
-The [outbox snapshot and native consumer example](outbox-observability.md) now provide a separate
+The [outbox snapshot and native consumer example](outbox-observability.md) provide a separate
 callable read, sample-owned backlog gauges and worker/storage readiness. Those instruments
 use their own consumer meter and explicitly expose observation age.
 
@@ -202,7 +199,7 @@ promise flushing or deadlines for arbitrary consumer code.
 
 Outbox backlog/oldest-age reads and consumer health/gauges are supported as described above.
 Inbox backlog, automatic alerts, dashboard inspection, durable telemetry, automatic
-tenant/actor propagation and deployment supervision/scaling remain deferred. Typed accounting/
-completion faults already use native host supervision as described above. OTLP export can
+tenant/actor propagation and deployment supervision/scaling are not supplied. Typed accounting/
+completion faults use native host supervision as described above. OTLP export can
 target an Aspire dashboard, but Collector tests are not dashboard UX evidence. Publication
-remains at least once; no exactly-once or new shutdown-deadline guarantee is introduced.
+remains at least once; there is no exactly-once or shutdown-deadline guarantee.

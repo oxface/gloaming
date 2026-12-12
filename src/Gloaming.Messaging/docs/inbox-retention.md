@@ -16,11 +16,11 @@ is supplied. Keep maintenance separate from intake, processing and operator retr
 
 ## Eligible states and concurrency
 
-Only receipts with `processed_at < processedBefore AND quarantined_at IS NULL` qualify.
+Only receipts with `processed_at < processedBefore AND dead_lettered_at IS NULL` qualify.
 Processed means the local handler returned normally and its transaction completed, including
 a handled business refusal. It does not mean a positive business outcome. Pending, delayed,
 actively processed, dead-lettered and retried-but-unprocessed work is preserved regardless
-of receipt age. The existing storage name `quarantined_at` maps to DeadLetteredAt.
+of receipt age.
 
 Require a fresh context without tracked entities or native/ambient/enlisted transactions.
 The operation owns a short ReadCommitted transaction. A materialized selection chooses at most
@@ -97,11 +97,11 @@ the original ReceiptId/revision pair. Getting new tokens requires a new consumer
 List/Get/Retry registration, current authentication/authorization and the retained envelope
 semantics remain in the [recovery contract](inbox-recovery.md).
 
-## Native authority and migration
+## Native authority and schema
 
 Native grants/RLS apply; EF query filters do not. Minimum privileges: schema USAGE, table
 DELETE and SELECT on subscription_key, producer_key, message_id, receipt_id, processed_at and
-quarantined_at. No payload, business-table, INSERT or UPDATE privilege is required. Intake,
+dead_lettered_at. No payload, business-table, INSERT or UPDATE privilege is required. Intake,
 processor and operator credentials gain no DELETE authority.
 
 A DELETE grant is table-wide and cannot enforce lifecycle predicates against arbitrary SQL.
@@ -110,19 +110,19 @@ policies restricting tenant/lane and processed state. The independent PostgreSQL
 RLS, uses metadata-only credentials and demonstrates that an unrelated EF filter is not the
 maintenance authority. The library installs no policies, roles, bypass or grant reconciler.
 
-Apply forward Rendering, Inventory and Sales receipt-generation migrations before the binary.
-They add nonnull `receipt_id` with a `gen_random_uuid()` default and enforce nonempty UUIDs.
-Before 1.0 no retained-data upgrade is guaranteed ([compatibility](../../../docs/compatibility.md)); migrations take native
-locks and no online rollout is certified. Rendering alone opts into a partial
-`(subscription_key, producer_key, processed_at, message_id)` processed-row index. Other contexts
-choose their own index when adopting cleanup.
+Retention relies on the nonnull `receipt_id` with a `gen_random_uuid()` default and a nonempty
+constraint, which `ConfigurePostgresInbox` maps and the Rendering, Inventory and Sales migrations
+create. Migrations take native locks; no online rollout is certified. Rendering alone opts into
+a partial `(subscription_key, producer_key, processed_at, message_id)` processed-row index.
+Other contexts choose their own index when adopting cleanup.
 
-Column-restricted inspection/retry roles need explicit receipt_id SELECT. Existing full inbox
-SELECT grants cover it. Generation defaults require no new sequence privilege. Upgrade every
-intake and operator binary/caller before enabling cleanup: old intake retains the deletion race,
-and old retry ignores generation. Mixed operation with cleanup is unsupported. Stopping cleanup
-does not restore deleted evidence or establish a safe downgrade. Fleet rollout remains consumer
-policy. Consumer-native migrations remain explicit; no worker migrates on startup.
+Column-restricted inspection/retry roles need explicit receipt_id SELECT; full inbox SELECT
+grants cover it. Generation defaults require no sequence privilege. Intake, operator retry and
+cleanup of one inbox run the same Gloaming release; mixed releases are unsupported, and before
+1.0 a release need not read rows that an earlier release stored
+([pre-1.0 versions](../../../docs/compatibility.md#pre-10-versions)). Stopping cleanup
+does not restore deleted evidence. Fleet rollout remains consumer policy. Consumer-native
+migrations remain explicit; no worker migrates on startup.
 
 ## Executable adoption
 

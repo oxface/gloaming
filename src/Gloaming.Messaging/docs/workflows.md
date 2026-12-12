@@ -1,10 +1,9 @@
 # Durable continuations
 
 The optional `Gloaming.Messaging.Workflows.EntityFrameworkCore` package supplies definitions
-and native EF execution together. The `Gloaming.Messaging.Workflows` and
-`Gloaming.Messaging.Workflows.EntityFrameworkCore` namespaces are unchanged. Definition-only
-consumers also take the EF dependency; ordinary messaging/hosting consumers do not depend
-on this package.
+and native EF execution together, in the `Gloaming.Messaging.Workflows` and
+`Gloaming.Messaging.Workflows.EntityFrameworkCore` namespaces. Definition-only consumers also
+take the EF dependency; ordinary messaging/hosting consumers do not depend on this package.
 
 Execute named consumer methods from a stored process. A new reply invokes only its saved
 continuation. Start and earlier methods are not replayed. Business branching and compensation
@@ -190,8 +189,7 @@ propagate; rollback is the owning transaction's responsibility.
 
 Real PostgreSQL is the verified provider. The EF package has no Npgsql dependency and accepts an
 explicit JSON column type; this does not establish SQL Server/SQLite support. Consumer migrations
-own the provided table. Existing deployments of the discarded uncommitted experiment would need
-an explicit forward migration; the replacement does not reset a database.
+own the provided table.
 
 The technical JSON operation ledger accommodates the envelope's full 64-level payload depth
 plus its own wrappers. Its native column representation is unchanged; the mapping uses JSON
@@ -202,7 +200,7 @@ The JSON operation ledger grows with accepted requests and retains outcomes inde
 throughput, bounded-history or pruning claim is made. One registered definition version is used
 per binding. Parallel requests/joins, deadlines, cancellation, scheduled signals, durable operator
 commands, graph/replay engines, workflow state upgrades, retention, dashboards and generic
-compensation selection are deferred. Missing replies do not imply business failure. Existing inbox
+compensation selection are not supplied. Missing replies do not imply business failure. Inbox
 retry can compose [consumer-selected inbox dead-letter state/retry](inbox-recovery.md), but no
 workflow-specific classification or operator workflow command is supplied. Those require
 separate consumer decisions and proofs before runtime expansion.

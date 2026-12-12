@@ -1,4 +1,4 @@
-# Messaging capabilities and remaining work
+# Messaging capabilities
 
 Worker registration and polling options are supplied by the explicitly selected
 [hosting package](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md), using the
@@ -102,11 +102,9 @@ fields, operation outcomes, timing options and registration responsibilities.
   acceptance and a committed outbox completion. ClaimLost means publication returned normally
   but the claim expired or changed before completion could be recorded. Failures throw;
   successful dispatch does not prove downstream business processing.
-- OutboxCompletionException means the publisher returned normally but completion was not
-  confirmed. MessageId and the original InnerException identify the uncertain operation.
-  The optional worker faults without another poll; requested shutdown ends normally.
-  Completion may already have committed. Failure policy/accounting is never invoked for it;
-  direct callers own supervision and fresh-state inspection. ClaimLost stays an ordinary result.
+- OutboxCompletionException reports completion that was not confirmed after the publisher
+  returned normally; [outbox recovery](outbox-recovery.md#accounting-and-completion-faults-supervision)
+  states its contract. ClaimLost stays an ordinary result.
 - ValidateOutboxChanges is an explicit tracked-save guard. Native transaction atomicity and
   dispatcher claim fencing do not depend on calling it. However, omitting it removes protection
   against tracked edits/deletes, envelope changes and saving new work in a different transaction.
@@ -129,7 +127,7 @@ OutgoingMessage.FromPayload<TPayload> accepts explicit JsonSerializerOptions and
 non-generic immutable envelope. Serialization captures the value at construction; subsequent
 payload changes do not change queued JSON. Already serialized payloads continue using the
 constructor directly. No payload generic argument propagates into EF, dispatch or publishers.
-The CLR members RouteKey and TenantKey map to the existing destination/owner_key SQL columns.
+The CLR members RouteKey and TenantKey map to the `destination` and `tenant_key` SQL columns.
 
 A publisher may implement a database handoff as its transport. It must commit receiving intake
 before returning acceptance; the sender can still fail to record completion and repeat delivery.
@@ -137,7 +135,7 @@ Receiving deduplication remains necessary. No database-handoff runtime is provid
 
 ## Durable inbox intake and processing
 
-The owner approved a retained incoming queue with independently selected tables/registration:
+The inbox is a retained incoming queue with independently selected tables and registration:
 
 1. Consumer receives a complete integration envelope, validates its trusted origin and
    persists a unique intake identity/payload in the receiving module's native transaction.
@@ -151,10 +149,10 @@ The owner approved a retained incoming queue with independently selected tables/
 The receiving module owns its context and commit independently of the sender. A native
 RabbitMQ two-module sample proves rollback without ack and committed intake before ack
 failure. PostgreSQL and consumer proofs additionally cover duplicate/racing intake, handler
-failure/recovery, connection-loss rollback and fresh-context processing. This becomes a useful service-splitting pattern without a distributed transaction.
-A local durable handoff adapter can be compared later.
+failure/recovery, connection-loss rollback and fresh-context processing. Services can split
+this way without a distributed transaction.
 
-Failure accounting faults now have a distinct InboxFailureAccountingException carrying delivery
+Failure accounting faults have a distinct InboxFailureAccountingException carrying delivery
 identity and both errors. The optional inbox worker faults without repeatedly selecting the
 same delivery; native host supervision and consumer repair/restart policy govern recovery.
 This contains an accounting-fault loop, but does not guarantee progress while that worker is
@@ -218,11 +216,11 @@ Durable workflows begin with module-owned state and the existing messaging contr
 [Stock-issue consumer](../../../samples/Wholesale/Worker/Broker/README.md) demonstrates
 persisted request/reply progress, native EF request concurrency, semantic idempotency and
 overdue-state recovery. These are consumer policies composed with inbox/outbox, not a supplied
-saga engine or scheduler; see its separate dated report for the proven behavior.
+saga engine or scheduler.
 
 [Reservation saga](../../../samples/Wholesale/Worker/Broker/compensating-reservations.md)
 adds sequential steps and an actual compensating release across separate module commits.
-The optional [durable continuation runner](workflows.md) now owns provided process storage,
+The optional [durable continuation runner](workflows.md) owns provided process storage,
 requested IDs, semantic reply matching, selected-method execution and atomic request enqueue.
 Ordinary consumer methods own branching, compensation and business state. Native transactions
 and existing inbox/outbox workers remain explicit. No workflow worker, scheduler or replay engine
@@ -237,16 +235,16 @@ intake. It is an untested example: the repository does not compile or run it. It
 package or reusable mechanism. Producer trust, source retention, migrations, quarantine,
 replay, host lifecycle and the Kafka composition's own tests remain consumer-owned.
 
-## Deferred capabilities
+## Unsupported capabilities
 
 The schema compatibility guide proves one consumer evolution. Different contract changes and
 deployment/rollback topologies require their own evidence; no rollout orchestrator is supplied.
 
-Receipt-only mode if an adopter needs it;
-permanent inbox duplicate registries, dead-letter discard/purge and supplied cleanup scheduling;
-caps on executions including crashes, lost leases and ambiguous completion; lease renewal; parallel/batch dispatch;
-per-stream ordering; other DBMS providers; additional transports and a generic local-handoff runtime;
-encryption/secrets; baggage/initiator propagation; generic workflow/timeout orchestration; cross-module
-transactions. Event-sourcing maintenance/async projections remain
-in their owning family. These capabilities need specific failure/consumer evidence, not only
-more interfaces. There is no required Gloaming root runtime.
+Messaging does not supply receipt-only mode; permanent inbox duplicate registries,
+dead-letter discard/purge or supplied cleanup scheduling; caps on executions including crashes,
+lost leases and ambiguous completion; lease renewal; parallel/batch dispatch; per-stream
+ordering; other DBMS providers; additional transports or a generic local-handoff runtime;
+encryption/secrets; baggage/initiator propagation; generic workflow/timeout orchestration; or
+cross-module transactions. Event-sourcing maintenance/async projections belong to their owning
+family. Each of these needs specific failure/consumer evidence, not only more interfaces. There
+is no required Gloaming root runtime.

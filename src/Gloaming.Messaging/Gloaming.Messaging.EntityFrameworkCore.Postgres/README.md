@@ -56,14 +56,11 @@ defer a successor's claim. No database transaction/row lock is held during netwo
 
 Publisher failure records lease-fenced failure observations and selects the consumer's delayed
 retry or dead-letter decision, then rethrows. Without a policy, the configured retry delay
-remains indefinite. OutboxFailureAccountingException preserves publication/accounting errors
-and faults the optional worker. OutboxCompletionException carries MessageId and the original
-InnerException when completion is unconfirmed after normal publication return, including
-completion-stage cancellation. It also faults the worker without another poll; requested host
-shutdown ends normally. An uncommitted completion leaves the claim recoverable after expiry;
-a missing commit response may leave the row completed. Inspect fresh storage after repair.
-Completion faults never invoke publisher-failure accounting. Publication cancellation/abandonment
-can likewise leave retained claims for expiry; transport acceptance remains uncertain.
+remains indefinite. Unconfirmed failure accounting and unconfirmed completion after normal
+publication return throw typed faults that stop the optional worker; see
+[accounting and completion faults](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
+Publication cancellation or abandonment can leave retained claims for expiry; transport
+acceptance remains uncertain.
 RetryDelay may be zero; LeaseDuration must be positive. No hidden producer or transport retry.
 
 The schema has a stable GUID primary key, JSONB payload, optional tenant key, database-generated
@@ -86,15 +83,15 @@ Duplicate effects remain receiver-owned. There is no FIFO, global concurrency ca
 renewal, automatic pruning or exactly-once promise. Consumer-selected stop policy and separately registered
 AddPostgresOutboxDeadLetters provide bounded List/Get and identity-preserving Retry. See
 [outbox recovery, supervision and schema/grant obligations](../docs/outbox-recovery.md), the
-[supported and deferred contract](../docs/capabilities.md) and actual
+[supported contract and limits](../docs/capabilities.md) and actual
 [Inventory RabbitMQ publisher](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/InventoryRabbitMqPublisher.cs).
 
 `await database.ReadPostgresOutboxBacklogAsync(routeKey, cancellationToken)` reads aggregate
 counts and oldest eligible age using one database statement time on a fresh independent context.
 It registers no services and takes no claims/row locks. Native grants/RLS apply; EF filters do
 not. A metadata-only SELECT role needs six lifecycle columns and schema USAGE, with no payload
-SELECT or UPDATE. Existing dispatch grants suffice. See [snapshot semantics and native consumer
-health/metrics](../docs/outbox-observability.md); no schema/grant migration is introduced.
+SELECT or UPDATE; dispatch grants suffice. See [snapshot semantics and native consumer
+health/metrics](../docs/outbox-observability.md).
 
 `await database.DeleteCompletedPostgresOutboxBatchAsync(routeKey, completedBefore, batchSize, token)`
 is separately authorized maintenance on a fresh context. It deletes at most 1–1000 completed
@@ -120,11 +117,10 @@ No later transaction writes obsolete retry metadata after releasing the lock. Wi
 policy, positive RetryDelay remains the default. Separately registered AddPostgresInboxDeadLetters
 provides typed metadata list/detail and re-enables a
 dead-lettered row at the observed ReceiptId and revision. ReceiptId distinguishes receipt
-generations after deletion; the delivery key and wire MessageId remain unchanged. Consumer authority, forward migrations and restricted
+generations after deletion; the delivery key and wire MessageId remain unchanged. Consumer authority, migrations and restricted
 grants remain explicit; see [recovery setup](../docs/inbox-recovery.md). Cancellation/connection
 loss may leave no recorded failure; a commit response may be ambiguous.
-DeadLetteredAt retains the physical `quarantined_at` mapping. The dead-letter lookup index
-is a forward metadata-index migration, with no data rewrite or grant change. Reads use typed
+DeadLetteredAt maps to `dead_lettered_at`, with a partial dead-letter lookup index. Reads use typed
 EF projections, respect query filters/RLS and return no payload; cursors are scoped positions.
 Rollback/policy/accounting SQL or accounting-commit failure throws
 InboxFailureAccountingException with delivery identity and both original errors. Accounting
@@ -140,8 +136,7 @@ owns one separately authorized, bounded ReadCommitted cleanup transaction on a f
 Only processed, non-dead-lettered receipts strictly before a nonfuture cutoff qualify; batch
 size is 1–1000. DELETE plus six-column metadata SELECT suffices; no UPDATE or payload read is
 required. Native grants/RLS apply. Missing commit responses remain ambiguous. Old delivery can
-queue and execute again after evidence deletion. Apply the receipt-generation migrations and
-upgrade all intake/operator callers before enabling cleanup. See [inbox retention, authority,
+queue and execute again after evidence deletion. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
 
 ## Provided tables
@@ -211,5 +206,5 @@ not bound the read.
 
 ## Observability
 
-See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
+See [durable message observability](../docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.
