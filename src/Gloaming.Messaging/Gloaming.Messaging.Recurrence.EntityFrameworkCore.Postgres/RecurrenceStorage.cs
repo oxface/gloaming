@@ -26,12 +26,10 @@ internal sealed class RecurrenceStorage
         PostgresRecurrenceConfiguration.Identifier(schema, nameof(schema));
         PostgresRecurrenceConfiguration.Identifier(table, nameof(table));
 
-        FixedTable.Require(
+        PostgresProvidedTable.RequireMapping<RecurringIntentRecord>(
             database,
-            typeof(RecurringIntentRecord),
             nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
-            model => model.ConfigurePostgresRecurrence(schema, table),
-            tenant: null
+            model => model.ConfigurePostgresRecurrence(schema, table)
         );
 
         // The finite operations constructed above already reject DueIntentRecord filters.

@@ -43,9 +43,8 @@ internal sealed class PostgresOutboxStorage
         // Unlike the occurrence, contribution and recurrence tables, the outbox accepts consumer
         // query filters, including tenant ownership of its tenant key: its native SQL operations
         // ignore them and dead-letter reads respect them.
-        FixedTable.Require(
+        PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
             database,
-            typeof(OutboxMessageRecord),
             nameof(PostgresOutboxModelExtensions.ConfigurePostgresOutbox),
             model => model.ConfigurePostgresOutbox(schema, name),
             nameof(OutboxMessageRecord.TenantKey)

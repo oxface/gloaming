@@ -17,15 +17,18 @@ internal sealed class ContributionStorage
         string schema = set.GetSchema()!;
         string setsTable = set.GetTableName()!;
         string contributionsTable = content.GetTableName()!;
-        foreach (var record in new[] { typeof(ContributionSetRecord), typeof(ContributionRecord) })
-            FixedTable.Require(
-                database,
-                record,
-                nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
-                model =>
-                    model.ConfigurePostgresContributions(schema, setsTable, contributionsTable),
-                tenant: null
-            );
+        void Configure(ModelBuilder model) =>
+            model.ConfigurePostgresContributions(schema, setsTable, contributionsTable);
+        PostgresProvidedTable.RequireMapping<ContributionSetRecord>(
+            database,
+            nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
+            Configure
+        );
+        PostgresProvidedTable.RequireMapping<ContributionRecord>(
+            database,
+            nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
+            Configure
+        );
 
         if (
             set.GetDeclaredQueryFilters().Count != 0

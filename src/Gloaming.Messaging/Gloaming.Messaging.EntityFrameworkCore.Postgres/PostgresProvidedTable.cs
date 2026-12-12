@@ -6,37 +6,82 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
-// The supported shape of a provided table is whatever its Configure* method maps; nothing
-// restates it. The method is applied again to an empty model built with the context's provider
-// conventions, and the context's design-time model must keep everything it declares: table,
-// key, every column facet, nullability and concurrency token, and exactly its foreign keys. A
-// context may add annotations, indexes and check constraints. Where the caller names a tenant
-// column, tenant ownership may make that column required and a concurrency token. Each caller
-// decides query filters.
-internal static class FixedTable
+/// <summary>
+/// Holds a provided table to the mapping its <c>Configure*</c> method declares. Every Messaging
+/// PostgreSQL operation uses this check; a package that provides its own Messaging table calls it
+/// when it constructs its operations.
+/// </summary>
+/// <remarks>
+/// The check applies the <c>Configure*</c> method to an empty model built with the context's
+/// provider conventions, without the context's <c>ConfigureConventions</c>, and compares the
+/// context's design-time model with it. The context must keep the table, schema and key; each
+/// column's name, facets, nullability and concurrency token, with no value converter; exactly the
+/// declared foreign keys; and each declared index and check constraint. It may add indexes, check
+/// constraints and annotations, and tenant ownership of the named tenant property. The record
+/// must not map to a view, be owned or inherited, or share its table with another entity type.
+/// Query filters are not compared: each caller decides whether its record accepts them. No
+/// connection is opened.
+/// </remarks>
+public static class PostgresProvidedTable
 {
     private static readonly ConditionalWeakTable<
         IModel,
-        ConcurrentDictionary<Type, bool>
+        ConcurrentDictionary<(Type, string, string?), bool>
     > Verified = new();
 
-    internal static void Require(
+    /// <summary>
+    /// Throws when the context's model changes the table that <paramref name="configure"/> maps
+    /// for <typeparamref name="TRecord"/> beyond the additions this check accepts.
+    /// </summary>
+    /// <typeparam name="TRecord">The provided record whose table is checked.</typeparam>
+    /// <param name="database">The context whose design-time model is checked.</param>
+    /// <param name="configurationName">
+    /// The name of the <c>Configure*</c> method, which the failure message names.
+    /// </param>
+    /// <param name="configure">
+    /// Applies the <c>Configure*</c> method to the given empty model, with the schema and table
+    /// names the context's model maps.
+    /// </param>
+    /// <param name="tenantProperty">
+    /// The property that tenant ownership may make required and a concurrency token, or
+    /// <see langword="null"/> when the record accepts no tenant ownership.
+    /// </param>
+    /// <remarks>
+    /// A passing check is remembered for the context's model, the record, the configuration name
+    /// and the tenant property, so <paramref name="configure"/> must map the same table on every
+    /// call with these values.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="configurationName"/> is blank, or <paramref name="configure"/> does not map
+    /// <typeparamref name="TRecord"/>.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The context does not map <typeparamref name="TRecord"/>, or its mapping differs from the
+    /// declared one beyond the accepted additions.
+    /// </exception>
+    public static void RequireMapping<TRecord>(
         DbContext database,
-        Type record,
-        string configuration,
+        string configurationName,
         Action<ModelBuilder> configure,
-        string? tenant
+        string? tenantProperty = null
     )
+        where TRecord : class
     {
+        ArgumentNullException.ThrowIfNull(database);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configurationName);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        var record = typeof(TRecord);
+        var key = (record, configurationName, tenantProperty);
         var verified = Verified.GetValue(database.Model, _ => new());
-        if (verified.ContainsKey(record))
+        if (verified.ContainsKey(key))
             return;
 
-        string additions = tenant is null
+        string additions = tenantProperty is null
             ? "indexes, check constraints and annotations"
-            : $"indexes, check constraints, annotations and tenant ownership of {tenant}";
+            : $"indexes, check constraints, annotations and tenant ownership of {tenantProperty}";
         string unsupported =
-            $"Keep the {record.Name} table, key, columns, foreign keys, indexes and check constraints that {configuration} maps; a context may only add {additions}.";
+            $"Keep the {record.Name} table, key, columns, foreign keys, indexes and check constraints that {configurationName} maps; a context may only add {additions}.";
         var creation = database.GetService<ModelCreationDependencies>();
         var reference = new ModelBuilder(
             creation.ConventionSetBuilder.CreateConventionSet(),
@@ -58,12 +103,19 @@ internal static class FixedTable
                 designTime: true,
                 validationLogger: null
             )
-            .FindEntityType(record)!;
+            .FindEntityType(record)
+            ?? throw new ArgumentException(
+                $"The configuration does not map {record.Name}.",
+                nameof(configure)
+            );
         var design = database.GetService<IDesignTimeModel>().Model;
-        if (!Matches(design.FindEntityType(record)!, expected, design, tenant))
+        if (
+            design.FindEntityType(record) is not { } actual
+            || !Matches(actual, expected, design, tenantProperty)
+        )
             throw new InvalidOperationException(unsupported);
 
-        verified.TryAdd(record, true);
+        verified.TryAdd(key, true);
     }
 
     private static bool Matches(

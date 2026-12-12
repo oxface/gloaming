@@ -1,11 +1,12 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Gloaming.Messaging.Tests;
 
-public sealed class FixedTableTests
+public sealed class ProvidedTableTests
 {
     private const string Outbox =
         "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresOutbox maps; a context may only add indexes, check constraints, annotations and tenant ownership of TenantKey.";
@@ -78,6 +79,81 @@ public sealed class FixedTableTests
         );
         _ = new EfOutbox<FaultyDatabase>(database);
         _ = new PostgresDueIntents<FaultyDatabase>(database);
+    }
+
+    [Fact]
+    public void ExtensionPackagesNameTheirConfigurationInTheFailure()
+    {
+        using var database = Faulty("route-length");
+        Assert.Equal(
+            "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigureExtensionOutbox maps; a context may only add indexes, check constraints and annotations.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+                        database,
+                        "ConfigureExtensionOutbox",
+                        model => model.ConfigurePostgresOutbox("fixed", "outbox")
+                    )
+                )
+                .Message
+        );
+    }
+
+    [Fact]
+    public void TenantOwnershipPassesOnlyWhereTheCallerNamesTheTenantProperty()
+    {
+        using var database = Faulty("required-concurrent-tenant");
+        PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+            database,
+            "ConfigureExtensionOutbox",
+            model => model.ConfigurePostgresOutbox("fixed", "outbox"),
+            nameof(OutboxMessageRecord.TenantKey)
+        );
+
+        // The passing check above is remembered for its tenant property only.
+        Assert.Throws<InvalidOperationException>(() =>
+            PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+                database,
+                "ConfigureExtensionOutbox",
+                model => model.ConfigurePostgresOutbox("fixed", "outbox")
+            )
+        );
+    }
+
+    [Fact]
+    public void ARecordTheContextDoesNotMapFails()
+    {
+        using var database = Faulty("none");
+        Assert.Equal(
+            "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add indexes, check constraints and annotations.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    PostgresProvidedTable.RequireMapping<RecurringIntentRecord>(
+                        database,
+                        nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
+                        model => model.ConfigurePostgresRecurrence("fixed")
+                    )
+                )
+                .Message
+        );
+    }
+
+    [Fact]
+    public void AConfigurationThatDoesNotMapTheRecordIsRejected()
+    {
+        using var database = Faulty("none");
+        Assert.Equal(
+            "configure",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+                        database,
+                        "ConfigureNothing",
+                        _ => { }
+                    )
+                )
+                .ParamName
+        );
     }
 
     private static FaultyDatabase Faulty(string fault) =>

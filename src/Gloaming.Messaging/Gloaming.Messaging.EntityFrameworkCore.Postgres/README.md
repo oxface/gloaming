@@ -174,6 +174,22 @@ concurrency token, is the one accepted column change. Occurrence, contribution a
 records reject query filters, and the contribution and recurrence operations also require
 unfiltered occurrence and outbox records.
 
+A package that provides its own Messaging table applies the same check with
+`PostgresProvidedTable.RequireMapping`, as the recurrence package does when it constructs its
+operations. It passes its `Configure*` method with the schema and table names the context maps,
+and the tenant property it accepts tenant ownership of, if any. Each caller checks query filters
+itself.
+
+```csharp
+PostgresProvidedTable.RequireMapping<RecurringIntentRecord>(
+    database,
+    nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
+    model => model.ConfigurePostgresRecurrence(schema, table));
+```
+
+The check lives in this package rather than `Gloaming.EntityFrameworkCore` because it compares
+relational table, column and constraint metadata, which needs EF Core Relational.
+
 ## Identifiers
 
 `ConfigurePostgresDueIntents` and `ConfigurePostgresContributions` use their schema and table

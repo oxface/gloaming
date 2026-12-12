@@ -27,12 +27,10 @@ internal sealed class DueIntentStorage
         PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
         PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
 
-        FixedTable.Require(
+        PostgresProvidedTable.RequireMapping<DueIntentRecord>(
             database,
-            typeof(DueIntentRecord),
             nameof(PostgresDueIntentConfiguration.ConfigurePostgresDueIntents),
-            model => model.ConfigurePostgresDueIntents(schema, table),
-            tenant: null
+            model => model.ConfigurePostgresDueIntents(schema, table)
         );
 
         // EF composes a filter around the locked batch, so hidden rows would take its slots.

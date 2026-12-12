@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.InboxTests;
 
-public sealed class FixedTableTests
+public sealed class ProvidedTableTests
 {
     [Theory]
     [InlineData("converter")]
