@@ -114,20 +114,6 @@ internal sealed class PostgresOutboxStorage
             );
     }
 
-    internal DbCommand Command(IDbContextTransaction transaction, string sql)
-    {
-        var command = database.Database.GetDbConnection().CreateCommand();
-        command.Transaction = transaction.GetDbTransaction();
-        command.CommandText = sql;
-        command.CommandTimeout = database.Database.GetCommandTimeout() ?? 30;
-        return command;
-    }
-
-    internal static void Parameter(DbCommand command, string name, object value)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.Value = value;
-        command.Parameters.Add(parameter);
-    }
+    internal DbCommand Command(IDbContextTransaction transaction, string sql) =>
+        PostgresCommands.Create(database, transaction, sql);
 }

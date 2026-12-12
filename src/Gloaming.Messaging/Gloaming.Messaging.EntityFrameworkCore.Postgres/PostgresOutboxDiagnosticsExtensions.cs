@@ -46,7 +46,7 @@ public static class PostgresOutboxDiagnosticsExtensions
             ) totals
             """
         );
-        PostgresOutboxStorage.Parameter(command, "route", routeKey);
+        PostgresCommands.Parameter(command, "route", routeKey);
         OutboxBacklogSnapshot snapshot;
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {

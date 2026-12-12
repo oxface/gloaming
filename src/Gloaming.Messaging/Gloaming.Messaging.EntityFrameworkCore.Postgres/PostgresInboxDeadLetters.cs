@@ -136,11 +136,11 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
                 AND receipt_id = @receipt AND revision = @revision AND processed_at IS NULL AND quarantined_at IS NOT NULL
             """
         );
-        PostgresInboxStorage.Parameter(command, "subscription", subscriptionKey);
-        PostgresInboxStorage.Parameter(command, "producer", producerKey);
-        PostgresInboxStorage.Parameter(command, "id", messageId);
-        PostgresInboxStorage.Parameter(command, "receipt", expectedReceiptId);
-        PostgresInboxStorage.Parameter(command, "revision", expectedRevision);
+        PostgresCommands.Parameter(command, "subscription", subscriptionKey);
+        PostgresCommands.Parameter(command, "producer", producerKey);
+        PostgresCommands.Parameter(command, "id", messageId);
+        PostgresCommands.Parameter(command, "receipt", expectedReceiptId);
+        PostgresCommands.Parameter(command, "revision", expectedRevision);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return changed == 1 ? InboxRetryResult.Retried : InboxRetryResult.NotApplied;
