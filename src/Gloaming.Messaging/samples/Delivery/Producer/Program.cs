@@ -1,3 +1,4 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.ServiceDefaults;
@@ -16,8 +17,8 @@ builder
             serviceInstanceId: Guid.NewGuid().ToString()
         )
     )
-    .WithTracing(tracing => tracing.AddSource("Gloaming.Messaging"))
-    .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
+    .WithTracing(tracing => tracing.AddSource(MessagingInstrumentation.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(MessagingInstrumentation.MeterName));
 
 string connection = builder.Configuration.GetConnectionString("Exports")
     ?? throw new InvalidOperationException("Configure ConnectionStrings:Exports.");

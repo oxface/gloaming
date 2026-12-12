@@ -26,14 +26,6 @@ public sealed class PackageDependencyTests
     ];
     private static readonly string[] IncludeOnly = ["Include"];
 
-    // Friend pairs that ADR 0049 removes: each becomes public API in its grantor. The change that
-    // makes a pair public deletes its entry, and the change that deletes the last entry deletes
-    // this list. Add nothing here.
-    private static readonly Grant[] FriendAccessPendingRemoval =
-    [
-        new("Gloaming.Messaging", "Gloaming.Messaging.EntityFrameworkCore.Postgres"),
-    ];
-
     private static readonly Dictionary<string, Dependencies> Expected = new(StringComparer.Ordinal)
     {
         ["Gloaming.ActorIdentity"] = Declares(),
@@ -321,15 +313,8 @@ public sealed class PackageDependencyTests
             )
             .ToArray();
 
-        Grant[] undeclared = grants
-            .Where(grant =>
-                !IsOwnTestAssembly(grant) && !FriendAccessPendingRemoval.Contains(grant)
-            )
-            .ToArray();
+        Grant[] undeclared = grants.Where(grant => !IsOwnTestAssembly(grant)).ToArray();
         Assert.Empty(undeclared);
-        // A change that removes a pair also removes its entry, so a stale entry cannot let the
-        // grant come back unnoticed.
-        Assert.Empty(FriendAccessPendingRemoval.Except(grants));
     }
 
     private static Dependencies Declares(

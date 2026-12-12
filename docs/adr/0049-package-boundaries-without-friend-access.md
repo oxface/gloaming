@@ -1,10 +1,9 @@
 # 0049: Package boundaries without friend access
 
 Date: 2026-12-12. Status: Accepted. The architecture test that limits `InternalsVisibleTo` to
-each package's own test assemblies is in effect; it lists the one remaining friend pair, for
-`MessagingTelemetry`, for removal. `TenantOwnershipShape` is replaced by the public
-`SupportsTenantOwnership()` in `Gloaming.Persistence.EntityFrameworkCore`. The public
-instrumentation, the public form of the
+each package's own test assemblies is in effect with no exceptions. The public messaging
+instrumentation and the public `SupportsTenantOwnership()` in
+`Gloaming.Persistence.EntityFrameworkCore` replaced the two friend pairs. The public form of the
 [0047](0047-shared-staged-participation.md) module and the removal of the recurrence package's
 copy of the due-intent transaction check are pending.
 
@@ -73,10 +72,7 @@ excludes linked `Compile` items; this decision also withdraws its deliberate dup
 The architecture test `InternalsVisibleToNamesOnlyTestAssemblies`
 ([PackageDependencyTests](../../tests/Architecture.Tests/PackageDependencyTests.cs)) reads every
 grant from each package's project file and from its compiled assembly, which also carries
-source attributes and grants added by imports. Until the follow-up changes land, it accepts the
-two existing friend pairs listed in `FriendAccessPendingRemoval`. Each follow-up removes its
-pair and its entry; an entry whose grant is gone fails the test, and the change that removes
-the last pair deletes the list. Nothing is added to it.
+source attributes and grants added by imports. It accepts no other grant.
 
 ### Current uses
 
