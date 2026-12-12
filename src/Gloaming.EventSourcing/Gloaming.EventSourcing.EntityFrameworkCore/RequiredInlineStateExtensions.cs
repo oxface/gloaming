@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
+using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -92,6 +94,7 @@ public static class RequiredInlineStateExtensions
     private static string AnnotationName(string family) => Prefix + "main:" + family;
 
     /// <summary>Validates tracked writes, reading native values for omitted append timestamps and unchanged maintenance participants; call from both save overrides.</summary>
+    /// <remarks>Inserted rows of a registered envelope type need a payload that <c>AppendAsync</c> would admit; an inadmissible one throws <see cref="JsonException"/>.</remarks>
     public static void ValidateEventStreamChanges(this DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
@@ -124,6 +127,7 @@ public static class RequiredInlineStateExtensions
     private static List<EntityEntry> ValidateAppends(DbContext database, EntityEntry[] entries)
     {
         List<EntityEntry> timestampWrites = [];
+        HashSet<IEntityType> admittedEnvelopes = [];
         foreach (var streamModel in database.Model.GetEntityTypes())
         {
             foreach (
@@ -155,6 +159,9 @@ public static class RequiredInlineStateExtensions
                     )
                     .ToArray();
                 ValidateInsertedEvents(headers, events, streamKey, eventReference);
+                // Families sharing one envelope type see the same inserted rows; admit them once.
+                if (admittedEnvelopes.Add(eventModel))
+                    AdmitInsertedPayloads(events);
                 foreach (var header in headers)
                     ValidateAdvancingStream(
                         database,
@@ -227,6 +234,20 @@ public static class RequiredInlineStateExtensions
         }
     }
 
+    // AppendAsync admits the payloads it encodes, but a row staged directly through EF, or a
+    // payload replaced after the append, reaches this save without that admission.
+    private static void AdmitInsertedPayloads(EntityEntry[] events)
+    {
+        foreach (var fact in events)
+        {
+            var payload = ((IStoredEventRecord)fact.Entity).Payload;
+            if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+                Fail("An inserted event requires a nonnull JSON payload.");
+
+            _ = JsonAdmission.Admit(payload, "event payload");
+        }
+    }
+
     private static void ValidateAdvancingStream(
         DbContext database,
         EntityEntry header,
@@ -277,9 +298,7 @@ public static class RequiredInlineStateExtensions
             previous < 0
             || (header.State == EntityState.Modified && previous == 0)
             || stream.Version <= previous
-            || stream.CreatedAt.Offset != TimeSpan.Zero
-            || stream.UpdatedAt.Offset != TimeSpan.Zero
-            || stream.CreatedAt > stream.UpdatedAt
+            || !EventStreamValidation.HasUtcTimeline(stream)
         )
             Fail("The registered stream must advance with valid UTC metadata.");
         if (

@@ -1,4 +1,3 @@
-using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using System.Transactions;
@@ -107,14 +106,8 @@ internal sealed class PostgresInboxStorage
             );
     }
 
-    internal DbCommand Command(IDbContextTransaction transaction, string sql)
-    {
-        var command = database.Database.GetDbConnection().CreateCommand();
-        command.Transaction = transaction.GetDbTransaction();
-        command.CommandText = sql;
-        command.CommandTimeout = database.Database.GetCommandTimeout() ?? 30;
-        return command;
-    }
+    internal DbCommand Command(IDbContextTransaction transaction, string sql) =>
+        PostgresCommands.Create(database, transaction, sql);
 
     internal sealed record LockedDelivery(
         string ProducerKey,
@@ -142,7 +135,7 @@ internal sealed class PostgresInboxStorage
             FOR UPDATE SKIP LOCKED LIMIT 1
             """
         );
-        Parameter(command, "subscription", subscriptionKey);
+        PostgresCommands.Parameter(command, "subscription", subscriptionKey);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             return null;
@@ -247,21 +240,7 @@ internal sealed class PostgresInboxStorage
         CancellationToken cancellationToken
     )
     {
-        (string code, TimeSpan? delay) = decision switch
-        {
-            InboxFailureDecision.RetryAfter retry when retry.Delay > TimeSpan.Zero => (
-                retry.Code,
-                retry.Delay
-            ),
-            InboxFailureDecision.DeadLetter deadLetter => (deadLetter.Code, (TimeSpan?)null),
-            _ => throw new InvalidOperationException(
-                "An inbox failure policy must select positive delayed retry or dead-letter state."
-            ),
-        };
-        if (string.IsNullOrWhiteSpace(code) || code.Length > 128)
-            throw new InvalidOperationException(
-                "An inbox failure code must be nonblank and at most 128 characters."
-            );
+        var failure = FailureAccounting.Normalize(decision);
 
         await using var command = Command(
             transaction,
@@ -276,9 +255,7 @@ internal sealed class PostgresInboxStorage
             """
         );
         IdentityParameters(command, subscriptionKey, delivery.ProducerKey, delivery.MessageId);
-        Parameter(command, "code", code);
-        Parameter(command, "deadLetter", delay is null);
-        Parameter(command, "delay", delay ?? TimeSpan.Zero);
+        failure.AddParameters(command);
         if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
             throw new DbUpdateConcurrencyException(
                 "The locked inbox delivery left its supported lifecycle before failure accounting."
@@ -292,14 +269,14 @@ internal sealed class PostgresInboxStorage
     )
     {
         IdentityParameters(command, subscriptionKey, message);
-        Parameter(command, "name", message.MessageName);
-        Parameter(command, "schema", message.SchemaVersion);
-        Parameter(command, "payload", message.Payload.GetRawText());
-        Parameter(command, "tenant", message.TenantKey);
-        Parameter(command, "correlation", message.CorrelationId);
-        Parameter(command, "causation", message.CausationId);
-        Parameter(command, "traceParent", message.TraceParent);
-        Parameter(command, "traceState", message.TraceState);
+        PostgresCommands.Parameter(command, "name", message.MessageName);
+        PostgresCommands.Parameter(command, "schema", message.SchemaVersion);
+        PostgresCommands.Parameter(command, "payload", message.Payload.GetRawText());
+        PostgresCommands.Parameter(command, "tenant", message.TenantKey);
+        PostgresCommands.Parameter(command, "correlation", message.CorrelationId);
+        PostgresCommands.Parameter(command, "causation", message.CausationId);
+        PostgresCommands.Parameter(command, "traceParent", message.TraceParent);
+        PostgresCommands.Parameter(command, "traceState", message.TraceState);
     }
 
     private static void IdentityParameters(
@@ -315,18 +292,8 @@ internal sealed class PostgresInboxStorage
         Guid messageId
     )
     {
-        Parameter(command, "subscription", subscriptionKey);
-        Parameter(command, "producer", producerKey);
-        Parameter(command, "id", messageId);
-    }
-
-    internal static void Parameter(DbCommand command, string name, object? value)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.Value = value ?? DBNull.Value;
-        if (value is null)
-            parameter.DbType = DbType.String;
-        command.Parameters.Add(parameter);
+        PostgresCommands.Parameter(command, "subscription", subscriptionKey);
+        PostgresCommands.Parameter(command, "producer", producerKey);
+        PostgresCommands.Parameter(command, "id", messageId);
     }
 }

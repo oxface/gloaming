@@ -19,18 +19,12 @@ public static class OutboxWorkerServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
-        if (
-            options.IdleDelay <= TimeSpan.Zero
-            || options.IdleDelay.TotalMilliseconds > int.MaxValue
-            || options.FailureDelay <= TimeSpan.Zero
-            || options.FailureDelay.TotalMilliseconds > int.MaxValue
-        )
-            throw new ArgumentOutOfRangeException(nameof(options));
+        var delays = PollingDelays.Create(options.IdleDelay, options.FailureDelay, nameof(options));
 
         services.AddSingleton<IHostedService>(provider => new OutboxWorker<TDbContext>(
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILogger<OutboxWorker<TDbContext>>>(),
-            options
+            delays
         ));
 
         return services;

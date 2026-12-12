@@ -42,7 +42,7 @@ public static class PostgresInboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
-        if (options.RetryDelay <= TimeSpan.Zero)
+        if (!FailureAccounting.AdmitsInboxRetryDelay(options.RetryDelay))
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 "Use a positive inbox retry delay."

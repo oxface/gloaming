@@ -18,6 +18,16 @@ generation. Feed rows are append-only, so the library offered no recovery.
 throws `JsonException` while the batch is encoded, before the stream header, any event row or
 inline state is tracked. The limit is the same internal constant, not an option.
 
+The required-inline-state save guard applies the same payload rule at save. It runs from
+`ValidateEventStreamChanges` and from the registered `event-streams` capability, and it checks
+every inserted row whose envelope type `ConfigureRequiredInlineState` registers, including rows
+staged directly through EF and rows whose payload changed after `AppendAsync`. A JSON `null`
+or undefined payload throws `InvalidOperationException`; an inadmissible payload throws
+`JsonException`. Either way the save fails before EF sends its write commands. A change to an
+already saved event row, including its payload, fails the guard's append-only check instead.
+The guard keeps no record of what `AppendAsync` admitted, so it checks each appended payload a
+second time.
+
 Messages and events share one implementation, `JsonAdmission` in the
 [`Gloaming.Json`](../../src/Gloaming.Json/README.md) package, which both packages reference
 ([0044](0044-json-admission-package.md)). This decision originally compiled an internal source
@@ -31,7 +41,10 @@ toward the envelope too, and consumers bound them.
 ## Consequences
 
 This is a breaking admission change. Before 1.0 no retained-data compatibility or migration is
-supplied; an inadmissible journal row can only exist through another writer or direct SQL. The
+supplied. An inadmissible journal row can still be written by an EF save that bypasses the guard
+(the context omits it, or no required inline state registers the row's envelope type, which raw
+streams can use) after the row was staged directly or its payload replaced, and by other
+sessions or direct SQL. The
 committed feed keeps its own read-time limits because it also captures sources written by native
 sessions, which this admission does not cover. History reads, rebuilds and regeneration do not
 re-admit stored payloads. Workflow ledgers remain consumer-bounded; contribution values are

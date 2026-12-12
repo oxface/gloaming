@@ -32,13 +32,9 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     )
     {
         ArgumentNullException.ThrowIfNull(observedStream);
-        if (
-            observedStream.Version < 1
-            || observedStream.CreatedAt.Offset != TimeSpan.Zero
-            || observedStream.UpdatedAt.Offset != TimeSpan.Zero
-            || observedStream.CreatedAt > observedStream.UpdatedAt
-        )
+        if (!EventStreamValidation.IsExistingStream(observedStream))
             throw new InvalidDataException("A valid existing stream record is required.");
+
         var row = await FindAsync(observedStream, cancellationToken);
         if (row is null)
             throw new InvalidDataException(
@@ -78,10 +74,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         ArgumentNullException.ThrowIfNull(observedStream);
         ArgumentNullException.ThrowIfNull(row);
         if (
-            observedStream.Version < 1
-            || observedStream.CreatedAt.Offset != TimeSpan.Zero
-            || observedStream.UpdatedAt.Offset != TimeSpan.Zero
-            || observedStream.CreatedAt > observedStream.UpdatedAt
+            !EventStreamValidation.IsExistingStream(observedStream)
             || row.Version < observedStream.Version
         )
             throw new InvalidDataException(

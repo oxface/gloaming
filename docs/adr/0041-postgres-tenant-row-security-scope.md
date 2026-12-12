@@ -2,8 +2,7 @@
 
 Date: 2026-12-09. Status: Accepted. Ownership mapped to `uuid` (G1), policy-only tables and a
 deployed-policy verifier (G2a), policy scaffolding (G2b), opt-in connection-scoped reads (G3,
-variant A) and opt-in same-tenant adoption (G4) are in effect on `main`. Exempt-role lanes (G5)
-are pending for v0.4.0.
+variant A), opt-in same-tenant adoption (G4) and exempt-role lanes (G5) are in effect on `main`.
 
 ## Context
 
@@ -19,9 +18,11 @@ describes the supported setup and limits.
 - `HasTenantOwnership(...).WithRls(settingName)` selects a context for setup. One context uses
   one qualified lowercase setting name.
 - `UseRls<TContext>(provider)` installs one scoped interceptor. On `TransactionStarted`, it runs
-  `set_config(setting, tenant, true)` on the native transaction before EF publishes it. Setup
-  refuses a non-empty baseline and verifies the returned value. If setup fails, it disposes the
-  native transaction.
+  `pg_catalog.set_config(setting, tenant, true)` on the native transaction before EF publishes
+  it. Setup refuses a non-empty baseline and verifies the returned value. If setup fails, it
+  disposes the native transaction. Setup and the G4 adoption check call `pg_catalog` functions
+  by schema-qualified name, and the check compares under `pg_catalog."C"`, so same-named
+  functions or collations earlier on the search path can't replace them.
 - By default, reader, non-query and scalar commands on a selected context require that
   context's own initialized transaction and `RequireTenant()`. [G3](#g3-opt-in-connection-scoped-reads-variant-a-only)
   permits commands outside a transaction on an initialized connection. Saves still require
@@ -81,9 +82,9 @@ Rejected alternatives:
 `RlsScope.Transaction`, keeps today's behavior.
 
 - When EF opens a connection itself outside a transaction (`ConnectionOpened`/`Async`), the
-  interceptor sets the tenant with `set_config(setting, tenant, false)` and verifies it. As in
-  transaction setup, it refuses a non-empty baseline. Only after verification does it record
-  that this open connection lifetime belongs to that tenant.
+  interceptor sets the tenant with `pg_catalog.set_config(setting, tenant, false)` and verifies
+  it. As in transaction setup, it refuses a non-empty baseline. Only after verification does it
+  record that this open connection lifetime belongs to that tenant.
 - Connection mode applies only to connections EF opened. A connection the caller supplied
   already open produces no open callback, and its lifetime is unknown, so it stays
   transaction-only.
@@ -134,37 +135,52 @@ transaction through EF, with its own interceptor initializing and verifying the 
 `TransactionStarted`. The owner's transaction must still be open. The scope records each such
 transaction as one owner lifetime: the native transaction, EF's transaction id, the owner's EF
 connection, the setting and the tenant. The lifetime ends when the owner commits or rolls back,
-including a failed commit or rollback. It also ends when the owner's EF connection no longer
-holds that transaction, which covers dispose and owner-context disposal, and when a selected
-owner begins a new transaction on the same native object.
+including a failed commit or rollback. Only the owner's commit or rollback ends it: the owner is
+matched by its EF connection and transaction id, because `UseTransaction` lets a caller reuse
+the owner's id, and EF reports another context's rejected commit or rollback as failed too. It
+also ends when the owner's EF connection no longer holds that transaction, which covers dispose
+and owner-context disposal, and when a selected owner begins a new transaction on the same
+native object.
 
 With the opt-in, `TransactionUsed`/`Async` accepts a transaction only when it is an open owner
 lifetime for the adopting context's setting name and the operation tenant. It then reads
-`current_setting(setting, true)` on the transaction, which must still equal the tenant. That
-read rejects a value cleared or changed after setup; it reads the effective value only, so it
-can't tell a session value from a transaction-local one. The lifetime check carries the
-provenance. Rejected: an empty value, another tenant, another setting name, a transaction begun
-by an unselected context or by the caller without EF, a transaction an owner began in another
-operation scope, an owner transaction that has ended, and ambient transactions. A transaction
-begun outside a participating owner on a connection that connection scope initialized for the
-same tenant is rejected too: it carries the tenant, but Gloaming did not see it begin.
+`pg_catalog.current_setting(setting, true)` on the transaction, which must still equal the
+tenant. That read rejects a value cleared or changed after setup; it reads the effective value
+only, so it can't tell a session value from a transaction-local one. The lifetime check carries
+the provenance. Rejected: an empty value, another tenant, another setting name, a transaction
+begun by an unselected context or by the caller without EF, a transaction an owner began in
+another operation scope, an owner transaction that has ended, and ambient transactions. A
+transaction begun outside a participating owner on a connection that connection scope
+initialized for the same tenant is rejected too: it carries the tenant, but Gloaming did not see
+it begin.
 
 The adopting context is bound to that one lifetime, and only the owner ends it. The adopting
 context's commit and rollback are rejected: ending the native transaction behind the owner
 would leave the owner's EF transaction pointing at a native object that a later transaction can
-reuse. Its command guard, save check and savepoint operations require the lifetime to still be
-open on the same native object. Npgsql reuses one native transaction object per physical
-connection, so once the owner's transaction ends, an adopter still holding the object is
-rejected before business SQL, even when the object now carries a new transaction. Savepoint
-rollback in the adopting context keeps the tenant. A rejected, failed or cancelled adoption
-check records nothing and leaves the transaction to its owner, which ends and disposes it.
+reuse. For the same reason, while the lifetime is open, every other context carrying the
+interceptor is refused commit and rollback of its native transaction before any SQL, leaving
+the lifetime open. This covers a `UseRls` context without a setting: it performs no setup and
+no adoption check, so EF lets it adopt any transaction. It also covers a context built with
+another operation scope's provider, which can't see the owner's scope: each lifetime's owner is
+also recorded process-wide, keyed weakly by native transaction and holding the owner's EF
+connection weakly, and the end check consults that record. Its own transactions are unaffected.
+Disposing an adopted EF transaction doesn't end the native transaction, because EF doesn't own
+it. The adopting context's command guard, save check and savepoint operations require the
+lifetime to still be open on the same native object. Npgsql reuses one native transaction
+object per physical connection, so once the owner's transaction ends, an adopter still holding
+the object is rejected before business SQL, even when the object now carries a new transaction.
+Savepoint rollback in the adopting context keeps the tenant. A rejected, failed or cancelled
+adoption check records nothing and leaves the transaction to its owner, which ends and disposes
+it.
 
-This is per-owner lifetime state, one record per open owner transaction in the operation scope.
-It is not lifecycle state shared across participants: there is no join count, commit
-coordination or participant registry, and the owner's own command guard is unchanged.
+This is per-owner lifetime state, one record per open owner transaction in the operation scope,
+plus the process-wide owner record that only the end check reads; adoption stays bound to the
+operation scope. It is not lifecycle state shared across participants: there is no join count,
+commit coordination or participant registry, and the owner's own command guard is unchanged.
 Gloaming observes lifetimes through EF. Committing, rolling back or disposing the native
-transaction directly, with transaction-control SQL, or through an unselected context bypasses
-that observation and is unsupported; it already leaves the owner's own EF transaction stale.
+transaction directly, with transaction-control SQL, or through a context built without `UseRls`
+bypasses that observation and is unsupported; it already leaves the owner's own EF transaction
+stale.
 
 There's no separate adoption API. The adopting context is built on the shared connection with
 `UseNpgsql(connection).UseRls<TContext>(provider, adoption: ...)`, using the operation's scoped
@@ -320,6 +336,26 @@ schema owner. Tenant contexts are unchanged. Their filters and validators still 
 **No core Persistence or Tenancy change is required.** The exclusivity check uses an existing
 public API, and `TenantContext.Tenantless()` already exists.
 
+**Amendment, recorded with the implementation:**
+
+- Exempt roles are unquoted lowercase role names, each listed once. `public`, `none` and `pg_`
+  names are refused everywhere a role is accepted: PostgreSQL reads even a quoted `"public"` in
+  a policy's role list as `PUBLIC`, which would exempt every session.
+- The lane keeps one record per verified open connection, like G3's session record, and drops
+  it when the connection leaves the Open state. A caller-supplied open connection is verified
+  only when the lane begins a transaction on it.
+- The verifier renders the expected exempt clauses on the same temporary probe tables as
+  `gloaming_tenant`, with no hard-coded expression. `DisableTenantRowSecurity` also drops the
+  exempt policy if it exists, so it reverses either form of `EnableTenantRowSecurity`.
+- An ownership filter on a lane model throws `TenantRequiredException` before the lane sees a
+  connection. That is still fail-closed; the lane's own model check covers unfiltered paths.
+- The G2b annotation gains an optional `exemptRoles` array, in ordinal order and written only
+  when the selection declares roles, so annotations of tables without roles are unchanged. The
+  strict parser accepts it as the only optional property and applies the declaration's role
+  rules. Every scaffolded drop also runs `DROP POLICY IF EXISTS gloaming_tenant_exempt`, so a
+  role change, an adoption of helper-deployed policies and a deselection replace or remove both
+  reserved policies.
+
 Rejected alternatives:
 
 - `BYPASSRLS`: it applies to every table in the database, including tables with policies
@@ -357,8 +393,8 @@ Rejected alternatives:
 
 The package contract will state connection mode, adoption, policy-only selection, scaffolding
 and lanes as optional modes over the unchanged transaction-local default. The new runtime state
-is the per-open-connection record from G3 and the per-owner transaction lifetime record from G4.
-Tenancy and base Persistence keep their interfaces. Umbrine can adopt RLS without wrapping every
-read in a transaction, while keeping atomic cross-module writes and model-derived policies. Its
-future cross-organization work gets a lane whose authority is visible in deployed policies and
-checked by the verifier.
+is the per-open-connection record from G3, the per-owner transaction lifetime record from G4 and
+the lane's per-connection verification record from G5. Tenancy and base Persistence keep their
+interfaces. Umbrine can adopt RLS without wrapping every read in a transaction, while keeping
+atomic cross-module writes and model-derived policies. Its future cross-organization work gets a
+lane whose authority is visible in deployed policies and checked by the verifier.

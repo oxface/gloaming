@@ -67,10 +67,10 @@ public static class PostgresInboxRetentionExtensions
                 AND incoming.processed_at < @cutoff AND incoming.quarantined_at IS NULL
             """
         );
-        PostgresInboxStorage.Parameter(command, "subscription", subscriptionKey);
-        PostgresInboxStorage.Parameter(command, "producer", producerKey);
-        PostgresInboxStorage.Parameter(command, "cutoff", processedBefore);
-        PostgresInboxStorage.Parameter(command, "batch", batchSize);
+        PostgresCommands.Parameter(command, "subscription", subscriptionKey);
+        PostgresCommands.Parameter(command, "producer", producerKey);
+        PostgresCommands.Parameter(command, "cutoff", processedBefore);
+        PostgresCommands.Parameter(command, "batch", batchSize);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return changed;

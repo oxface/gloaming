@@ -7,9 +7,13 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
-    <ProjectReference Include="../Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
+    <ProjectReference
+      Include="../Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj"
+      ChildHost="true"
+    />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <Import Project="../../../../tests/Support/Processes/ChildHost.targets" />
 </Project>

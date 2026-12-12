@@ -42,10 +42,20 @@ QueuePrefix=wf1 \
   dotnet run --project samples/Wholesale/Worker -- --role dispatch-sales
 ```
 
-Remove inherited `ConnectionStrings__SalesDispatchSetup`, `Sales`, `Inventory`, `Access`,
-`Setup`, `SalesMigrations` and `Parameters__postgres-password` values from this worker's
-environment. Nonempty values are rejected before any connection opens. This finite list
-guards known composition keys; it is not a sandbox against arbitrary unrecognized secrets.
+Remove these inherited variables from the worker's environment:
+
+- `ConnectionStrings__SalesDispatchSetup`
+- `ConnectionStrings__SalesReplies`
+- `ConnectionStrings__SalesRepliesSetup`
+- `ConnectionStrings__Sales`
+- `ConnectionStrings__Inventory`
+- `ConnectionStrings__Access`
+- `ConnectionStrings__Setup`
+- `ConnectionStrings__SalesMigrations`
+- `Parameters__postgres-password`
+
+The worker rejects nonempty values for these keys before opening any connection. This check
+covers only the listed keys; it does not detect credentials under other names.
 
 Startup verifies the actual login, effective table/column grants and the existing outbox,
 then passively checks the existing workflow queues. It creates no storage or queues. It accepts
@@ -77,12 +87,13 @@ these object privileges; its owner/superuser/BYPASSRLS exceptions are described 
 [PostgreSQL row security](https://www.postgresql.org/docs/18/ddl-rowsecurity.html).
 
 The role is not passed to the HTTP API or the ordinary workflow `run` process. Native hosting
-owns shutdown; each dispatch attempt still gets a fresh scope. Lease duration remains ten
+owns shutdown; each dispatch attempt still gets a fresh scope. Lease duration is ten
 seconds and failed publication delays availability by one second. Durable publisher-exception
-accounting is now required. This role keeps its existing indefinite retry default and registers
+accounting is required. This role uses the default indefinite retry and registers
 no failure policy or operator store. Other consumers can independently select
 [dead-letter policy and authorized inspection/retry](../../../../src/Gloaming.Messaging/docs/outbox-recovery.md).
-No lease renewal, exactly-once delivery, production provisioning or default rollout is added.
+This composition supplies no lease renewal, exactly-once delivery, production provisioning or
+default rollout.
 
 Before upgrading an existing installation, apply the Sales AddOutboxDeadLetters migration and
 an explicitly reviewed grant update for the six new accounting columns listed above. Stop old

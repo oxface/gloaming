@@ -17,12 +17,12 @@ Profile name, address and audit commit in the existing service-owned transaction
 saves roll back the operation; a retry uses a fresh scope. The profile version remains the
 native concurrency token for profile changes.
 
-Dispatch's public directory and Sales listing/publication policy are retired. The forward
-`RetireCustomerDirectory` migration drops only `delivery_listed`; all earlier Sales migrations
-remain. Profile/address data, audit records and existing outbox envelopes are preserved.
-Retired directory envelopes are not automatically deleted, redriven or consumed. `Down`
-recreates a default-true column; it cannot restore old listing decisions. Workflow outbox
-registration and dispatch remain explicit in the stock/reservation compositions.
+Sales publishes no customer directory and has no listing/publication policy. Its forward
+`RetireCustomerDirectory` migration drops only `delivery_listed` and preserves profile/address
+data, audit records and outbox envelopes. Directory envelopes already in the outbox are not
+automatically deleted, redriven or consumed. `Down` recreates a default-true column; it cannot
+restore listing decisions. The stock/reservation compositions register and dispatch their
+workflow outbox explicitly.
 
 ## Private draft access
 
@@ -77,14 +77,14 @@ establishes transaction-local context explicitly. The executable owns that adapt
 and invokes it inside each native transaction; Sales permissions remain module-owned.
 
 The separate [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
-now calls `AddSalesDatabase(connection, useRowSecurity: true)`. A stateless native EF model
+calls `AddSalesDatabase(connection, useRowSecurity: true)`. A stateless native EF model
 customizer selects six existing ownership mappings with `.WithRls`, including profile audit;
 EF caches this model separately from ordinary Sales options. No relational table/column or
 snapshot changes. Registration installs the optional capability and `UseRls` once.
 This mode requires caller-owned transactions for all EF commands, including queries and
-authorization checks. Its finite host installer supplies reviewed policies and restricted
-credentials; it does not enable grant administration, draft creation/submission, transport
-or workflow rights. The normal registration remains filter/save-validation based.
+authorization checks. Its finite host installer applies the module's HTTP policy migration and
+grants restricted credentials; it does not enable grant administration, draft creation/submission,
+transport or workflow rights. The normal registration remains filter/save-validation based.
 
 The separate [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses
 `AddSalesReservationReplyDatabase` and `AddAdmittedStockReservationReplies` with a host-established
@@ -93,7 +93,23 @@ saves and commit. A different stateless model selects workflow/inbox RLS and kee
 filters; the admitted handler checks existing context rather than initializing it again. The
 original handler continues to establish context from an admitted message before the same workflow
 continuation logic. Its existing `AddStockReservationOrders` registration remains available.
-This consumer profile adds no Gloaming interface, schema migration or general worker bootstrap.
+This consumer profile adds no Gloaming interface, ordinary Sales schema migration or general
+worker bootstrap.
+
+Both selected models use one setting, `SalesRowSecurityPolicies.TenantSetting`. Their policies are
+versioned Sales migrations outside the ordinary Sales history:
+[HTTP policies](Sales/RowSecurity/HttpPolicies/20261211033834_EnableHttpPolicies.cs) for the six
+profile/draft tables and
+[reply policies](Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs) for
+workflow, inbox and command-specific outbox policies. Each has its own context and history table
+in the `sales` schema, so only the deployment that selects it applies it, with the table owner
+after the ordinary migrations. They use the explicit `EnableTenantRowSecurity` helpers rather than
+model scaffolding: the ordinary Sales migrations are generated from the model without row
+security and must stay policy-free for hosts that don't select it. `SalesRowSecurityPolicies`
+applies each history and runs the library's deployed-policy verifier against the matching
+selected model, rejecting restrictive policies Sales doesn't deploy; hosts add their own grant
+checks. Apply the ordinary history with `--context SalesDbContext` when using `dotnet ef`,
+because the assembly also contains the two policy contexts.
 
 ## Executable usage and evidence
 

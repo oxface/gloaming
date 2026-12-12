@@ -39,8 +39,7 @@ row-isolation provisioning are not supplied here. Persistence ownership is a sep
 family. Admission and future transport trust need consumer-specific proofs; tenantless
 execution never grants unrestricted access.
 
-Deferred features need executable contract proofs before support can be claimed. No future
-package or interface is implemented by this repository relocation.
+Deferred features need executable contract proofs before support can be claimed.
 
 ## Consumer composition
 

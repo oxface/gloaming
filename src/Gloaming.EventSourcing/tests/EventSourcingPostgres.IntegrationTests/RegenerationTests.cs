@@ -388,6 +388,78 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
     }
 
     [Fact]
+    public async Task AppendBetweenHeaderAndStateReadsRetriesTheStaleCaptureAndCompletes()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+
+        // The committed append advances the head to cover the state this attempt observes.
+        var reads = new StateReadBarrier { BeforeRead = () => MoveAsync(connection, id) };
+        var native = new SaveObservation();
+        await using var provider = Services(connection, reads, native).BuildServiceProvider();
+        var reports = new List<AggregateRegenerationProgress>();
+        var result = await Executor(provider)
+            .RegenerateAsync(
+                id,
+                new() { MaxAttempts = 2 },
+                progress: new Observer(reports.Add),
+                cancellationToken: Token
+            );
+        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
+        Assert.Equal(2, result.Attempts);
+        Assert.Equal(3, result.CapturedHead!.Version);
+        Assert.Null(result.Error);
+        Assert.Equal(
+            [
+                AggregateRegenerationPhase.Started,
+                AggregateRegenerationPhase.Retrying,
+                AggregateRegenerationPhase.Started,
+                AggregateRegenerationPhase.Replayed,
+            ],
+            reports.Select(item => item.Phase)
+        );
+
+        // The stale capture is raised during replay, before the first attempt reaches a save.
+        var retry = reports[1];
+        Assert.Equal(1, retry.Attempt);
+        Assert.Null(retry.CapturedHead);
+        Assert.Empty(Assert.IsAssignableFrom<DbUpdateConcurrencyException>(retry.Error).Entries);
+        Assert.Single(native.Contexts);
+        AssertDisposed(native.Contexts);
+        await AssertCommittedAsync(connection, id, 16, 3);
+    }
+
+    [Fact]
+    public async Task ContentionOnEveryAttemptExhaustsTheBudgetAsConflict()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        var native = new SaveObservation { BeforeSave = () => MoveAsync(connection, id) };
+        await using var provider = Services(connection, native).BuildServiceProvider();
+        var reports = new List<AggregateRegenerationProgress>();
+        var result = await Executor(provider)
+            .RegenerateAsync(
+                id,
+                new() { MaxAttempts = 2 },
+                progress: new Observer(reports.Add),
+                cancellationToken: Token
+            );
+        Assert.Equal(AggregateRegenerationStatus.Conflict, result.Status);
+        Assert.Equal(2, result.Attempts);
+        Assert.Equal(3, result.CapturedHead!.Version);
+        Assert.NotEmpty(Assert.IsType<DbUpdateConcurrencyException>(result.Error).Entries);
+        Assert.Equal(
+            1,
+            Assert
+                .Single(reports, item => item.Phase == AggregateRegenerationPhase.Retrying)
+                .Attempt
+        );
+        Assert.Equal(2, native.Contexts.Distinct().Count());
+        AssertDisposed(native.Contexts);
+
+        // Only the competing appends committed; neither stale repair did.
+        await AssertCommittedAsync(connection, id, 17, 4);
+    }
+
+    [Fact]
     public async Task FailedScopeInitializationDisposesBeforeReturningFailureWithoutStartedProgress()
     {
         var services = new ServiceCollection();

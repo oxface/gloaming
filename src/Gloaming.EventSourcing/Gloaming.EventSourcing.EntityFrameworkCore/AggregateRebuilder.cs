@@ -1,3 +1,4 @@
+using Gloaming.Events.History;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -79,38 +80,27 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             return null;
 
         EventStreamValidation.ValidateExistingStream(observedStream, streamType);
-        // Validate the captured prefix before consumer evolution sees any facts.
+
+        var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
         var replayedEvents = (
             await historyReader.ReadAsync(observedStream, cancellationToken: cancellationToken)
         ).ToArray();
-        if (replayedEvents.LongLength != observedStream.Version)
-            throw new InvalidDataException("Replay must include the complete captured prefix.");
-
-        var previousRecordedAt = observedStream.CreatedAt;
-        for (int index = 0; index < replayedEvents.Length; index++)
+        foreach (var replayedEvent in replayedEvents)
         {
-            var replayedEvent = replayedEvents[index];
             ArgumentNullException.ThrowIfNull(replayedEvent);
             ArgumentNullException.ThrowIfNull(replayedEvent.Event);
-            if (
-                replayedEvent.StreamVersion != index + 1L
-                || replayedEvent.RecordedAt.Offset != TimeSpan.Zero
-                || replayedEvent.RecordedAt < previousRecordedAt
-                || replayedEvent.RecordedAt > observedStream.UpdatedAt
-            )
-                throw new InvalidDataException(
-                    "Replay positions and UTC times must match the captured prefix."
-                );
-            previousRecordedAt = replayedEvent.RecordedAt;
         }
 
-        if (
-            !replayedEvents[0].RecordedAt.EqualsExact(observedStream.CreatedAt)
-            || !previousRecordedAt.EqualsExact(observedStream.UpdatedAt)
-        )
-            throw new InvalidDataException(
-                "Replay endpoints must match the observed stream record."
-            );
+        // Independently implemented readers get the same complete-prefix validation before
+        // consumer evolution sees any facts.
+        prefix.Validate(
+            replayedEvents
+                .Select(replayedEvent => new HistoryPosition(
+                    replayedEvent.StreamVersion,
+                    replayedEvent.RecordedAt
+                ))
+                .ToArray()
+        );
 
         // Reuse historical evolution, without producing pending events or re-running command eligibility.
         var domainEvents = replayedEvents.Select(replayedEvent => replayedEvent.Event).ToArray();

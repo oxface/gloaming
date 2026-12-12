@@ -148,7 +148,7 @@ a flattened projection requires a real persisted value; merely changing `Ignore`
 `ComplexProperty` may not be sufficient. Preserve existing column names/facets and inspect
 migration SQL against retained data. This adapter neither changes schemas nor resets data.
 Relationships, collection rows, publication immutability and tenant admission remain consumer
-policy. This extends the existing ownership mechanism without introducing a new reusable API.
+policy.
 
 ### Native JSON value setup and compatibility
 
@@ -161,8 +161,8 @@ row.ComplexProperty(x => x.Content, content =>
 row.HasTenantOwnership(x => x.OrganizationKey, () => RequiredOrganizationKey, "Scope");
 ```
 
-No new guard registration, serializer or database schema is introduced by this compatibility
-repair. Configure member names, enum conversion and column types through native EF/Npgsql.
+JSON values need no separate guard registration, serializer or library-owned schema.
+Configure member names, enum conversion and column types through native EF/Npgsql.
 The [independent consumer](../tests/Fixtures/JsonOwnership/README.md) proves multiple JSON columns,
 init-only record values, collection replacement/in-place edits after reload, optional selection
 transitions, root collections and explicit nullable string-enum conversion with EF 10.0.13,
