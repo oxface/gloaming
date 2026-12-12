@@ -3,6 +3,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.Tests.OutboxProof;
 using static Gloaming.Messaging.Tests.OutboxRecoveryProof;
@@ -347,6 +348,76 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Null(row.LastFailureCode);
         Assert.Null(row.DeadLetteredAt);
         Assert.NotNull(row.LeaseToken);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task RetryDecisionsAdmitAZeroDelay(long microseconds, bool admitted)
+    {
+        var delay = TimeSpan.FromMicroseconds(microseconds);
+        // The configured default retry delay follows the same rule at registration.
+        var registration = Record.Exception(() =>
+            new ServiceCollection().AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+                new(TimeSpan.FromSeconds(30), delay)
+            )
+        );
+        if (admitted)
+            Assert.Null(registration);
+        else
+            Assert.IsType<ArgumentOutOfRangeException>(registration);
+
+        string connection = await DatabaseAsync(postgres);
+        var original = await EnqueueAsync(connection);
+        var policy = new Policy(_ => new OutboxFailureDecision.RetryAfter(delay, "transient"));
+
+        if (admitted)
+        {
+            await FailAsync(connection, policy);
+            var retried = await ReadAsync(connection, original.MessageId);
+            Assert.Equal(1, retried.FailureCount);
+            Assert.Equal("transient", retried.LastFailureCode);
+            Assert.Null(retried.DeadLetteredAt);
+            Assert.Null(retried.LeaseToken);
+        }
+        else
+        {
+            await using var database = Context(connection);
+            var publisher = new RecordingPublisher
+            {
+                OnPublish = (_, _) => throw new IOException("publication observation"),
+            };
+            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
+                new PostgresOutboxDispatcher<OutboxConsumer>(
+                    database,
+                    publisher,
+                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                    failurePolicy: policy
+                ).DispatchNextAsync(Token)
+            );
+            var rejection = Assert.IsType<InvalidOperationException>(error.AccountingFailure);
+            Assert.Equal(
+                "An outbox failure policy must select nonnegative delayed retry or dead-letter state.",
+                rejection.Message
+            );
+            var unchanged = await ReadAsync(connection, original.MessageId);
+            Assert.Equal(0, unchanged.FailureCount);
+            Assert.Null(unchanged.LastFailureCode);
+            Assert.NotNull(unchanged.LeaseToken);
+        }
+
+        // A zero delay makes the message claimable again at once.
+        if (delay == TimeSpan.Zero)
+        {
+            var publisher = new RecordingPublisher();
+            await using var fresh = Context(connection);
+            Assert.Equal(
+                OutboxDispatchResult.Published,
+                await Dispatcher(fresh, publisher).DispatchNextAsync(Token)
+            );
+            Assert.Equal(original.MessageId, Assert.Single(publisher.Messages).MessageId);
+        }
     }
 
     [Fact]
