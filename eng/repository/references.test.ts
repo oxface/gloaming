@@ -592,6 +592,45 @@ test("reads a project reference after a quoted attribute value that contains a c
   );
 });
 
+test("checks item and solution project elements whose names differ in case, as MSBuild reads them", () => {
+  // MSBuild matches item types and a solution's Project element case-insensitively, but
+  // rejects other casings of a project file's Import and of attribute names.
+  repository(
+    {
+      "Example.slnx": '<Solution><PROJECT Path="missing.csproj" /></Solution>',
+      "Example.csproj": [
+        "<Project><ItemGroup>",
+        '<compile Include="missing.cs" />',
+        '<PROJECTREFERENCE Include="missing.csproj" />',
+        '<none Include="ok.json;missing.json" />',
+        '<content Include="missing.txt" />',
+        '<embeddedResource Include="missing.resx" />',
+        '<additionalfiles Include="missing.xml" />',
+        "</ItemGroup></Project>",
+      ].join("\n"),
+      "ok.json": "{}",
+    },
+    (root) => {
+      const result = checkRepository(root);
+      assert.deepEqual(
+        result.issues.map((issue) =>
+          "line" in issue ? `${issue.line}: ${issue.target}` : issue.reason,
+        ),
+        [
+          "2: missing.cs",
+          "3: missing.csproj",
+          "4: missing.json",
+          "5: missing.txt",
+          "6: missing.resx",
+          "7: missing.xml",
+          "1: missing.csproj",
+        ],
+      );
+      assert.equal(result.projectTargets, 8);
+    },
+  );
+});
+
 test("reads comment syntax inside CDATA sections and processing instructions as text", () => {
   // MSBuild evaluates each reference here; the sections around it are property values.
   repository(
