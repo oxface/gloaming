@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace Gloaming.Persistence.EntityFrameworkCore;
 
@@ -148,6 +149,52 @@ public static class TenantOwnershipExtensions
             TenantOwnershipMetadata.MemberIdentity(((MemberExpression)requiredTenant.Body).Member)
         );
         return entity;
+    }
+
+    /// <summary>
+    /// Configures ownership like
+    /// <see cref="HasTenantOwnership{TEntity, TTenant}(EntityTypeBuilder{TEntity}, Expression{Func{TEntity, TTenant}}, Expression{Func{TTenant}}, string)"/>
+    /// where the model is built outside the context's own <c>OnModelCreating</c>, for example in
+    /// an <c>IModelCustomizer</c>. The key expression reads a property or field of its context
+    /// parameter, such as <c>context =&gt; context.RequiredTenant</c>.
+    /// </summary>
+    /// <remarks>
+    /// The filter reads the member from <paramref name="context"/>, the instance whose model is
+    /// being built, exactly as a key expression in <c>OnModelCreating</c> reads it from
+    /// <c>this</c>. Native EF replaces that instance with the querying context when it
+    /// parameterizes the filter, so a cached model never reads the first context's tenant.
+    /// Other key expressions, such as a captured value or a chained or computed member, are
+    /// rejected as for the other overload.
+    /// </remarks>
+    /// <param name="entity">The tenant-owned entity.</param>
+    /// <param name="tenantProperty">Selects the directly mapped ownership property.</param>
+    /// <param name="context">The context instance the model is being built for.</param>
+    /// <param name="requiredTenant">Reads the required tenant from a member of the context.</param>
+    /// <param name="filterName">The name of the ownership query filter.</param>
+    public static EntityTypeBuilder<TEntity> HasTenantOwnership<TEntity, TContext, TTenant>(
+        this EntityTypeBuilder<TEntity> entity,
+        Expression<Func<TEntity, TTenant>> tenantProperty,
+        TContext context,
+        Expression<Func<TContext, TTenant>> requiredTenant,
+        string filterName
+    )
+        where TEntity : class
+        where TContext : DbContext
+        where TTenant : notnull
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(requiredTenant);
+
+        Expression contextMember = ReplacingExpressionVisitor.Replace(
+            requiredTenant.Parameters[0],
+            Expression.Constant(context, typeof(TContext)),
+            requiredTenant.Body
+        );
+        return entity.HasTenantOwnership(
+            tenantProperty,
+            Expression.Lambda<Func<TTenant>>(contextMember),
+            filterName
+        );
     }
 
     /// <summary>
