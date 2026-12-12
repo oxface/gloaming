@@ -71,14 +71,7 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             throw;
         }
 
-        using var attempt = new MessagingTelemetry.Attempt(
-            "dispatch",
-            claim.Message.MessageId,
-            claim.Message.CorrelationId,
-            claim.Message.CausationId,
-            claim.Message.TraceParent,
-            claim.Message.TraceState
-        );
+        using var attempt = MessagingInstrumentation.StartDispatch(claim.Message);
         try
         {
             try
@@ -118,7 +111,9 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
                 throw new OutboxCompletionException(claim.Message.MessageId, completionFailure);
             }
 
-            attempt.Complete(completed ? "published" : "claim_lost");
+            attempt.Complete(
+                completed ? MessagingCompletion.Published : MessagingCompletion.ClaimLost
+            );
             return completed ? OutboxDispatchResult.Published : OutboxDispatchResult.ClaimLost;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -241,14 +236,7 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
         CancellationToken cancellationToken
     )
     {
-        using var attempt = new MessagingTelemetry.Attempt(
-            "dispatch",
-            claim.MessageId,
-            null,
-            null,
-            null,
-            null
-        );
+        using var attempt = MessagingInstrumentation.StartDispatch(claim.MessageId);
         try
         {
             // No envelope exists for the consumer policy to classify, and the same retained

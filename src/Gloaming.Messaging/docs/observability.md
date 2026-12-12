@@ -98,10 +98,10 @@ Consumer exceptions may contain sensitive detail: host log filtering/retention r
 consumer policy. No logging services become mandatory.
 
 Trace/metric attempt tracking resides in the messaging core and uses only
-System.Diagnostics/Metrics. Its internal implementation is available to the PostgreSQL
-assembly through explicit friend access, without a core package dependency;
-[ADR 0049](../../../docs/adr/0049-package-boundaries-without-friend-access.md) replaces that
-access with public instrumentation in the core. The dispatch/processing implementations
+System.Diagnostics/Metrics. The PostgreSQL assembly uses its public
+[instrumentation API](../Gloaming.Messaging/README.md#instrumenting-a-transport-or-provider)
+(`MessagingInstrumentation`, `MessagingAttempt` and `MessagingCompletion`), which another
+provider or transport can use to emit the same signals. The dispatch/processing implementations
 determine boundaries and emit their
 own generated failure logs before the attempt ends. These are operation failure logs
 (including publisher or handler exceptions), not PostgreSQL engine diagnostics. Database
@@ -129,9 +129,11 @@ use their own consumer meter and explicitly expose observation age.
 ## Native host and transport wiring
 
 Subscribe in the host using the native OpenTelemetry builders. The activity source and meter
-are both named `Gloaming.Messaging`; no Gloaming subscription package is needed:
+are both named `Gloaming.Messaging`, available as `MessagingInstrumentation.ActivitySourceName`
+and `MessagingInstrumentation.MeterName`; no Gloaming subscription package is needed:
 
 ```csharp
+using Gloaming.Messaging;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -139,9 +141,9 @@ using OpenTelemetry.Trace;
 // HTTP/runtime/database instrumentation and configured OTLP export.
 builder.AddServiceDefaults();
 builder.Services.AddOpenTelemetry()
-    .WithTracing(tracing => tracing.AddSource("Gloaming.Messaging")
+    .WithTracing(tracing => tracing.AddSource(MessagingInstrumentation.ActivitySourceName)
         .AddSource("RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber"))
-    .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
+    .WithMetrics(metrics => metrics.AddMeter(MessagingInstrumentation.MeterName));
 ```
 
 Trace and metric collection can be selected independently. The technical packages emit
@@ -183,8 +185,8 @@ In an [Aspire dashboard](https://aspire.dev/dashboard/overview/), or another OTL
   split by `operation` and `result`. These reveal attempt volume, failures and time spent
   dispatching/processing. They do not reveal queue backlog or end-to-end delivery latency.
 
-These are ordinary native .NET signals. `MessagingTelemetry` is an internal core
-trace/metric helper covering callable dispatch and processing, not a sink, worker, SDK or public facade.
+These are ordinary native .NET signals. The public instrumentation is a core trace/metric
+helper covering callable dispatch and processing, not a sink, worker, SDK or logging facade.
 It does not create a separate inbox intake span; the sample enables native transport and
 database instrumentation around that lane. Dashboard navigation is documented behavior;
 the automated process proof verifies actual OTLP data with a Collector, not dashboard UI.

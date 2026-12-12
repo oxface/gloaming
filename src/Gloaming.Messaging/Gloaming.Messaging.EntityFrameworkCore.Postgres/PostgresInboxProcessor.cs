@@ -28,7 +28,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
         var handler = services.GetRequiredKeyedService<IInboxHandler<TDbContext>>(subscriptionKey);
         Guid? selectedMessageId = null;
         bool unreadableEnvelope = false;
-        MessagingTelemetry.Attempt? attempt = null;
+        MessagingAttempt? attempt = null;
         try
         {
             await using var transaction = await database.Database.BeginTransactionAsync(
@@ -65,14 +65,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             {
                 unreadableEnvelope = true;
                 selectedMessageId = locked.MessageId;
-                attempt = new MessagingTelemetry.Attempt(
-                    "process",
-                    locked.MessageId,
-                    null,
-                    null,
-                    null,
-                    null
-                );
+                attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
                 // No delivery exists for the ordinary policy path. Use the same keyed policy
                 // with identity and counts only, while retaining the original lock.
                 try
@@ -117,14 +110,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             }
 
             selectedMessageId = delivery.MessageId;
-            attempt = new MessagingTelemetry.Attempt(
-                "process",
-                delivery.MessageId,
-                delivery.CorrelationId,
-                delivery.CausationId,
-                delivery.TraceParent,
-                delivery.TraceState
-            );
+            attempt = MessagingInstrumentation.StartProcess(delivery);
 
             try
             {
@@ -199,7 +185,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
 
             // Commit errors are ambiguous. They must never trigger a compensating failure write.
             await transaction.CommitAsync(cancellationToken);
-            attempt.Complete("processed");
+            attempt.Complete(MessagingCompletion.Processed);
             return InboxProcessingResult.Processed;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
