@@ -1,6 +1,7 @@
 # ADR 0026: native entity-work exclusion
 
-Date: 2026-10-24. Status: Implemented. This is application guidance.
+Date: 2026-10-24. Status: Implemented. This is application guidance; the 2026-12-09
+amendment removed its executable proof.
 
 ## Context
 
@@ -12,7 +13,7 @@ little depth while creating another supported library interface.
 
 ## Decision
 
-Document and execute an ordinary native consumer recipe instead of extracting a new reusable
+Document an ordinary native consumer recipe instead of extracting a new reusable
 mechanism. Cooperating writers share an unambiguous versioned full-key framing and separate
 advisory namespace. Acquire before business decision reads in the original native transaction;
 hold through state/outbox save and commit. Keep native constraints/concurrency guards.
@@ -24,9 +25,16 @@ remain consumer responsibilities. No FIFO/fairness or retained duplicate evidenc
 
 ## Consequences
 
-No package, library table, lock manager or worker runtime is introduced. Npgsql-only executable
-workers and native provider tests preserve the selected protocol, actual blocked acquisition,
-different-key progress, rollback/death/cancellation/commit release and restricted credentials.
+The recipe adds no package, library table, lock manager or worker runtime.
 The [owning recipe](../../modular-monolith-patterns/entity-work.md) documents complete setup,
 transaction and mixed-writer rollout obligations. Revisit extraction only when actual consumers
 demonstrate repeated complexity beyond this native composition.
+
+## Amendment 2026-12-09: untested example
+
+The recipe was backed by an Npgsql-only worker fixture and provider/process tests inside the
+Messaging integration suite. That proof exercised application code, not a Gloaming mechanism,
+so the policy of [ADR 0030](0030-native-kafka-delivery-recipe.md) applies: the fixture and its
+tests are removed. The recipe is an **untested example**. The adopting application owns proof
+of its key protocol, exclusion and lock release, blocked-wait cancellation and fresh recovery,
+and runtime permissions.

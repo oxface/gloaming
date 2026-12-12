@@ -53,8 +53,7 @@ opt-in policy scaffolding in EF migrations and bounded read/write isolation; it 
 restricted runtime credentials and deployed policies. An interceptor alone does not provide
 database enforcement.
 
-Deferred features need executable contract proofs before support can be claimed. No future
-package or interface is implemented by this repository relocation.
+Deferred features need executable contract proofs before support can be claimed.
 
 ## Consumer composition
 

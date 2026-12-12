@@ -68,5 +68,5 @@ External effects need a separately justified durable mechanism.
 
 DDD models, deciders, business-history retention, event sourcing, messaging and durable workflows do
 not require this package and are not supplied by it. Required intra-module writes remain atomic.
-Deferred local work needs its own concrete requirement. D2.3 separately assesses durable in-process
-module-contract delivery and shared transactions.
+This package supplies no deferred local work, durable in-process module-contract delivery or
+transaction shared across modules; each needs its own concrete requirement.

@@ -90,7 +90,6 @@
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Wakeups/Wakeups.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Contributions/Contributions.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/DueTimeIntent/DueTimeIntent.Proof.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/EntityWork/EntityWork.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Recurrence/Recurrence.Proof.csproj" />
   </Folder>
   <Folder Name="/Libraries/Persistence/">
