@@ -330,6 +330,67 @@ test("removes backslash escapes before percent-decoding a destination", () => {
   );
 });
 
+test("reads a reference definition whose label spans lines or holds escaped brackets", () => {
+  // GitHub links a label to each definition below. A label may hold line endings and a
+  // bracket only when it is escaped; a backslash before a line ending is literal. The
+  // escaped `](` on line 15 is label text, not an inline link. GitHub reads a label of up
+  // to 1,000 characters, so it links line 19 but not line 21. It strips the indentation
+  // of each continuation line before counting, as on line 24, and a line that holds only
+  // a code span or a comment is label text, not a blank line.
+  const markdown = [
+    "[foo",
+    "bar]: missing.md",
+    "",
+    "[a\\]b]: missing.md",
+    "",
+    "[a",
+    "b",
+    "c]: missing.md",
+    "",
+    "[a\\",
+    "b\\[c]: missing.md",
+    "",
+    "  [a",
+    "    b]: missing.md",
+    "[a\\](ok.md)",
+    "c]: missing.md",
+    "",
+    "[a\\\\]: missing.md",
+    `[${"a".repeat(1_000)}]: missing.md`,
+    "",
+    `[${"a".repeat(1_001)}]: missing.md`,
+    "",
+    "[h",
+    `${" ".repeat(1_200)}i]: missing.md`,
+    "",
+    "[j",
+    "`x`",
+    "k]: missing.md",
+    "",
+    "[l",
+    "    <!-- c -->",
+    "m]: missing.md",
+    "",
+    "[n\u00a0o]: missing.md",
+    "",
+    "[e[f]: missing.md",
+  ].join("\n");
+  assert.deepEqual(brokenTargets(markdown), [
+    missing(1),
+    missing(4),
+    missing(6),
+    missing(10),
+    missing(13),
+    missing(15),
+    missing(18),
+    missing(19),
+    missing(23),
+    missing(26),
+    missing(30),
+    missing(34),
+  ]);
+});
+
 test("starts a reference definition only after a CommonMark line ending", () => {
   for (const separator of ["\u2028", "\u2029"]) {
     assert.deepEqual(brokenTargets(`text${separator}[d]: missing.md`), []);
@@ -461,6 +522,13 @@ test("scans repeated link openers in linear time", async (t) => {
   await t.test("repeated `](` after a line ending", () =>
     timed(`[a](\n${"](".repeat(100_000)}\n[z](missing.md)`, [1, 2, 3]),
   );
+  await t.test("lines that open a definition label", () =>
+    timed(`${"[a\\]\n".repeat(100_000)}\n[z](missing.md)`, [100_002]),
+  );
+  // A run of spaces read as more than one step could be split in exponentially many ways.
+  await t.test("a definition label with a run of spaces", () =>
+    timed(`[a${" ".repeat(30)}b\n[z](missing.md)`, [2]),
+  );
   // A regular expression with a repeated group overflowed the call stack here, so this
   // case checks only that the scan completes.
   await t.test("one long `](<` destination", () =>
@@ -472,6 +540,18 @@ test("scans repeated link openers in linear time", async (t) => {
             "line" in issue ? issue.line : 0,
           ),
           [2],
+        ),
+    ),
+  );
+  await t.test("one long definition label", () =>
+    repository(
+      { "README.md": `[${"a".repeat(12_000_000)}\n\n[z](missing.md)` },
+      (root) =>
+        assert.deepEqual(
+          checkRepository(root).issues.map((issue) =>
+            "line" in issue ? issue.line : 0,
+          ),
+          [3],
         ),
     ),
   );

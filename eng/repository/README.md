@@ -125,7 +125,10 @@ The supported checks are deliberately bounded:
   another link opener `](` is reported instead of checked, because GitHub renders the inner
   link when the outer one is incomplete. A fence marker inside a block-level HTML comment
   is comment text. A definition destination may start on the next line; a definition
-  without one is reported.
+  without one is reported. A definition label may span lines and hold escaped brackets, as
+  GitHub reads it; an unescaped bracket ends it. GitHub also ends a label at a blank line,
+  but the check reads past one, so such text may be checked although GitHub does not link
+  it.
   A local destination containing a character reference such as `&amp;` or `&#46;` is
   reported as unsupported rather than checked, unless a backslash escapes its `&`.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
