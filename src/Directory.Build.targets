@@ -27,31 +27,20 @@
       Text="$(MSBuildProjectFile) must set a capability-specific Description and PackageTags."
     />
   </Target>
-  <!-- A package that reads a sibling's internals depends on that sibling's exact version, because
-       every Gloaming assembly keeps AssemblyVersion 1.0.0.0 and the runtime would otherwise bind
-       it to another release's internals. NuGet records project references as minimum versions;
-       this target rewrites the marked ones as exact ranges before the nuspec is generated. -->
-  <Target
-    Name="PinGloamingFriendDependencies"
-    AfterTargets="_GetProjectReferenceVersions"
-    Condition="'$(IsGloamingPackage)' == 'true' and '$(IsPackable)' == 'true'"
-  >
+  <!-- A friend package (one that reads a sibling's internals) marks that ProjectReference with
+       GloamingExactVersion="true". Every Gloaming assembly keeps AssemblyVersion 1.0.0.0, so
+       only an exact package dependency stops it binding to another release's internals. NuGet
+       has no ProjectReference option for this, so after pack resolves the direct project
+       references' versions, the marked ones become exact ranges. -->
+  <Target Name="PinGloamingFriendDependencies" AfterTargets="_GetProjectReferenceVersions">
     <ItemGroup>
-      <_GloamingExactProject
-        Include="@(ProjectReference->'%(FullPath)')"
-        Condition="'%(ProjectReference.GloamingExactVersion)' == 'true'"
-      />
-      <_GloamingMinimumReference
+      <_GloamingFriendReference
         Include="@(_ProjectReferencesWithVersions)"
-        Exclude="@(_GloamingExactProject)"
+        Exclude="@(ProjectReference->WithMetadataValue('GloamingExactVersion', '')->'%(FullPath)')"
+        ProjectVersion="[%(_ProjectReferencesWithVersions.ProjectVersion)]"
       />
-      <_GloamingExactReference
-        Include="@(_ProjectReferencesWithVersions)"
-        Exclude="@(_GloamingMinimumReference)"
-      />
-      <_GloamingExactReference ProjectVersion="[%(ProjectVersion)]" />
-      <_ProjectReferencesWithVersions Remove="@(_GloamingExactReference)" />
-      <_ProjectReferencesWithVersions Include="@(_GloamingExactReference)" />
+      <_ProjectReferencesWithVersions Remove="@(_GloamingFriendReference)" />
+      <_ProjectReferencesWithVersions Include="@(_GloamingFriendReference)" />
     </ItemGroup>
   </Target>
   <!-- Repository-only pack preparation; this task is not included in consumer packages. -->
