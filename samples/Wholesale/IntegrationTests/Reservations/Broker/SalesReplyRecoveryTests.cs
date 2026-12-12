@@ -10,7 +10,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 public sealed partial class SalesReplyTests
 {
     [Fact(Timeout = 60_000)]
-    public async Task RestrictedFailureAccountingQuarantinesOnlyAdmittedTenantWithoutOperatorRegistration()
+    public async Task RestrictedFailureAccountingDeadLettersOnlyAdmittedTenantWithoutOperatorRegistration()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await SalesReplyProof.CreateAsync(postgres, rabbit, token);
@@ -43,7 +43,7 @@ public sealed partial class SalesReplyTests
                 """
                 SELECT count(*) FROM sales.inbox_messages WHERE tenant_key = 'wholesale-alpha'
                     AND failure_count = 1 AND failures_since_redrive = 1 AND revision = 1
-                    AND quarantined_at IS NOT NULL AND last_failure_code = 'reply-review' AND processed_at IS NULL
+                    AND dead_lettered_at IS NOT NULL AND last_failure_code = 'reply-review' AND processed_at IS NULL
                 """,
                 token
             )
@@ -53,7 +53,7 @@ public sealed partial class SalesReplyTests
             await proof.CountAsync(
                 """
                 SELECT count(*) FROM sales.inbox_messages WHERE tenant_key = 'wholesale-beta'
-                    AND failure_count = 0 AND revision = 0 AND quarantined_at IS NULL AND processed_at IS NULL
+                    AND failure_count = 0 AND revision = 0 AND dead_lettered_at IS NULL AND processed_at IS NULL
                 """,
                 token
             )
@@ -121,7 +121,7 @@ public sealed partial class SalesReplyTests
             await proof.CountAsync(
                 """
                 SELECT count(*) FROM sales.inbox_messages WHERE failure_count = 0 AND revision = 0
-                    AND last_failed_at IS NULL AND quarantined_at IS NULL AND processed_at IS NULL
+                    AND last_failed_at IS NULL AND dead_lettered_at IS NULL AND processed_at IS NULL
                 """,
                 token
             )

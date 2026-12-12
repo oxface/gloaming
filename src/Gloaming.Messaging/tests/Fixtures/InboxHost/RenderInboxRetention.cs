@@ -15,7 +15,7 @@ public static class RenderInboxRetention
         "message_id",
         "receipt_id",
         "processed_at",
-        "quarantined_at",
+        "dead_lettered_at",
     ];
 
     public static async Task RunAsync(

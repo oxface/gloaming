@@ -42,7 +42,7 @@ public sealed partial class SalesDispatchTests
         Assert.Equal(
             2,
             await proof.CountAsync(
-                "SELECT count(DISTINCT owner_key) FROM sales.outbox_messages WHERE failure_count = 1 AND failures_since_redrive = 1 AND attempts = 1 AND dead_lettered_at IS NOT NULL AND lease_token IS NULL",
+                "SELECT count(DISTINCT tenant_key) FROM sales.outbox_messages WHERE failure_count = 1 AND failures_since_redrive = 1 AND attempts = 1 AND dead_lettered_at IS NOT NULL AND lease_token IS NULL",
                 token
             )
         );

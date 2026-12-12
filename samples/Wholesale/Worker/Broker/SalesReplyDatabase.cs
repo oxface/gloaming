@@ -16,7 +16,7 @@ internal static class SalesReplyDatabase
         "failures_since_redrive",
         "last_failed_at",
         "last_failure_code",
-        "quarantined_at",
+        "dead_lettered_at",
     ];
 
     // EF returns generated insertion defaults. This grants no envelope SELECT or lifecycle UPDATE.

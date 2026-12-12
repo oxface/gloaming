@@ -124,7 +124,7 @@ public sealed class InboxRetentionProcessTests(PostgreSqlFixture postgres)
                 $"""
                 CREATE ROLE "{role}" LOGIN PASSWORD 'maintenance-proof' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT;
                 GRANT USAGE ON SCHEMA rendering TO "{role}";
-                GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, quarantined_at)
+                GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, dead_lettered_at)
                     ON rendering.incoming_work TO "{role}";
                 GRANT DELETE ON rendering.incoming_work TO "{role}";
                 """,

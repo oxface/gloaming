@@ -146,7 +146,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
             UPDATE receiver.inbox SET available_at = clock_timestamp() + interval '1 hour'
                 WHERE message_id = '{delayed.MessageId}';
             UPDATE receiver.inbox SET failure_count = 1, failures_since_redrive = 1, revision = 1,
-                last_failed_at = clock_timestamp(), last_failure_code = 'review', quarantined_at = clock_timestamp()
+                last_failed_at = clock_timestamp(), last_failure_code = 'review', dead_lettered_at = clock_timestamp()
                 WHERE message_id = '{stopped.MessageId}';
             """
         );

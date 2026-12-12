@@ -19,7 +19,7 @@ namespace InboxDemo.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasAnnotation("Gloaming:Requires:inbox", true)
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -52,7 +52,7 @@ namespace InboxDemo.Migrations
 
                 b.Property<DateTimeOffset?>("DeadLetteredAt")
                     .HasColumnType("timestamp with time zone")
-                    .HasColumnName("quarantined_at");
+                    .HasColumnName("dead_lettered_at");
 
                 b.Property<long>("FailureCount")
                     .ValueGeneratedOnAdd()
@@ -129,19 +129,19 @@ namespace InboxDemo.Migrations
                 b.HasKey("SubscriptionKey", "ProducerKey", "MessageId");
 
                 b.HasIndex("SubscriptionKey", "AvailableAt", "ReceivedAt")
-                    .HasFilter("processed_at IS NULL AND quarantined_at IS NULL");
+                    .HasFilter("processed_at IS NULL AND dead_lettered_at IS NULL");
 
                 b.HasIndex("SubscriptionKey", "ProducerKey", "DeadLetteredAt", "MessageId")
-                    .HasFilter("processed_at IS NULL AND quarantined_at IS NOT NULL");
+                    .HasFilter("processed_at IS NULL AND dead_lettered_at IS NOT NULL");
 
                 b.HasIndex("SubscriptionKey", "ProducerKey", "ProcessedAt", "MessageId")
-                    .HasFilter("processed_at IS NOT NULL AND quarantined_at IS NULL");
+                    .HasFilter("processed_at IS NOT NULL AND dead_lettered_at IS NULL");
 
                 b.ToTable("incoming_work", "rendering", t =>
                 {
                     t.HasCheckConstraint(
                         "ck_inbox_failure_metadata",
-                        "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND quarantined_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
+                        "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
                     );
 
                     t.HasCheckConstraint(
@@ -156,7 +156,7 @@ namespace InboxDemo.Migrations
 
                     t.HasCheckConstraint(
                         "ck_inbox_recovery_state",
-                        "processed_at IS NULL OR quarantined_at IS NULL"
+                        "processed_at IS NULL OR dead_lettered_at IS NULL"
                     );
 
                     t.HasCheckConstraint(

@@ -32,7 +32,7 @@ public static class OutboxModelExtensions
         row.Property(item => item.MessageName).HasColumnName("message_name");
         row.Property(item => item.SchemaVersion).HasColumnName("schema_version");
         row.Property(item => item.Payload).HasColumnName("payload");
-        row.Property(item => item.TenantKey).HasColumnName("owner_key");
+        row.Property(item => item.TenantKey).HasColumnName("tenant_key");
         row.Property(item => item.CorrelationId).HasColumnName("correlation_id");
         row.Property(item => item.CausationId).HasColumnName("causation_id");
         row.Property(item => item.TraceParent).HasColumnName("trace_parent");

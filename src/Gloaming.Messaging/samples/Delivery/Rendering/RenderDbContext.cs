@@ -30,7 +30,7 @@ public sealed class RenderDbContext(DbContextOptions<RenderDbContext> options) :
                 row.ProcessedAt,
                 row.MessageId,
             })
-            .HasFilter("processed_at IS NOT NULL AND quarantined_at IS NULL");
+            .HasFilter("processed_at IS NOT NULL AND dead_lettered_at IS NULL");
         var job = modelBuilder.Entity<RenderJob>();
         job.ToTable("jobs", "rendering", table =>
             table.HasCheckConstraint("ck_job_pages", "\"Pages\" > 0")

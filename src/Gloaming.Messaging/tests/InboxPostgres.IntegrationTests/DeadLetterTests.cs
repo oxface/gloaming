@@ -93,7 +93,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await RetainFailureAsync(provider, Message());
         await SqlAsync(
             connection,
-            "UPDATE receiver.inbox SET quarantined_at = '2026-10-01T00:00:00Z'"
+            "UPDATE receiver.inbox SET dead_lettered_at = '2026-10-01T00:00:00Z'"
         );
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
@@ -332,7 +332,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         {
             await owner.Database.ExecuteSqlRawAsync(
                 """
-                UPDATE receiver.inbox SET quarantined_at = NULL, revision = revision + 1,
+                UPDATE receiver.inbox SET dead_lettered_at = NULL, revision = revision + 1,
                     failures_since_redrive = 0, redrive_count = redrive_count + 1,
                     last_redriven_at = clock_timestamp()
                 """,
