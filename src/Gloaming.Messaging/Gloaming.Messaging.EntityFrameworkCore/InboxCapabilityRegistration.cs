@@ -11,7 +11,7 @@ public static class InboxCapabilityRegistration
     public static IServiceCollection AddInboxValidation<TContext>(this IServiceCollection services)
         where TContext : DbContext =>
         services.TryAddGloamingCapability<TContext>(
-            "inbox",
+            InboxModelExtensions.Capability,
             CapabilityPhase.Validate,
             (_, context) => context.ValidateInboxChanges()
         );

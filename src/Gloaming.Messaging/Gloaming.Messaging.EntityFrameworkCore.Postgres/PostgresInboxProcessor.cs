@@ -66,7 +66,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 unreadableEnvelope = true;
                 selectedMessageId = locked.MessageId;
                 attempt = new MessagingTelemetry.Attempt(
-                    "process",
+                    MessagingOperation.Process,
                     locked.MessageId,
                     null,
                     null,
@@ -82,7 +82,9 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                         subscriptionKey
                     );
                     var decision = policy is null
-                        ? new InboxFailureDecision.DeadLetter("materialization-failed")
+                        ? new InboxFailureDecision.DeadLetter(
+                            MessagingFailureCodes.MaterializationFailed
+                        )
                         : policy.DecideMaterializationFailure(
                             new InboxMaterializationFailure(
                                 subscriptionKey,
@@ -118,7 +120,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
 
             selectedMessageId = delivery.MessageId;
             attempt = new MessagingTelemetry.Attempt(
-                "process",
+                MessagingOperation.Process,
                 delivery.MessageId,
                 delivery.CorrelationId,
                 delivery.CausationId,
@@ -168,7 +170,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                             policy is null
                                 ? new InboxFailureDecision.RetryAfter(
                                     options.RetryDelay,
-                                    "processing-failed"
+                                    MessagingFailureCodes.ProcessingFailed
                                 )
                                 : throw new InvalidOperationException(
                                     "An inbox failure policy returned no decision."
@@ -199,7 +201,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
 
             // Commit errors are ambiguous. They must never trigger a compensating failure write.
             await transaction.CommitAsync(cancellationToken);
-            attempt.Complete("processed");
+            attempt.Complete(MessagingCompletion.Processed);
             return InboxProcessingResult.Processed;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

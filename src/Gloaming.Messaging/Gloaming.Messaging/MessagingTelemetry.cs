@@ -3,6 +3,21 @@ using System.Diagnostics.Metrics;
 
 namespace Gloaming.Messaging;
 
+// The operation an attempt instruments; its span name, kind and metric tag are mapped below.
+internal enum MessagingOperation
+{
+    Dispatch = 1,
+    Process = 2,
+}
+
+// The successful end of an attempt, recorded as the gloaming.messaging.result tag.
+internal enum MessagingCompletion
+{
+    Published = 1,
+    ClaimLost = 2,
+    Processed = 3,
+}
+
 // Native instrumentation shared by callable operations, independently of hosted workers/exporters.
 internal static class MessagingTelemetry
 {
@@ -25,7 +40,7 @@ internal static class MessagingTelemetry
         private string result = "failed";
 
         internal Attempt(
-            string operation,
+            MessagingOperation operation,
             Guid messageId,
             string? correlationId,
             string? causationId,
@@ -33,7 +48,20 @@ internal static class MessagingTelemetry
             string? traceState
         )
         {
-            this.operation = operation;
+            (this.operation, string name, var kind) = operation switch
+            {
+                MessagingOperation.Dispatch => (
+                    "dispatch",
+                    "gloaming.outbox.dispatch",
+                    ActivityKind.Internal
+                ),
+                MessagingOperation.Process => (
+                    "process",
+                    "gloaming.inbox.process",
+                    ActivityKind.Consumer
+                ),
+                _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+            };
 
             // Supply links at creation so samplers can inspect the retained relationship.
             ActivityLink[]? links = ActivityContext.TryParse(
@@ -45,8 +73,8 @@ internal static class MessagingTelemetry
                 ? [new(upstream)]
                 : null;
             activity = Activities.StartActivity(
-                operation == "dispatch" ? "gloaming.outbox.dispatch" : "gloaming.inbox.process",
-                operation == "dispatch" ? ActivityKind.Internal : ActivityKind.Consumer,
+                name,
+                kind,
                 Activity.Current?.Context ?? default,
                 new ActivityTagsCollection
                 {
@@ -58,11 +86,19 @@ internal static class MessagingTelemetry
             );
         }
 
-        internal void Complete(string outcome)
+        internal void Complete(MessagingCompletion completion)
         {
-            result = outcome;
+            result = completion switch
+            {
+                MessagingCompletion.Published => "published",
+                MessagingCompletion.ClaimLost => "claim_lost",
+                MessagingCompletion.Processed => "processed",
+                _ => throw new ArgumentOutOfRangeException(nameof(completion)),
+            };
             activity?.SetStatus(
-                outcome == "claim_lost" ? ActivityStatusCode.Error : ActivityStatusCode.Ok
+                completion == MessagingCompletion.ClaimLost
+                    ? ActivityStatusCode.Error
+                    : ActivityStatusCode.Ok
             );
         }
 

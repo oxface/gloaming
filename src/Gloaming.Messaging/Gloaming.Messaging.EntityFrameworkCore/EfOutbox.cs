@@ -15,7 +15,7 @@ public sealed class EfOutbox<TDbContext> : IOutbox<TDbContext>
         ArgumentNullException.ThrowIfNull(database);
         this.database = database;
         var entity = database.Model.FindEntityType(typeof(OutboxMessageRecord));
-        if (entity?.FindAnnotation("Gloaming:Outbox")?.Value is not true)
+        if (entity?.FindAnnotation(OutboxModelExtensions.Annotation)?.Value is not true)
             throw new InvalidOperationException(
                 "Configure this context's native outbox model before enqueueing."
             );
