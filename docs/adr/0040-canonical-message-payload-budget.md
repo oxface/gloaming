@@ -19,14 +19,23 @@ without materializing it, strings and separators count as JSONB output writes th
 whitespace is ignored. Duplicate object properties all count, so the approximation never
 undercounts.
 
-Admission applies at every envelope construction, including due-intent release, contribution
-completion into the outbox and PostgreSQL inbox/outbox readback.
+Admission applies at every envelope construction. Inbox intake, outbox and due-intent staging
+and contribution registration receive envelopes constructed before any SQL runs, and a
+contribution value is admitted when it is constructed, so every message and contribution
+payload the library writes is admitted; this bounds what a later read renders. Inbox
+processing, outbox dispatch, due-intent release and contribution additions and timeouts admit
+an envelope again when they rebuild it from a stored row. That readback admission is a
+consistency check: it rejects a row that another writer stored beyond the budget, but only
+after PostgreSQL has rendered the row and the worker has read it in full, so it does not bound
+that read. Recovery of inbox, outbox and due-intent rows that fail it is defined by
+[0043](0043-unreadable-retained-envelope-recovery.md).
 
 ## Consequences
 
 This is a breaking admission change. Before 1.0 no retained-data compatibility or migration is
-supplied; an over-budget row can only exist through direct SQL. Workflow ledgers and
-contribution values are separate payload types and remain consumer-bounded. Event payloads
+supplied; an over-budget message row can only exist through direct SQL. Workflow ledgers are
+separate payload types and remain consumer-bounded; contribution values follow the message rule
+since [0048](0048-envelope-payload-admission.md). Event payloads
 follow the same rule at append since [0042](0042-event-payload-admission.md), and audit details
 at construction since [0045](0045-audit-details-admission.md). All apply it
 through the [`Gloaming.Json`](../../src/Gloaming.Json/README.md) package

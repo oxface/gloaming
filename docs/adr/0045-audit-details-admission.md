@@ -1,6 +1,7 @@
 # 0045: Audit details admission
 
-Date: 2026-12-09. Status: Implemented.
+Date: 2026-12-09. Status: Implemented. Amended 2026-12-12: details also reject repeated
+property names (see the amendment below).
 
 `AuditEntry` requires non-null `Details` JSON and stages an owned copy in the consumer's
 transaction ([0011](0011-explicit-transactional-audit.md)). Without a bound, a value deeper than
@@ -32,3 +33,15 @@ not admitted. The budget bounds storage and reads; it does not classify sensitiv
 remain consumer policy. See the
 [package contract](../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
 and the [transactional contract](../../src/Gloaming.Auditing/docs/transactional-audit.md#details-admission).
+
+## Amendment 2026-12-12: repeated property names
+
+Under [0048](0048-envelope-payload-admission.md), `JsonAdmission` also rejects any object that
+repeats a property name at any nesting level, compared ordinally after decoding escapes, because
+JSONB keeps only the last one. The rule has no option, so the `AuditEntry` constructor rejects
+details such as `{"x":1,"\u0078":2}` with `JsonException` before anything is staged. Names that
+differ only in case, or repeat only across separate objects, remain admitted. Because admitted
+details hold no repeated names, the guard's stored-value comparison no longer models JSONB's
+last-value rule: it compares stored details structurally, ignoring the member order JSONB
+stores. The pending-envelope comparison stays exact. This is a further breaking admission
+change; before 1.0 no retained-data migration is supplied.

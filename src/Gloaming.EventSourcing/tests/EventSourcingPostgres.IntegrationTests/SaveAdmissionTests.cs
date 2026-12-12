@@ -21,7 +21,9 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
     {
         var writes = new TheoryData<string, string, string>();
         foreach (string write in new[] { "staged", "replaced" })
-        foreach (string payload in new[] { "deepest", "deep", "long", "null" })
+        foreach (
+            string payload in new[] { "deepest", "deep", "long", "repeated", "distinct", "null" }
+        )
         foreach (string save in new[] { "sync", "async", "capability" })
             writes.Add(write, payload, save);
 
@@ -48,6 +50,10 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
                 "deep" => new string('[', 65) + "1" + new string(']', 65),
                 // One canonical byte over the budget.
                 "long" => $"[\"{new string('x', PayloadBudget - 3)}\"]",
+                // A name repeated after unescaping, of which JSONB would keep only the last.
+                "repeated" => """{"x":1,"\u0078":2}""",
+                // Names differing only in case, or repeated only across objects, stay distinct.
+                "distinct" => """{"a":1,"A":2,"o":[{"x":1},{"x":2}]}""",
                 _ => "null",
             },
             // The consumer's own parser accepts the value; admission still applies the bound.
@@ -78,7 +84,7 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
             save == "sync"
                 ? () => Task.FromResult(database.SaveChanges())
                 : () => database.SaveChangesAsync(Token);
-        if (write != "stored" && payload == "deepest")
+        if (write != "stored" && payload is "deepest" or "distinct")
         {
             await saving();
             await transaction.CommitAsync(Token);
@@ -89,7 +95,14 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
         if (write == "stored" || payload == "null")
             await Assert.ThrowsAsync<InvalidOperationException>(saving);
         else
-            await Assert.ThrowsAnyAsync<JsonException>(saving);
+        {
+            var failure = await Assert.ThrowsAnyAsync<JsonException>(saving);
+            if (payload == "repeated")
+                Assert.Equal(
+                    "The event payload repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
+                    failure.Message
+                );
+        }
         // Nothing reached the transaction, so even committing it leaves the stream unchanged.
         await transaction.CommitAsync(Token);
         await AssertCommittedAsync(connection, id);

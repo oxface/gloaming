@@ -32,8 +32,10 @@ proof and is not supported by this capability.
 The AuditEntry constructor admits Details with
 [`JsonAdmission`](../../Gloaming.Json/README.md#admission-rule), the rule that message envelopes
 and event store appends apply: at most 64 nested JSON containers and 1 MiB (1,048,576 bytes)
-of canonical JSON, counted as PostgreSQL renders the stored JSONB value. The limits hold even
-when the producer's parser or serializer allowed more depth; they are fixed, not options.
+of canonical JSON, counted as PostgreSQL renders the stored JSONB value, only values JSONB can
+store, and no object that repeats a property name, which JSONB would collapse to its last
+value. The limits hold even when the producer's parser or serializer allowed more; they are
+fixed, not options.
 A violation throws `JsonException` before the entry exists, so nothing is staged and the
 owning transaction is unaffected. JSON `null` and undefined values remain argument errors.
 The entry keeps an owned copy with the original JSON text.
@@ -41,7 +43,8 @@ The entry keeps an owned copy with the original JSON text.
 Admission bounds what every later read of the row materializes. It does not decide which
 fields are safe to retain; consumers still classify and minimize details. Rows written through
 native SQL or other sessions are not admitted, and stored rows are not re-admitted when read.
-See [ADR 0045](../../../docs/adr/0045-audit-details-admission.md).
+See [ADR 0045](../../../docs/adr/0045-audit-details-admission.md) and
+[ADR 0048](../../../docs/adr/0048-envelope-payload-admission.md).
 
 ## Consumer-owned selection and policy
 

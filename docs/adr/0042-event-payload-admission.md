@@ -1,7 +1,8 @@
 # 0042: Event payload admission
 
 Date: 2026-12-09. Status: Implemented. The shared implementation moved to the `Gloaming.Json`
-package under [0044](0044-json-admission-package.md).
+package under [0044](0044-json-admission-package.md). Amended 2026-12-12: payloads also reject
+repeated property names (see the amendment below).
 
 The committed feed captures each source row as JSONB, parses at most 65 nested containers and
 returns at most 16 MiB of envelope text per page ([0028](0028-committed-feed-and-projection-generations.md),
@@ -47,7 +48,20 @@ streams can use) after the row was staged directly or its payload replaced, and 
 sessions or direct SQL. The
 committed feed keeps its own read-time limits because it also captures sources written by native
 sessions, which this admission does not cover. History reads, rebuilds and regeneration do not
-re-admit stored payloads. Workflow ledgers and contribution values remain consumer-bounded;
-audit details are admitted under [0045](0045-audit-details-admission.md). See the
+re-admit stored payloads. Workflow ledgers remain consumer-bounded; contribution values are
+admitted under [0048](0048-envelope-payload-admission.md) and audit details under
+[0045](0045-audit-details-admission.md). See the
 [event store contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
 and the [feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).
+
+## Amendment 2026-12-12: repeated property names
+
+Under [0048](0048-envelope-payload-admission.md), `JsonAdmission` also rejects any object that
+repeats a property name at any nesting level, compared ordinally after decoding escapes, because
+JSONB keeps only the last one. The rule has no option, so `AppendAsync` and the
+required-inline-state save guard apply it with the other limits: an event payload such as
+`{"x":1,"\u0078":2}` throws `JsonException` while the batch is encoded, and an inserted row
+staged directly or replaced after `AppendAsync` throws it before EF writes. Names that differ
+only in case, or repeat only across separate objects, remain admitted. This is a further
+breaking admission change; before 1.0 no retained-data migration is supplied, and stored rows
+hold no repeated names because JSONB cannot retain them.

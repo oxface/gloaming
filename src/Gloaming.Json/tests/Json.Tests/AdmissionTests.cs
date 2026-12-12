@@ -12,6 +12,7 @@ public sealed class AdmissionTests
         string json = new string('[', depth) + "1" + new string(']', depth);
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
 
+        Assert.Equal(64, JsonAdmission.MaximumDepth);
         if (depth > 64)
         {
             Assert.ThrowsAny<JsonException>(() =>
