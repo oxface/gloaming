@@ -1,6 +1,9 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Accepted. No adoption step is in effect on `main` yet.
+Date: 2026-12-10. Status: Accepted. The architecture tests list every friend grant; the pilot
+and later adoption steps are not in effect on `main` yet. The
+[2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
+exact-version friend dependencies and the friend-side release check.
 
 ## Context
 
@@ -401,3 +404,39 @@ that save, or a transaction committed with no later save, stays outside the guar
 Restricted producers that save again need `SELECT` on `message_id`. A multi-tenant
 application that grants it scopes its producers' outbox reads by tenant, as Wholesale's
 adoption step does.
+
+## Amendment 2026-12-12: one Gloaming version without pins
+
+Friend packages declare ordinary minimum-version dependencies on their grantors and carry no
+release check. This removes:
+
+- the second and third parts of the [Decision](#decision): the exact-version dependencies and
+  the friend-side release checks, including those the two existing friend pairs carry for their
+  own grantors;
+- the exact-version dependency and the release check from [Visibility](#visibility), and the
+  release-check proof from the [Pilot](#pilot);
+- both from adoption step 1, which now requires only that the architecture tests list every
+  friend grant, including the two existing pairs;
+- the pin and the check from the Consequences, including from this record's amendment of
+  [0044](0044-json-admission-package.md): the third sharing form is an internal module reached
+  through reviewed friend access.
+
+The internal module, its reviewed `InternalsVisibleTo` grants and the architecture tests that
+fix which packages may read which internals stay.
+
+An application instead uses one version for every Gloaming package, and mixed versions are
+unsupported ([one Gloaming version](../compatibility.md#one-gloaming-version)). The binding
+that Visibility describes stays possible: a friend from one release runs beside its grantor
+from another under the fixed `AssemblyVersion`, and can fail with `MissingMethodException` or
+`TypeLoadException`, or run the other release's rules. Gloaming does not detect that install.
+Consumers keep their Gloaming packages aligned, for example with one Dependabot group or one
+version variable.
+
+Exact pins refuse only some mixed installs. A newer direct grantor reference raises only
+NuGet's `NU1608` warning, so the pin needed the release check, with its per-friend code and
+proofs, to close the gap. Comparable .NET package families, such as Microsoft Agent Framework,
+EF Core and OpenTelemetry, declare minimum-version sibling dependencies and leave alignment to
+the consumer. Npgsql's EF Core provider adds only a major-version upper bound on EF Core, and
+of the families compared only xUnit v3 pins its own packages exactly. One rule for every
+Gloaming package, kept by the consumer's version management, was chosen over a pin and a check
+for each friend pair.
