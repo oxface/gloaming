@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Persistence.Postgres.Tests;
 
-// Exempt-role declarations and lane installation, checked without a database (ADR 0041, G5).
+// Exempt-role declarations and lane installation, checked without a database (ADR 0041).
 public sealed class LaneDeclarationTests
 {
     private const string Setting = AccountsDatabase.Setting;

@@ -90,6 +90,14 @@ reject the exercised unsupported configurations. Named-filter replacement, disab
 wrong key types, generated ownership and ignored insert ownership are rejected before
 accepting protected writes.
 
+Each context validates ownership with one key type.
+`AddTenantOwnershipValidation<TContext, TKey>` and `ValidateTenantChanges<TTenant>` resolve one
+operation key, so every `HasTenantOwnership` property in the context must have that CLR type; a
+context can't mix `string` and `Guid` ownership. A save with an added, modified or deleted
+entry whose ownership property has another type fails with
+`TenantOwnershipFailure.InvalidConfiguration`. A second registration for the same context
+doesn't add a key type: the first binding for the capability wins.
+
 Both adapters use the same table/graph classification. Completed models are checked once
 before save-time entry-state filtering, without resolving the operation tenant. Unsupported
 owned dependents in separate tables and inheritance configured after ownership registration
@@ -168,7 +176,9 @@ init-only record values, collection replacement/in-place edits after reload, opt
 transitions, root collections and explicit nullable string-enum conversion with EF 10.0.13,
 Npgsql 10.0.3 and PostgreSQL 18.6. Both native save paths detect foreign JSON-only changes even
 with automatic change detection disabled. The optional RLS adapter accepts the same JSON shape
-while retaining its text-key restrictions and deployed policy requirements.
+under its ownership mappings (unconverted `string` on `text` or `varchar`, or unconverted
+`Guid` on `uuid`) and deployed policy requirements; its RLS JSON proof uses `string`
+ownership.
 
 Native EF 10 limitations still apply. Complex collection declarations must implement `IList<T>`
 (the proof uses `List<T>`); `IReadOnlyList<T>` declarations are rejected. Constructors cannot
@@ -221,9 +231,12 @@ and shared/inherited/split entity mapping shapes need their own proofs.
 ## Optional PostgreSQL row security
 
 The separate [PostgreSQL adapter](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-adds `.HasTenantOwnership(...).WithRls(settingName)`, explicit read/write policy migration
-helpers and transaction-local context setup through `UseRls` and a native interceptor. Transactions
-remain caller-owned. This base ownership package stays independent of Tenancy and Npgsql;
+adds `.HasTenantOwnership(...).WithRls(settingName)` for unconverted `string` ownership on `text`
+or `varchar` and `Guid` ownership on `uuid`, policy-only tables, explicit read/write policy
+migration helpers or model-derived scaffolding, a deployed-policy verifier and tenantless lanes.
+`UseRls` and a native interceptor set the tenant transaction-locally by default, with opt-in
+connection scope and same-tenant adoption. Transactions remain caller-owned. This base
+ownership package stays independent of Tenancy and Npgsql;
 `FindTenantOwnershipProperty` exposes its declared property for optional integrations.
 
 The [Sales isolation fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
