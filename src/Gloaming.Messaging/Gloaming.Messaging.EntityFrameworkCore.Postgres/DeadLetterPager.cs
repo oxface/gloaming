@@ -49,9 +49,9 @@ internal sealed class DeadLetterPager<TRecord, TItem>
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, 100);
-        if (query.FailureCode is { } code && (string.IsNullOrWhiteSpace(code) || code.Length > 128))
+        if (query.FailureCode is { } code && !FailureAccounting.IsCode(code))
             throw new ArgumentException(
-                "Use a nonblank failure code of at most 128 characters.",
+                $"Use a nonblank failure code of at most {FailureAccounting.MaximumCodeLength} characters.",
                 nameof(query)
             );
 

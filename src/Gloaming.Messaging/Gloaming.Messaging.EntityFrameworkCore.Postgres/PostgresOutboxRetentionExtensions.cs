@@ -63,9 +63,9 @@ public static class PostgresOutboxRetentionExtensions
                 AND outgoing.lease_token IS NULL AND outgoing.lease_until IS NULL
             """
         );
-        PostgresOutboxStorage.Parameter(command, "route", routeKey);
-        PostgresOutboxStorage.Parameter(command, "cutoff", completedBefore);
-        PostgresOutboxStorage.Parameter(command, "batch", batchSize);
+        PostgresCommands.Parameter(command, "route", routeKey);
+        PostgresCommands.Parameter(command, "cutoff", completedBefore);
+        PostgresCommands.Parameter(command, "batch", batchSize);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return changed;
