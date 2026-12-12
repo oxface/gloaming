@@ -408,6 +408,60 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public async Task RetryDecisionsRequireAPositiveDelay(long microseconds, bool admitted)
+    {
+        var delay = TimeSpan.FromMicroseconds(microseconds);
+        // The configured default retry delay follows the same rule at registration.
+        var registration = Record.Exception(() =>
+            new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(new(delay))
+        );
+        if (admitted)
+            Assert.Null(registration);
+        else
+            Assert.IsType<ArgumentOutOfRangeException>(registration);
+
+        string connection = await DatabaseAsync(postgres);
+        var policy = new FailureScenario
+        {
+            Decide = _ => new InboxFailureDecision.RetryAfter(delay, "transient"),
+        };
+        await using var provider = RecoveryProvider(
+            connection,
+            new HandlerScenario { OnHandle = FailAfterSaveAsync },
+            policy
+        );
+        var message = Message();
+        await ReceiveAsync(provider, message);
+
+        if (admitted)
+        {
+            await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+            var retried = await ReadAsync(connection, message.MessageId);
+            Assert.Equal(1, retried.FailureCount);
+            Assert.Equal("transient", retried.LastFailureCode);
+            Assert.Null(retried.DeadLetteredAt);
+        }
+        else
+        {
+            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+                ProcessAsync(provider)
+            );
+            var rejection = Assert.IsType<InvalidOperationException>(failure.AccountingFailure);
+            Assert.Equal(
+                "An inbox failure policy must select positive delayed retry or dead-letter state.",
+                rejection.Message
+            );
+            var unchanged = await ReadAsync(connection, message.MessageId);
+            Assert.Equal(0, unchanged.FailureCount);
+            Assert.Equal(0, unchanged.Revision);
+            Assert.Null(unchanged.LastFailureCode);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task LostCommitResponseNeverAddsCompensatingAccounting(bool handlerFails)

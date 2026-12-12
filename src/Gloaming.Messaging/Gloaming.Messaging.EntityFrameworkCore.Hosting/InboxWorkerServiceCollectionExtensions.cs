@@ -19,19 +19,13 @@ public static class InboxWorkerServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentNullException.ThrowIfNull(options);
-        if (
-            options.IdleDelay <= TimeSpan.Zero
-            || options.IdleDelay.TotalMilliseconds > int.MaxValue
-            || options.FailureDelay <= TimeSpan.Zero
-            || options.FailureDelay.TotalMilliseconds > int.MaxValue
-        )
-            throw new ArgumentOutOfRangeException(nameof(options));
+        var delays = PollingDelays.Create(options.IdleDelay, options.FailureDelay, nameof(options));
 
         services.AddSingleton<IHostedService>(provider => new InboxWorker<TDbContext>(
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILogger<InboxWorker<TDbContext>>>(),
             subscriptionKey,
-            options
+            delays
         ));
 
         return services;

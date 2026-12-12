@@ -280,13 +280,18 @@ public sealed partial class CompositionTests
     }
 
     [Theory]
-    [InlineData("disabled-policy")]
-    [InlineData("extra-policy")]
-    [InlineData("transport-grant")]
-    [InlineData("outbox-grant")]
-    [InlineData("missing-audit-insert")]
+    [InlineData("disabled-policy", "PostgreSQL tenant row security verification failed:")]
+    [InlineData("extra-policy", "PostgreSQL tenant row security verification failed:")]
+    [InlineData("restrictive-policy", "Sales tables have unreviewed restrictive policies:")]
+    [InlineData("transport-grant", "The Sales HTTP runtime role or its Sales table privileges")]
+    [InlineData("outbox-grant", "The Sales HTTP runtime role or its Sales table privileges")]
+    [InlineData(
+        "missing-audit-insert",
+        "The Sales HTTP runtime role or its Sales table privileges"
+    )]
     public async Task SalesHttpRlsCatalogCheckRejectsMissingPoliciesOrBroaderPrivileges(
-        string fault
+        string fault,
+        string verifier
     )
     {
         await using var proof = await StartRowSecurityAsync();
@@ -296,19 +301,22 @@ public sealed partial class CompositionTests
                 "disabled-policy" =>
                     "ALTER TABLE sales.customer_profiles DISABLE ROW LEVEL SECURITY",
                 "extra-policy" => "CREATE POLICY unsafe ON sales.customer_profiles USING (true)",
+                "restrictive-policy" =>
+                    "CREATE POLICY unreviewed ON sales.audit_entries AS RESTRICTIVE USING (true)",
                 "missing-audit-insert" =>
                     $"REVOKE INSERT ON sales.audit_entries FROM \"{proof.SalesRole}\"",
                 "outbox-grant" => $"GRANT INSERT ON sales.outbox_messages TO \"{proof.SalesRole}\"",
                 _ => $"GRANT SELECT ON sales.inbox_messages TO \"{proof.SalesRole}\"",
             }
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SalesHttpRowSecurity.VerifyRuntimeAsync(
                 proof.SalesConnection,
                 proof.App.Configuration.GetConnectionString("Access")!,
                 Token
             )
         );
+        Assert.StartsWith(verifier, failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

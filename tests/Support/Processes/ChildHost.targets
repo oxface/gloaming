@@ -1,0 +1,30 @@
+<Project>
+  <!--
+    A suite that launches executables through ChildHost imports this file and marks each launched
+    project with ChildHost="true" on its ProjectReference. The project's complete build output is
+    copied to child-hosts/<assembly name>/ below the suite's output, and ChildHost runs it there.
+
+    The suite's root output belongs to the test runner: its framework references and package
+    pruning can omit app-local assets that the executable's deps.json lists. An executable started
+    from there would then depend on the installed shared framework patch supplying them.
+  -->
+  <Target Name="CopyChildHostOutputs" AfterTargets="CopyFilesToOutputDirectory">
+    <ItemGroup>
+      <_ChildHostExecutable
+        Include="@(ReferencePath)"
+        Condition="'%(ReferencePath.ChildHost)' == 'true'"
+      />
+      <_ChildHostFile
+        Include="%(_ChildHostExecutable.RootDir)%(_ChildHostExecutable.Directory)**"
+        ChildHost="%(_ChildHostExecutable.Filename)"
+      />
+    </ItemGroup>
+    <Copy
+      SourceFiles="@(_ChildHostFile)"
+      DestinationFiles="@(_ChildHostFile->'$(OutDir)child-hosts/%(ChildHost)/%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true"
+    >
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

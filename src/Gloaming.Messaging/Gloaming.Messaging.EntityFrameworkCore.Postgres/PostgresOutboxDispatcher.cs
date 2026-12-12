@@ -157,7 +157,10 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
 
     internal static void ValidateOptions(OutboxDispatchOptions options)
     {
-        if (options.LeaseDuration <= TimeSpan.Zero || options.RetryDelay < TimeSpan.Zero)
+        if (
+            options.LeaseDuration <= TimeSpan.Zero
+            || !FailureAccounting.AdmitsOutboxRetryDelay(options.RetryDelay)
+        )
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 "Use a positive lease duration and nonnegative retry delay."
@@ -202,10 +205,10 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             """
         );
         Guid token = Guid.NewGuid();
-        PostgresOutboxStorage.Parameter(command, "token", token);
-        PostgresOutboxStorage.Parameter(command, "duration", options.LeaseDuration);
+        PostgresCommands.Parameter(command, "token", token);
+        PostgresCommands.Parameter(command, "duration", options.LeaseDuration);
         if (routeKeys is not null)
-            PostgresOutboxStorage.Parameter(command, "routeKeys", routeKeys);
+            PostgresCommands.Parameter(command, "routeKeys", routeKeys);
 
         RetainedClaim? claim = null;
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -298,8 +301,8 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             )
         )
         {
-            PostgresOutboxStorage.Parameter(locked, "id", claim.Message.MessageId);
-            PostgresOutboxStorage.Parameter(locked, "token", claim.Token);
+            PostgresCommands.Parameter(locked, "id", claim.Message.MessageId);
+            PostgresCommands.Parameter(locked, "token", claim.Token);
             if (await locked.ExecuteScalarAsync(cancellationToken) is null)
                 return false;
         }
@@ -314,8 +317,8 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
               AND dead_lettered_at IS NULL AND lease_until > clock_timestamp()
             """
         );
-        PostgresOutboxStorage.Parameter(command, "id", claim.Message.MessageId);
-        PostgresOutboxStorage.Parameter(command, "token", claim.Token);
+        PostgresCommands.Parameter(command, "id", claim.Message.MessageId);
+        PostgresCommands.Parameter(command, "token", claim.Token);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
         // A missing commit response is ambiguous; never classify it as a publication failure.
         await transaction.CommitAsync(cancellationToken);
@@ -365,8 +368,8 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             )
         )
         {
-            PostgresOutboxStorage.Parameter(select, "id", messageId);
-            PostgresOutboxStorage.Parameter(select, "token", token);
+            PostgresCommands.Parameter(select, "id", messageId);
+            PostgresCommands.Parameter(select, "token", token);
             await using var reader = await select.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken))
                 return;
@@ -375,22 +378,7 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             failuresSinceRedrive = checked(reader.GetInt64(1) + 1);
         }
 
-        var decision = decide(failureCount, failuresSinceRedrive);
-        (string code, TimeSpan? delay) = decision switch
-        {
-            OutboxFailureDecision.RetryAfter retry when retry.Delay >= TimeSpan.Zero => (
-                retry.Code,
-                retry.Delay
-            ),
-            OutboxFailureDecision.DeadLetter deadLetter => (deadLetter.Code, (TimeSpan?)null),
-            _ => throw new InvalidOperationException(
-                "An outbox policy must select nonnegative delayed retry or dead-letter state."
-            ),
-        };
-        if (string.IsNullOrWhiteSpace(code) || code.Length > 128)
-            throw new InvalidOperationException(
-                "An outbox failure code must be nonblank and at most 128 characters."
-            );
+        var failure = FailureAccounting.Normalize(decide(failureCount, failuresSinceRedrive));
 
         // Locking the row does not renew its lease. Recheck expiry at the final write.
         await using var command = storage.Command(
@@ -406,11 +394,9 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
               AND dead_lettered_at IS NULL AND lease_until > clock_timestamp()
             """
         );
-        PostgresOutboxStorage.Parameter(command, "id", messageId);
-        PostgresOutboxStorage.Parameter(command, "token", token);
-        PostgresOutboxStorage.Parameter(command, "code", code);
-        PostgresOutboxStorage.Parameter(command, "deadLetter", delay is null);
-        PostgresOutboxStorage.Parameter(command, "delay", delay ?? TimeSpan.Zero);
+        PostgresCommands.Parameter(command, "id", messageId);
+        PostgresCommands.Parameter(command, "token", token);
+        failure.AddParameters(command);
         await command.ExecuteNonQueryAsync(cancellationToken);
         // Do not issue compensating accounting after a missing commit response.
         await transaction.CommitAsync(cancellationToken);

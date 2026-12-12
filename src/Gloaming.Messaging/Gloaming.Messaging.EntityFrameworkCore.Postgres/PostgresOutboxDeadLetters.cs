@@ -119,9 +119,9 @@ internal sealed class PostgresOutboxDeadLetters<TDbContext>(TDbContext database)
                 AND lease_token IS NULL AND lease_until IS NULL
             """
         );
-        PostgresOutboxStorage.Parameter(command, "route", routeKey);
-        PostgresOutboxStorage.Parameter(command, "id", messageId);
-        PostgresOutboxStorage.Parameter(command, "revision", expectedRevision);
+        PostgresCommands.Parameter(command, "route", routeKey);
+        PostgresCommands.Parameter(command, "id", messageId);
+        PostgresCommands.Parameter(command, "revision", expectedRevision);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return changed == 1 ? OutboxRetryResult.Retried : OutboxRetryResult.NotApplied;

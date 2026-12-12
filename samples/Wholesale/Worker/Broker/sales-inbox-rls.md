@@ -42,11 +42,15 @@ ConnectionStrings__SalesReplies='Host=localhost;Database=sales;Username=wholesal
   dotnet run --project samples/Wholesale/Worker -- --role setup-sales-replies
 ```
 
-The table owner needs role-creation authority. One native transaction creates a new LOGIN,
-installs reviewed policies and grants, then commits. A separate actual-runtime connection
-verifies the finite role/policy inventory afterward. A post-commit verification failure can
-leave that setup installed. Existing roles/policies cause failure rather than reconciliation;
-there is no migration, password rotation, upgrade, backfill or automatic repair protocol.
+The table owner needs role-creation authority. Setup first applies the Sales
+[reply policy migration](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs),
+which has its own history table, `sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary
+Sales migrations stay policy-free. One native transaction then creates a new LOGIN with its
+grants and commits. Separate actual-runtime connections verify the finite role/policy
+inventory afterward. A later failure can leave the applied policies, or the whole setup,
+installed. An existing role, or policies installed outside that history, fail setup or its
+verification rather than being reconciled; there is no password rotation, grant upgrade,
+backfill or automatic repair protocol.
 
 Start each worker with its runtime connection, the admitted Organizations and its Organization:
 
@@ -79,7 +83,8 @@ Program then adds the existing inbox worker. There is no per-message manual data
 new transaction owner, adopted transaction or Gloaming interface.
 
 Native EF `ConfigureDbContext` selects a stateless model customizer after ordinary capability
-registration. It adds `HasTenantOwnership(...).WithRls("app.tenant_key")` to workflow rows and
+registration. It adds `HasTenantOwnership(...).WithRls(SalesRowSecurityPolicies.TenantSetting)`
+(`app.tenant_key`) to workflow rows and
 selects the inbox's existing ownership mapping. Existing query filters, save guards and workflow
 concurrency remain. This model is separate from the HTTP six-table profile and ordinary Sales.
 The workflow table's physical nullable `TenantKey` column is not migrated: tenantless stored
@@ -94,13 +99,20 @@ rows are denied by the policies, and this selected model requires a tenant.
 | Other application relations | No table/column/sequence access. | Startup checks effective grants and ownership, including PUBLIC and role memberships. Other databases, routines/SECURITY DEFINER paths, extension/trigger bodies and later privilege changes need separate review. |
 | Operation identity | Trusted host configuration establishes tenant and receiver-owned system actor once per scope. | Envelope checks and original continuation/correlation rules remain consumer authorization. RLS does not authenticate tenants or recheck an initiating human's current membership. A credential holder can forge the mutable GUC. |
 
-The command-specific [outbox policies](SalesOutboxPolicies.cs) preserve
+The command-specific outbox policies in the same migration preserve
 [restricted global dispatch](sales-outbox-dispatch.md) while protecting new writes. Provisioning
 either runtime login first is supported on fresh migrated storage; selected current binaries
-recognize the reviewed queue policies. Unrecognized command/policy inventories reject. The startup
-checks validate role/flags/command inventory and clause presence, including global read/delivery
-expressions; they do not certify arbitrary replacements of tenant predicates or every SQL path.
-Owners must review the deployed tenant expressions. Native
+recognize the reviewed queue policies. Unrecognized command/policy inventories reject. Startup
+runs the library's
+[deployed-policy verifier](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+against the selected workflow/inbox model. It certifies their RLS flags and exact tenant policy
+expressions, and the login's role attributes, ownership and tenantless baseline; its probe needs
+a writable endpoint and `TEMPORARY` on the database, which PostgreSQL grants to `PUBLIC` by
+default. Sales also rejects any restrictive policy on those tables, because it deploys none. The
+host's own checks then validate the grant inventory and the [outbox policies](SalesOutboxPolicies.cs):
+command inventory and clause presence, including the global read/delivery expressions. They do
+not certify a replaced enqueue tenant predicate or every SQL path; owners must review that
+deployed expression. Native
 [PostgreSQL row security](https://www.postgresql.org/docs/18/ddl-rowsecurity.html),
 [locking SELECT](https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE) and
 [column grants](https://www.postgresql.org/docs/18/sql-grant.html) supply these boundaries.

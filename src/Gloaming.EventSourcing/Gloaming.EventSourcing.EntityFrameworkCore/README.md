@@ -29,7 +29,8 @@ key; you choose those property names, and the library fills them from the header
 native model. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
 registers the required aggregate. Call ValidateEventStreamChanges() in **both** native
 SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before calling base.
-It validates complete event/state/header metadata participation before SQL. An omitted append
+It validates complete event/state/header metadata participation before SQL and admits each
+inserted event payload (see [payload admission](#payload-admission)). An omitted append
 timestamp must already match its proposed stored value; this conditional native read preserves
 valid equal-time appends. Body semantics remain consumer-owned outside the maintenance proposal.
 It does not install itself
@@ -171,10 +172,20 @@ so numbers count in full positional notation and input whitespace does not count
 anything is tracked, even when the mapping's serializer or parser allowed more. The limits are
 fixed constants, not options.
 
-The bound keeps every appended payload readable by the
+The [save guard](#model-and-save-boundary), called explicitly or registered as the
+`event-streams` capability, admits again every inserted row of an envelope type that
+ConfigureRequiredInlineState registers. That covers a row staged directly through EF and a
+payload replaced on the tracked row after `AppendAsync`. A violation throws `JsonException`,
+and a JSON `null` or undefined payload throws InvalidOperationException, before EF sends any
+write command. Each payload `AppendAsync` encoded is therefore admitted twice. A change to an
+already saved event row fails the guard's append-only check.
+
+The bound keeps every admitted payload readable by the
 [committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).
-It covers the payload only: other envelope columns, rows written outside `AppendAsync` and
-stored rows read by history, rebuild or regeneration are not checked. Consumers still bound
+It covers the payload only. Other envelope columns, stored rows read by history, rebuild or
+regeneration, and rows that bypass both `AppendAsync` and the guard are not checked: an EF save
+in a context without the guard, an envelope type that no required inline state registers (which
+raw streams can use), other sessions and native SQL. Consumers still bound
 their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md)
 and [ADR 0044](../../../docs/adr/0044-json-admission-package.md).
 
@@ -203,10 +214,11 @@ exercise the same consumer-owned completion boundary as the snippets above.
 Derive AggregateRebuilder<TAggregate,TEvent,TStreamRecord,TInlineStateRecord>, supplying the typed context,
 stream type, state mapping and IEventHistoryReader<TEvent,TStreamRecord>. Implement Rehydrate using
 effect-free historical evolution, without producing pending events or re-running eligibility.
-The rebuilder requests the complete observed prefix from the reader. It retains its input
-validation for independently implemented readers. It does not inject IEventStore: that interface
-owns writing, and maintenance can be registered without command writing. StockPositionRebuilder
-passes its existing module reader directly to the base constructor.
+The rebuilder requests the complete observed prefix from the reader and validates the result
+with EventHistoryReader's own prefix rules, so an independently implemented reader meets the
+same range, UTC and endpoint checks and fails with the same exceptions. It does not inject
+IEventStore: that interface owns writing, and maintenance can be registered without command
+writing. StockPositionRebuilder passes its existing module reader directly to the base constructor.
 
 ~~~csharp
 await using var transaction = await database.Database.BeginTransactionAsync(token);
@@ -341,7 +353,9 @@ requires no history registration; maintenance requires no writer registration.
 Malformed caller input and envelope metadata use native argument errors. Unsupported models,
 missing/replaced transactions, invalid observations, empty or repeated append and clock regression
 use InvalidOperationException; see [writer clocks](#writer-clocks) for the synchronized-clock
-obligation. Invalid persisted state/history uses InvalidDataException; an
+obligation. Invalid persisted state and history metadata use InvalidDataException; history
+range gaps/order, missing or extra trailing positions and time regression use
+EventHistoryException; an
 advanced state observed between reads and expected-version mismatch use DbUpdateConcurrencyException.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
 constraint failures before the header UPDATE. Codec errors, overflow and cancellation propagate.
