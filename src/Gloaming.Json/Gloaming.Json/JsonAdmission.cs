@@ -9,7 +9,7 @@ namespace Gloaming.Json;
 /// </summary>
 public static class JsonAdmission
 {
-    private const int MaximumDepth = 64;
+    private const int Depth = 64;
 
     // Canonical size: the UTF-8 length of PostgreSQL's jsonb text rendering, not the raw input.
     private const int MaximumBytes = 1024 * 1024;
@@ -25,14 +25,22 @@ public static class JsonAdmission
     private const long MaximumExponent = 1_073_741_822;
 
     /// <summary>
+    /// The most nested JSON containers an admitted value can have: 64. A reader of a stored
+    /// wrapper around an admitted value allows this depth plus the wrapper's own containers.
+    /// </summary>
+    public static int MaximumDepth => Depth;
+
+    /// <summary>
     /// Admits a value of at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes)
     /// of canonical JSON: the UTF-8 length of the text PostgreSQL renders from the stored JSONB
-    /// value. Numbers and strings must also be values PostgreSQL JSONB can store. The limits are
-    /// fixed.
+    /// value. Numbers and strings must also be values PostgreSQL JSONB can store, and no object
+    /// may repeat a property name: JSONB keeps only the last of repeated names, so a value with
+    /// them would not be stored as admitted. The limits are fixed.
     /// </summary>
     /// <param name="value">
-    /// A defined JSON value, possibly from a parser or serializer that allowed more depth. JSON
-    /// <c>null</c> is admitted; reject it in the caller when the value is required.
+    /// A defined JSON value, possibly from a parser or serializer that allowed more depth or
+    /// repeated property names. JSON <c>null</c> is admitted; reject it in the caller when the
+    /// value is required.
     /// </param>
     /// <param name="subject">
     /// The caller-supplied label for a rejected value, such as "message payload". Do not
@@ -49,13 +57,15 @@ public static class JsonAdmission
     /// <paramref name="value"/> nests more than 64 containers, exceeds the canonical size budget,
     /// contains a number with more than 131,072 integer digits or 16,383 fraction digits in
     /// positional notation or with an exponent beyond ±1,073,741,822, contains an escaped NUL
-    /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, or cannot be parsed
-    /// as standard JSON.
+    /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, repeats a property
+    /// name within one object at any nesting level, or cannot be parsed as standard JSON. Names
+    /// are compared ordinally after decoding escapes, as JSONB compares keys; the message does
+    /// not include the name.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
     /// <remarks>
-    /// Counts duplicate object members conservatively. This is not a limit on the length of raw
-    /// input. Admission assumes a UTF-8 database encoding.
+    /// This is not a limit on the length of raw input. Admission assumes a UTF-8 database
+    /// encoding.
     /// </remarks>
     public static JsonElement Admit(JsonElement value, string subject)
     {
@@ -66,26 +76,55 @@ public static class JsonAdmission
         byte[] utf8 = Encoding.UTF8.GetBytes(value.GetRawText());
         // Match the retained readers' default 64-container depth even when the producer
         // parsed or serialized its document with a larger limit.
-        using var document = JsonDocument.Parse(
-            utf8,
-            new JsonDocumentOptions { MaxDepth = MaximumDepth }
-        );
+        using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = Depth });
         if (CanonicalLength(utf8, subject) > MaximumBytes)
             throw new JsonException(
                 $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
             );
 
+        RequireUniqueProperties(document.RootElement, subject);
         return document.RootElement.Clone();
+    }
+
+    // The native AllowDuplicateProperties parser option names the repeated property in its
+    // message; admission messages never include any part of the value.
+    private static void RequireUniqueProperties(JsonElement root, string subject)
+    {
+        var pending = new Stack<JsonElement>();
+        pending.Push(root);
+        while (pending.TryPop(out var value))
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in value.EnumerateObject())
+                {
+                    if (!names.Add(property.Name))
+                        throw new JsonException(
+                            $"The {subject} repeats a property name within one object, and PostgreSQL JSONB keeps only the last one."
+                        );
+
+                    if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        pending.Push(property.Value);
+                }
+            }
+            else if (value.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in value.EnumerateArray())
+                    if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                        pending.Push(item);
+            }
+        }
     }
 
     // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
-    // Duplicate object keys all count, although jsonb keeps only the last one. Counting stops
-    // once the budget is exceeded, so huge renderings are never materialized. A number or
-    // string that jsonb cannot store throws when the count reaches it.
+    // Counting runs before repeated names are rejected, so every occurrence counts. Counting
+    // stops once the budget is exceeded, so huge renderings are never materialized. A number
+    // or string that jsonb cannot store throws when the count reaches it.
     private static long CanonicalLength(ReadOnlySpan<byte> utf8, string subject)
     {
-        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = MaximumDepth });
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
         // One entry per open container: whether a later item needs a ", " separator.
         var hasItems = new Stack<bool>();
         bool afterPropertyName = false;

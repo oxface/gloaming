@@ -52,12 +52,14 @@ A payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,57
 canonical JSON: the UTF-8 length of the text PostgreSQL renders from the stored JSONB value.
 Its numbers and strings must also be storable as JSONB: at most 131,072 integer and 16,383
 fraction digits per number in positional notation, an exponent within ±1,073,741,822, and no
-`\u0000` or unpaired surrogate escape. Both constructors and `FromPayload` admit the payload
-through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule) and reject any violation with
-`JsonException`, before inbox intake or outbox staging, even when producer serializer/parser
-options allow more. The limits are fixed constants, not options. Numbers count in full
-positional notation, so `1e131000` counts as 131,001 bytes; see the package for the complete
-counting rule.
+`\u0000` or unpaired surrogate escape. No object may repeat a property name at any nesting
+level, because JSONB keeps only the last one and the stored or published payload would lose the
+others; names are compared after decoding escapes. Both constructors and `FromPayload` admit
+the payload through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule) and reject any
+violation with `JsonException`, before inbox intake or outbox staging, even when producer
+serializer/parser options allow more. The limits are fixed constants, not options. Numbers
+count in full positional notation, so `1e131000` counts as 131,001 bytes; see the package for
+the complete counting rule.
 
 Typed and pre-serialized payloads follow the same rule. Raw input whitespace is not counted,
 so consumers still bound raw transport bodies and collection sizes.
@@ -68,8 +70,13 @@ PostgreSQL inbox in a UTF-8 database. Admission does not check column or index s
 receiving adapter bounds the length of the producer keys it assigns; a remaining intake failure
 then reflects storage, transaction or receipt-conflict state rather than invalid input.
 
-The budget applies wherever an envelope is constructed, including due-intent release,
-contribution completion and PostgreSQL inbox/outbox readback. PostgreSQL
+Inbox intake, outbox and due-intent staging and contribution registration receive envelopes
+constructed, and so admitted, before any SQL runs, and contribution values are admitted when
+they are constructed, so the PostgreSQL providers write only admitted payloads. Inbox
+processing, outbox dispatch, due-intent release and contribution additions and timeouts admit
+an envelope again when they rebuild it from a stored row. That check rejects a row another
+writer stored outside the rule, but only after the row has been rendered and read in full, so
+it does not bound the read. PostgreSQL
 [inbox recovery](../docs/inbox-recovery.md) and [outbox recovery](../docs/outbox-recovery.md)
 can stop an unreadable retained row without processing or publishing it.
 [Due-intent suppression](../docs/due-intents.md#eligibility-suppression-and-handoff) does not

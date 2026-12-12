@@ -26,12 +26,15 @@ public sealed partial class AppendTests
     [InlineData("long")]
     // Compact input whose jsonb rendering exceeds the budget.
     [InlineData("expanded")]
+    // A name repeated after unescaping, of which JSONB would keep only the last value.
+    [InlineData("repeated")]
     public async Task AppendRejectsPayloadsTheFeedCannotReadBackBeforeTrackingTheBatch(string shape)
     {
         string json = shape switch
         {
             "deep" => new string('[', 65) + "1" + new string(']', 65),
             "long" => $"[\"{new string('x', PayloadBudget - 3)}\"]",
+            "repeated" => """{"x":1,"\u0078":2}""",
             _ => "[" + string.Join(",", Enumerable.Repeat(ExpandedNumber, 9)) + "]",
         };
         string connection = await SeedAsync();
@@ -50,11 +53,49 @@ public sealed partial class AppendTests
         aggregate.Facts = [new(1), new(2)];
         aggregate.Version += aggregate.Facts.Length;
 
-        await Assert.ThrowsAnyAsync<JsonException>(() => store.AppendAsync(aggregate, Token));
+        var failure = await Assert.ThrowsAnyAsync<JsonException>(() =>
+            store.AppendAsync(aggregate, Token)
+        );
+        if (shape == "repeated")
+            Assert.Equal(
+                "The event payload repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
+                failure.Message
+            );
         Assert.Empty(database.ChangeTracker.Entries());
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
         await AssertCounterAsync(connection, 2, 17);
+    }
+
+    [Fact]
+    public async Task AppendAdmitsNamesThatDifferInCaseOrRepeatOnlyAcrossObjects()
+    {
+        string connection = await SeedAsync();
+        using var payload = JsonDocument.Parse("""{"a":1,"A":2,"o":[{"x":1},{"x":2}]}""");
+        await using (var write = Database(connection))
+        {
+            await using var transaction = await write.Database.BeginTransactionAsync(Token);
+            var store = new AmountStore(
+                write,
+                new CounterClock(),
+                records: new TestRecordAdapter(secondPayload: payload.RootElement)
+            );
+            var aggregate = (
+                await store.GetForWritingAsync(DemoData.CounterId, cancellationToken: Token)
+            )!;
+            aggregate.Facts = [new(1), new(2)];
+            aggregate.Version += aggregate.Facts.Length;
+            await store.AppendAsync(aggregate, Token);
+            await write.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var read = Database(connection);
+        var stored = await read.Events.SingleAsync(
+            row => row.StreamId == DemoData.CounterId && row.StreamVersion == 4,
+            Token
+        );
+        Assert.True(JsonElement.DeepEquals(payload.RootElement, stored.Payload));
     }
 
     [Fact]

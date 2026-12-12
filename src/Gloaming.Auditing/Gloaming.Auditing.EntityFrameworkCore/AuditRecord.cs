@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 
@@ -83,47 +82,13 @@ public sealed class AuditRecord
         && Details.ValueKind != JsonValueKind.Undefined
         && Details.GetRawText() == entry.Details.GetRawText();
 
-    internal bool MatchesStored(AuditEntry entry, bool useNpgsqlTimestampPrecision, bool jsonb) =>
+    // Admission leaves no repeated property names, so JSONB's reordering of object members is
+    // the only difference a stored value can show, and DeepEquals ignores member order.
+    internal bool MatchesStored(AuditEntry entry, bool useNpgsqlTimestampPrecision) =>
         MatchesEnvelope(entry)
         && MatchesStoredTime(entry.OccurredAt, useNpgsqlTimestampPrecision)
         && Details.ValueKind != JsonValueKind.Undefined
-        && (
-            JsonElement.DeepEquals(Details, entry.Details)
-            || (jsonb && MatchesJsonb(Details, entry.Details))
-        );
-
-    private static bool MatchesJsonb(JsonElement stored, JsonElement staged)
-    {
-        if (stored.ValueKind != staged.ValueKind)
-            return false;
-
-        RuntimeHelpers.EnsureSufficientExecutionStack();
-        if (stored.ValueKind == JsonValueKind.Array)
-            return stored.GetArrayLength() == staged.GetArrayLength()
-                && stored
-                    .EnumerateArray()
-                    .Zip(staged.EnumerateArray())
-                    .All(pair => MatchesJsonb(pair.First, pair.Second));
-
-        if (stored.ValueKind != JsonValueKind.Object)
-            return JsonElement.DeepEquals(stored, staged);
-
-        // jsonb keeps the last value of each property name, including in nested objects.
-        var expected = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var property in staged.EnumerateObject())
-            expected[property.Name] = property.Value;
-
-        foreach (var property in stored.EnumerateObject())
-        {
-            if (
-                !expected.Remove(property.Name, out var value)
-                || !MatchesJsonb(property.Value, value)
-            )
-                return false;
-        }
-
-        return expected.Count == 0;
-    }
+        && JsonElement.DeepEquals(Details, entry.Details);
 
     private bool MatchesStoredTime(DateTimeOffset staged, bool useNpgsqlTimestampPrecision)
     {

@@ -149,8 +149,6 @@ public static class AuditModelExtensions
     {
         bool npgsql =
             tracked.Context.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
-        bool jsonb =
-            npgsql && tracked.Property(audit => audit.Details).Metadata.GetColumnType() == "jsonb";
-        return row.MatchesStored(staged, useNpgsqlTimestampPrecision: npgsql, jsonb: jsonb);
+        return row.MatchesStored(staged, useNpgsqlTimestampPrecision: npgsql);
     }
 }

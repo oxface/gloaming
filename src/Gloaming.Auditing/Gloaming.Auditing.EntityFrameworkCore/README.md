@@ -82,7 +82,8 @@ its processor owns save/completion/commit. Do not nest a new transaction.
 
 AuditEntry requires a nonempty ID, attribution, nonblank source/action/subject type/
 outcome, positive detail schema version and non-null/non-undefined JSON. Details hold at most
-64 nested JSON containers and 1 MiB of canonical JSON, the
+64 nested JSON containers, 1 MiB of canonical JSON, only values JSONB can store and no repeated
+property name within an object: the
 [`Gloaming.Json` admission rule](../../Gloaming.Json/README.md#admission-rule) shared with
 messages and event appends. SubjectKey is the
 optional item/aggregate ID; null permits a subject-wide or global event without inventing
@@ -190,8 +191,9 @@ not eviction at commit and not transaction reuse.
 An `Unchanged` staged row costs one native key lookup per save in the original transaction.
 `GetDatabaseValues` ignores EF query filters but honors database permissions and row-level
 security. The writer must be able to read the staged rows to save again. For stored values,
-the guard compares JSON structurally, including JSONB's last-value rule for duplicate object
-keys, and accepts Npgsql's default microsecond timestamp representation. Custom mappings
+the guard compares JSON structurally, ignoring the member order JSONB stores, and accepts
+Npgsql's default microsecond timestamp representation. Admitted details repeat no property
+name, so JSONB keeps every member. Custom mappings
 must preserve the envelope within these comparison rules. Unstaged `Unchanged` query results
 cause no lookup.
 

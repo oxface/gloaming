@@ -10,8 +10,9 @@ public sealed class AuditEntry
     /// <summary>Captures immutable attribution and owned JSON before staging. Observation time is not commit time.</summary>
     /// <exception cref="ArgumentException">An envelope value is missing, blank, out of range or JSON <c>null</c>.</exception>
     /// <exception cref="JsonException">
-    /// <paramref name="details"/> nests more than 64 JSON containers or exceeds 1 MiB (1,048,576
-    /// bytes) of canonical JSON, the <c>Gloaming.Json.JsonAdmission</c> limits.
+    /// <paramref name="details"/> fails <c>Gloaming.Json.JsonAdmission</c>: it nests more than 64
+    /// JSON containers, exceeds 1 MiB (1,048,576 bytes) of canonical JSON, contains a number or
+    /// string PostgreSQL JSONB cannot store, or repeats a property name within one object.
     /// </exception>
     public AuditEntry(
         Guid id,
