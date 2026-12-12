@@ -7,11 +7,12 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
 // The supported shape of a provided table is whatever its Configure* method maps; nothing
-// restates it. The method is applied again to an empty model built with the context's own
+// restates it. The method is applied again to an empty model built with the context's provider
 // conventions, and the context's design-time model must keep everything it declares: table,
-// key, every column facet, foreign keys, indexes and check constraints. A context may add
-// annotations, indexes and check constraints, and may make a column required or a
-// concurrency token, as tenant ownership does. Each caller decides query filters.
+// key, every column facet, nullability and concurrency token, and exactly its foreign keys. A
+// context may add annotations, indexes and check constraints. Where the caller names a tenant
+// column, tenant ownership may make that column required and a concurrency token. Each caller
+// decides query filters.
 internal static class FixedTable
 {
     private static readonly ConditionalWeakTable<
@@ -23,15 +24,19 @@ internal static class FixedTable
         DbContext database,
         Type record,
         string configuration,
-        Action<ModelBuilder> configure
+        Action<ModelBuilder> configure,
+        string? tenant
     )
     {
         var verified = Verified.GetValue(database.Model, _ => new());
         if (verified.ContainsKey(record))
             return;
 
+        string additions = tenant is null
+            ? "indexes, check constraints and annotations"
+            : $"indexes, check constraints, annotations and tenant ownership of {tenant}";
         string unsupported =
-            $"Keep the {record.Name} table, key, columns, foreign keys, indexes and check constraints that {configuration} maps; a context may only add to them.";
+            $"Keep the {record.Name} table, key, columns, foreign keys, indexes and check constraints that {configuration} maps; a context may only add {additions}.";
         var creation = database.GetService<ModelCreationDependencies>();
         var reference = new ModelBuilder(
             creation.ConventionSetBuilder.CreateConventionSet(),
@@ -55,13 +60,18 @@ internal static class FixedTable
             )
             .FindEntityType(record)!;
         var design = database.GetService<IDesignTimeModel>().Model;
-        if (!Matches(design.FindEntityType(record)!, expected, design))
+        if (!Matches(design.FindEntityType(record)!, expected, design, tenant))
             throw new InvalidOperationException(unsupported);
 
         verified.TryAdd(record, true);
     }
 
-    private static bool Matches(IEntityType actual, IEntityType expected, IModel design)
+    private static bool Matches(
+        IEntityType actual,
+        IEntityType expected,
+        IModel design,
+        string? tenant
+    )
     {
         if (
             actual.BaseType is not null
@@ -91,9 +101,14 @@ internal static class FixedTable
                     actual.FindProperty(property.Name) is { } candidate
                     // A split mapping moves a column off this table, so its name differs here.
                     && Column(candidate, store).SequenceEqual(Column(property, store))
-                    // Tenant ownership makes its column required and a concurrency token.
-                    && (property.IsNullable || !candidate.IsNullable)
-                    && (!property.IsConcurrencyToken || candidate.IsConcurrencyToken)
+                    && (
+                        candidate.IsNullable == property.IsNullable
+                            && candidate.IsConcurrencyToken == property.IsConcurrencyToken
+                        // Tenant ownership makes its column required and a concurrency token.
+                        || property.Name == tenant
+                            && !candidate.IsNullable
+                            && candidate.IsConcurrencyToken
+                    )
                 )
             && actual
                 .GetForeignKeys()

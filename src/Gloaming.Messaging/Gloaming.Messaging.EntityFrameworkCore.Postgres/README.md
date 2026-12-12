@@ -149,20 +149,30 @@ deduplication expiry and executable adoption](../docs/inbox-retention.md).
 Every table this package and the recurrence package provide keeps what its `Configure*` method
 maps. Constructing an operation, or resolving a registered one, applies the same method to an
 empty model built with the context's provider conventions and compares the context's
-design-time model with it, once per model and without opening a connection. The table, schema
-and key, each property's column name, store type, length, precision, collation, default, value
-generation and save behavior, and the declared foreign keys, indexes and check constraints must
-match. A context may add indexes, check constraints, annotations, grants and RLS policies, and
-may make a column required or a concurrency token, as tenant ownership does. Extra or shadow
-properties, value converters, inheritance, owned, split, view or shared-table mappings and any
-changed or removed declaration fail with `InvalidOperationException`. The comparison model does
+design-time model with it, once per model and without opening a connection. These must match:
+
+- the table, schema and key;
+- each property's column name, store type, length, precision, scale, Unicode and fixed-length
+  facets, collation, default, computed SQL, value generation, save behavior, nullability and
+  concurrency token, with no value converter;
+- the foreign keys, exactly;
+- each declared index's uniqueness, filter and columns, and each declared check constraint's
+  SQL.
+
+A context may add indexes, check constraints, annotations, grants and RLS policies. Extra or
+shadow properties, added foreign keys, inheritance, owned, split, view or shared-table mappings
+and any other change above fail with `InvalidOperationException`. Index names, key and
+foreign-key constraint names, index methods and sort order, and column comments are not
+compared. The comparison model does
 not apply the context's `ConfigureConventions`, so a pre-convention setting that changes one of
 these columns, such as a default string length, fails the same way.
 
-Query filters are the deliberate difference. Inbox and outbox records accept them: their native
-SQL operations ignore filters, and their dead-letter reads respect them. Occurrence, contribution
-and recurrence records reject them, and the contribution and recurrence operations also require
-an unfiltered outbox record.
+Tenant ownership and query filters are the deliberate difference. Inbox and outbox records
+accept query filters: their native SQL operations ignore them, and their dead-letter reads
+respect them. Tenant ownership of their `TenantKey`, which makes that column required and a
+concurrency token, is the one accepted column change. Occurrence, contribution and recurrence
+records reject query filters, and the contribution and recurrence operations also require
+unfiltered occurrence and outbox records.
 
 ## Identifiers
 

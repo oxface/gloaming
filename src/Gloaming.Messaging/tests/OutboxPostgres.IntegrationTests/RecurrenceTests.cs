@@ -20,7 +20,7 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     private const string InvalidProgress = "Unsupported or invalid retained recurrence progress.";
     private const string Row = "row_to_json(intents)::text";
     private const string Shape =
-        "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add to them.";
+        "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add indexes, check constraints and annotations.";
     private const string Filtered =
         "Recurrence generations and the outbox they release into accept no query filters.";
     private const string OccurrencesFiltered =

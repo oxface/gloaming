@@ -18,12 +18,13 @@ public sealed class FixedTableTests
     [InlineData("dead-letter-index")]
     [InlineData("check-constraint")]
     [InlineData("nullable-name")]
+    [InlineData("required-processed-at")]
     public void InboxMappingDriftFailsBeforeAnyConnection(string fault)
     {
         using var provider = Provider(fault);
         using var scope = provider.CreateScope();
         Assert.Equal(
-            "Keep the InboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresInbox maps; a context may only add to them.",
+            "Keep the InboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresInbox maps; a context may only add indexes, check constraints, annotations and tenant ownership of TenantKey.",
             Assert
                 .Throws<InvalidOperationException>(() =>
                     scope.ServiceProvider.GetRequiredService<IInbox<FaultyInbox>>()
@@ -103,6 +104,9 @@ public sealed class FixedTableTests
                     break;
                 case "nullable-name":
                     inbox.Property(row => row.MessageName).IsRequired(false);
+                    break;
+                case "required-processed-at":
+                    inbox.Property(row => row.ProcessedAt).IsRequired();
                     break;
                 case "added-index":
                     inbox.HasIndex(row => new { row.SubscriptionKey, row.ProcessedAt });

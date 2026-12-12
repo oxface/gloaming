@@ -39,7 +39,7 @@ as strings by the provided record. Native registration validates their JSONB rep
 contributions accumulate. A positive bigint Revision is the set concurrency token; State uses
 explicit integer values1..3. Content is immutable name/positive schema/JSONB payload. Keep the
 [provided tables](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables),
-with no query filters on them or the outbox. DueAt, when present, is UTC timestamp precision6. Required
+with no query filters on them, the occurrences or the outbox. DueAt, when present, is UTC timestamp precision6. Required
 guards reject direct edits/deletes; explicit maintenance/removal requires separate authority.
 
 Use a fresh owning context and original explicit native PostgreSQL ReadCommitted transaction

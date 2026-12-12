@@ -700,7 +700,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         Assert.Equal(
             record == Filtered
                 ? "Contribution sets, contributions and the outbox they release into accept no query filters."
-                : $"Keep the {record} table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add to them.",
+                : $"Keep the {record} table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
                     new PostgresContributionSets<FaultyDatabase>(database)

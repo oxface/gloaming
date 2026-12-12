@@ -22,7 +22,9 @@ internal sealed class ContributionStorage
                 database,
                 record,
                 nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
-                model => model.ConfigurePostgresContributions(schema, setsTable, contributionsTable)
+                model =>
+                    model.ConfigurePostgresContributions(schema, setsTable, contributionsTable),
+                tenant: null
             );
 
         if (

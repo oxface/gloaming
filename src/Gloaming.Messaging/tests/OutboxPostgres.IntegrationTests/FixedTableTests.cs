@@ -8,9 +8,9 @@ namespace Gloaming.Messaging.Tests;
 public sealed class FixedTableTests
 {
     private const string Outbox =
-        "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresOutbox maps; a context may only add to them.";
+        "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresOutbox maps; a context may only add indexes, check constraints, annotations and tenant ownership of TenantKey.";
     private const string Occurrences =
-        "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add to them.";
+        "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.";
 
     [Theory]
     [InlineData("converter")]
@@ -25,6 +25,7 @@ public sealed class FixedTableTests
     [InlineData("nullable-route")]
     [InlineData("pre-convention-length")]
     [InlineData("shared-table")]
+    [InlineData("concurrent-route")]
     public void OutboxMappingDriftFailsBeforeAnyConnection(string fault)
     {
         using var database = Faulty(fault);
@@ -46,6 +47,7 @@ public sealed class FixedTableTests
     [InlineData("occurrence-name-length")]
     [InlineData("occurrence-check-constraint")]
     [InlineData("occurrence-pending-index")]
+    [InlineData("occurrence-required-tenant")]
     public void OccurrenceMappingDriftFailsBeforeAnyConnection(string fault)
     {
         using var database = Faulty(fault);
@@ -153,6 +155,12 @@ public sealed class FixedTableTests
                     break;
                 case "nullable-route":
                     outbox.Property(row => row.RouteKey).IsRequired(false);
+                    break;
+                case "concurrent-route":
+                    outbox.Property(row => row.RouteKey).IsConcurrencyToken();
+                    break;
+                case "occurrence-required-tenant":
+                    occurrences.Property(row => row.TenantKey).IsRequired().IsConcurrencyToken();
                     break;
                 case "occurrence-name-length":
                     occurrences.Property(row => row.MessageName).HasMaxLength(64);

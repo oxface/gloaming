@@ -30,7 +30,8 @@ internal sealed class RecurrenceStorage
             database,
             typeof(RecurringIntentRecord),
             nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
-            model => model.ConfigurePostgresRecurrence(schema, table)
+            model => model.ConfigurePostgresRecurrence(schema, table),
+            tenant: null
         );
 
         // The finite operations constructed above already reject DueIntentRecord filters.

@@ -343,7 +343,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             .Options;
         using var database = new FaultyDatabase(options, fault);
         Assert.Equal(
-            "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add to them.",
+            "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
                     new PostgresDueIntents<FaultyDatabase>(database)
