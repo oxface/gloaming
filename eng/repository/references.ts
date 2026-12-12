@@ -151,34 +151,74 @@ function markdownReferences(source: string): Reference[] {
   // tab, form feed and other control characters, and NUL as U+FFFD. Ending the target
   // at one would check a shorter, existing path. GitHub does skip a vertical tab or form
   // feed before an inline link's destination, though not before a definition's.
-  for (const match of prose.matchAll(
-    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/g,
-  )) {
-    let cursor = match.index + match[0].length;
-    let target = "";
+  const opener =
+    /\]\([ \t\n\v\f]*|(?<![^\n]) {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?/g;
+  // An angle-bracket destination holds no unescaped line ending, `<` or `>`. As GitHub's
+  // renderer reads it, a backslash there escapes the next character, whatever it is. An
+  // opener's `<` follows `(`, `:` or whitespace, never a backslash, so the scan from one
+  // `<` stops at the next opener's `<` and scans from successive openers never overlap.
+  for (let match; (match = opener.exec(prose));) {
+    const start = opener.lastIndex;
+    // An opener may skip a line ending before its destination, and a reference definition
+    // may start that line. Scanning then resumes at the start of the line rather than
+    // after the destination; a later opener cannot return there, so no line is rescanned
+    // more than once. Otherwise scanning resumes after the destination.
+    const lineEnding = match[0].lastIndexOf("\n");
+    const lineStart = lineEnding < 0 ? undefined : match.index + lineEnding + 1;
+    let cursor = start;
+    let target: string;
     if (prose[cursor] === "<") {
-      const end = prose.indexOf(">", cursor + 1);
-      if (end < 0) continue;
+      let end = cursor + 1;
+      for (; end < prose.length; end++) {
+        const char = prose[end]!;
+        if (char === "\\" && end + 1 < prose.length) end++;
+        else if (char === "<" || char === ">" || char === "\n" || char === "\\")
+          break;
+      }
       target = prose.slice(cursor + 1, end);
+      // Without a closing `>` there is no link, and the text after `<` is read. GitHub
+      // continues a destination past an escaped line ending only until a block such as a
+      // heading interrupts the paragraph, and it strips the next line's indentation. Such
+      // a destination is reported instead of checked, and the text after `<` is read too.
+      const continued = prose[end] === ">" && target.includes("\n");
+      if (continued)
+        references.push({
+          target,
+          line: lineAt(match.index),
+          markdown: true,
+          reason: "destination continues past a line ending",
+        });
+      if (prose[end] !== ">" || continued) {
+        opener.lastIndex = lineStart ?? opener.lastIndex;
+        continue;
+      }
+      cursor = end + 1;
     } else {
       let depth = 0;
       for (; cursor < prose.length; cursor++) {
         const char = prose[cursor]!;
         if (char === "\\" && cursor + 1 < prose.length) {
-          target += char + prose[++cursor]!;
+          cursor++;
           continue;
         }
         if (/[ \t\n]/.test(char) || (char === ")" && depth === 0)) break;
         if (char === "(") depth++;
         if (char === ")") depth--;
-        target += char;
       }
+      target = prose.slice(start, cursor);
     }
+    opener.lastIndex = lineStart ?? cursor;
     references.push({
       target,
       line: lineAt(match.index),
       markdown: true,
       definition: !match[0].startsWith("]"),
+      // GitHub renders a link inside a destination when the outer link is incomplete, so a
+      // destination holding a link opener could hide a live link. It is reported even when
+      // the outer link is complete.
+      ...(target.includes("](")
+        ? { reason: "destination contains another link opener" }
+        : {}),
     });
   }
   return references;
