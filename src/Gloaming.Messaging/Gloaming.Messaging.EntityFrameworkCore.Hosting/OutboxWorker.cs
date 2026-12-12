@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Hosting;
@@ -8,67 +7,32 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Hosting;
 internal sealed partial class OutboxWorker<TDbContext>(
     IServiceScopeFactory scopes,
     ILogger<OutboxWorker<TDbContext>> logger,
-    OutboxWorkerOptions options
-) : BackgroundService
+    PollingDelays delays
+) : SequentialWorker<IOutboxDispatcher<TDbContext>>(scopes, delays)
     where TDbContext : DbContext
 {
-    public override async Task StartAsync(CancellationToken cancellationToken)
-    {
-        // Resolve once before the loop: unsupported model/provider and missing bindings fail startup.
-        await using (var scope = scopes.CreateAsyncScope())
-            _ = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher<TDbContext>>();
+    protected override async Task<bool> AttemptAsync(
+        IOutboxDispatcher<TDbContext> operation,
+        CancellationToken cancellationToken
+    ) => await operation.DispatchNextAsync(cancellationToken) != OutboxDispatchResult.NoWork;
 
-        await base.StartAsync(cancellationToken);
-    }
+    protected override bool IsUnconfirmed(Exception failure) =>
+        failure is OutboxFailureAccountingException or OutboxCompletionException;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override void LogUnconfirmed(Exception failure)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        switch (failure)
         {
-            TimeSpan delay;
-            await using (var scope = scopes.CreateAsyncScope())
-            {
-                // Resolve outside the retry catch so dependency/configuration failures remain visible.
-                var dispatcher = scope.ServiceProvider.GetRequiredService<
-                    IOutboxDispatcher<TDbContext>
-                >();
-                try
-                {
-                    var result = await dispatcher.DispatchNextAsync(stoppingToken);
-                    delay =
-                        result == OutboxDispatchResult.NoWork ? options.IdleDelay : TimeSpan.Zero;
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (OutboxFailureAccountingException failure)
-                {
-                    if (stoppingToken.IsCancellationRequested)
-                        return;
-
-                    AccountingNotConfirmed(logger, failure, failure.MessageId);
-                    throw;
-                }
-                catch (OutboxCompletionException failure)
-                {
-                    if (stoppingToken.IsCancellationRequested)
-                        return;
-
-                    CompletionNotConfirmed(logger, failure, failure.MessageId);
-                    throw;
-                }
-                catch (Exception failure)
-                {
-                    DispatchFailed(logger, failure);
-                    delay = options.FailureDelay;
-                }
-            }
-
-            if (delay > TimeSpan.Zero)
-                await Task.Delay(delay, stoppingToken);
+            case OutboxFailureAccountingException accounting:
+                AccountingNotConfirmed(logger, accounting, accounting.MessageId);
+                break;
+            case OutboxCompletionException completion:
+                CompletionNotConfirmed(logger, completion, completion.MessageId);
+                break;
         }
     }
+
+    protected override void LogFailure(Exception failure) => DispatchFailed(logger, failure);
 
     [LoggerMessage(
         Level = LogLevel.Critical,
