@@ -81,8 +81,9 @@ A violation fails with `JsonException` before staging. Each later addition, incl
 retry, reads up to 101 retained values under the generation lock and admits each again, so when
 every retained value was admitted, an addition renders at most 101 MiB of them. A value another
 writer stored beyond the budget is rendered in full before that readback admission rejects it,
-and every later addition to the generation then fails with `JsonException`; an eligible timeout
-reads no values and still closes it. Retained terminal-envelope wrappers accommodate the same
+and every later addition to the generation then fails with `InvalidDataException`, with the
+admission `JsonException` as its inner exception; an eligible timeout reads no values and still
+closes it. Retained terminal-envelope wrappers accommodate the same
 payload depth. Source document disposal cannot change it. Equal
 identity/name/schema/JSON-value repeat returns Duplicate without another notice. Different complete
 content throws `ContributionConflictException`, including after terminal closure. Original wire

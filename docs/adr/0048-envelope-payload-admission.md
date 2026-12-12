@@ -53,7 +53,9 @@ that classify `JsonException` from envelope construction as an invalid envelope 
 deliveries. JSONB cannot retain repeated names, so stored rows hold none. Each contribution
 addition, including an equal retry, admits the generation's retained values again as it reads
 them. A value stored beyond the budget, by another writer or by an earlier Gloaming version,
-therefore makes every later addition to that generation fail with `JsonException`, while an
-eligible timeout, which reads no values, still closes the generation. Contribution sets have no
-recovery path like [0043](0043-unreadable-retained-envelope-recovery.md), and before 1.0 no
+therefore makes every later addition to that generation fail with `InvalidDataException`, with
+the admission `JsonException` as its inner exception, as for other unreadable retained
+contributions, while an eligible timeout, which reads no values, still closes the generation.
+Contribution sets stay outside the recovery of
+[0043](0043-unreadable-retained-envelope-recovery.md), and before 1.0 no
 retained-data compatibility is supplied for such values.

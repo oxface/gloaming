@@ -576,7 +576,8 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     }
 
     // Admission bounds what the library writes. A value another writer stored beyond the budget
-    // fails readback admission on each later addition; the eligible timeout reads no values.
+    // fails readback admission on each later addition, reported as unreadable retained content;
+    // the eligible timeout reads no values.
     [Fact]
     public async Task RetainedOverBudgetValueFailsLaterAdditionsButTheTimeoutStillCloses()
     {
@@ -591,12 +592,13 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         // A new contributor and an equal retry of the retained one both read the value back.
         foreach (var (contributor, value) in new[] { ("b", 23), ("a", 17) })
         {
-            var rejected = await Assert.ThrowsAsync<JsonException>(() =>
+            var rejected = await Assert.ThrowsAsync<InvalidDataException>(() =>
                 AddAsync(connection, contributor, Value(value))
             );
+            Assert.Equal("Invalid retained contribution content.", rejected.Message);
             Assert.Equal(
                 "The contribution payload exceeds 1048576 bytes of canonical JSON.",
-                rejected.Message
+                Assert.IsType<JsonException>(rejected.InnerException).Message
             );
         }
 
