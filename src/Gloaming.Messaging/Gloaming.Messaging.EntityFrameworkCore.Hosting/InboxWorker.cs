@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Hosting;
@@ -9,70 +8,42 @@ internal sealed partial class InboxWorker<TDbContext>(
     IServiceScopeFactory scopes,
     ILogger<InboxWorker<TDbContext>> logger,
     string subscriptionKey,
-    InboxWorkerOptions options
-) : BackgroundService
+    PollingDelays delays
+) : SequentialWorker<IInboxProcessor<TDbContext>>(scopes, delays)
     where TDbContext : DbContext
 {
-    public override async Task StartAsync(CancellationToken cancellationToken)
+    // Startup also validates the subscription's handler binding. Every processing attempt
+    // resolves its own handler in its own scope.
+    protected override void ValidateBindings(IServiceProvider services)
     {
-        // Validate processor/model and subscription binding before starting the background loop.
-        // This scope is discarded; every processing attempt needs its own context and handler.
-        await using (var scope = scopes.CreateAsyncScope())
-        {
-            _ = scope.ServiceProvider.GetRequiredService<IInboxProcessor<TDbContext>>();
-            _ = scope.ServiceProvider.GetRequiredKeyedService<IInboxHandler<TDbContext>>(
-                subscriptionKey
+        base.ValidateBindings(services);
+        _ = services.GetRequiredKeyedService<IInboxHandler<TDbContext>>(subscriptionKey);
+    }
+
+    protected override async Task<bool> AttemptAsync(
+        IInboxProcessor<TDbContext> operation,
+        CancellationToken cancellationToken
+    ) =>
+        await operation.ProcessNextAsync(subscriptionKey, cancellationToken)
+        != InboxProcessingResult.NoWork;
+
+    protected override bool IsUnconfirmed(Exception failure) =>
+        failure is InboxFailureAccountingException;
+
+    protected override void LogUnconfirmed(Exception failure)
+    {
+        if (failure is InboxFailureAccountingException accounting)
+            AccountingNotConfirmed(
+                logger,
+                accounting,
+                accounting.SubscriptionKey,
+                accounting.ProducerKey,
+                accounting.MessageId
             );
-        }
-
-        await base.StartAsync(cancellationToken);
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            TimeSpan delay;
-            await using (var scope = scopes.CreateAsyncScope())
-            {
-                var processor = scope.ServiceProvider.GetRequiredService<
-                    IInboxProcessor<TDbContext>
-                >();
-                try
-                {
-                    var result = await processor.ProcessNextAsync(subscriptionKey, stoppingToken);
-                    delay =
-                        result == InboxProcessingResult.NoWork ? options.IdleDelay : TimeSpan.Zero;
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (InboxFailureAccountingException failure)
-                {
-                    if (stoppingToken.IsCancellationRequested)
-                        return;
-
-                    AccountingNotConfirmed(
-                        logger,
-                        failure,
-                        failure.SubscriptionKey,
-                        failure.ProducerKey,
-                        failure.MessageId
-                    );
-                    throw;
-                }
-                catch (Exception failure)
-                {
-                    ProcessingFailed(logger, failure, subscriptionKey);
-                    delay = options.FailureDelay;
-                }
-            }
-
-            if (delay > TimeSpan.Zero)
-                await Task.Delay(delay, stoppingToken);
-        }
-    }
+    protected override void LogFailure(Exception failure) =>
+        ProcessingFailed(logger, failure, subscriptionKey);
 
     [LoggerMessage(
         Level = LogLevel.Critical,
