@@ -6,6 +6,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 /// <summary>Native PostgreSQL specialization of the provided outbox model.</summary>
 public static class PostgresOutboxModelExtensions
 {
+    internal const string Annotation = "Gloaming:OutboxProvider";
+    internal const string Provider = "Postgres";
+
     /// <summary>Registers the outbox with JSONB, database-clock defaults, constraints and a pending-row index.</summary>
     /// <remarks>Call during OnModelCreating and apply the consumer-owned native migration separately.</remarks>
     public static EntityTypeBuilder<OutboxMessageRecord> ConfigurePostgresOutbox(
@@ -15,7 +18,7 @@ public static class PostgresOutboxModelExtensions
     )
     {
         var row = model.ConfigureOutbox(schema, table);
-        row.HasAnnotation("Gloaming:OutboxProvider", "Postgres");
+        row.HasAnnotation(Annotation, Provider);
         row.Property(item => item.Payload).HasColumnType("jsonb");
         row.Property(item => item.QueuedAt).HasDefaultValueSql("clock_timestamp()");
         row.Property(item => item.AvailableAt).HasDefaultValueSql("clock_timestamp()");

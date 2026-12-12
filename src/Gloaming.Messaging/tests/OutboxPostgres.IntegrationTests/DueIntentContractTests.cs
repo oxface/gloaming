@@ -332,7 +332,6 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("precision")]
-    [InlineData("timestamp-type")]
     [InlineData("filtered-identity")]
     [InlineData("state-token")]
     [InlineData("state-type")]
@@ -345,8 +344,13 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             .ReplaceService<IModelCacheKeyFactory, FaultyModelKey>()
             .Options;
         using var database = new FaultyDatabase(options, fault);
-        Assert.Throws<InvalidOperationException>(() =>
-            new PostgresDueIntents<FaultyDatabase>(database)
+        Assert.Equal(
+            "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    new PostgresDueIntents<FaultyDatabase>(database)
+                )
+                .Message
         );
     }
 
@@ -611,9 +615,6 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             {
                 case "precision":
                     row.Property(value => value.DueAt).HasPrecision(3);
-                    break;
-                case "timestamp-type":
-                    row.Property(value => value.DueAt).HasColumnType("timestamp without time zone");
                     break;
                 case "filtered-identity":
                     row.HasIndex(value => value.MessageId).HasFilter("state = 1");

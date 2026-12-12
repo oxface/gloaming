@@ -11,7 +11,7 @@ public static class OutboxCapabilityRegistration
     public static IServiceCollection AddOutboxValidation<TContext>(this IServiceCollection services)
         where TContext : DbContext =>
         services.TryAddGloamingCapability<TContext>(
-            "outbox",
+            OutboxModelExtensions.Capability,
             CapabilityPhase.Validate,
             (_, context) => context.ValidateOutboxChanges()
         );

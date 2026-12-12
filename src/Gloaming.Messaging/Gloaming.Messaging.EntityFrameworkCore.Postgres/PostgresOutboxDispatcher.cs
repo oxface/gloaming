@@ -11,7 +11,6 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispatcher<TDbContext>
     where TDbContext : DbContext
 {
-    private const string MaterializationFailed = "materialization-failed";
     private readonly TDbContext database;
     private readonly IMessagePublisher publisher;
     private readonly OutboxDispatchOptions options;
@@ -171,9 +170,6 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             );
     }
 
-    internal static void ValidateModel(DbContext database) =>
-        PostgresOutboxStorage.ValidateModel(database);
-
     private async Task<RetainedClaim?> ClaimAsync(CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(
@@ -244,7 +240,10 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             await RecordFailureAsync(
                 claim.MessageId,
                 claim.Token,
-                (_, _) => new OutboxFailureDecision.DeadLetter(MaterializationFailed),
+                (_, _) =>
+                    new OutboxFailureDecision.DeadLetter(
+                        MessagingFailureCodes.MaterializationFailed
+                    ),
                 cancellationToken
             );
         }
@@ -323,7 +322,10 @@ public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispat
             claim.Token,
             (failureCount, failuresSinceRedrive) =>
                 failurePolicy is null
-                    ? new OutboxFailureDecision.RetryAfter(options.RetryDelay, "publication-failed")
+                    ? new OutboxFailureDecision.RetryAfter(
+                        options.RetryDelay,
+                        MessagingFailureCodes.PublicationFailed
+                    )
                     : failurePolicy.Decide(
                         new(claim.Message, publicationFailure, failureCount, failuresSinceRedrive)
                     ),

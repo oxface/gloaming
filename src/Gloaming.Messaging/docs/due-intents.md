@@ -19,11 +19,9 @@ Consumer migrations create both tables. `ConfigurePostgresDueIntents` enforces t
 [quoted-identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers)
 for its schema and table names. `ConfigurePostgresOutbox` does not use that guard; choose outbox
 schema and table names within PostgreSQL's 63-byte identifier limit to avoid truncation.
-Keep the provided complete key, columns, JSONB, ordinal `C` scope,
-state concurrency token, unconditional unique MessageId and microsecond timestamp mapping.
-Additional native indexes, grants and RLS policies are consumer-owned. Converted keys, extra
-mapped properties, inheritance, owned/split/view mappings, EF query filters and reduced due-time
-precision are unsupported. Release locks its bounded batch in native SQL, and EF would apply a
+Keep both [provided tables](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables).
+Additional native indexes, grants and RLS policies are consumer-owned. EF query filters on
+occurrences are unsupported. Release locks its bounded batch in native SQL, and EF would apply a
 query filter only after that limit, so hidden occurrences could take every slot and hold their
 locks. Restrict visible occurrences with consumer-deployed RLS policies instead; PostgreSQL
 applies row security before the limit. Superusers and BYPASSRLS roles skip policies, and so

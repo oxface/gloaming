@@ -27,7 +27,8 @@ Null/invalid decisions, policy exceptions and overflow fail accounting. These ar
 consumer-code obligations, not a sandbox against database misuse.
 
 Omission retains indefinite retry by the existing nonnegative OutboxDispatchOptions.RetryDelay,
-with code `publication-failed` and durable observations. There is no default publisher-failure threshold.
+with code `publication-failed` (`MessagingFailureCodes.PublicationFailed`) and durable
+observations. There is no default publisher-failure threshold.
 [Exports' policy](../tests/Fixtures/OutboxHost/ExportOutboxFailurePolicy.cs) illustrates consumer
 HTTP classification and a three-observation cycle budget; it does not govern RabbitMQ.
 Direct construction can append the named `failurePolicy:` argument; existing three/four-argument
@@ -51,7 +52,8 @@ observations, not all executions or accepted deliveries.
 Dispatch commits an eligible row's fresh token, expiry, Attempts and Revision before rebuilding
 the envelope. If the retained values fail JSON decoding or current OutgoingMessage admission,
 the dispatcher does not call the publisher or publication policy. It uses the same fenced
-accounting transaction to dead-letter the row with `materialization-failed` and rethrows the
+accounting transaction to dead-letter the row with `materialization-failed`
+(`MessagingFailureCodes.MaterializationFailed`) and rethrows the
 original error. Provider or commit faults while claiming are not rebuild failures. Redriving an
 unrepaired envelope repeats current validation and can dead-letter it again; a corrupt route
 that cannot be selected by the operator store requires native repair.

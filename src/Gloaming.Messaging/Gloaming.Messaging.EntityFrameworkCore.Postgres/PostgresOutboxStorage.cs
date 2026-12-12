@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -32,7 +31,8 @@ internal sealed class PostgresOutboxStorage
 
         var entity = database.Model.FindEntityType(typeof(OutboxMessageRecord));
         if (
-            entity?.FindAnnotation("Gloaming:OutboxProvider")?.Value is not "Postgres"
+            entity?.FindAnnotation(PostgresOutboxModelExtensions.Annotation)?.Value
+                is not PostgresOutboxModelExtensions.Provider
             || entity.GetTableName() is not { } name
             || entity.GetSchema() is not { } schema
         )
@@ -40,56 +40,15 @@ internal sealed class PostgresOutboxStorage
                 "ConfigurePostgresOutbox must register the provided record and explicit table/schema."
             );
 
-        var store = StoreObjectIdentifier.Table(name, schema);
-        var columns = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [nameof(OutboxMessageRecord.MessageId)] = "message_id",
-            [nameof(OutboxMessageRecord.RouteKey)] = "destination",
-            [nameof(OutboxMessageRecord.MessageName)] = "message_name",
-            [nameof(OutboxMessageRecord.SchemaVersion)] = "schema_version",
-            [nameof(OutboxMessageRecord.Payload)] = "payload",
-            [nameof(OutboxMessageRecord.TenantKey)] = "owner_key",
-            [nameof(OutboxMessageRecord.CorrelationId)] = "correlation_id",
-            [nameof(OutboxMessageRecord.CausationId)] = "causation_id",
-            [nameof(OutboxMessageRecord.TraceParent)] = "trace_parent",
-            [nameof(OutboxMessageRecord.TraceState)] = "trace_state",
-            [nameof(OutboxMessageRecord.QueuedAt)] = "queued_at",
-            [nameof(OutboxMessageRecord.AvailableAt)] = "available_at",
-            [nameof(OutboxMessageRecord.DispatchedAt)] = "dispatched_at",
-            [nameof(OutboxMessageRecord.LeaseToken)] = "lease_token",
-            [nameof(OutboxMessageRecord.LeaseUntil)] = "lease_until",
-            [nameof(OutboxMessageRecord.Attempts)] = "attempts",
-            [nameof(OutboxMessageRecord.Revision)] = "revision",
-            [nameof(OutboxMessageRecord.FailureCount)] = "failure_count",
-            [nameof(OutboxMessageRecord.FailuresSinceRedrive)] = "failures_since_redrive",
-            [nameof(OutboxMessageRecord.LastFailedAt)] = "last_failed_at",
-            [nameof(OutboxMessageRecord.LastFailureCode)] = "last_failure_code",
-            [nameof(OutboxMessageRecord.DeadLetteredAt)] = "dead_lettered_at",
-            [nameof(OutboxMessageRecord.RedriveCount)] = "redrive_count",
-            [nameof(OutboxMessageRecord.LastRedrivenAt)] = "last_redriven_at",
-        };
-        if (
-            columns.Any(pair => entity.FindProperty(pair.Key)?.GetColumnName(store) != pair.Value)
-            || entity.FindProperty(nameof(OutboxMessageRecord.Payload))!.GetColumnType() != "jsonb"
-            || entity.FindProperty(nameof(OutboxMessageRecord.QueuedAt))!.GetDefaultValueSql()
-                != "clock_timestamp()"
-            || entity.FindProperty(nameof(OutboxMessageRecord.AvailableAt))!.GetDefaultValueSql()
-                != "clock_timestamp()"
-            || new[]
-            {
-                nameof(OutboxMessageRecord.Revision),
-                nameof(OutboxMessageRecord.FailureCount),
-                nameof(OutboxMessageRecord.FailuresSinceRedrive),
-                nameof(OutboxMessageRecord.RedriveCount),
-            }.Any(name => entity.FindProperty(name)?.GetDefaultValue() is not 0L)
-            || entity.FindProperty(nameof(OutboxMessageRecord.LastFailureCode))!.GetMaxLength()
-                != 128
-            || entity.FindPrimaryKey()?.Properties.Count != 1
-            || entity.FindPrimaryKey()!.Properties[0].Name != nameof(OutboxMessageRecord.MessageId)
-        )
-            throw new InvalidOperationException(
-                "Retain the supported outbox column/key/JSONB/database-time mapping."
-            );
+        // Unlike the occurrence, contribution and recurrence tables, the outbox accepts consumer
+        // query filters, including tenant ownership of its tenant key: its native SQL operations
+        // ignore them and dead-letter reads respect them.
+        PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+            database,
+            nameof(PostgresOutboxModelExtensions.ConfigurePostgresOutbox),
+            model => model.ConfigurePostgresOutbox(schema, name),
+            nameof(OutboxMessageRecord.TenantKey)
+        );
     }
 
     internal void RequireIndependentOperation()

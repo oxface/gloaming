@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -23,7 +22,8 @@ internal sealed class PostgresInboxStorage
 
         var entity = database.Model.FindEntityType(typeof(InboxMessageRecord));
         if (
-            entity?.FindAnnotation("Gloaming:InboxProvider")?.Value is not "Postgres"
+            entity?.FindAnnotation(PostgresInboxModelExtensions.Annotation)?.Value
+                is not PostgresInboxModelExtensions.Provider
             || entity.GetTableName() is not { } table
             || entity.GetSchema() is not { } schema
         )
@@ -31,63 +31,15 @@ internal sealed class PostgresInboxStorage
                 "ConfigurePostgresInbox must register the provided record and explicit schema/table."
             );
 
-        var store = StoreObjectIdentifier.Table(table, schema);
-        var columns = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            [nameof(InboxMessageRecord.SubscriptionKey)] = "subscription_key",
-            [nameof(InboxMessageRecord.ProducerKey)] = "producer_key",
-            [nameof(InboxMessageRecord.MessageId)] = "message_id",
-            [nameof(InboxMessageRecord.ReceiptId)] = "receipt_id",
-            [nameof(InboxMessageRecord.MessageName)] = "message_name",
-            [nameof(InboxMessageRecord.SchemaVersion)] = "schema_version",
-            [nameof(InboxMessageRecord.Payload)] = "payload",
-            [nameof(InboxMessageRecord.TenantKey)] = "tenant_key",
-            [nameof(InboxMessageRecord.CorrelationId)] = "correlation_id",
-            [nameof(InboxMessageRecord.CausationId)] = "causation_id",
-            [nameof(InboxMessageRecord.TraceParent)] = "trace_parent",
-            [nameof(InboxMessageRecord.TraceState)] = "trace_state",
-            [nameof(InboxMessageRecord.ReceivedAt)] = "received_at",
-            [nameof(InboxMessageRecord.AvailableAt)] = "available_at",
-            [nameof(InboxMessageRecord.ProcessedAt)] = "processed_at",
-            [nameof(InboxMessageRecord.Revision)] = "revision",
-            [nameof(InboxMessageRecord.FailureCount)] = "failure_count",
-            [nameof(InboxMessageRecord.FailuresSinceRedrive)] = "failures_since_redrive",
-            [nameof(InboxMessageRecord.LastFailedAt)] = "last_failed_at",
-            [nameof(InboxMessageRecord.LastFailureCode)] = "last_failure_code",
-            [nameof(InboxMessageRecord.DeadLetteredAt)] = "quarantined_at",
-            [nameof(InboxMessageRecord.RedriveCount)] = "redrive_count",
-            [nameof(InboxMessageRecord.LastRedrivenAt)] = "last_redriven_at",
-        };
-        string[] key =
-        [
-            nameof(InboxMessageRecord.SubscriptionKey),
-            nameof(InboxMessageRecord.ProducerKey),
-            nameof(InboxMessageRecord.MessageId),
-        ];
-        if (
-            columns.Any(pair => entity.FindProperty(pair.Key)?.GetColumnName(store) != pair.Value)
-            || entity.FindProperty(nameof(InboxMessageRecord.Payload))!.GetColumnType() != "jsonb"
-            || entity.FindProperty(nameof(InboxMessageRecord.ReceivedAt))!.GetDefaultValueSql()
-                != "clock_timestamp()"
-            || entity.FindProperty(nameof(InboxMessageRecord.AvailableAt))!.GetDefaultValueSql()
-                != "clock_timestamp()"
-            || entity.FindProperty(nameof(InboxMessageRecord.ReceiptId))!.GetDefaultValueSql()
-                != "gen_random_uuid()"
-            || new[]
-            {
-                nameof(InboxMessageRecord.Revision),
-                nameof(InboxMessageRecord.FailureCount),
-                nameof(InboxMessageRecord.FailuresSinceRedrive),
-                nameof(InboxMessageRecord.RedriveCount),
-            }.Any(name => entity.FindProperty(name)?.GetDefaultValue() is not 0L)
-            || entity.FindProperty(nameof(InboxMessageRecord.LastFailureCode))!.GetMaxLength()
-                != 128
-            || entity.FindPrimaryKey()?.Properties.Select(item => item.Name).SequenceEqual(key)
-                is not true
-        )
-            throw new InvalidOperationException(
-                "Retain the supported inbox key/columns/JSONB/database-time mapping."
-            );
+        // Unlike the occurrence, contribution and recurrence tables, the inbox accepts consumer
+        // query filters, including tenant ownership of its tenant key: its native SQL operations
+        // ignore them and dead-letter reads respect them.
+        PostgresProvidedTable.RequireMapping<InboxMessageRecord>(
+            database,
+            nameof(PostgresInboxModelExtensions.ConfigurePostgresInbox),
+            model => model.ConfigurePostgresInbox(schema, table),
+            nameof(InboxMessageRecord.TenantKey)
+        );
 
         this.database = database;
         Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);

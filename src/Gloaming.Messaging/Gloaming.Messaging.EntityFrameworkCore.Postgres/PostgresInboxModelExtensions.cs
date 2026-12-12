@@ -6,6 +6,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 /// <summary>Supported PostgreSQL JSONB, database-clock and pending-index inbox mapping.</summary>
 public static class PostgresInboxModelExtensions
 {
+    internal const string Annotation = "Gloaming:InboxProvider";
+    internal const string Provider = "Postgres";
+
     /// <summary>Maps a module-owned inbox; the consumer applies its native migration separately.</summary>
     public static EntityTypeBuilder<InboxMessageRecord> ConfigurePostgresInbox(
         this ModelBuilder model,
@@ -14,7 +17,7 @@ public static class PostgresInboxModelExtensions
     )
     {
         var row = model.ConfigureInbox(schema, table);
-        row.HasAnnotation("Gloaming:InboxProvider", "Postgres");
+        row.HasAnnotation(Annotation, Provider);
         row.Property(item => item.Payload).HasColumnType("jsonb");
         row.Property(item => item.ReceivedAt).HasDefaultValueSql("clock_timestamp()");
         row.Property(item => item.ReceiptId).HasDefaultValueSql("gen_random_uuid()");

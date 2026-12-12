@@ -26,6 +26,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static readonly Guid SignalId = Guid.Parse("00000000-0000-0000-0000-000000000074");
     private static readonly Guid TimeoutId = Guid.Parse("00000000-0000-0000-0000-000000000075");
     private static readonly string[] AllExpected = ["a", "b"];
+    private const string Filtered = "filtered";
 
     [Fact]
     public async Task MaximumPayloadDepthSurvivesRetainedDefinitionAndCompletion()
@@ -139,6 +140,51 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             (await read.Set<ContributionRecord>().SingleAsync(Token))
                 .Payload.GetProperty("value")
                 .GetInt32()
+        );
+    }
+
+    [Fact]
+    public async Task RetainedOutcomeEnvelopesKeepTheirStoredPropertyNames()
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using (var database = Open(connection))
+            await database.Database.EnsureCreatedAsync(Token);
+
+        var signal = new OutgoingMessage(
+            SignalId,
+            "selected-route",
+            "consumer.timeout-signal",
+            2,
+            JsonSerializer.SerializeToElement(new { body = "retained" }),
+            "tenant"
+        );
+        var definition = new ContributionSetDefinition(
+            AllExpected,
+            2,
+            Message(CompleteId, "consumer.completed"),
+            new(Due, signal, Message(TimeoutId, "consumer.timed-out"))
+        );
+        await WriteAsync(connection, database =>
+        {
+            new PostgresContributionSets<ContributionDatabase>(database).Register(Key, definition);
+            return Task.FromResult(true);
+        });
+
+        await using var read = new NpgsqlConnection(connection);
+        await read.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            "SELECT completion::text, timeout_signal::text FROM joining.contribution_sets",
+            read
+        );
+        await using var row = await command.ExecuteReaderAsync(Token);
+        Assert.True(await row.ReadAsync(Token));
+        Assert.Equal(
+            """{"Message": {"Payload": {"body": "retained"}, "RouteKey": "selected-route", "MessageId": "00000000-0000-0000-0000-000000000073", "TenantKey": null, "TraceState": "vendor=old", "CausationId": "cause", "MessageName": "consumer.completed", "TraceParent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01", "CorrelationId": "conversation", "SchemaVersion": 99}, "Protocol": 1}""",
+            row.GetString(0)
+        );
+        Assert.Equal(
+            """{"Message": {"Payload": {"body": "retained"}, "RouteKey": "selected-route", "MessageId": "00000000-0000-0000-0000-000000000074", "TenantKey": "tenant", "TraceState": null, "CausationId": null, "MessageName": "consumer.timeout-signal", "TraceParent": null, "CorrelationId": null, "SchemaVersion": 2}, "Protocol": 1}""",
+            row.GetString(1)
         );
     }
 
@@ -716,18 +762,20 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("set-filter")]
-    [InlineData("content-filter")]
-    [InlineData("set-key")]
-    [InlineData("content-key")]
-    [InlineData("revision-token")]
-    [InlineData("completion-type")]
-    [InlineData("roster-type")]
-    [InlineData("deadline-precision")]
-    [InlineData("content-column")]
-    [InlineData("contributor-collation")]
-    [InlineData("foreign-key")]
-    public void IncompatibleContributionModelsFailBeforeAnyConnection(string fault)
+    [InlineData("set-filter", Filtered)]
+    [InlineData("content-filter", Filtered)]
+    [InlineData("set-key", nameof(ContributionSetRecord))]
+    [InlineData("content-key", nameof(ContributionRecord))]
+    [InlineData("revision-token", nameof(ContributionSetRecord))]
+    [InlineData("completion-type", nameof(ContributionSetRecord))]
+    [InlineData("roster-type", nameof(ContributionSetRecord))]
+    [InlineData("deadline-precision", nameof(ContributionSetRecord))]
+    [InlineData("content-column", nameof(ContributionRecord))]
+    [InlineData("contributor-collation", nameof(ContributionRecord))]
+    [InlineData("foreign-key", nameof(ContributionRecord))]
+    [InlineData("name-length", nameof(ContributionRecord))]
+    [InlineData("set-check-constraint", nameof(ContributionSetRecord))]
+    public void IncompatibleContributionModelsFailBeforeAnyConnection(string fault, string record)
     {
         using var database = new FaultyDatabase(
             new DbContextOptionsBuilder<FaultyDatabase>()
@@ -736,8 +784,15 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 .Options,
             fault
         );
-        Assert.Throws<InvalidOperationException>(() =>
-            new PostgresContributionSets<FaultyDatabase>(database)
+        Assert.Equal(
+            record == Filtered
+                ? "Contribution sets, contributions and the outbox they release into accept no query filters."
+                : $"Keep the {record} table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    new PostgresContributionSets<FaultyDatabase>(database)
+                )
+                .Message
         );
     }
 
@@ -1039,6 +1094,12 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                     break;
                 case "contributor-collation":
                     content.Property(row => row.ContributorId).UseCollation("default");
+                    break;
+                case "name-length":
+                    content.Property(row => row.Name).HasMaxLength(64);
+                    break;
+                case "set-check-constraint":
+                    set.Metadata.RemoveCheckConstraint("ck_contribution_set_revision");
                     break;
                 case "foreign-key":
                     content

@@ -11,7 +11,7 @@ public interface IInboxFailurePolicy<TDbContext>
     InboxFailureDecision Decide(InboxFailure failure);
 
     /// <summary>Select retry or dead-letter state when no delivery can be built from the retained row.</summary>
-    /// <remarks>The default stops automatic processing with the technical code materialization-failed.</remarks>
+    /// <remarks>The default stops automatic processing with <see cref="MessagingFailureCodes.MaterializationFailed"/>.</remarks>
     InboxFailureDecision DecideMaterializationFailure(InboxMaterializationFailure failure) =>
-        new InboxFailureDecision.DeadLetter("materialization-failed");
+        new InboxFailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
 }

@@ -727,7 +727,12 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var listed = Assert.Single(
             (
                 await DeadLettersAsync(provider, store =>
-                    store.ListAsync("render", unreadable.ProducerKey, new(), Token)
+                    store.ListAsync(
+                        "render",
+                        unreadable.ProducerKey,
+                        new(FailureCode: MessagingFailureCodes.MaterializationFailed),
+                        Token
+                    )
                 )
             ).Items
         );

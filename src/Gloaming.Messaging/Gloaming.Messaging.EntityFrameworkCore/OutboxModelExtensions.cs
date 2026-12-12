@@ -7,6 +7,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <summary>Explicit relational mapping and tracked-save validation for the provided outbox record.</summary>
 public static class OutboxModelExtensions
 {
+    internal const string Capability = "outbox";
+    internal const string Annotation = "Gloaming:Outbox";
+
     /// <summary>Registers one provided outbox record in this context at the supplied schema and table.</summary>
     /// <remarks>Provider-specific payload and database-time configuration is still required.</remarks>
     public static EntityTypeBuilder<OutboxMessageRecord> ConfigureOutbox(
@@ -19,10 +22,10 @@ public static class OutboxModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability("outbox");
+        model.RequireGloamingCapability(Capability);
         var row = model.Entity<OutboxMessageRecord>();
         row.ToTable(table, schema);
-        row.HasAnnotation("Gloaming:Outbox", true);
+        row.HasAnnotation(Annotation, true);
         row.HasKey(item => item.MessageId);
         row.Property(item => item.MessageId).HasColumnName("message_id").ValueGeneratedNever();
         row.Property(item => item.RouteKey).HasColumnName("destination");

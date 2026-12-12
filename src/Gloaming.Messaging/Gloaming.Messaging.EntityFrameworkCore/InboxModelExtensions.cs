@@ -7,6 +7,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <summary>Explicit relational inbox mapping and tracked-save guard.</summary>
 public static class InboxModelExtensions
 {
+    internal const string Capability = "inbox";
+    internal const string Annotation = "Gloaming:Inbox";
+
     /// <summary>Maps one module-owned inbox; provider-specific JSON/time configuration is still required.</summary>
     public static EntityTypeBuilder<InboxMessageRecord> ConfigureInbox(
         this ModelBuilder model,
@@ -18,10 +21,10 @@ public static class InboxModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability("inbox");
+        model.RequireGloamingCapability(Capability);
         var row = model.Entity<InboxMessageRecord>();
         row.ToTable(table, schema);
-        row.HasAnnotation("Gloaming:Inbox", true);
+        row.HasAnnotation(Annotation, true);
         row.HasKey(item => new
         {
             item.SubscriptionKey,

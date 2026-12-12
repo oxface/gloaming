@@ -75,7 +75,9 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                         subscriptionKey
                     );
                     var decision = policy is null
-                        ? new InboxFailureDecision.DeadLetter("materialization-failed")
+                        ? new InboxFailureDecision.DeadLetter(
+                            MessagingFailureCodes.MaterializationFailed
+                        )
                         : policy.DecideMaterializationFailure(
                             new InboxMaterializationFailure(
                                 subscriptionKey,
@@ -154,7 +156,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                             policy is null
                                 ? new InboxFailureDecision.RetryAfter(
                                     options.RetryDelay,
-                                    "processing-failed"
+                                    MessagingFailureCodes.ProcessingFailed
                                 )
                                 : throw new InvalidOperationException(
                                     "An inbox failure policy returned no decision."

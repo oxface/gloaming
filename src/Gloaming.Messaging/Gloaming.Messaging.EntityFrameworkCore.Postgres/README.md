@@ -70,8 +70,9 @@ The schema has a stable GUID primary key, JSONB payload, optional tenant key, da
 queued/available timestamps, dispatched timestamp, lease token/expiry and long attempts.
 Consumer migrations create/update it, including recovery counts, revision, safe failure metadata
 and dead-letter/redrive times. Attempts counts committed claims. The candidate index excludes dispatched/dead-lettered records;
-finite completed retention is separately callable below. Retain the fixed column/key/JSONB/default mapping;
-schema/table names and ownership/filter configuration are customizable.
+finite completed retention is separately callable below. Keep the
+[provided table](#provided-tables); schema/table names and ownership/filter configuration are
+customizable.
 JSONB preserves JSON meaning, not original text formatting, property order or numeric spelling.
 JsonElement is used for an owned opaque payload; no JSON query abstraction is provided.
 
@@ -142,6 +143,52 @@ required. Native grants/RLS apply. Missing commit responses remain ambiguous. Ol
 queue and execute again after evidence deletion. Apply the receipt-generation migrations and
 upgrade all intake/operator callers before enabling cleanup. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
+
+## Provided tables
+
+Every table this package and the recurrence package provide keeps what its `Configure*` method
+maps. Constructing an operation, or resolving a registered one, applies the same method to an
+empty model built with the context's provider conventions and compares the context's
+design-time model with it, once per model and without opening a connection. These must match:
+
+- the table, schema and key;
+- each property's column name, store type, length, precision, scale, Unicode and fixed-length
+  facets, collation, default, computed SQL, value generation, save behavior, nullability and
+  concurrency token, with no value converter;
+- the foreign keys, exactly;
+- each declared index's uniqueness, filter and columns, and each declared check constraint's
+  SQL.
+
+A context may add indexes, check constraints, annotations, grants and RLS policies. Extra or
+shadow properties, added foreign keys, inheritance, owned, split, view or shared-table mappings
+and any other change above fail with `InvalidOperationException`. Index names, key and
+foreign-key constraint names, index methods and sort order, and column comments are not
+compared. The comparison model does
+not apply the context's `ConfigureConventions`, so a pre-convention setting that changes one of
+these columns, such as a default string length, fails the same way.
+
+Tenant ownership and query filters are the deliberate difference. Inbox and outbox records
+accept query filters: their native SQL operations ignore them, and their dead-letter reads
+respect them. Tenant ownership of their `TenantKey`, which makes that column required and a
+concurrency token, is the one accepted column change. Occurrence, contribution and recurrence
+records reject query filters, and the contribution and recurrence operations also require
+unfiltered occurrence and outbox records.
+
+A package that provides its own Messaging table applies the same check with
+`PostgresProvidedTable.RequireMapping`, as the recurrence package does when it constructs its
+operations. It passes its `Configure*` method with the schema and table names the context maps,
+and the tenant property it accepts tenant ownership of, if any. Each caller checks query filters
+itself.
+
+```csharp
+PostgresProvidedTable.RequireMapping<RecurringIntentRecord>(
+    database,
+    nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
+    model => model.ConfigurePostgresRecurrence(schema, table));
+```
+
+The check lives in this package rather than `Gloaming.EntityFrameworkCore` because it compares
+relational table, column and constraint metadata, which needs EF Core Relational.
 
 ## Identifiers
 
