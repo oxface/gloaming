@@ -3,8 +3,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <!-- ChildHost launches the copy beside the ASP.NET-based outbox test runner. -->
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
   </ItemGroup>
