@@ -6,11 +6,8 @@ another selected context's transaction. It reads the already established Gloamin
 scope. Core Tenancy and ownership remain independent of this package, PostgreSQL and consumer
 Access/FGA policy.
 
-[ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records this
-transaction-local contract and the extensions accepted for v0.4.0. uuid ownership (G1),
-policy-only tables and the deployed-policy verifier (G2a), policy scaffolding (G2b), opt-in
-connection scope (G3, variant A), same-tenant adoption (G4) and tenantless lanes with exempt-role
-policies (G5) are implemented and described below.
+[ADR 0041](../../../docs/adr/0041-postgres-tenant-row-security-scope.md) records the decisions
+behind this contract.
 
 ## Setup once
 
@@ -151,9 +148,22 @@ change tenancy or the setting behind EF. Apart from connection scope's per-open-
 record, there is no in-memory readiness flag or tenant rebinding.
 
 The [explicit utility](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-remains independently usable for manually integrated consumers. The interceptor performs the
-same local-setting primitive with EF's callback transaction; the DbContext extension cannot
-be called unchanged in that callback because `CurrentTransaction` is not assigned yet.
+remains independently usable for manually integrated consumers. Both run a parameterized
+`set_config(setting, tenant, true)` on the context's exact native transaction and verify the
+returned tenant, but they are separate implementations with different rules:
+
+| Rule | Explicit utility | This interceptor |
+| --- | --- | --- |
+| Setting name | Must contain a dot; PostgreSQL checks the rest, so `App.Tenant` is accepted. | Qualified lowercase name, checked by `WithRls`, `WithRlsPolicy` and the migration helpers; `App.Tenant` is rejected. |
+| Existing setting value | Replaced for the transaction without a check. | A non-empty baseline is refused, except the session value connection scope set for the same tenant. |
+| Function lookup | Unqualified `set_config`, resolved through the search path. | Schema-qualified `pg_catalog` functions. |
+| `Multiplexing`, `NoResetOnClose`, ambient transactions | Not checked. | Rejected. |
+| When setup runs | When the caller invokes it after beginning the transaction. | In EF's `TransactionStarted` callback, before `CurrentTransaction` is assigned; with connection scope, also at `ConnectionOpened`. |
+| Setup failure | The caller rolls back and disposes the transaction. | The interceptor disposes the unpublished transaction. |
+| Later commands | Not guarded. | Reader, non-query and scalar commands are checked by the same interceptor. |
+
+The DbContext extension can't be called unchanged in the callback because `CurrentTransaction`
+is not assigned yet. Choose one integration for a context.
 
 ## Opt-in connection scope
 

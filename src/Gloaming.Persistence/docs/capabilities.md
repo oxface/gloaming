@@ -22,8 +22,11 @@ Select only the packages needed by the consumer:
 
 - [Gloaming.Persistence.EntityFrameworkCore](../Gloaming.Persistence.EntityFrameworkCore/README.md)
 - [Gloaming.Persistence.EntityFrameworkCore.Postgres](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md):
-  explicit `.WithRls(settingName)` selection, reviewed read/write policy migration helpers and
-  automatic admitted-tenant transaction context using native EF interceptors.
+  explicit `.WithRls(settingName)` and policy-only `WithRlsPolicy` selection, reviewed
+  read/write policy migration helpers or model-derived scaffolding, a deployed-policy verifier,
+  automatic admitted-tenant context using native EF interceptors (transaction-local by default,
+  with opt-in connection scope and same-tenant adoption) and tenantless lanes with exempt-role
+  policies.
 
 ## Consumer obligations
 
@@ -41,9 +44,12 @@ family's context or policy. Consumers keep DI lifetimes, host wiring and native 
 selection visible.
 
 An optional [Sales HTTP composition](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
-now exercises the PostgreSQL capability against six finite tables, including accepted profile
-audit. Unconverted PostgreSQL text/varchar ownership is supported; blank-padded character
-keys remain rejected. Default HTTP/AppHost/transport rollout remains separate.
+exercises the PostgreSQL capability against six finite tables, including accepted profile
+audit. The RLS adapter supports unconverted `string` ownership on PostgreSQL `text`/`varchar`
+and unconverted `Guid` ownership on `uuid`; blank-padded character keys remain rejected.
+Ownership validation uses one key type per context, so a context can't mix `string` and `Guid`
+ownership; a `uuid`-owned context can still protect text tables, such as audit history, with
+policy-only selection. Default HTTP/AppHost/transport rollout remains separate.
 
 ## Deferred context
 
