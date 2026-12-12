@@ -4,6 +4,8 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Gloaming.Messaging.Tests;
@@ -85,11 +87,16 @@ internal static class OutboxProof
             "cause"
         );
 
-    internal static PostgresOutboxDispatcher<OutboxConsumer> Dispatcher(
+    internal static IOutboxDispatcher<OutboxConsumer> Dispatcher(
         OutboxConsumer context,
         RecordingPublisher publisher,
         TimeSpan? retry = null
-    ) => new(context, publisher, new(TimeSpan.FromSeconds(30), retry ?? TimeSpan.Zero));
+    ) =>
+        RegisteredDispatcher.Create(
+            context,
+            publisher,
+            new(TimeSpan.FromSeconds(30), retry ?? TimeSpan.Zero)
+        );
 
     internal static async Task<string> DatabaseAsync(PostgreSqlFixture postgres)
     {
@@ -126,4 +133,43 @@ internal static class OutboxProof
             connection,
             "UPDATE messages.pending SET lease_until = clock_timestamp() - interval '1 second' WHERE lease_token IS NOT NULL"
         );
+}
+
+// Proofs that dispatch on a particular context and publisher instance resolve the dispatcher that
+// AddPostgresOutboxDispatcher registers, the only way to construct it.
+internal static class RegisteredDispatcher
+{
+    internal static IOutboxDispatcher<TDbContext> Create<TDbContext, TPublisher>(
+        TDbContext database,
+        TPublisher publisher,
+        OutboxDispatchOptions options,
+        IOutboxFailurePolicy<TDbContext>? failurePolicy = null,
+        ILogger? logger = null
+    )
+        where TDbContext : DbContext
+        where TPublisher : class, IMessagePublisher
+    {
+        var services = new ServiceCollection().AddSingleton(database).AddSingleton(publisher);
+        if (failurePolicy is not null)
+            services.AddSingleton(failurePolicy);
+        if (logger is not null)
+        {
+            services
+                .AddSingleton<ILoggerFactory>(new SingleLoggerFactory(logger))
+                .AddSingleton(typeof(ILogger<>), typeof(Logger<>));
+        }
+
+        services.AddPostgresOutboxDispatcher<TDbContext, TPublisher>(options);
+        using var provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOutboxDispatcher<TDbContext>>();
+    }
+
+    private sealed class SingleLoggerFactory(ILogger logger) : ILoggerFactory
+    {
+        public ILogger CreateLogger(string categoryName) => logger;
+
+        public void AddProvider(ILoggerProvider provider) { }
+
+        public void Dispose() { }
+    }
 }

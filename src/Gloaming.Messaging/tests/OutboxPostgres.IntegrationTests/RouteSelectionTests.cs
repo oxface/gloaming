@@ -124,12 +124,12 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
     private static OutgoingMessage ForRoute(string route) =>
         new(Guid.NewGuid(), route, "exports.render", 2, Message().Payload);
 
-    private static PostgresOutboxDispatcher<OutboxConsumer> Select(
+    private static IOutboxDispatcher<OutboxConsumer> Select(
         OutboxConsumer database,
         RecordingPublisher publisher,
         IReadOnlyCollection<string> routes
     ) =>
-        new(
+        RegisteredDispatcher.Create(
             database,
             publisher,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routes }

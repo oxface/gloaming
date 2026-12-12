@@ -69,8 +69,9 @@ public sealed class TenantContextMiddleware
         cancellationToken.ThrowIfCancellationRequested();
 
         // Resolution may await; admission must still concern the same request principal.
+        // Replacing it is a host programming error, not a resolution failure to map to a response.
         if (!ReferenceEquals(principal, context.User))
-            throw new HttpTenantResolutionException(
+            throw new InvalidOperationException(
                 "Tenant resolution must not replace the request principal."
             );
 

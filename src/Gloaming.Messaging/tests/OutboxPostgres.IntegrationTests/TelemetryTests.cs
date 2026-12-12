@@ -32,19 +32,21 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         string connection = await OutboxProof.DatabaseAsync(postgres);
         var message = await OutboxProof.EnqueueAsync(connection, Message());
         using var probe = new MessagingTelemetryProbe();
-        var logger = new ContextLogger<PostgresOutboxDispatcher<OutboxConsumer>>();
+        var logger = new ContextLogger<object>();
         var publisher = new RecordingPublisher
         {
             OnPublish = (_, _) => throw new InvalidOperationException("offline"),
         };
         await using (var failed = OutboxProof.Context(connection))
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                new PostgresOutboxDispatcher<OutboxConsumer>(
-                    failed,
-                    publisher,
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-                    logger
-                ).DispatchNextAsync(OutboxProof.Token)
+                RegisteredDispatcher
+                    .Create(
+                        failed,
+                        publisher,
+                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                        logger: logger
+                    )
+                    .DispatchNextAsync(OutboxProof.Token)
             );
 
         await using (var read = OutboxProof.Context(connection))

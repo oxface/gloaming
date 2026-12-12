@@ -3,7 +3,7 @@ using Microsoft.Extensions.AI.Evaluation;
 namespace Gloaming.Evaluations;
 
 /// <summary>Requires complete usable native metrics and their consumer-supplied passing interpretations.</summary>
-public static class EvaluationGate
+internal static class EvaluationGate
 {
     /// <summary>Missing, unknown, inconclusive, errored or null-valued standard metrics do not pass.</summary>
     public static bool Passed(EvaluationResult result, IEnumerable<string> expectedMetrics)

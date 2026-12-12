@@ -531,16 +531,21 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         }
     }
 
-    private static PostgresOutboxDispatcher<ExportDbContext> Dispatcher(
+    private static IOutboxDispatcher<ExportDbContext> Dispatcher(
         ExportDbContext context,
         IChannel channel,
         string queue
-    ) =>
-        new(
-            context,
-            new RabbitMqExportPublisher(channel, queue),
-            new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
-        );
+    )
+    {
+        using var services = new ServiceCollection()
+            .AddSingleton(context)
+            .AddSingleton(new RabbitMqExportPublisher(channel, queue))
+            .AddPostgresOutboxDispatcher<ExportDbContext, RabbitMqExportPublisher>(
+                new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
+            )
+            .BuildServiceProvider();
+        return services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
+    }
 
     private sealed class IntakeCommitFault(IChannel channel, bool afterCommit)
         : DbTransactionInterceptor

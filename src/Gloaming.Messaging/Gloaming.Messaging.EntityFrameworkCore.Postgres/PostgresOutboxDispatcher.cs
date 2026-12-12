@@ -8,7 +8,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
 /// <summary>One-message PostgreSQL dispatch. No transaction is held across transport publication.</summary>
 /// <typeparam name="TDbContext">The owning module's Npgsql context, independent of producer operations.</typeparam>
-public sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispatcher<TDbContext>
+internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispatcher<TDbContext>
     where TDbContext : DbContext
 {
     private readonly TDbContext database;

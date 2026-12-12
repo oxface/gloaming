@@ -63,12 +63,14 @@ internal static class OutboxRecoveryProof
         };
         await using var database = Context(connection);
         await Assert.ThrowsAsync<IOException>(() =>
-            new PostgresOutboxDispatcher<OutboxConsumer>(
-                database,
-                publisher,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-                failurePolicy: policy
-            ).DispatchNextAsync(Token)
+            RegisteredDispatcher
+                .Create(
+                    database,
+                    publisher,
+                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                    failurePolicy: policy
+                )
+                .DispatchNextAsync(Token)
         );
     }
 
