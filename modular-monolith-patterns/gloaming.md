@@ -46,6 +46,12 @@ identifies the selected packages and executable examples.
 | Explicit accepted-change audit | [Auditing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/README.md) |
 | Logical action/result retention | [CommandReceipts](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/README.md) |
 | Durable inbox/outbox and selected continuations | [Messaging](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/README.md) |
+| Typed evaluation of code, agents and workflows | [Evaluations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Evaluations/README.md), without MAF or EF |
+| Native MAF chat history and workflow checkpoints | [Agents](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Agents/README.md), persisted in the module's own EF context |
+| Ordered visible conversation entries | [Conversations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Conversations/README.md), independent of Agents and MAF |
+
+These three AI families change no module structure, and the other families gain no AI
+dependency.
 
 ## Integration obligations
 

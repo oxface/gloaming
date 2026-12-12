@@ -1,7 +1,8 @@
 # Native EF working history
 
-`EfChatHistoryProvider<TContext>` implements MAF 1.28.0 `ChatHistoryProvider` with immutable
-full-message snapshots. It depends on MAF abstractions, EF Core Relational 10.0.16 and the
+`EfChatHistoryProvider<TContext>` implements MAF's native `ChatHistoryProvider` with immutable
+full-message snapshots. It depends on MAF abstractions, EF Core Relational
+([pinned versions](../../../docs/compatibility.md#dependency-baseline)) and the
 [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md); workflow execution, Npgsql
 and model-provider clients are not selected by this package.
 

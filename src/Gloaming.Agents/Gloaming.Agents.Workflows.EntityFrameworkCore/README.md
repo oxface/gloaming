@@ -1,8 +1,8 @@
 # Native EF checkpoints
 
-`EfCheckpointStore<TContext>` implements MAF 1.28.0 `ICheckpointStore<JsonElement>`. It depends
-on MAF Workflows, EF Relational 10.0.16 and the
-[EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md), with no vendor or Npgsql
+`EfCheckpointStore<TContext>` implements MAF's native `ICheckpointStore<JsonElement>`. It depends
+on MAF Workflows, EF Relational ([pinned versions](../../../docs/compatibility.md#dependency-baseline))
+and the [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md), with no vendor or Npgsql
 integration. MAF owns checkpoint serialization/restoration; this store retains its opaque JSON
 without rewriting it.
 
@@ -58,7 +58,9 @@ reader. Inspect retained checkpoints with the owning application's compatible se
 migrate that state explicitly; the store neither rewrites them nor silently raises its read limit.
 Returned JSON owns its lifetime independently of the temporary document. Do not map these
 opaque payloads to PostgreSQL `jsonb`; an outer out-of-order setting alone does not establish
-nested MAF reader compatibility. PostgreSQL 18.6 is verified; other providers remain unproven.
+nested MAF reader compatibility. PostgreSQL is verified at the
+[provider-proof version](../../../docs/compatibility.md#dependency-baseline); other providers
+remain unproven.
 
 The native store interface has no cancellation parameter. Constructor cancellation belongs
 to this one operation; create a fresh store/context for each attempt. After rollback or uncertain
