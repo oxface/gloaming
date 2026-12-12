@@ -24,6 +24,7 @@ public sealed class FixedTableTests
     [InlineData("check-constraint")]
     [InlineData("nullable-route")]
     [InlineData("pre-convention-length")]
+    [InlineData("shared-table")]
     public void OutboxMappingDriftFailsBeforeAnyConnection(string fault)
     {
         using var database = Faulty(fault);
@@ -106,6 +107,17 @@ public sealed class FixedTableTests
                 case "converter":
                     outbox.Property(row => row.MessageName).HasConversion(v => v, v => v);
                     break;
+                case "shared-table":
+                    model.Entity<OutboxNote>(note =>
+                    {
+                        note.ToTable("outbox", "fixed");
+                        note.HasKey(row => row.MessageId);
+                        note.Property(row => row.MessageId).HasColumnName("message_id");
+                        note.HasOne<OutboxMessageRecord>()
+                            .WithOne()
+                            .HasForeignKey<OutboxNote>(row => row.MessageId);
+                    });
+                    break;
                 case "shadow-property":
                     outbox.Property<string>("Extra");
                     break;
@@ -180,6 +192,13 @@ public sealed class FixedTableTests
                     break;
             }
         }
+    }
+
+    private sealed class OutboxNote
+    {
+        public Guid MessageId { get; set; }
+
+        public string Note { get; set; } = "";
     }
 
     private sealed class FaultyModelKey : IModelCacheKeyFactory

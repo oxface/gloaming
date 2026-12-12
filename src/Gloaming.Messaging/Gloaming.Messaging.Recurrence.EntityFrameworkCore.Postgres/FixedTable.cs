@@ -71,7 +71,6 @@ internal static class FixedTable
             actual.BaseType is not null
             || actual.GetDerivedTypes().Any()
             || actual.IsOwned()
-            || actual.GetMappingFragments().Any()
             || actual.GetViewName() is not null
             || actual.GetTableName() != expected.GetTableName()
             || actual.GetSchema() != expected.GetSchema()
@@ -94,6 +93,7 @@ internal static class FixedTable
                 .GetProperties()
                 .All(property =>
                     actual.FindProperty(property.Name) is { } candidate
+                    // A split mapping moves a column off this table, so its name differs here.
                     && Column(candidate, store).SequenceEqual(Column(property, store))
                     // Tenant ownership makes its column required and a concurrency token.
                     && (property.IsNullable || !candidate.IsNullable)
