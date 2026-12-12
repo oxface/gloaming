@@ -144,6 +144,51 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task RetainedOutcomeEnvelopesKeepTheirStoredPropertyNames()
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using (var database = Open(connection))
+            await database.Database.EnsureCreatedAsync(Token);
+
+        var signal = new OutgoingMessage(
+            SignalId,
+            "selected-route",
+            "consumer.timeout-signal",
+            2,
+            JsonSerializer.SerializeToElement(new { body = "retained" }),
+            "tenant"
+        );
+        var definition = new ContributionSetDefinition(
+            AllExpected,
+            2,
+            Message(CompleteId, "consumer.completed"),
+            new(Due, signal, Message(TimeoutId, "consumer.timed-out"))
+        );
+        await WriteAsync(connection, database =>
+        {
+            new PostgresContributionSets<ContributionDatabase>(database).Register(Key, definition);
+            return Task.FromResult(true);
+        });
+
+        await using var read = new NpgsqlConnection(connection);
+        await read.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            "SELECT completion::text, timeout_signal::text FROM joining.contribution_sets",
+            read
+        );
+        await using var row = await command.ExecuteReaderAsync(Token);
+        Assert.True(await row.ReadAsync(Token));
+        Assert.Equal(
+            """{"Message": {"Payload": {"body": "retained"}, "RouteKey": "selected-route", "MessageId": "00000000-0000-0000-0000-000000000073", "TenantKey": null, "TraceState": "vendor=old", "CausationId": "cause", "MessageName": "consumer.completed", "TraceParent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01", "CorrelationId": "conversation", "SchemaVersion": 99}, "Protocol": 1}""",
+            row.GetString(0)
+        );
+        Assert.Equal(
+            """{"Message": {"Payload": {"body": "retained"}, "RouteKey": "selected-route", "MessageId": "00000000-0000-0000-0000-000000000074", "TenantKey": "tenant", "TraceState": null, "CausationId": null, "MessageName": "consumer.timeout-signal", "TraceParent": null, "CorrelationId": null, "SchemaVersion": 2}, "Protocol": 1}""",
+            row.GetString(1)
+        );
+    }
+
+    [Fact]
     public async Task EligibleTimeoutClosesOnceAndRejectsNewArrivals()
     {
         string connection = await SetupAsync();
