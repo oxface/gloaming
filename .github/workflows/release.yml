@@ -183,10 +183,15 @@ jobs:
         id: login
         with:
           user: ${{ vars.NUGET_USER }}
-      - name: Push the packages and adjacent symbols
+      # Fails closed: NuGet refuses a version it already has (409), so a rerun of a published
+      # version fails instead of announcing it. A pushed package also pushes its adjacent .snupkg.
+      - name: Push each package and its adjacent symbols
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+        run: |
+          for package in "$RUNNER_TEMP"/packages/*.nupkg; do
+            dotnet nuget push "$package" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+          done
 
   publish-npm:
     name: Publish to npm
@@ -213,14 +218,24 @@ jobs:
           artifact-ids: ${{ needs.npm.outputs.artifact_id }}
           digest-mismatch: error
           path: ${{ runner.temp }}/packages
+      # Fails closed: a version npm already lists fails the job instead of being announced, and
+      # npm publish itself refuses an existing version. npm provenance names this run's commit,
+      # so only a run of the tag commit publishes.
       - name: Publish the prepared tarball with trusted publishing
         env:
           VERSION: ${{ needs.select.outputs.npm_version }}
+          RELEASE_SHA: ${{ needs.select.outputs.npm_sha }}
         run: |
-          published=$(npm view "@oxface/modular-monolith-patterns@$VERSION" version 2>/dev/null || true)
-          if [[ "$published" == "$VERSION" ]]; then
-            printf '::notice::@oxface/modular-monolith-patterns@%s is already published.\n' "$VERSION"
-            exit 0
+          package="@oxface/modular-monolith-patterns@$VERSION"
+          listed=$(npm view "$package" version 2>/dev/null || true)
+          if [[ "$listed" == "$VERSION" ]]; then
+            printf '::error::%s is already published; release a new version.\n' "$package"
+            exit 1
+          fi
+          if [[ "$RELEASE_SHA" != "$GITHUB_SHA" ]]; then
+            printf '::error::This run of %s would publish %s with provenance naming that commit, not the tag commit %s; release a new version.\n' \
+              "$GITHUB_SHA" "$package" "$RELEASE_SHA"
+            exit 1
           fi
           npm publish "$RUNNER_TEMP"/packages/*.tgz --access public --provenance --ignore-scripts --registry https://registry.npmjs.org
 

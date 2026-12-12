@@ -1,6 +1,8 @@
 # 0038: Publish on release PR merge
 
-Date: 2026-12-07. Status: Implemented.
+Date: 2026-12-07. Status: Implemented. The
+[2026-12-12 amendment](#amendment-2026-12-12-fail-closed-on-published-versions) replaces
+skipping already-published versions and recovery with the existing tag after a partial publish.
 
 The release flow ran the full suites twice: on the release PR, then again after its merge
 before any tag existed. When the second run failed, Release Please kept the merged PR
@@ -28,3 +30,19 @@ qualification in [0035](0035-native-package-delivery.md) and
 [0036](0036-isolated-release-authority.md). The release run does not rerun NuGet PackageSmoke.
 The npm preparation job still verifies the tarball it hands to the publisher.
 This establishes no public library mechanism. See [release operations](../releases.md).
+
+## Amendment 2026-12-12: fail closed on published versions
+
+Publication fails closed on a version a registry already holds. The release job pushes each
+NuGet package without `--skip-duplicate`, so NuGet's refusal of an existing version fails the
+run; the npm job fails when npm lists the version. The run then never publishes the draft, so
+a published GitHub Release names only what its own run published. This replaces "Uploads skip
+versions the registry already holds": a duplicate does not prove the served content matches the
+tag, and comparing served content was judged too complex for the guarantee.
+
+Rerunning the failed jobs completes a release only when those jobs uploaded nothing, and
+dispatching `release.yml` with the existing tag completes only a tagged version that its
+registry has not accepted. After a partial publish, such as some NuGet packages pushed before
+a failure, release the next patch version; the partly published version keeps its tag and its
+draft. npm provenance names the commit of the publishing run, so npm publishes only from a run
+of the tag commit; once `main` has advanced, release a new version instead.

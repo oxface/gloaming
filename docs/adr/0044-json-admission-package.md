@@ -2,7 +2,7 @@
 
 Date: 2026-12-09. Status: Implemented. The sharing forms are amended by
 [0047](0047-shared-staged-participation.md), which adds an internal module reached through
-exact-version friend access with a release check.
+reviewed friend access.
 
 Messages ([0040](0040-canonical-message-payload-budget.md)) and event-store appends
 ([0042](0042-event-payload-admission.md)) apply one admission rule: at most 64 nested
