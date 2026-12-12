@@ -631,6 +631,38 @@ test("checks item and solution project elements whose names differ in case, as M
   );
 });
 
+test("numbers project-file lines at CR and CRLF line endings, as MSBuild does", () => {
+  // MSBuild counts CR, CRLF and LF each as one line ending: an invalid item in place of the
+  // None element below is reported on line 5 of each file. Counting only LF put the
+  // CR-only references on line 1.
+  const lines = [
+    "<Project>",
+    "<!-- a",
+    " b -->",
+    "<ItemGroup>",
+    '<None Include="missing.json" />',
+    "</ItemGroup></Project>",
+  ];
+  repository(
+    {
+      "Cr.props": lines.join("\r"),
+      "Crlf.props": lines.join("\r\n"),
+      "Mixed.props": [lines.slice(0, 3).join("\r"), ...lines.slice(3)].join(
+        "\n",
+      ),
+      "Doctype.props": ["<!-- a", "-->", "<!DOCTYPE Project>"].join("\r"),
+    },
+    (root) => {
+      assert.deepEqual(
+        checkRepository(root).issues.map((issue) =>
+          "line" in issue ? `${issue.file}:${issue.line}` : issue.file,
+        ),
+        ["Cr.props:5", "Crlf.props:5", "Doctype.props:3", "Mixed.props:5"],
+      );
+    },
+  );
+});
+
 test("reads comment syntax inside CDATA sections and processing instructions as text", () => {
   // MSBuild evaluates each reference here; the sections around it are property values.
   repository(

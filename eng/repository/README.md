@@ -135,7 +135,8 @@ The supported checks are deliberately bounded:
   instructions are read from the start of the file, so whichever opens first contains the
   others' syntax as text, and none of their contents is read as an element. A file with a
   document type declaration is reported instead of read: an entity value can hold comment
-  syntax, and declarations can change the values MSBuild reads.
+  syntax, and declarations can change the values MSBuild reads. Lines end at LF, CRLF or CR,
+  as MSBuild numbers them.
 - Symbolic links: read a source only when it is a regular file whose resolved path is inside
   the repository. Report a linked source without reading it, even when it points to an owned
   file or to nothing. A target may be a link, but it must resolve inside the repository, and

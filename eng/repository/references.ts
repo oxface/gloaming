@@ -128,13 +128,19 @@ function markdownProse(source: string): string {
     );
 }
 
-// The line of each offset, for offsets that never decrease. The cursor counts each line
-// ending once, so numbering every reference in a file takes linear time.
+// The line of each offset, for offsets that never decrease. LF, CRLF and a lone CR each end
+// a line, as in XML and CommonMark. The cursor counts each line ending once, so numbering
+// every reference in a file takes linear time.
 function lineCounter(text: string): (offset: number) => number {
   let line = 1;
   let cursor = 0;
   return (offset) => {
-    for (; cursor < offset; cursor++) if (text[cursor] === "\n") line++;
+    for (; cursor < offset; cursor++)
+      if (
+        text[cursor] === "\n" ||
+        (text[cursor] === "\r" && text[cursor + 1] !== "\n")
+      )
+        line++;
     return line;
   };
 }
@@ -263,7 +269,7 @@ function projectReferences(source: string): Reference[] {
     opener.lastIndex = end + close.length;
     xml +=
       source.slice(copied, open.index) +
-      source.slice(open.index, opener.lastIndex).replace(/[^\n]/g, " ");
+      source.slice(open.index, opener.lastIndex).replace(/[^\r\n]/g, " ");
     copied = opener.lastIndex;
   }
   xml += source.slice(copied);
