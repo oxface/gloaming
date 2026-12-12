@@ -275,10 +275,14 @@ function projectReferences(source: string): Reference[] {
   const attributes = /(?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*/y;
   const tagEnd = /\s*\/?>/y;
   let scanned = 0;
+  // MSBuild matches item element names case-insensitively, and a solution file's Project
+  // element too, but rejects any other casing of Import.
   for (const tag of xml.matchAll(
-    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)(?=[\s/>])/g,
+    /<(ProjectReference|Compile|None|Content|EmbeddedResource|AdditionalFiles|Project|Import)(?=[\s/>])/gi,
   )) {
-    if (tag.index < scanned) continue;
+    const element = tag[1]!.toLowerCase();
+    if (tag.index < scanned || (element === "import" && tag[1] !== "Import"))
+      continue;
     const line = lineAt(tag.index);
     attributes.lastIndex = tag.index + tag[0].length;
     const startTag = attributes.exec(xml)!;
@@ -293,9 +297,9 @@ function projectReferences(source: string): Reference[] {
       continue;
     }
     const name =
-      tag[1] === "Project"
+      element === "project"
         ? "Path"
-        : tag[1] === "Import"
+        : element === "import"
           ? "Project"
           : "Include";
     let value: string | undefined;

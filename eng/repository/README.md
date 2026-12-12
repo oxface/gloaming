@@ -125,11 +125,13 @@ The supported checks are deliberately bounded:
   reported as unsupported rather than checked, unless a backslash escapes its `&`.
 - Native solution/project/props/targets files: check literal ProjectReference, Project Path,
   Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
-  including semicolon lists and linked fixtures. Normalize native backslashes. A start tag
-  ends after its quoted attributes, so a quoted `>` does not end it and an element name
-  inside a quoted value is not a tag; a start tag that does not match that form is
-  reported. Attribute values decode the five predefined XML entities; a value with any
-  other `&` is reported as unsupported. Comments, CDATA sections and processing
+  including semicolon lists and linked fixtures. Item element names and a solution's
+  Project element match in any case, as MSBuild reads them; Import and attribute names
+  match only exactly, because MSBuild rejects other casings. Normalize native backslashes.
+  A start tag ends after its quoted attributes, so a quoted `>` does not end it and an
+  element name inside a quoted value is not a tag; a start tag that does not match that
+  form is reported. Attribute values decode the five predefined XML entities; a value with
+  any other `&` is reported as unsupported. Comments, CDATA sections and processing
   instructions are read from the start of the file, so whichever opens first contains the
   others' syntax as text, and none of their contents is read as an element. A file with a
   document type declaration is reported instead of read: an entity value can hold comment
