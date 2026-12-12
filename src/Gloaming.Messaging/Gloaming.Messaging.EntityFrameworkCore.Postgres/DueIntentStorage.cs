@@ -103,6 +103,12 @@ internal sealed class DueIntentStorage
                 "Retain the fixed occurrence key, columns, ordinal scope, JSONB, native state concurrency and delivery identity mapping."
             );
 
+        // EF composes a filter around the locked batch, so hidden rows would take its slots.
+        if (entity.GetDeclaredQueryFilters().Count != 0)
+            throw new InvalidOperationException(
+                "Remove the query filters declared on DueIntentRecord: release locks a bounded batch before EF filters apply. Select work by scope key and restrict rows with PostgreSQL row-level security."
+            );
+
         var outbox = database.Model.FindEntityType(typeof(OutboxMessageRecord))!;
         if (outbox.GetTableName() == table && outbox.GetSchema() == schema)
             throw new InvalidOperationException(

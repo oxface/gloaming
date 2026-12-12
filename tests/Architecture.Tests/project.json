@@ -1,10 +1,12 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "implicitDependencies": ["Gloaming.*"],
   "targets": {
     "test": {
       "inputs": [
         "...",
-        "{workspaceRoot}/**/*.csproj"
+        "{workspaceRoot}/**/*.csproj",
+        "{workspaceRoot}/Gloaming.slnx"
       ]
     }
   }

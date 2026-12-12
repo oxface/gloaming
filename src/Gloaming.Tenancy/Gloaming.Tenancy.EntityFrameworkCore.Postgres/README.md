@@ -97,8 +97,8 @@ for executable enforcement and bypass boundaries.
 dotnet test --project src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj
 ```
 
-This suite runs in the Tenancy CI lane using PostgreSQL 18.6 Testcontainers. On the repository's
-rootless Podman workstation, use the socket environment in the
+This project belongs to the Fast suite and uses PostgreSQL 18.6 Testcontainers. On the
+repository's rootless Podman workstation, use the socket environment in the
 [development guide](../../../docs/development.md#native-provider-and-process-tests).
 
 The separate [Persistence/PostgreSQL adapter](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)

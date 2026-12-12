@@ -1,6 +1,6 @@
 # Native workflow turns
 
-Thin helpers over MAF Workflows 1.28.0, with no EF dependency. For checkpointed turns, use an
+Thin helpers over MAF Workflows, with no EF dependency. For checkpointed turns, use an
 independent native checkpoint store or the separately selected [EF store](../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md).
 
 ```csharp
@@ -45,8 +45,9 @@ native work. Runs are asynchronously disposed. No failure becomes a successful b
 Caller rollback/context disposal, cancellation cooperation of tools, uncertain effects and
 recovery decisions remain explicit. No automatic retries or external-effect compensation occur.
 
-`Checkpoints` constructs MAF's JSON checkpoint manager. MAF 1.28.0 writes checkpoints with its
-own serializer options: camelCase property names, case-insensitive property matching, null
+`Checkpoints` constructs MAF's JSON checkpoint manager. At the
+[pinned MAF version](../../../docs/compatibility.md#dependency-baseline), MAF writes checkpoints
+with its own serializer options: camelCase property names, case-insensitive property matching, null
 values omitted and numbers readable from strings. Unless the application disables reflection by
 default, these options also resolve consumer messages, request/response payloads and executor
 state, so stored property names stay camelCase whatever options the caller passes. MAF uses the

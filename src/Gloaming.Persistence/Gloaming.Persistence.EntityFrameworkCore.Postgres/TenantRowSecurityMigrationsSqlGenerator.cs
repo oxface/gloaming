@@ -15,9 +15,9 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 //
 // EF orders column drops before table alterations, and PostgreSQL refuses to drop or retype a
 // column a policy uses. So each existing table whose policy changes, or whose policy column is
-// altered, loses its policy before the migration's other commands, under the name it has before
-// any rename. Policies are created after every other command, when the final columns exist.
-// Dropping a table drops its policy.
+// altered, loses its gloaming_tenant and gloaming_tenant_exempt policies before the migration's
+// other commands, under the name it has before any rename. Policies are created after every
+// other command, when the final columns exist. Dropping a table drops its policies.
 internal sealed class TenantRowSecurityMigrationsSqlGenerator(
     MigrationsSqlGeneratorDependencies dependencies,
     INpgsqlSingletonOptions npgsqlSingletonOptions
@@ -108,7 +108,8 @@ internal sealed class TenantRowSecurityMigrationsSqlGenerator(
     private static string Enable(string? schema, string table, TenantRowSecurityPolicy policy) =>
         TenantRowSecurityExtensions.EnableSql(
             TenantRowSecurityExtensions.Table(table, schema),
-            TenantRowSecurityExtensions.Predicate(policy.Column, policy.Setting, policy.ColumnType)
+            TenantRowSecurityExtensions.Predicate(policy.Column, policy.Setting, policy.ColumnType),
+            policy.ExemptRoles
         );
 
     // The table's name before this migration's renames run.

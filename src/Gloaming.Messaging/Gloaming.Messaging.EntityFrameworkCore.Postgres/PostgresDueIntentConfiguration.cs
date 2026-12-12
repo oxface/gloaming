@@ -13,6 +13,7 @@ public static class PostgresDueIntentConfiguration
     internal const string Capability = "due-intents.postgres.v1";
 
     /// <summary>Maps the fixed provided model. ConfigurePostgresOutbox and consumer-owned migrations are also required.</summary>
+    /// <remarks>Do not declare query filters on the returned builder: operations and save validation reject them. Use PostgreSQL row-level security to restrict occurrences.</remarks>
     public static EntityTypeBuilder<DueIntentRecord> ConfigurePostgresDueIntents(
         this ModelBuilder model,
         string schema,

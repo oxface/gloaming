@@ -10,7 +10,6 @@
       Include="../Fixtures/Contributions/Contributions.Proof.csproj"
       ChildHost="true"
     />
-    <ProjectReference Include="../Fixtures/EntityWork/EntityWork.Proof.csproj" ChildHost="true" />
     <ProjectReference Include="../Fixtures/Recurrence/Recurrence.Proof.csproj" ChildHost="true" />
     <ProjectReference Include="../../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference

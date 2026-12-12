@@ -1,8 +1,11 @@
 # ADR 0008: Native optimistic aggregate rebuilding
 
-Date: 2026-10-07. Status: Implemented. Replaces cooperative pre-read admission
+Date: 2026-10-07. Status: Accepted. Replaces cooperative pre-read admission
 and the earlier two-phase append surface. The aggregate bookkeeping contract and required
-transactional inline state remain.
+transactional inline state remain. Everything except where the maintenance association lives is
+in effect on `main`. [0047](0047-shared-staged-participation.md) moves the association into a
+shared internal module; until 0047's event-sourcing step lands, the private module described
+here is in effect.
 
 Add an application-managed Guid ConcurrencyStamp on the stream header alongside the native
 Version concurrency token. Every append and full rebuild changes the stamp. Repair preserves
