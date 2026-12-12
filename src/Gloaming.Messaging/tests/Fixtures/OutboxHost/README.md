@@ -103,9 +103,9 @@ attribution and changes eligibility only. The next dispatcher repeats current va
 an incompatible schema can dead-letter again under the same identity/payload.
 
 The host explicitly uses native StopHost supervision. OutboxFailureAccountingException
-or OutboxCompletionException stops its worker without another poll. A completion fault means
-the publisher returned normally but completion was not confirmed; the original storage error
-is InnerException. Repair the dependency and inspect fresh storage with an admitted credential:
+or OutboxCompletionException stops its worker without another poll
+([fault contract](../../../docs/outbox-recovery.md#accounting-and-completion-faults-supervision)).
+Repair the dependency and inspect fresh storage with an admitted credential:
 
 ```sql
 SELECT message_id, dispatched_at, lease_until, attempts, failure_count, dead_lettered_at
@@ -117,7 +117,6 @@ Restart with the same `--serve --worker` command after repair. A retained lease 
 expiry before redelivery of the same envelope. A completed row is already excluded; a committed
 dead letter still requires authorized retry. The dead-letter endpoint cannot retry pending
 or completed work. Missing commit responses can leave completion or accounting committed.
-This follow-up requires no new migrations, grants or configuration.
 Attempts counts committed claims, while FailureCount counts committed publisher-exception
 observations. Crash/cancellation, expired claims and acceptance followed by completion failure
 need not consume that budget. Receiver deduplication remains necessary.
@@ -173,8 +172,8 @@ MeterListener callbacks, storage faults/repair and worker readiness.
 
 ## Completed-outbox cleanup
 
-Apply the forward completed-row index migration explicitly with the existing `--setup`
-command. An owner provisions a separate maintenance login; it receives metadata SELECT and
+Apply the completed-row index migration explicitly with the `--setup` command. An owner
+provisions a separate maintenance login; it receives metadata SELECT and
 DELETE, with no UPDATE, payload SELECT, ownership, role membership or business-table access:
 
 ```sql
@@ -219,7 +218,7 @@ may still accept externally after completion/deletion; inbox retention is indepe
 See the [retention contract](../../../docs/outbox-retention.md).
 
 See [the family contract](../../../docs/capabilities.md) for setup/errors
-and independent inbox composition, workers and deferred ordering policy. PostgreSQL is currently the supported provider.
+and independent inbox composition, workers and unsupported ordering policy. PostgreSQL is the supported provider.
 
 Optional message diagnostic context and native telemetry setup are documented in the
 [Messaging observability contract](../../../docs/observability.md).

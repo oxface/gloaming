@@ -66,7 +66,7 @@ V1 uses ExportRequestId/Pages; v2 renames Pages to PageCount without changing bu
 Rendering independently adopts the existing optional JSON codec. The original stored/wire
 envelope remains the inbox's duplicate-comparison evidence; the producer stays codec-free.
 Reusing the databases rejects rather than replaying completed work. The default single-v1 journey
-remains available; no long-running host, migration worker or deployment coordinator is added.
+remains available; there is no long-running host, migration worker or deployment coordinator.
 
 Upgrade publishers, intake adapters and processors before selecting v2 writes. Keep v1 support
 for delayed/redriven work; rolling readers back to v1-only code remains unsafe while v2 work

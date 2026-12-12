@@ -5,7 +5,6 @@ dead-letter state, and provides separately registered retry of the unchanged ret
 This extends [ordinary inbox processing](inbox.md). The comparable
 [outbox store](outbox-recovery.md) retains its separate lease-fenced publication protocol.
 A dead letter is the original retained row in a stopped state, not a second physical queue.
-The public name replaces quarantine; DeadLetteredAt retains the physical `quarantined_at` column.
 
 ## Consumer classification and stop policy
 
@@ -176,37 +175,35 @@ Operator identity, approval/audit records, logs and presentation remain consumer
 administration framework or audit store is supplied; the store provides bounded metadata reads
 and one conditional retry. It provides no payload editor, discard or mark-processed operation.
 
-## Schema and rollout
+## Schema and grants
 
-Processed-receipt retention requires immutable nonnull UUID `receipt_id` with native
-`gen_random_uuid()` default and a nonempty constraint, as the sample Rendering, Inventory and
-Sales migrations add it. Before 1.0 no retained-data upgrade is guaranteed; see [compatibility](../../../docs/compatibility.md).
-Column-restricted inspection/retry roles must add receipt_id SELECT. Existing full inbox
-SELECT already covers it; no new INSERT, UPDATE or DELETE authority is implied. Upgrade
-all intake/operator binaries and request bodies before enabling cleanup. Old revision-only
-operators are unsafe across receipt expiry. See [retention rollout](inbox-retention.md).
+`ConfigurePostgresInbox` maps zero-default nonnegative bigint `revision`, `failure_count`,
+`failures_since_redrive` and `redrive_count`; nullable `last_failed_at`, `dead_lettered_at` and
+`last_redriven_at` timestamps; and nullable varchar(128) `last_failure_code`. Native constraints
+enforce counts and consistent metadata. The candidate index excludes dead letters, and a partial
+lookup index on `(subscription_key, producer_key, dead_lettered_at, message_id)` covers rows
+where `processed_at IS NULL AND dead_lettered_at IS NOT NULL`. Processed-receipt retention
+requires the immutable nonnull UUID `receipt_id`, with a native `gen_random_uuid()` default and
+a nonempty constraint. The Rendering, Inventory and Sales migrations create this shape.
+Tracked-save validation rejects all recovery edits; native/bulk writes remain privileged and
+outside that guard.
 
-Migrations add zero-default nonnegative bigint `revision`, `failure_count`, `failures_since_redrive`,
-`redrive_count`; nullable `last_failed_at`, `quarantined_at`, `last_redriven_at` timestamps and nullable
-varchar(128) `last_failure_code`. The candidate index excludes dead letters. Native constraints enforce
-counts/consistent metadata. DeadLetteredAt maps to the retained `quarantined_at` column; existing
-data and grants are unchanged by the CLR rename. Forward Rendering/Inventory/Sales lookup
-migrations add a partial index on `(subscription_key, producer_key, quarantined_at, message_id)`
-where `processed_at IS NULL AND quarantined_at IS NOT NULL`. Tracked-save validation rejects all recovery edits; native/bulk writes
-remain privileged and outside that guard.
-
-Apply consumer-owned migrations before deploying the current binary. Stop processors that ignore dead-letter state
-before relying on dead-letter state: their SQL ignores it. Mixed processor versions and rollback to
-binaries ignoring dead-letter state are unsupported. The unreleased CLR/registration rename requires updating callers and provides no old-name aliases.
+Apply consumer-owned migrations before deploying the binary that uses them. Every processor and
+operator of one inbox runs the same Gloaming release; mixed releases and rollback across a schema
+change are unsupported. Before 1.0, a release need not read rows that an earlier release stored
+([pre-1.0 versions](../../../docs/compatibility.md#pre-10-versions)).
+Cleanup is covered in [processed-inbox retention](inbox-retention.md).
 
 Restricted processors need SELECT plus UPDATE of `processed_at`, `available_at`, `revision`,
-`failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code`, `quarantined_at`.
-Recovery also needs its retry fields including `redrive_count`, `last_redriven_at`. Column grants
-cannot distinguish trusted processor SQL from arbitrary SQL issued by the credential holder.
-Review application authority and RLS explicitly.
+`failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code`, `dead_lettered_at`.
+Recovery also needs its retry fields including `redrive_count`, `last_redriven_at`.
+Column-restricted inspection/retry roles also need `receipt_id` SELECT; full inbox SELECT
+covers it, and it implies no INSERT, UPDATE or DELETE authority. Column grants cannot
+distinguish trusted processor SQL from arbitrary SQL issued by the credential holder. Review
+application authority and RLS explicitly.
 
-Rendering/Inventory/Sales migrations demonstrate storage changes. Restricted roles need
-explicit grant updates; finite provisioning is not a role reconciler and startup performs no DDL.
+Restricted roles need explicit grants; finite provisioning is not a role reconciler and startup
+performs no DDL.
 [Sales setup](../../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md) and the
 [operator fixture](../tests/Fixtures/InboxHost/README.md) show consumers.
 [Processed cleanup](inbox-retention.md) preserves unprocessed/dead-lettered work.

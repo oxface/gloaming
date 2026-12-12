@@ -43,15 +43,9 @@ save and commit; the existing inbox processor owns reply-attempt persistence. Us
 
 ## Packaging and consumer responsibilities
 
-Definitions now carry this package's EF dependency. Domain decisions and module Contracts
+Definitions carry this package's EF dependency. Domain decisions and module Contracts
 can remain plain C#; compose bindings in the consumer implementation that selects native EF
-execution. A future provider-free definition assembly needs a demonstrated adopter and a
-reviewed executable seam; this package makes no alternate-runner claim.
-
-Existing EF consumers keep their package reference and both namespaces. Definition-only
-consumers replace `Gloaming.Messaging.Workflows` with this package. Definition types move
-assembly while their CLR namespaces, persisted wire names, process rows and mappings remain
-unchanged. No type-forwarding compatibility package is supplied.
+execution. This package makes no alternate-runner claim.
 
 The [deployment tests](../tests/WorkflowDeployment.IntegrationTests/DeploymentTests.cs) continue
 stored rows in fresh processes and exercise consumer reader compatibility.

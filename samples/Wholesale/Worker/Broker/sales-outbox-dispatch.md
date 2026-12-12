@@ -95,12 +95,9 @@ no failure policy or operator store. Other consumers can independently select
 This composition supplies no lease renewal, exactly-once delivery, production provisioning or
 default rollout.
 
-Before upgrading an existing installation, apply the Sales AddOutboxDeadLetters migration and
-an explicitly reviewed grant update for the six new accounting columns listed above. Stop old
-dispatchers before relying on dead-letter state; they ignore it. Finite provisioning still
-rejects existing role names and startup performs no DDL. Its effective-grant check rejects
-missing accounting privileges and extra operator-column privileges. Neither the dispatch login
-nor its runtime environment gains producer or business credentials.
+Finite provisioning rejects existing role names and startup performs no DDL. Its effective-grant
+check rejects missing accounting privileges and extra operator-column privileges. Neither the
+dispatch login nor its runtime environment gains producer or business credentials.
 
 An unconfirmed failure-accounting write throws OutboxFailureAccountingException and faults
 the optional worker without another poll. Native host supervision owns shutdown; repair grants/
