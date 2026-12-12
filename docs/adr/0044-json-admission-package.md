@@ -1,8 +1,11 @@
 # 0044: JSON admission package
 
-Date: 2026-12-09. Status: Implemented. The sharing forms are amended by
-[0047](0047-shared-staged-participation.md), which adds an internal module reached through
-reviewed friend access.
+Date: 2026-12-09. Status: Accepted. The `Gloaming.Json` package and the rule against linked
+`Compile` items are in effect on `main`.
+[0049](0049-package-boundaries-without-friend-access.md) withdraws deliberate duplication; the
+recurrence package's copy of the due-intent transaction check is still to be removed. The
+internal module that [0047](0047-shared-staged-participation.md) added as a third sharing form
+is a public extension API under 0049.
 
 Messages ([0040](0040-canonical-message-payload-budget.md)) and event-store appends
 ([0042](0042-event-payload-admission.md)) apply one admission rule: at most 64 nested

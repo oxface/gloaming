@@ -20,20 +20,38 @@ internal static class RepositoryProjects
     public static IReadOnlyDictionary<string, ProjectDeclaration> Packages =>
         ShippingPackages.Value;
 
+    private static readonly string[] SolutionProjectPaths = XDocument
+        .Load(Path.Combine(Root, "Gloaming.slnx"))
+        .Descendants("Project")
+        .Select(project => Path.GetFullPath(Path.Combine(Root, (string)project.Attribute("Path")!)))
+        .ToArray();
+
     // Every project in the solution, by assembly name.
     public static IReadOnlySet<string> SolutionProjects { get; } =
-        XDocument
-            .Load(Path.Combine(Root, "Gloaming.slnx"))
-            .Descendants("Project")
-            .Select(project => Path.GetFileNameWithoutExtension((string)project.Attribute("Path")!))
+        SolutionProjectPaths
+            .Select(path => Path.GetFileNameWithoutExtension(path))
             .ToHashSet(StringComparer.Ordinal);
+
+    // Solution projects that set IsTestProject, by assembly name. The same set as the suite
+    // inventory in eng/repository/test-suites.test.ts.
+    public static IReadOnlyDictionary<string, string> TestProjects { get; } =
+        SolutionProjectPaths
+            .Where(path =>
+                XDocument
+                    .Load(path)
+                    .Descendants("IsTestProject")
+                    .Any(property => property.Value == "true")
+            )
+            .ToDictionary(path => Path.GetFileNameWithoutExtension(path), StringComparer.Ordinal);
 
     public static ProjectDeclaration Load(string relativePath) =>
         ProjectDeclaration.Load(Path.Combine(Root, relativePath));
 
-    // A family is the src/Gloaming.<Family>/ directory that groups its packages.
-    public static string Family(string package) =>
-        Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(Packages[package].FilePath)))!;
+    // A family is the src/Gloaming.<Family>/ directory that groups its packages and their tests.
+    public static string Family(string package) => Path.GetFileName(FamilyDirectory(package));
+
+    public static string FamilyDirectory(string package) =>
+        Path.GetDirectoryName(Path.GetDirectoryName(Packages[package].FilePath))!;
 
     // The package and every shipping package it declares directly or transitively. Other
     // project references are rejected separately, so they are left out here.
@@ -88,7 +106,8 @@ internal sealed record ProjectDeclaration(string Name, string FilePath, XDocumen
     public string[] Frameworks =>
         Items("FrameworkReference").Order(StringComparer.Ordinal).ToArray();
 
-    public string[] Friends => Items("InternalsVisibleTo").Order(StringComparer.Ordinal).ToArray();
+    public string[] InternalsVisibleTo =>
+        Items("InternalsVisibleTo").Order(StringComparer.Ordinal).ToArray();
 
     private IEnumerable<string> Items(string type) =>
         Document.Descendants(type).Select(item => (string)item.Attribute("Include")!);

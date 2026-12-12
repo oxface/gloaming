@@ -99,8 +99,10 @@ consumer policy. No logging services become mandatory.
 
 Trace/metric attempt tracking resides in the messaging core and uses only
 System.Diagnostics/Metrics. Its internal implementation is available to the PostgreSQL
-assembly through explicit friend access; it adds no public telemetry API or core package
-dependency. The dispatch/processing implementations determine boundaries and emit their
+assembly through explicit friend access, without a core package dependency;
+[ADR 0049](../../../docs/adr/0049-package-boundaries-without-friend-access.md) replaces that
+access with public instrumentation in the core. The dispatch/processing implementations
+determine boundaries and emit their
 own generated failure logs before the attempt ends. These are operation failure logs
 (including publisher or handler exceptions), not PostgreSQL engine diagnostics. Database
 tracing/logging comes separately from native Npgsql/EF instrumentation. EF hosted workers
