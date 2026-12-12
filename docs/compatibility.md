@@ -35,12 +35,33 @@ proofs. A source pin or successful build alone does not certify native persisted
 The [package smoke](../tests/PackageSmoke/README.md) restores the selected version of every
 package from the packed archives. Hosted acceptance is a separate verification.
 
-Sibling dependencies use the SDK's ordinary minimum-version metadata, without an artificial
-exact train or upper bound. Consumers pin selected roots and retain locks. The package smoke
-restores every Gloaming package at the reviewed package-train version; mixed trains are not
-certified by that result. Package SemVer is independent of MAF and
-of application product versions. Dependency minima are resolution constraints, not a promise
-that arbitrary future versions or native formats are compatible.
+Sibling dependencies use the SDK's ordinary minimum-version metadata, without exact pins or
+upper bounds. Consumers pin selected roots and retain locks. The package smoke restores every
+Gloaming package at the reviewed release version; mixed versions are not certified by that
+result. Package SemVer is independent of MAF and of application product versions. Dependency
+minima are resolution constraints, not a promise that arbitrary future versions or native
+formats are compatible.
+
+## One Gloaming version
+
+Use the same version for every Gloaming package an application references. Mixed Gloaming
+versions are unsupported. Some packages read a sibling package's internal members through
+reviewed friend access, which the
+[architecture tests](../tests/Architecture.Tests/PackageDependencyTests.cs) list, and every
+Gloaming assembly keeps `AssemblyVersion` 1.0.0.0. The runtime therefore loads a package from
+one release beside a sibling from another without a load error. An internal member that
+changed between the two releases can then fail at run time with `MissingMethodException` or
+`TypeLoadException`, or behave as the other release defines it.
+
+Restore does not enforce the rule: a minimum-version sibling dependency accepts any newer
+sibling. Keep the versions aligned with one version source, such as one MSBuild property used
+by every Gloaming `PackageVersion`, or update them together with one Dependabot group:
+
+```yaml
+groups:
+  gloaming:
+    patterns: ["Gloaming.*"]
+```
 
 ## Four separate obligations
 
