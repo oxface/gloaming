@@ -32,6 +32,8 @@ type ReferenceIssue =
 // no entity table, so it reports such a target instead of checking its literal text.
 const unsupportedReference = "character references are not supported";
 
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
 // The repository-relative path a filesystem path resolves to after following every
 // symbolic link, or undefined when it resolves outside the repository.
 function resolvedInside(realRoot: string, path: string): string | undefined {
@@ -355,7 +357,18 @@ export function checkRepository(root: string) {
       });
       continue;
     }
-    const source = readFileSync(sourcePath, "utf8");
+    // MSBuild reads a project file with a UTF-16 or UTF-32 byte order mark, so decoding it
+    // as UTF-8 would find no references. A source that is not valid UTF-8 is reported
+    // instead of decoded with replacement characters. The decoder removes a UTF-8 byte
+    // order mark, as MSBuild and GitHub's Markdown renderer skip it.
+    let source: string;
+    try {
+      source = utf8.decode(readFileSync(sourcePath));
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      issues.push({ file, reason: "source is not valid UTF-8" });
+      continue;
+    }
     const references =
       extension === ".md"
         ? markdownReferences(source)
