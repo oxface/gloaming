@@ -291,6 +291,45 @@ test("treats a backslash in a destination as an escape only before ASCII punctua
   );
 });
 
+test("removes backslash escapes before percent-decoding a destination", () => {
+  // GitHub renders the first four destinations with `%5C` kept, so each links to a path
+  // with a literal backslash, which does not exist. Decoding `%5C` before removing
+  // escapes made it escape the next character and checked `guide.md` instead. GitHub
+  // renders line 9 as a link to `guide.md#setup`: an escaped `#` still starts a fragment.
+  repository(
+    {
+      "docs/README.md": [
+        "[x](guide%5C.md)",
+        "[y](docs%5C/guide.md)",
+        "[z](<guide%5C.md>)",
+        "",
+        "[d]: guide%5C.md",
+        "",
+        "[e](guide\\\\.md)",
+        "",
+        "[f](guide.md\\#setup)",
+      ].join("\n"),
+      "docs/guide.md": "",
+      "docs/docs/guide.md": "",
+    },
+    (root) => {
+      const broken = (line: number, target: string) => ({
+        file: "docs/README.md",
+        line,
+        target,
+        reason: "target does not exist",
+      });
+      assert.deepEqual(checkRepository(root).issues, [
+        broken(1, "guide%5C.md"),
+        broken(2, "docs%5C/guide.md"),
+        broken(3, "guide%5C.md"),
+        broken(5, "guide%5C.md"),
+        broken(7, "guide\\\\.md"),
+      ]);
+    },
+  );
+});
+
 test("starts a reference definition only after a CommonMark line ending", () => {
   for (const separator of ["\u2028", "\u2029"]) {
     assert.deepEqual(brokenTargets(`text${separator}[d]: missing.md`), []);
