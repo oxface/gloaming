@@ -131,6 +131,12 @@ The supported checks are deliberately bounded:
   the repository. Report a linked source without reading it, even when it points to an owned
   file or to nothing. A target may be a link, but it must resolve inside the repository, and
   both the referenced path and the file it resolves to must be tracked or non-ignored.
+- Encoding: read each source as UTF-8 and skip a leading UTF-8 byte order mark, as MSBuild
+  and GitHub's renderer do. Report a source that is not valid UTF-8 instead of reading it.
+  MSBuild reads a project file with a UTF-16 or UTF-32 byte order mark, which no UTF-8
+  reading would find references in. Without a byte order mark, MSBuild reads a project file
+  as UTF-8 too, but a Markdown file in another encoding that happens to be valid UTF-8,
+  such as ASCII text in UTF-16, is read as UTF-8 and can yield no references.
 - Report file and line for each missing/nonportable/unowned/unsupported target and the file
   of each unread source, and exit unsuccessfully. Each diagnostic is one line: control,
   format and line-separator characters, a leading whitespace character or colon, and the

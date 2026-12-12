@@ -355,6 +355,56 @@ test("reports a local destination containing a character reference instead of ch
   );
 });
 
+test("reports a source that is not valid UTF-8 and reads past a UTF-8 byte order mark", () => {
+  // MSBuild reads a project file with a UTF-16 or UTF-32 byte order mark, which decoding
+  // as UTF-8 would turn into a file without references. GitHub skips a UTF-8 byte order
+  // mark, so a reference definition can start right after it.
+  const project = '<Project><Compile Include="missing.cs" /></Project>';
+  const utf16 = (text: string) => Buffer.from(`\ufeff${text}`, "utf16le");
+  const utf32 = (text: string, bigEndian: boolean) => {
+    const units = [...`\ufeff${text}`].map((char) => char.codePointAt(0)!);
+    const bytes = Buffer.alloc(units.length * 4);
+    units.forEach((unit, index) =>
+      bigEndian
+        ? bytes.writeUInt32BE(unit, index * 4)
+        : bytes.writeUInt32LE(unit, index * 4),
+    );
+    return bytes;
+  };
+  repository({}, (root) => {
+    const sources: Record<string, Buffer> = {
+      "Latin1.md": Buffer.from("[x](caf\u00e9.md)", "latin1"),
+      "Utf16.csproj": utf16(project),
+      "Utf16.md": utf16("[x](missing.md)"),
+      "Utf16Big.props": utf16(project).swap16(),
+      "Utf32.targets": utf32(project, false),
+      "Utf32Big.csproj": utf32(project, true),
+      "Utf8Bom.md": Buffer.from("\ufeff[d]: missing.md\n[x](caf\u00e9.md)"),
+      "caf\u00e9.md": Buffer.from(""),
+    };
+    for (const [path, bytes] of Object.entries(sources))
+      writeFileSync(join(root, path), bytes);
+    const notUtf8 = (file: string) => ({
+      file,
+      reason: "source is not valid UTF-8",
+    });
+    assert.deepEqual(checkRepository(root).issues, [
+      notUtf8("Latin1.md"),
+      notUtf8("Utf16.csproj"),
+      notUtf8("Utf16.md"),
+      notUtf8("Utf16Big.props"),
+      notUtf8("Utf32.targets"),
+      notUtf8("Utf32Big.csproj"),
+      {
+        file: "Utf8Bom.md",
+        line: 1,
+        target: "missing.md",
+        reason: "target does not exist",
+      },
+    ]);
+  });
+});
+
 test("reads a project reference after a quoted attribute value that contains a closing bracket", () => {
   repository(
     {
