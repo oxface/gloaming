@@ -91,7 +91,9 @@ modelBuilder.ConfigureAgentHistory("workspace")
 
 `WithRlsPolicy(propertyName, settingName)` works on any `EntityTypeBuilder`. The property is an
 unconverted `string` on `text` or `character varying`, or a `Guid` on `uuid`, and may be
-nullable. It adds no EF filter or save validation. The table uses the context's one setting and,
+nullable. The entity must be an ordinary, unshared single-table mapping, the shape the public
+`SupportsTenantOwnership()` accepts for ownership. It adds no EF filter or save validation. The
+table uses the context's one setting and,
 like `WithRls`, selects the context for runtime setup, so a context whose only selected tables
 are policy-only also fails closed on reads without a transaction unless it opts in to
 [connection scope](#opt-in-connection-scope). Deploy its policy like any

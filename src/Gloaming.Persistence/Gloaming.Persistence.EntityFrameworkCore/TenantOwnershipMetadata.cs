@@ -27,7 +27,7 @@ internal static class TenantOwnershipMetadata
 
     internal static void ValidateTable(IReadOnlyEntityType entity, string property)
     {
-        if (!TenantOwnershipShape.IsSupported(entity))
+        if (!entity.SupportsTenantOwnership())
         {
             throw Invalid(
                 entity,

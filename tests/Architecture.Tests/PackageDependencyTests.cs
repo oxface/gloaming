@@ -32,10 +32,6 @@ public sealed class PackageDependencyTests
     private static readonly Grant[] FriendAccessPendingRemoval =
     [
         new("Gloaming.Messaging", "Gloaming.Messaging.EntityFrameworkCore.Postgres"),
-        new(
-            "Gloaming.Persistence.EntityFrameworkCore",
-            "Gloaming.Persistence.EntityFrameworkCore.Postgres"
-        ),
     ];
 
     private static readonly Dictionary<string, Dependencies> Expected = new(StringComparer.Ordinal)

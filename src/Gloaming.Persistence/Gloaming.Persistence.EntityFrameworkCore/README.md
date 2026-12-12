@@ -236,8 +236,36 @@ or `varchar` and `Guid` ownership on `uuid`, policy-only tables, explicit read/w
 migration helpers or model-derived scaffolding, a deployed-policy verifier and tenantless lanes.
 `UseRls` and a native interceptor set the tenant transaction-locally by default, with opt-in
 connection scope and same-tenant adoption. Transactions remain caller-owned. This base
-ownership package stays independent of Tenancy and Npgsql;
-`FindTenantOwnershipProperty` exposes its declared property for optional integrations.
+ownership package stays independent of Tenancy and Npgsql; providers read its model metadata
+through the public extensions below.
+
+## Provider integration
+
+A provider package, such as the PostgreSQL row-security adapter, reads declared ownership from
+the EF model through two public extensions on `IReadOnlyEntityType`. It needs no internal
+access to this package.
+
+```csharp
+foreach (IReadOnlyEntityType entity in model.GetEntityTypes())
+{
+    IReadOnlyProperty? owner = entity.FindTenantOwnershipProperty();
+    if (owner is not null && !entity.SupportsTenantOwnership())
+        throw new InvalidOperationException("Unsupported ownership mapping.");
+}
+```
+
+- `FindTenantOwnershipProperty()` returns the property that `HasTenantOwnership` selected, or
+  `null` when the entity declares no ownership. Its CLR type is the ownership key type; read
+  its column with native `GetColumnName(StoreObjectIdentifier)`.
+- `SupportsTenantOwnership()` reports whether the mapping is a shape ownership supports: an
+  ordinary, unshared single-table entity, with the exclusions listed under
+  [supported configuration and limits](#supported-configuration-and-limits). It needs no
+  declaration, so a provider can apply the same rule to tables it protects without ownership.
+  `HasTenantOwnership` and save validation apply the same rule. Check the completed model:
+  configuration after the declaration can change the result.
+
+The ownership filter name and the context member are internal annotations, not provider
+metadata. A provider builds its own predicate from the property and its own tenant setting.
 
 The [Sales isolation fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
 demonstrates restricted policies and native setup. RLS does not enforce within-tenant permissions

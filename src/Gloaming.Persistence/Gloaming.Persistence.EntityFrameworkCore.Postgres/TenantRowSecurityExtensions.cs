@@ -350,7 +350,7 @@ public static class TenantRowSecurityExtensions
             || property.ValueGenerated != ValueGenerated.Never
             || property.GetValueConverter() is not null
             || property.GetProviderClrType() is not null
-            || !TenantOwnershipShape.IsSupported(entity)
+            || !entity.SupportsTenantOwnership()
         )
             throw new InvalidOperationException(
                 "RLS requires HasTenantOwnership on an ordinary, unshared text-key or uuid-key table without converters."
@@ -373,7 +373,7 @@ public static class TenantRowSecurityExtensions
             || (type != typeof(string) && type != typeof(Guid))
             || property.GetValueConverter() is not null
             || property.GetProviderClrType() is not null
-            || !TenantOwnershipShape.IsSupported(entity)
+            || !entity.SupportsTenantOwnership()
         )
             throw new InvalidOperationException(
                 "An RLS policy requires a mapped string or Guid property without converters on an ordinary, unshared table."
