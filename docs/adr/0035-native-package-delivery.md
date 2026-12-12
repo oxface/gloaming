@@ -2,6 +2,8 @@
 
 Date: 2026-11-28. Status: Implemented. [ADR 0038](0038-publish-on-release-merge.md) supersedes
 post-merge NuGet qualification; native packaging and same-run artifact handoff remain in effect.
+Its [2026-12-12 amendment](0038-publish-on-release-merge.md#amendment-2026-12-12-fail-closed-on-published-versions)
+makes native duplicate handling fail closed: a version a registry already holds fails the run.
 
 Use native .NET/npm packaging and registry commands, Release Please for tags and draft releases,
 and GitHub Actions job dependencies and artifacts. Native project and package metadata own
