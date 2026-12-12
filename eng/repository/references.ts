@@ -469,12 +469,14 @@ export function checkRepository(root: string) {
           });
           continue;
         }
-        target = target.split(/[?#]/)[0]!;
+        // As GitHub's renderer does, remove backslash escapes before reading the target
+        // as a URL: an escaped `#` or `?` still ends the path, and a decoded `%5C` is a
+        // literal backslash rather than an escape of the character after it.
+        target = target
+          .replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~\\])/g, "$1")
+          .split(/[?#]/)[0]!;
         try {
-          target = decodeURIComponent(target).replace(
-            /\\([!"#$%&'()*+,\-./:;<=>?@[\]^_`{|}~\\])/g,
-            "$1",
-          );
+          target = decodeURIComponent(target);
         } catch {
           issues.push({
             file,

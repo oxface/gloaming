@@ -113,10 +113,12 @@ The supported checks are deliberately bounded:
   other whitespace and control characters are part of it, except that a vertical tab or
   form feed before an inline link's destination is skipped. Outside angle brackets, a
   backslash escapes only ASCII punctuation, as in CommonMark; before any other character,
-  including a space or tab that then ends the destination, it is part of the target. A
-  destination in angle brackets ends at the first unescaped `>`, where a backslash escapes
-  any character, as GitHub's renderer reads it. When an unescaped line ending or `<` comes
-  first there is no link, and the text after the `<` is read for links. A destination that
+  including a space or tab that then ends the destination, it is part of the target. Escapes
+  are removed before percent-decoding, as GitHub links: `%5C` is a literal backslash, and an
+  escaped `#` or `?` still ends the path. A destination in angle brackets ends at the first
+  unescaped `>`, where a backslash escapes any character, as GitHub's renderer reads it.
+  When an unescaped line ending or `<` comes first there is no link, and the text after the
+  `<` is read for links. A destination that
   continues past an escaped line ending is reported instead of checked, and the text after
   its `<` is read too, because GitHub ends it where a block such as a heading interrupts
   the paragraph and strips the next line's indentation. A destination that contains
