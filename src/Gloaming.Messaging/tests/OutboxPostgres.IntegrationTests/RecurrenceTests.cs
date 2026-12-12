@@ -17,6 +17,9 @@ namespace Gloaming.Messaging.Tests;
 [Collection("Messaging PostgreSQL")]
 public sealed class RecurrenceTests(PostgreSqlFixture postgres)
 {
+    private const string InvalidProgress = "Unsupported or invalid retained recurrence progress.";
+    private const string Row = "row_to_json(intents)::text";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset Anchor = new(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
     private static readonly RecurringIntentKey Key = new(
@@ -598,6 +601,69 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         Assert.Equal(1, rows.Count(row => row.State == DueIntentState.Pending));
     }
 
+    // Direct SQL can retain progress that planning cannot rebuild. Planning refuses it with
+    // InvalidDataException before any change; stopping reads no progress, so it still disposes
+    // the generation and its pending occurrences.
+    [Theory]
+    [InlineData("malformed")]
+    [InlineData("null")]
+    [InlineData("protocol")]
+    [InlineData("offset")]
+    [InlineData("inconsistent")]
+    public async Task UnreadableProgressRefusesPlanningButStopStillDisposesTheGeneration(
+        string defect
+    )
+    {
+        (string progress, string message, Type? inner) = defect switch
+        {
+            "malformed" => ("'not json'", InvalidProgress, typeof(JsonException)),
+            "null" => ("'null'", InvalidProgress, null),
+            "protocol" => (Retained("'{Protocol}', '2'"), InvalidProgress, null),
+            "offset" => (
+                Retained("'{Observed}', '\"2026-11-04T01:10:00+01:00\"'"),
+                InvalidProgress,
+                typeof(ArgumentException)
+            ),
+            "inconsistent" => (
+                Retained("'{Candidate}', '\"2026-11-04T00:05:00+00:00\"'"),
+                "Inconsistent retained recurrence progress.",
+                null
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(defect)),
+        };
+        var definition = Interval(MissedOccurrences.CatchUp(3));
+        string connection = await SetupAsync(definition);
+        Assert.Equal(
+            new(3, 2, false),
+            await PlanAsync(connection, definition, Anchor.AddMinutes(10))
+        );
+        await UpdateAsync(connection, $"progress = {progress}");
+        string retained = await DigestAsync(connection, "progress");
+        string row = await DigestAsync(connection, Row);
+
+        var refused = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            PlanAsync(connection, definition, Anchor.AddMinutes(20))
+        );
+        Assert.Equal(message, refused.Message);
+        if (inner is null)
+            Assert.Null(refused.InnerException);
+        else
+            Assert.IsAssignableFrom(inner, refused.InnerException);
+
+        Assert.Equal(row, await DigestAsync(connection, Row));
+        Assert.Equal(new(3, false), await StopAsync(connection, 100));
+        await using var read = Open(connection);
+        var stopped = await read.Set<RecurringIntentRecord>().SingleAsync(Token);
+        Assert.Equal(RecurringIntentState.Stopped, stopped.State);
+        Assert.Equal(retained, await DigestAsync(connection, "progress"));
+        Assert.All(await read.Set<DueIntentRecord>().ToArrayAsync(Token), occurrence =>
+            Assert.Equal(DueIntentState.Cancelled, occurrence.State)
+        );
+        Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+
+        static string Retained(string change) => $"jsonb_set(progress::jsonb, {change})::text";
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(4097)]
@@ -1035,6 +1101,29 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         var rows = await read.Set<DueIntentRecord>().OrderBy(row => row.DueAt).ToArrayAsync(Token);
         Assert.Equal(expected, rows.Select(row => row.DueAt));
         Assert.Equal(rows.Length, rows.Select(row => row.MessageId).Distinct().Count());
+    }
+
+    // Replaces retained columns of the single generation directly, as another writer could.
+    private static async Task UpdateAsync(string connection, string assignment)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            $"UPDATE recurrence.recurring_intents SET {assignment}",
+            database
+        );
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
+    }
+
+    private static async Task<string> DigestAsync(string connection, string expression)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            $"SELECT md5({expression}) FROM recurrence.recurring_intents intents",
+            database
+        );
+        return (string)(await command.ExecuteScalarAsync(Token))!;
     }
 
     private static async Task WaitForLockAsync(string connection)

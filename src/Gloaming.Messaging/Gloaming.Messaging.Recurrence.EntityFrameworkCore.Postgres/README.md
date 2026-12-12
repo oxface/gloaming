@@ -165,6 +165,15 @@ the old one. A retained complete key cannot be reused. Retain definitions, progr
 identity evidence for the module lifetime. Authorized explicit removal ends those protections and
 requires a receiver/deployment plan; no automatic pruning is supplied.
 
+Planning rebuilds the retained progress under the generation lock. Progress that direct SQL left
+outside the planner's protocol makes `PlanAsync` throw `InvalidDataException`, with any decoder or
+instant error as its inner exception, before progress or occurrences change. Unlike
+[unreadable inbox, outbox and due-intent envelopes](../../../docs/adr/0043-unreadable-retained-envelope-recovery.md),
+nothing skips or recovers such a generation automatically. A retained definition that differs
+from the one supplied fails planning with the `InvalidOperationException` above. `StopAsync` reads
+neither definition nor progress, so it still stops the generation and suppresses its pending
+occurrences; replace it as above. Repairing or removing such a row is consumer SQL.
+
 On native save/commit, cancellation, callback or validation failure, dispose the entire operation.
 A lost commit response may already mean success: inspect retained generation/progress/finite IDs
 in fresh state. Do not replay an old proposal or blindly reuse its context. Business registration
