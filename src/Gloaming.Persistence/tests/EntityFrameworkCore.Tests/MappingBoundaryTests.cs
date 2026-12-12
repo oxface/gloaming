@@ -15,6 +15,21 @@ public sealed class MappingBoundaryTests
     {
         using var context = new GraphContext(Options(), shape, protect: false);
         Assert.Equal(2, context.Model.GetEntityTypes().Count());
+        Assert.All(context.Model.GetEntityTypes(), entity =>
+            Assert.False(entity.SupportsTenantOwnership())
+        );
+    }
+
+    [Fact]
+    public void AnOrdinaryUnsharedTableSupportsOwnershipWithoutADeclaration()
+    {
+        using var context = new GraphContext(Options(), GraphShape.Ordinary, protect: false);
+        var entity = Assert.Single(context.Model.GetEntityTypes());
+        Assert.Null(entity.FindTenantOwnershipProperty());
+        Assert.True(entity.SupportsTenantOwnership());
+        Assert.Throws<ArgumentNullException>(() =>
+            TenantOwnershipExtensions.SupportsTenantOwnership(null!)
+        );
     }
 
     [Theory]
@@ -67,6 +82,7 @@ public sealed class MappingBoundaryTests
 
     public enum GraphShape
     {
+        Ordinary = 0,
         OwnedReference = 1,
         OwnedCollection = 2,
         Inheritance = 3,
@@ -95,6 +111,8 @@ public sealed class MappingBoundaryTests
 
             switch (shape)
             {
+                case GraphShape.Ordinary:
+                    break;
                 case GraphShape.OwnedReference:
                     row.OwnsOne(x => x.Detail, detail => detail.ToTable("graph_details"));
                     break;

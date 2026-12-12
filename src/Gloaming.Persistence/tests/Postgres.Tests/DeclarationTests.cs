@@ -282,6 +282,33 @@ public sealed class DeclarationTests
         );
     }
 
+    [Theory]
+    [InlineData("view")]
+    [InlineData("shared")]
+    public void PolicyOnlySelectionRequiresAnOrdinaryUnsharedTable(string shape)
+    {
+        var model = new ModelBuilder();
+        var entity = model.Entity<PolicyRow>();
+        entity.Property(row => row.Text);
+        if (shape == "view")
+            entity.ToView("policy_rows");
+        else
+        {
+            entity.ToTable("policy_rows");
+            model.Entity<SharedPolicyRow>().ToTable("policy_rows");
+        }
+
+        Assert.False(entity.Metadata.SupportsTenantOwnership());
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            entity.WithRlsPolicy(nameof(PolicyRow.Text), ProofDatabase.Setting)
+        );
+        Assert.Contains(
+            "on an ordinary, unshared table",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+    }
+
     private sealed class PolicyRow
     {
         public Guid Id { get; set; }
@@ -291,6 +318,11 @@ public sealed class DeclarationTests
         public Guid? MaybeKey { get; set; }
         public Guid Converted { get; set; }
         public int Number { get; set; }
+    }
+
+    private sealed class SharedPolicyRow
+    {
+        public Guid Id { get; set; }
     }
 
     private sealed class Probe : DbContext

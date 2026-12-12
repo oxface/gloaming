@@ -91,8 +91,8 @@ and package-free. Persistence ownership requires neither context family. Event s
 no messaging; state-stored modules need no event-sourcing types. Technical libraries reference
 no sample Contracts. Code that packages share must be public API in the lowest package that
 owns it, and packages grant internal access only to their own test assemblies
-([ADR 0049](adr/0049-package-boundaries-without-friend-access.md)); one friend pair and one copy
-are pending removal. PostgreSQL and RabbitMQ
+([ADR 0049](adr/0049-package-boundaries-without-friend-access.md)); one copy is pending
+removal. PostgreSQL and RabbitMQ
 guarantees have real provider proofs; those results do not certify other providers or a
 transport matrix. The
 [native Kafka application recipe](../modular-monolith-patterns/kafka.md) is an untested
