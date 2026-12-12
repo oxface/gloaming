@@ -31,7 +31,6 @@ public sealed class PackageDependencyTests
     // this list. Add nothing here.
     private static readonly Grant[] FriendAccessPendingRemoval =
     [
-        new("Gloaming.Messaging", "Gloaming.Messaging.EntityFrameworkCore.Postgres"),
         new(
             "Gloaming.Persistence.EntityFrameworkCore",
             "Gloaming.Persistence.EntityFrameworkCore.Postgres"
