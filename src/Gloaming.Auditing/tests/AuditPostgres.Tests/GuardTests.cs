@@ -148,25 +148,15 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task RepeatedSavesAcceptStoredJsonbAndTimestampsAtPostgresPrecision(
-        bool reload,
-        bool duplicateKeys
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RepeatedSavesAcceptStoredJsonbAndTimestampsAtPostgresPrecision(bool reload)
     {
         string connection = await SetupAsync();
         await using var database = AuditDatabase.Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        const string retainedJson = """{ "longerName": 4, "a": [{"item": 2}, 1] }""";
-        using var details = JsonDocument.Parse(
-            duplicateKeys
-                ? """{ "longerName": false, "longerName": 4, "a": [{"item": 3, "item": 2}, 1] }"""
-                : retainedJson
-        );
-        using var expectedDetails = JsonDocument.Parse(retainedJson);
+        // JSONB stores the shorter "a" first and renders its own whitespace.
+        using var details = JsonDocument.Parse("""{ "longerName": 4, "a": [{"item": 2}, 1] }""");
         var audit = new EfAudit<AuditDatabase>(database);
         var epoch = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
         audit.Stage(
@@ -197,7 +187,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
             retained.Select(row => row.OccurredAt)
         );
         Assert.All(retained, row =>
-            Assert.True(JsonElement.DeepEquals(expectedDetails.RootElement, row.Details))
+            Assert.True(JsonElement.DeepEquals(details.RootElement, row.Details))
         );
         Assert.Equal(2, await read.Set<BusinessRow>().CountAsync(Token));
     }

@@ -53,11 +53,7 @@ public sealed class ContributionValue
 
         Name = name;
         SchemaVersion = schemaVersion;
-        Payload = JsonAdmission.Admit(
-            payload,
-            "contribution payload",
-            allowDuplicateProperties: false
-        );
+        Payload = JsonAdmission.Admit(payload, "contribution payload");
     }
 
     internal bool Same(ContributionValue other) =>

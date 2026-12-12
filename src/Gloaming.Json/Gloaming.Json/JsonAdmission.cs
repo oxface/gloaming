@@ -33,12 +33,14 @@ public static class JsonAdmission
     /// <summary>
     /// Admits a value of at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes)
     /// of canonical JSON: the UTF-8 length of the text PostgreSQL renders from the stored JSONB
-    /// value. Numbers and strings must also be values PostgreSQL JSONB can store. The limits are
-    /// fixed. Objects may repeat a property name.
+    /// value. Numbers and strings must also be values PostgreSQL JSONB can store, and no object
+    /// may repeat a property name: JSONB keeps only the last of repeated names, so a value with
+    /// them would not be stored as admitted. The limits are fixed.
     /// </summary>
     /// <param name="value">
-    /// A defined JSON value, possibly from a parser or serializer that allowed more depth. JSON
-    /// <c>null</c> is admitted; reject it in the caller when the value is required.
+    /// A defined JSON value, possibly from a parser or serializer that allowed more depth or
+    /// repeated property names. JSON <c>null</c> is admitted; reject it in the caller when the
+    /// value is required.
     /// </param>
     /// <param name="subject">
     /// The caller-supplied label for a rejected value, such as "message payload". Do not
@@ -55,58 +57,17 @@ public static class JsonAdmission
     /// <paramref name="value"/> nests more than 64 containers, exceeds the canonical size budget,
     /// contains a number with more than 131,072 integer digits or 16,383 fraction digits in
     /// positional notation or with an exponent beyond ±1,073,741,822, contains an escaped NUL
-    /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, or cannot be parsed
-    /// as standard JSON.
-    /// </exception>
-    /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
-    /// <remarks>
-    /// Counts duplicate object members conservatively. This is not a limit on the length of raw
-    /// input. Admission assumes a UTF-8 database encoding.
-    /// </remarks>
-    public static JsonElement Admit(JsonElement value, string subject) =>
-        Admit(value, subject, allowDuplicateProperties: true);
-
-    /// <summary>
-    /// Admits a value within the same limits as <see cref="Admit(JsonElement, string)"/> and,
-    /// when <paramref name="allowDuplicateProperties"/> is <see langword="false"/>, only if no
-    /// object repeats a property name. PostgreSQL JSONB keeps only the last of repeated names, so
-    /// a value with them is not stored as admitted.
-    /// </summary>
-    /// <param name="value">
-    /// A defined JSON value, possibly from a parser or serializer that allowed more depth or
-    /// repeated property names. JSON <c>null</c> is admitted; reject it in the caller when the
-    /// value is required.
-    /// </param>
-    /// <param name="subject">
-    /// The caller-supplied label for a rejected value, such as "message payload". Do not
-    /// include the payload or other sensitive data in this label.
-    /// </param>
-    /// <param name="allowDuplicateProperties">
-    /// Whether an object at any nesting level may repeat a property name. Names are compared
-    /// ordinally after decoding escapes, as JSONB compares keys.
-    /// </param>
-    /// <returns>
-    /// An independently owned copy with the original JSON text. The source document may be
-    /// disposed after this call.
-    /// </returns>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
-    /// </exception>
-    /// <exception cref="JsonException">
-    /// <paramref name="value"/> violates a limit of <see cref="Admit(JsonElement, string)"/>,
-    /// or repeats a property name in one object when <paramref name="allowDuplicateProperties"/>
-    /// is <see langword="false"/>. The message does not include the name.
+    /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, repeats a property
+    /// name within one object at any nesting level, or cannot be parsed as standard JSON. Names
+    /// are compared ordinally after decoding escapes, as JSONB compares keys; the message does
+    /// not include the name.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
     /// <remarks>
     /// This is not a limit on the length of raw input. Admission assumes a UTF-8 database
     /// encoding.
     /// </remarks>
-    public static JsonElement Admit(
-        JsonElement value,
-        string subject,
-        bool allowDuplicateProperties
-    )
+    public static JsonElement Admit(JsonElement value, string subject)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
         if (value.ValueKind == JsonValueKind.Undefined)
@@ -121,9 +82,7 @@ public static class JsonAdmission
                 $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
             );
 
-        if (!allowDuplicateProperties)
-            RequireUniqueProperties(document.RootElement, subject);
-
+        RequireUniqueProperties(document.RootElement, subject);
         return document.RootElement.Clone();
     }
 
@@ -160,9 +119,9 @@ public static class JsonAdmission
 
     // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
-    // Duplicate object keys all count, although jsonb keeps only the last one. Counting stops
-    // once the budget is exceeded, so huge renderings are never materialized. A number or
-    // string that jsonb cannot store throws when the count reaches it.
+    // Counting runs before repeated names are rejected, so every occurrence counts. Counting
+    // stops once the budget is exceeded, so huge renderings are never materialized. A number
+    // or string that jsonb cannot store throws when the count reaches it.
     private static long CanonicalLength(ReadOnlySpan<byte> utf8, string subject)
     {
         var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });

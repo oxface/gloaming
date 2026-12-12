@@ -61,14 +61,5 @@ public sealed class AdmissionTests
             JsonAdmission.Admit(document.RootElement, null!)
         );
         Assert.Throws<ArgumentException>(() => JsonAdmission.Admit(document.RootElement, " "));
-        Assert.Equal(
-            "value",
-            Assert
-                .Throws<ArgumentException>(() => JsonAdmission.Admit(default, "value", false))
-                .ParamName
-        );
-        Assert.Throws<ArgumentException>(() =>
-            JsonAdmission.Admit(document.RootElement, " ", false)
-        );
     }
 }

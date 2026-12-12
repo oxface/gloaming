@@ -20,9 +20,10 @@ using (var document = JsonDocument.Parse(json))
 ## Admission rule
 
 `JsonAdmission.Admit(value, subject)` accepts at most 64 nested JSON containers, at most
-1 MiB (1,048,576 bytes) of canonical JSON, and only numbers and strings that PostgreSQL JSONB
-can store. It rejects any violation with `JsonException`, even when the producer's parser or
-serializer options allowed more. The limits are fixed constants, not options. The returned
+1 MiB (1,048,576 bytes) of canonical JSON, only numbers and strings that PostgreSQL JSONB can
+store, and no object that repeats a property name. It rejects any violation with
+`JsonException`, even when the producer's parser or serializer options allowed more. The
+limits are fixed constants, not options, and every caller applies the same rule. The returned
 copy keeps the original JSON text; admission does not canonicalize or rewrite it. JSON `null`
 is admitted; callers that require a value check for it themselves. An undefined `JsonElement`
 or a blank subject throws `ArgumentException`. The subject names the value in the rejection
@@ -50,8 +51,6 @@ expanding numbers:
   therefore become a large retained value.
 - Strings count after decoding escapes. Quote, backslash and control characters are re-escaped
   as JSONB output escapes them; other characters count as UTF-8.
-- Duplicate object properties all count, although JSONB keeps only the last one. This
-  approximation never undercounts. The count assumes a UTF-8 database encoding.
 
 Raw input whitespace is not counted, so consumers still bound raw transport bodies, request
 sizes and collection counts. Admission assumes a UTF-8 database encoding; another encoding can
@@ -63,15 +62,13 @@ See [ADR 0040](../../docs/adr/0040-canonical-message-payload-budget.md) for the 
 
 ## Repeated property names
 
-JSONB keeps only the last of an object's repeated property names, so a stored value can differ
-from the admitted one. `JsonAdmission.Admit(value, subject, allowDuplicateProperties: false)`
-applies the same limits and also rejects, with `JsonException`, any object that repeats a
-property name at any nesting level. Names are compared ordinally after decoding escapes, so
-`{"a":1,"\u0061":2}` is rejected, while `{"a":1,"A":2}` and the same name in separate objects
-are admitted. The message names the subject but not the property. The two-argument method, and
-`allowDuplicateProperties: true`, admit repeated names and count every occurrence toward the
-budget. Message envelopes and contribution values disallow them; event payloads and audit
-details allow them. See [ADR 0048](../../docs/adr/0048-envelope-payload-admission.md).
+JSONB keeps only the last of an object's repeated property names, so a value with them would
+not be stored as admitted. Admission therefore rejects, with `JsonException`, any object that
+repeats a property name at any nesting level. Names are compared ordinally after decoding
+escapes, so `{"a":1,"\u0061":2}` is rejected, while `{"a":1,"A":2}` and the same name in
+separate objects are admitted. The message names the subject but not the property. There is no
+option to allow repeated names: message envelopes, contribution values, event payloads and
+audit details all reject them. See [ADR 0048](../../docs/adr/0048-envelope-payload-admission.md).
 
 ## Wrapper depth
 

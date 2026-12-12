@@ -81,12 +81,17 @@ public sealed class EnvelopeTests
     [Theory]
     [InlineData("depth")]
     [InlineData("size")]
+    [InlineData("repeated")]
     public void DetailsBeyondTheAdmissionLimitsFailBeforeStaging(string limit)
     {
-        var details =
-            limit == "depth"
-                ? AuditConsumer.NestedArrays(65)
-                : AuditConsumer.CanonicalBytes(1024 * 1024 + 1);
+        using var repeated = JsonDocument.Parse("""{"x":1,"\u0078":2}""");
+        var details = limit switch
+        {
+            "depth" => AuditConsumer.NestedArrays(65),
+            "size" => AuditConsumer.CanonicalBytes(1024 * 1024 + 1),
+            // A name repeated after unescaping, of which JSONB would keep only the last value.
+            _ => repeated.RootElement,
+        };
 
         var failure = Assert.ThrowsAny<JsonException>(() => AuditConsumer.Entry(details: details));
 
@@ -95,6 +100,20 @@ public sealed class EnvelopeTests
                 "The audit details value exceeds 1048576 bytes of canonical JSON.",
                 failure.Message
             );
+        if (limit == "repeated")
+            Assert.Equal(
+                "The audit details value repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
+                failure.Message
+            );
+    }
+
+    [Fact]
+    public void DetailsMayRepeatANameOnlyAcrossObjectsOrInAnotherCase()
+    {
+        const string json = """{"a":1,"A":2,"o":[{"x":1},{"x":2}]}""";
+        using var document = JsonDocument.Parse(json);
+
+        Assert.Equal(json, AuditConsumer.Entry(details: document.RootElement).Details.GetRawText());
     }
 
     [Fact]

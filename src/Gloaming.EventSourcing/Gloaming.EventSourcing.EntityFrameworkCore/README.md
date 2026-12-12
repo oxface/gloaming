@@ -163,10 +163,10 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 ## Payload admission
 
 Each event payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576
-bytes) of canonical JSON, and only numbers and strings PostgreSQL JSONB can store: the same
-limits as [message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
-applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule). Unlike message
-payloads, an event payload may repeat a property name; JSONB keeps the last one.
+bytes) of canonical JSON, only numbers and strings PostgreSQL JSONB can store, and no object
+that repeats a property name, which JSONB would collapse to its last value: the same rule as
+[message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
+applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule).
 Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
 so numbers count in full positional notation and input whitespace does not count.
 `AppendAsync` rejects a violation with `JsonException` while it encodes the batch, before
@@ -187,8 +187,9 @@ It covers the payload only. Other envelope columns, stored rows read by history,
 regeneration, and rows that bypass both `AppendAsync` and the guard are not checked: an EF save
 in a context without the guard, an envelope type that no required inline state registers (which
 raw streams can use), other sessions and native SQL. Consumers still bound
-their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md)
-and [ADR 0044](../../../docs/adr/0044-json-admission-package.md).
+their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md),
+[ADR 0044](../../../docs/adr/0044-json-admission-package.md) and
+[ADR 0048](../../../docs/adr/0048-envelope-payload-admission.md).
 
 ## Executable examples
 

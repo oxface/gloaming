@@ -10,19 +10,12 @@ public sealed class PropertyNameTests
     [InlineData("""{"outer":[{"secretName":1,"secretName":2}]}""")]
     [InlineData("""{"secretName":1,"\u0073ecretName":2}""")]
     [InlineData("""[[{"a":{"secretName":1,"other":0,"secretName":1}}]]""")]
-    public void RepeatedNamesAreRejectedOnlyWhenTheCallerDisallowsThem(string json)
+    public void RepeatedNamesAreRejectedAtAnyDepthWithoutNamingThem(string json)
     {
         using var document = JsonDocument.Parse(json);
 
-        Assert.Equal(json, JsonAdmission.Admit(document.RootElement, "value").GetRawText());
-        Assert.Equal(
-            json,
-            JsonAdmission
-                .Admit(document.RootElement, "value", allowDuplicateProperties: true)
-                .GetRawText()
-        );
         var rejected = Assert.Throws<JsonException>(() =>
-            JsonAdmission.Admit(document.RootElement, "value", allowDuplicateProperties: false)
+            JsonAdmission.Admit(document.RootElement, "value")
         );
         Assert.Equal(
             "The value repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
@@ -33,6 +26,7 @@ public sealed class PropertyNameTests
 
     [Theory]
     [InlineData("""{"a":{"b":1},"c":{"b":1},"d":[{"b":1},{"b":2}],"B":1,"b":2}""")]
+    [InlineData("""{"a":1,"A":2}""")]
     [InlineData("""[{"a":1},{"a":1}]""")]
     [InlineData("""{"a":{"a":{"a":1}}}""")]
     [InlineData("""{}""")]
@@ -42,12 +36,7 @@ public sealed class PropertyNameTests
     {
         using var document = JsonDocument.Parse(json);
 
-        Assert.Equal(
-            json,
-            JsonAdmission
-                .Admit(document.RootElement, "value", allowDuplicateProperties: false)
-                .GetRawText()
-        );
+        Assert.Equal(json, JsonAdmission.Admit(document.RootElement, "value").GetRawText());
     }
 
     [Fact]
@@ -63,27 +52,21 @@ public sealed class PropertyNameTests
         Assert.DoesNotContain(
             "repeats",
             Assert
-                .ThrowsAny<JsonException>(() =>
-                    JsonAdmission.Admit(tooDeep.RootElement, "value", false)
-                )
+                .ThrowsAny<JsonException>(() => JsonAdmission.Admit(tooDeep.RootElement, "value"))
                 .Message,
             StringComparison.Ordinal
         );
         Assert.Equal(
             "The value exceeds 1048576 bytes of canonical JSON.",
             Assert
-                .Throws<JsonException>(() =>
-                    JsonAdmission.Admit(tooLarge.RootElement, "value", false)
-                )
+                .Throws<JsonException>(() => JsonAdmission.Admit(tooLarge.RootElement, "value"))
                 .Message
         );
         // An unpaired surrogate is unstorable before names are decoded and compared.
         Assert.Equal(
             "The value contains an escaped NUL or unpaired surrogate, which PostgreSQL text cannot store.",
             Assert
-                .Throws<JsonException>(() =>
-                    JsonAdmission.Admit(unpaired.RootElement, "value", false)
-                )
+                .Throws<JsonException>(() => JsonAdmission.Admit(unpaired.RootElement, "value"))
                 .Message
         );
     }

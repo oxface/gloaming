@@ -16,7 +16,10 @@ pattern and hid a reusable mechanism from consumers whose other writers fill the
 
 The rule is the public `JsonAdmission.Admit(JsonElement value, string subject)` in a new
 package, [`Gloaming.Json`](../../src/Gloaming.Json/README.md). It returns an independently
-owned copy with the original text and throws `JsonException` for excess depth or size. The
+owned copy with the original text and throws `JsonException` for excess depth or size, and
+since [0046](0046-postgresql-storable-message-admission.md) and
+[0048](0048-envelope-payload-admission.md) for values JSONB cannot store and repeated property
+names; every caller applies the same rule. The
 limits stay fixed. The byte budget is internal; the depth is public as
 `JsonAdmission.MaximumDepth` so that readers of wrappers around admitted values derive their
 depth from it ([0048](0048-envelope-payload-admission.md)).

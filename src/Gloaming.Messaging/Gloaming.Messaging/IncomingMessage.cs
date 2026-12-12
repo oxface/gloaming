@@ -60,7 +60,7 @@ public sealed class IncomingMessage
         ProducerKey = producerKey;
         MessageName = messageName;
         SchemaVersion = schemaVersion;
-        Payload = JsonAdmission.Admit(payload, "message payload", allowDuplicateProperties: false);
+        Payload = JsonAdmission.Admit(payload, "message payload");
         TenantKey = tenantKey;
         CorrelationId = correlationId;
         CausationId = causationId;
