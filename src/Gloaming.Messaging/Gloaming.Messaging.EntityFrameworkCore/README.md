@@ -37,9 +37,10 @@ provided mapping are `queued_at`, `available_at`, `revision`, `failure_count`,
 or after a savepoint rollback undid the insert, therefore rejects with
 `An unchanged outbox participant must already match stored values in the original transaction.`
 A producer that saves again in that transaction needs `SELECT` on `message_id` and those
-columns, and no payload `SELECT`. Once the enqueuing transaction has ended, a later save in
-another transaction neither reads nor rejects the row, because the dispatcher may already have
-advanced its stored lifecycle. The guard tells transactions apart by EF's transaction object, so
+columns, and no payload `SELECT`. Once EF's enqueuing transaction is no longer current, a later
+save in another transaction neither reads nor rejects the row, because the dispatcher may already
+have advanced its stored lifecycle. While that wrapper is current, an `Unchanged` row also needs
+its native transaction active. The guard tells transactions apart by EF's transaction object, so
 after `UseTransaction` adopts the same native transaction again the row counts as one from an
 ended transaction. A row detached before a later save stays outside the check too.
 No base context or implicit interceptor installs these obligations without the explicit shared

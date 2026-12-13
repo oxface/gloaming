@@ -8,7 +8,7 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
 // Rows staged by IOutbox.Enqueue participate in their native transaction (ADR 0047 step 7): staging
-// and saves need the active connected transaction that enqueued them, and while it is current, a
+// and saves need the active transaction that enqueued them, and while it is current, a
 // row EF already reports as saved must match its stored key and generated columns.
 [Collection("Messaging PostgreSQL")]
 public sealed class EnqueueParticipationTests(PostgreSqlFixture postgres)

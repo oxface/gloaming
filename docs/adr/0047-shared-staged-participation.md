@@ -542,9 +542,9 @@ only appends.
 connection was closed under EF's wrapper. Npgsql keeps a natively committed transaction's
 `Connection`, so that case still reaches the provider, which rejects the first command, as
 before this step. The
-[2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) replaces this: every
+[2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) extends this: every
 requirement now also rejects a native transaction committed, rolled back or disposed underneath
-EF's wrapper.
+EF's wrapper, so the Npgsql limit above no longer applies.
 
 ## Audit step 2026-12-13: direct stored reads
 
@@ -665,13 +665,13 @@ rolled-back or closed transaction, and both members of a disposed one.
 
 The amendment adds `ParticipationTransactions.Current(database, requirement)` to
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. It returns the context's current transaction
-when it meets the requirement and `null` otherwise, and pins, latches and reads nothing.
-`ParticipationScope.RequireTransaction` runs it, and the row-keyed audit and outbox guards replace
-their own `Connection` checks with it at `Pinned`, keeping their association and messages. The
-[audit](#audit-step-2026-12-13-direct-stored-reads) and
+when it meets the requirement and `null` otherwise; it pins and latches nothing and issues no
+command. `ParticipationScope.RequireTransaction` runs it, and the row-keyed audit and outbox guards
+replace their own `Connection` checks with it at `Pinned`, keeping their association and messages.
+The [audit](#audit-step-2026-12-13-direct-stored-reads) and
 [outbox](#outbox-step-2026-12-13-key-and-generated-reads) steps kept these rules in the
-capabilities with their messages; the query keeps the messages there and gives every adopter one
-rule.
+capabilities with their messages; the shared check leaves the messages there and gives every
+adopter one rule.
 
 What the check can't detect:
 
@@ -692,13 +692,16 @@ underneath EF's wrapper:
   `NativeReadCommitted` capabilities used to fail with Npgsql's `This NpgsqlTransaction has
   completed; it is no longer usable.` after a commit or rollback, which already latched; the
   `Native` and `Pinned` ones failed at their first command with `Transaction is already
-  completed`. A rejected save now latches the lease for those too.
+  completed`. A save their own guard rejects now latches the lease for those too.
 - `IOutbox.Enqueue` and `IAudit.Stage` reject with `Enqueue requires the caller's explicit native
   EF transaction.` and `Audit staging requires an active native EF transaction.`; an outbox or
   audit save rejects with `Save outgoing work in the native transaction that enqueued it.` and
   `Save audits in the active native transaction that staged them.` They used to accept a committed
   or rolled-back transaction, whose first command then failed with `Transaction is already
-  completed`.
+  completed`. These guards latch nothing.
 - Where any of these used to throw `ObjectDisposedException` for a disposed native transaction,
-  they throw their `InvalidOperationException` instead. A save runs its guards in registration or
-  override order, so the first guard to run names the failure.
+  they throw their `InvalidOperationException` instead.
+- A save runs its guards in registration or override order, and due intents' validator runs the
+  outbox guard before its own check, so the first guard to run names the failure. A due-intent,
+  contribution or Workflows save carrying an enqueued outbox row can therefore fail with the
+  outbox's message instead of its own.

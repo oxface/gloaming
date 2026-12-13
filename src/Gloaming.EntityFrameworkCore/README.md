@@ -68,7 +68,7 @@ the caller, needs its save guard to accept only the rows its operations proposed
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
 Messaging's due intents, contribution sets, recurrence and workflows, command receipts and
-event-sourcing maintenance use it; audit and the outbox use its direct stored reads. Applications
+event-sourcing maintenance use it; audit and the outbox use its transaction check and direct stored reads. Applications
 that only consume those capabilities don't use this API.
 
 ```csharp
@@ -175,7 +175,7 @@ A row-keyed capability, which keeps its evidence with each staged row instead of
 lease, keeps that association and its own transaction checks and messages. It checks the current
 transaction with `ParticipationTransactions.Current(database, requirement)`, which returns the
 current wrapper when it meets the requirement and `null` otherwise, by the same rules as
-`RequireTransaction`; it pins, latches and reads nothing. Its save guard runs its tracked
+`RequireTransaction`; it pins and latches nothing and issues no command. Its save guard runs its tracked
 rules, then passes the `Unchanged` participants to `StoredParticipants.Verify(name, unchanged)`
 or `VerifyAsync`. These run the same reads and comparison as a scope's `Verify`, and the failure
 message names the capability. They reject a participant that isn't `Unchanged`, or has an
@@ -187,9 +187,10 @@ the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitte
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
 PostgreSQL stored reads in the Messaging, command-receipt, EventSourcing and Auditing capability
-suites, and the narrower read in the Messaging outbox suite. The Messaging, Workflows and
-EventSourcing suites prove the requirement against natively committed, rolled-back and disposed
-Npgsql transactions.
+suites, and the narrower read in the Messaging outbox suite. The Messaging (due intents,
+contributions, recurrence and the outbox), Workflows, EventSourcing and Auditing suites prove the
+transaction check against natively committed, rolled-back and disposed Npgsql transactions;
+command receipts share the `NativeReadCommitted` rule the Messaging cases prove.
 
 ## Boundaries
 
