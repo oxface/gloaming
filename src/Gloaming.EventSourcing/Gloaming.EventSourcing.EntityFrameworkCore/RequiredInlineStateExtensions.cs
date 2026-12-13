@@ -117,11 +117,12 @@ public static class RequiredInlineStateExtensions
     {
         ArgumentNullException.ThrowIfNull(database);
 
+        // Change detection fails outside the maintenance latch, as it did before it.
         database.ChangeTracker.DetectChanges();
-        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
-        if (MaintenanceWriteRegistry.Validate(database, entries))
+        if (MaintenanceScope.For(database).Validate(database))
             return;
 
+        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
         foreach (var entry in ValidateAppends(database, entries))
             ValidateStoredTimestamp(entry, entry.GetDatabaseValues());
     }
@@ -134,10 +135,10 @@ public static class RequiredInlineStateExtensions
         cancellationToken.ThrowIfCancellationRequested();
 
         database.ChangeTracker.DetectChanges();
-        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
-        if (await MaintenanceWriteRegistry.ValidateAsync(database, entries, cancellationToken))
+        if (await MaintenanceScope.For(database).ValidateAsync(database, cancellationToken))
             return;
 
+        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
         foreach (var entry in ValidateAppends(database, entries))
             ValidateStoredTimestamp(entry, await entry.GetDatabaseValuesAsync(cancellationToken));
     }

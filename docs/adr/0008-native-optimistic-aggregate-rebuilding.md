@@ -1,12 +1,11 @@
 # ADR 0008: Native optimistic aggregate rebuilding
 
-Date: 2026-10-07. Status: Accepted. Replaces cooperative pre-read admission
+Date: 2026-10-07. Status: Implemented. Replaces cooperative pre-read admission
 and the earlier two-phase append surface. The aggregate bookkeeping contract and required
-transactional inline state remain. Everything except where the maintenance association lives is
-in effect on `main`. [0047](0047-shared-staged-participation.md) moves the association into a
-shared module, a public extension API in `Gloaming.EntityFrameworkCore` under
-[0049](0049-package-boundaries-without-friend-access.md); until 0047's event-sourcing step
-lands, the private module described here is in effect.
+transactional inline state remain. [0047](0047-shared-staged-participation.md) moves the
+maintenance association into a private instance of its public extension API in
+`Gloaming.EntityFrameworkCore` (adoption step 5); proposal validation and conflict identity stay
+in the event-sourcing package.
 
 Add an application-managed Guid ConcurrencyStamp on the stream header alongside the native
 Version concurrency token. Every append and full rebuild changes the stamp. Repair preserves
@@ -27,8 +26,10 @@ state to the native EF unit of work. Remove public prepared handles and the advi
 package. A private exact maintenance-write association belongs in the native save guard; no public
 bypass or reusable permit framework is introduced. SaveChanges and commit remain consumer-owned.
 
-Maintenance association, proposal validation and conflict identity live together in a private
-module. An unchanged participant must match its native stored values in the original transaction;
+Proposal validation and conflict identity live in the event-sourcing package. The maintenance
+association's lease, transaction pin, failure latch and stored reads come from a private instance
+of 0047's staged-participation API. An unchanged participant must match its native stored values
+in the original transaction;
 tracking state cannot stand in for successful persistence or survive a rolled-back savepoint.
 The synchronous guard uses native synchronous reads, while registered async saves and the
 optional executor use cancellable async reads. This preserves healthy stored state and accepted

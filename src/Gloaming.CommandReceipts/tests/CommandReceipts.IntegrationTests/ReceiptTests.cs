@@ -1,11 +1,15 @@
 using System.Data;
 using System.Data.Common;
+using System.Transactions;
 using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.CommandReceipts.IntegrationTests;
 
@@ -399,6 +403,123 @@ public sealed class ReceiptTests(PostgreSqlFixture postgres) : IClassFixture<Pos
     }
 
     [Theory]
+    [InlineData("none")]
+    [InlineData("acquire")]
+    [InlineData("retain")]
+    [InlineData("save")]
+    public async Task AcquisitionRetentionAndSaveRejectATransactionEnlistedOnTheContext(
+        string stage
+    )
+    {
+        string connection = await SetupAsync();
+        await using var services = Consumer.Services(connection, options =>
+            options.ReplaceService<IDbContextTransactionManager, ReportedEnlistment>()
+        );
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<PublishDatabase>();
+            var transactions = (ReportedEnlistment)
+                database.GetService<IDbContextTransactionManager>();
+            using var enlisted = new CommittableTransaction();
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            CommandReceiptAttempt? attempt = null;
+            foreach (string step in new[] { "acquire", "retain", "save" })
+            {
+                Func<Task> run = step switch
+                {
+                    "acquire" => async () =>
+                        attempt = await Store(scope).AcquireAsync(Key(), "input", Token),
+                    "retain" => () =>
+                    {
+                        Stage(database, attempt!);
+                        return Task.CompletedTask;
+                    },
+                    _ => () => database.SaveChangesAsync(Token),
+                };
+                if (step != stage)
+                {
+                    await run();
+                    continue;
+                }
+
+                transactions.EnlistedTransaction = enlisted;
+                Assert.Equal(
+                    "Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for command-receipt operations.",
+                    (await Assert.ThrowsAsync<InvalidOperationException>(run)).Message
+                );
+                break;
+            }
+
+            if (stage == "none")
+                await transaction.CommitAsync(Token);
+        }
+
+        await AssertCountsAsync(connection, stage == "none" ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("detached")]
+    [InlineData("accepted")]
+    [InlineData("edited")]
+    public async Task FailedSaveCheckFaultsTheReceiptScopeEvenAfterTheFaultIsRepaired(string fault)
+    {
+        string connection = await SetupAsync();
+        if (fault == "edited")
+        {
+            await using var services = Consumer.Services(connection);
+            await Consumer.PublishAsync(services, Key(), Guid.NewGuid(), "input", Token);
+        }
+
+        await using (var database = new ManualPublishDatabase(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            CommandReceiptRecord receipt;
+            if (fault == "edited")
+                receipt = await database.Set<CommandReceiptRecord>().SingleAsync(Token);
+            else
+            {
+                var attempt = await new PostgresCommandReceipts<ManualPublishDatabase>(
+                    database
+                ).AcquireAsync(Key(), "input", Token);
+                attempt.Retain(new(1, "result"));
+                receipt = Assert.Single(database.Set<CommandReceiptRecord>().Local);
+            }
+
+            var entry = database.Entry(receipt);
+            if (fault is "changed" or "edited")
+                entry.Property(value => value.Result).CurrentValue = "replaced";
+            else if (fault == "detached")
+                entry.State = EntityState.Detached;
+            else
+                entry.State = EntityState.Unchanged;
+
+            Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
+            if (fault == "edited")
+                await entry.ReloadAsync(Token);
+            else
+            {
+                entry.State = EntityState.Added;
+                entry.Property(value => value.Result).CurrentValue = "result";
+            }
+
+            Assert.Equal(
+                "Dispose failed command-receipt operation state before recovery.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        database.SaveChangesAsync(Token)
+                    )
+                ).Message
+            );
+        }
+
+        Assert.Equal(
+            fault == "edited" ? 1 : 0,
+            await CountAsync(connection, "publishing.results", Token)
+        );
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     public void ResultReadersMustHavePositiveFormatIdentities(int version) =>
@@ -522,5 +643,41 @@ public sealed class ReceiptTests(PostgreSqlFixture postgres) : IClassFixture<Pos
             InterceptionResult<DbDataReader> result
         ) =>
             throw new InvalidOperationException("Async saving must not perform synchronous reads.");
+    }
+
+    // EF and Npgsql refuse to begin or use a native transaction on an enlisted connection, and to
+    // enlist one in a native transaction. This manager reports an enlisted transaction beside the
+    // real native one, so the receipt checks themselves are reached.
+    private sealed class ReportedEnlistment(IRelationalConnection connection)
+        : IDbContextTransactionManager,
+            ITransactionEnlistmentManager
+    {
+        public System.Transactions.Transaction? EnlistedTransaction { get; set; }
+
+        public IDbContextTransaction? CurrentTransaction => connection.CurrentTransaction;
+
+        public void EnlistTransaction(System.Transactions.Transaction? transaction) =>
+            EnlistedTransaction = transaction;
+
+        public IDbContextTransaction BeginTransaction() => connection.BeginTransaction();
+
+        public Task<IDbContextTransaction> BeginTransactionAsync(
+            CancellationToken cancellationToken = default
+        ) => connection.BeginTransactionAsync(cancellationToken);
+
+        public void CommitTransaction() => connection.CommitTransaction();
+
+        public Task CommitTransactionAsync(CancellationToken cancellationToken = default) =>
+            connection.CommitTransactionAsync(cancellationToken);
+
+        public void RollbackTransaction() => connection.RollbackTransaction();
+
+        public Task RollbackTransactionAsync(CancellationToken cancellationToken = default) =>
+            connection.RollbackTransactionAsync(cancellationToken);
+
+        public void ResetState() => connection.ResetState();
+
+        public Task ResetStateAsync(CancellationToken cancellationToken = default) =>
+            connection.ResetStateAsync(cancellationToken);
     }
 }

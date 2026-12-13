@@ -10,7 +10,9 @@ namespace Gloaming.CommandReceipts.IntegrationTests;
 internal sealed class PublishDatabase(DbContextOptions<PublishDatabase> options)
     : DbContext(options)
 {
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnModelCreating(ModelBuilder model) => Configure(model);
+
+    internal static void Configure(ModelBuilder model)
     {
         model.ConfigureCommandReceipts("publishing", "results");
         model.Entity<Publication>().ToTable("publications", "publishing").HasKey(row => row.Id);
@@ -19,6 +21,30 @@ internal sealed class PublishDatabase(DbContextOptions<PublishDatabase> options)
             .Entity<DispatchIntent>()
             .ToTable("dispatch_intents", "publishing")
             .HasKey(row => row.Id);
+    }
+}
+
+// The manual alternative to registration: no capability coordinator, both saves validate.
+internal sealed class ManualPublishDatabase(string connection) : DbContext
+{
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.UseNpgsql(connection);
+
+    protected override void OnModelCreating(ModelBuilder model) => PublishDatabase.Configure(model);
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        this.ValidateCommandReceiptChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default
+    )
+    {
+        this.ValidateCommandReceiptChanges();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }
 
@@ -36,16 +62,27 @@ internal sealed class DispatchIntent
 
 internal static class Consumer
 {
-    internal static ServiceProvider Services(string connection, params IInterceptor[] interceptors)
+    internal static ServiceProvider Services(
+        string connection,
+        params IInterceptor[] interceptors
+    ) => Services(connection, _ => { }, interceptors);
+
+    internal static ServiceProvider Services(
+        string connection,
+        Action<DbContextOptionsBuilder> configure,
+        params IInterceptor[] interceptors
+    )
     {
         var services = new ServiceCollection();
         services.AddPostgresCommandReceipts<PublishDatabase>();
         services.AddDbContext<PublishDatabase>(
             (provider, options) =>
-                options
-                    .UseNpgsql(connection)
-                    .AddInterceptors(interceptors)
-                    .ConfigureGloamingCapabilities<PublishDatabase>(provider)
+                configure(
+                    options
+                        .UseNpgsql(connection)
+                        .AddInterceptors(interceptors)
+                        .ConfigureGloamingCapabilities<PublishDatabase>(provider)
+                )
         );
         return services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }

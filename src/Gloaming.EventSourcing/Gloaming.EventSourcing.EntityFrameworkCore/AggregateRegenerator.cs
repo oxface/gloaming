@@ -137,12 +137,9 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
             else
             {
-                await MaintenanceWriteRegistry.RequireAsync(
-                    database,
-                    id,
-                    transaction,
-                    cancellationToken
-                );
+                await MaintenanceScope
+                    .For(database)
+                    .RequireAsync(database, id, transaction, cancellationToken);
                 progress?.Report(new(attempt, AggregateRegenerationPhase.Replayed, capturedHead));
 
                 saving = true;
@@ -169,7 +166,9 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                         && capture.Matches(database, id, transaction)
                     || saving
                         && failure is DbUpdateConcurrencyException concurrency
-                        && MaintenanceWriteRegistry.IsConflict(database, transaction, concurrency)
+                        && MaintenanceScope
+                            .For(database)
+                            .IsConflict(database, transaction, concurrency)
                 );
 
             var status =

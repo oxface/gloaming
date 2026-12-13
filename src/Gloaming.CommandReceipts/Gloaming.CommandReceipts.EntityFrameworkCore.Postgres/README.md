@@ -70,8 +70,10 @@ payloads or serializer is chosen. PostgreSQL text cannot contain NUL; valid UTF-
 Choose stable comparison bytes, including explicit format meaning where necessary.
 
 Use **one acquired command per fresh context scope**, an active native **ReadCommitted**
-transaction, and that context's same transaction through save/commit. Ambient transactions,
-shared concurrent context branches and context pooling with scoped interceptor options are
+transaction, and that context's same transaction through save/commit. Acquisition, retention and
+every save while a retained proposal is staged reject a missing, completed, replaced or
+non-ReadCommitted transaction, an ambient `Transaction.Current` and a transaction enlisted on the
+context. Shared concurrent context branches and context pooling with scoped interceptor options are
 unsupported. Native shared-connection transactions remain caller-owned; separate databases
 cannot share this atomic receipt. Other operation IDs compete through ordinary business
 concurrency. The library does not infer equal intent from entity IDs or equal-looking payloads.
@@ -81,9 +83,11 @@ writer waits for commit/rollback, then reads in a fresh ReadCommitted statement.
 only serialize unrelated actions; full keys/comparison decide identity. All writers claiming
 this protocol must cooperate. Stable placement, keys and locking must survive rolling deployments.
 
-Failed acquisition faults that context's receipt operation. Save guards reject altered,
-detached, directly added, edited/deleted or transaction-separated receipt proposals; one
-attempt cannot retain twice or replace a retained result. Native sync/async saving and
+A failed acquisition, retention or save-time check faults that context lease's receipt operation:
+every later acquisition, retention and save in the lease is rejected, even after the fault is
+repaired. Save guards reject altered, detached, directly added, edited/deleted or
+transaction-separated receipt proposals; one attempt cannot retain twice or replace a retained
+result. Native sync/async saving and
 `acceptAllChangesOnSuccess: false` are supported; use native AcceptAllChanges before another
 save after a false-acceptance save. A retained proposal marked `Unchanged` must already exist
 with all its retained values in the original transaction. Validation uses native EF database
@@ -91,6 +95,9 @@ values, not its tracked original/current values, to reject premature acceptance 
 undone by savepoint rollback. This complete-primary-key read uses native mappings, transaction
 and database permissions/RLS; like native `GetDatabaseValues`, it ignores EF query filters and
 establishes no authorization. Normal first saves of an `Added` proposal need no verification read.
+The guards use the shared
+[staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors);
+the receipt keeps its own proposal, append-only rules and messages.
 
 Registered async save validation awaits that read with the save cancellation token. The explicit
 `ValidateCommandReceiptChanges` alternative remains synchronous, including when called from an
@@ -161,8 +168,11 @@ business DTO/reference, not an HTTP status/header/body replay cache.
 
 The [independent provider/deployment suite](../tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)
 checks concurrency, save/rollback/uncertain commit, cancellation, append-only guards, scope/key
-isolation and explicit removal ending protection. A separate consumer process proves killed
-writers before/after commit, replaying committed work, and waits on the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptHost/README.md)
+isolation and explicit removal ending protection. EF and Npgsql refuse to combine a native
+transaction with an enlisted one, so its enlisted-transaction proof replaces EF's transaction
+manager with one that reports an enlistment beside the real native transaction. A separate
+consumer process proves killed writers before/after commit, replaying committed work, and waits
+on the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptHost/README.md)
 records its exact scope. [Sales](../../../samples/Wholesale/modules/Sales/command-receipts.md)
 adds actual permission checks, RLS, required reactions and workflow/outbox composition. These
 proofs do not certify a provider matrix, arbitrary custom mappings or production capacity.
