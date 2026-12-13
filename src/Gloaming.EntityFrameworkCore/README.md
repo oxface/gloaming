@@ -157,6 +157,13 @@ these obligations:
   rollback undid; only its stored values tell them apart. The read selects every mapped column,
   so the saving role needs `SELECT` on all of them.
 
+A row-keyed capability, which keeps its evidence with each staged row instead of with the context
+lease, keeps that association and its own transaction checks. Its save guard runs its tracked
+rules, then passes the `Unchanged` participants to `StoredParticipants.Verify(name, unchanged)`
+or `VerifyAsync`. These run the same reads and comparison as a scope's `Verify`, and the failure
+message names the capability. They reject a participant that isn't `Unchanged` with
+`ArgumentException` before any read, check no transaction and latch nothing.
+
 Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in

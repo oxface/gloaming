@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Data.Common;
 using System.Transactions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -121,8 +120,7 @@ public sealed class ParticipationScope<TProposal>
 
         try
         {
-            foreach (var participant in Inspect(database, inspect))
-                RequireStored(participant, participant.Entry.GetDatabaseValues());
+            StoredParticipants.Read(name, Inspect(database, inspect));
         }
         catch
         {
@@ -153,11 +151,7 @@ public sealed class ParticipationScope<TProposal>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            foreach (var participant in Inspect(database, inspect))
-                RequireStored(
-                    participant,
-                    await participant.Entry.GetDatabaseValuesAsync(cancellationToken)
-                );
+            await StoredParticipants.ReadAsync(name, Inspect(database, inspect), cancellationToken);
         }
         catch
         {
@@ -204,22 +198,6 @@ public sealed class ParticipationScope<TProposal>
             RequireTransaction(database);
 
         return unchanged;
-    }
-
-    private void RequireStored(StoredParticipant participant, PropertyValues? stored)
-    {
-        // Unchanged may be a genuine earlier save, premature acceptance or a rolled-back savepoint.
-        if (
-            stored is null
-            || !ParticipantValues.Matches(
-                stored,
-                participant.Entry.CurrentValues,
-                participant.Comparison
-            )
-        )
-            throw new InvalidOperationException(
-                $"An unchanged {name} participant must already match stored values in the original transaction."
-            );
     }
 
     // Core EF exposes the native transaction through the same accessor as the relational

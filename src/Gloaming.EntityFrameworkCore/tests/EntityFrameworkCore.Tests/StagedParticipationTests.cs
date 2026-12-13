@@ -11,8 +11,9 @@ using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.EntityFrameworkCore.Tests;
 
-// Connection-free proofs of the lease, pin, latch, requirement and comparison rules. Stored reads
-// need a database; the Messaging PostgreSQL suites prove them for each capability.
+// Connection-free proofs of the lease, pin, latch, requirement and comparison rules, and of the
+// direct stored reads' argument rules. Stored reads need a database; the Messaging PostgreSQL
+// suites prove them for each capability.
 public sealed class StagedParticipationTests
 {
     private const string ReadCommittedRequired =
@@ -294,6 +295,64 @@ public sealed class StagedParticipationTests
                     Participation().For(database).Verify(database, _ => [new(entry)])
                 )
                 .Message
+        );
+    }
+
+    [Theory]
+    [InlineData("added")]
+    [InlineData("deleted")]
+    [InlineData("missing")]
+    public async Task DirectStoredReadsRejectAnyParticipantThatIsNotUnchangedBeforeReading(
+        string fault
+    )
+    {
+        using var database = Context();
+        // A read of the valid first participant would fail on the unreachable host instead.
+        StoredParticipant valid = new(database.Attach(new Probe { Id = 1 }));
+        StoredParticipant invalid = fault switch
+        {
+            "added" => new(database.Add(new Probe { Id = 2 })),
+            "deleted" => new(database.Remove(database.Attach(new Probe { Id = 3 }).Entity)),
+            _ => null!,
+        };
+
+        Assert.Equal(
+            "unchanged",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    StoredParticipants.Verify("probe", [valid, invalid])
+                )
+                .ParamName
+        );
+        Assert.Equal(
+            "unchanged",
+            (
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    StoredParticipants.VerifyAsync("probe", [valid, invalid], Token)
+                )
+            ).ParamName
+        );
+    }
+
+    [Fact]
+    public async Task DirectStoredReadsNeedANameAndHonorCancellation()
+    {
+        using var database = Context();
+        StoredParticipant valid = new(database.Attach(new Probe { Id = 1 }));
+        Assert.Equal(
+            "name",
+            Assert
+                .Throws<ArgumentException>(() => StoredParticipants.Verify(" ", [valid]))
+                .ParamName
+        );
+        Assert.Throws<ArgumentNullException>(() => StoredParticipants.Verify("probe", null!));
+        StoredParticipants.Verify("probe", []);
+        await StoredParticipants.VerifyAsync("probe", [], Token);
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            StoredParticipants.VerifyAsync("probe", [valid], cancelled.Token)
         );
     }
 
