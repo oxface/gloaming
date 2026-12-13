@@ -11,7 +11,14 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Explicit model declaration and native save-boundary validation; no saving or transaction wrapper.</summary>
 public static class RequiredInlineStateExtensions
 {
-    private const string Prefix = "Gloaming:RequiredInlineState:";
+    internal const string Capability = "event-streams";
+
+    // Each registration is three named string annotations on its inline-state entity type. They
+    // stay in the design-time model, and so in migration snapshots: EF Core refuses runtime
+    // annotations while OnModelCreating builds the model.
+    private const string FamilyAnnotation = "Gloaming:RequiredInlineStateFamily";
+    private const string StreamAnnotation = "Gloaming:RequiredInlineStateStream";
+    private const string EventsAnnotation = "Gloaming:RequiredInlineStateEvents";
 
     /// <summary>Declares the required stream/event/inline-state save association for one stable stream discriminator.</summary>
     public static ModelBuilder ConfigureRequiredInlineState<TStream, TStoredEvent, TState>(
@@ -48,25 +55,21 @@ public static class RequiredInlineStateExtensions
                 is not { IsConcurrencyToken: true, ValueGenerated: ValueGenerated.Never }
         )
             throw new InvalidOperationException("Use the native stream version concurrency token.");
-        if (
-            stream
-                .GetAnnotations()
-                .Any(item =>
-                    item.Name.StartsWith(Prefix, StringComparison.Ordinal)
-                    && item.Value is string[] registered
-                    && registered[2] == state.Name
-                )
-        )
+
+        RequiredInlineStateRegistration[] registrations = Registrations(model.Model);
+        if (registrations.Any(item => item.State == state.Name))
             throw new InvalidOperationException(
                 "Use a distinct inline row type per registered aggregate family."
             );
-        string annotation = AnnotationName(streamType);
-        if (stream.FindAnnotation(annotation) is not null)
+        if (registrations.Any(item => item.Stream == stream.Name && item.Family == streamType))
             throw new InvalidOperationException(
                 "This required inline state is already registered."
             );
-        stream.SetAnnotation(annotation, new[] { streamType, events.Name, state.Name });
-        model.RequireGloamingCapability("event-streams");
+
+        state.SetAnnotation(FamilyAnnotation, streamType);
+        state.SetAnnotation(StreamAnnotation, stream.Name);
+        state.SetAnnotation(EventsAnnotation, events.Name);
+        model.RequireGloamingCapability(Capability);
         return model;
     }
 
@@ -77,21 +80,36 @@ public static class RequiredInlineStateExtensions
         Type state,
         string family
     ) =>
-        model.FindEntityType(stream)?.FindAnnotation(AnnotationName(family))?.Value
-            is string[] registration
-        && registration.SequenceEqual(
-            new[] { family, model.FindEntityType(events)?.Name, model.FindEntityType(state)?.Name }
-        );
+        Find(model, stream, family) is { } registration
+        && registration.Events == model.FindEntityType(events)?.Name
+        && registration.State == model.FindEntityType(state)?.Name;
 
     internal static bool HasRegistration(IModel model, Type stream, string family) =>
-        model.FindEntityType(stream)?.FindAnnotation(AnnotationName(family)) is not null;
+        Find(model, stream, family) is not null;
 
     internal static bool IsStateRegistered(IModel model, Type stream, Type state, string family) =>
-        model.FindEntityType(stream)?.FindAnnotation(AnnotationName(family))?.Value
-            is string[] types
-        && types[2] == model.FindEntityType(state)?.Name;
+        Find(model, stream, family) is { } registration
+        && registration.State == model.FindEntityType(state)?.Name;
 
-    private static string AnnotationName(string family) => Prefix + "main:" + family;
+    private static RequiredInlineStateRegistration? Find(IModel model, Type stream, string family)
+    {
+        string? name = model.FindEntityType(stream)?.Name;
+
+        return Registrations(model)
+            .SingleOrDefault(item => item.Stream == name && item.Family == family);
+    }
+
+    private static RequiredInlineStateRegistration[] Registrations(IReadOnlyModel model) =>
+        model
+            .GetEntityTypes()
+            .Where(state => state.FindAnnotation(FamilyAnnotation) is not null)
+            .Select(state => new RequiredInlineStateRegistration(
+                (string)state[FamilyAnnotation]!,
+                (string)state[StreamAnnotation]!,
+                (string)state[EventsAnnotation]!,
+                state.Name
+            ))
+            .ToArray();
 
     /// <summary>Validates tracked writes, reading native values for omitted append timestamps and unchanged maintenance participants; call from both save overrides.</summary>
     /// <remarks>Inserted rows of a registered envelope type need a payload that <c>AppendAsync</c> would admit; an inadmissible one throws <see cref="JsonException"/>.</remarks>
@@ -128,54 +146,47 @@ public static class RequiredInlineStateExtensions
     {
         List<EntityEntry> timestampWrites = [];
         HashSet<IEntityType> admittedEnvelopes = [];
-        foreach (var streamModel in database.Model.GetEntityTypes())
+        foreach (var registration in Registrations(database.Model))
         {
-            foreach (
-                var annotation in streamModel
-                    .GetAnnotations()
-                    .Where(item => item.Name.StartsWith(Prefix, StringComparison.Ordinal))
-            )
-            {
-                string[] types = (string[])annotation.Value!;
-                string family = types[0];
-                var eventModel = database.Model.FindEntityType(types[1])!;
-                var stateModel = database.Model.FindEntityType(types[2])!;
-                var streamKey = streamModel.FindPrimaryKey()!;
-                var eventReference = eventModel
-                    .GetForeignKeys()
-                    .Single(key => key.PrincipalKey == streamKey);
-                var stateReference = stateModel
-                    .GetForeignKeys()
-                    .Single(key => key.PrincipalKey == streamKey);
-                var headers = entries.Where(entry => entry.Metadata == streamModel).ToArray();
-                var events = entries
-                    .Where(entry =>
-                        entry.Metadata == eventModel && entry.State != EntityState.Unchanged
-                    )
-                    .ToArray();
-                var states = entries
-                    .Where(entry =>
-                        entry.Metadata == stateModel && entry.State != EntityState.Unchanged
-                    )
-                    .ToArray();
-                ValidateInsertedEvents(headers, events, streamKey, eventReference);
-                // Families sharing one envelope type see the same inserted rows; admit them once.
-                if (admittedEnvelopes.Add(eventModel))
-                    AdmitInsertedPayloads(events);
-                foreach (var header in headers)
-                    ValidateAdvancingStream(
-                        database,
-                        header,
-                        events,
-                        states,
-                        streamKey,
-                        eventReference,
-                        stateReference,
-                        family,
-                        timestampWrites
-                    );
-                ValidateStateWrites(headers, states, streamKey, stateReference, family);
-            }
+            string family = registration.Family;
+            var streamModel = database.Model.FindEntityType(registration.Stream)!;
+            var eventModel = database.Model.FindEntityType(registration.Events)!;
+            var stateModel = database.Model.FindEntityType(registration.State)!;
+            var streamKey = streamModel.FindPrimaryKey()!;
+            var eventReference = eventModel
+                .GetForeignKeys()
+                .Single(key => key.PrincipalKey == streamKey);
+            var stateReference = stateModel
+                .GetForeignKeys()
+                .Single(key => key.PrincipalKey == streamKey);
+            var headers = entries.Where(entry => entry.Metadata == streamModel).ToArray();
+            var events = entries
+                .Where(entry =>
+                    entry.Metadata == eventModel && entry.State != EntityState.Unchanged
+                )
+                .ToArray();
+            var states = entries
+                .Where(entry =>
+                    entry.Metadata == stateModel && entry.State != EntityState.Unchanged
+                )
+                .ToArray();
+            ValidateInsertedEvents(headers, events, streamKey, eventReference);
+            // Families sharing one envelope type see the same inserted rows; admit them once.
+            if (admittedEnvelopes.Add(eventModel))
+                AdmitInsertedPayloads(events);
+            foreach (var header in headers)
+                ValidateAdvancingStream(
+                    database,
+                    header,
+                    events,
+                    states,
+                    streamKey,
+                    eventReference,
+                    stateReference,
+                    family,
+                    timestampWrites
+                );
+            ValidateStateWrites(headers, states, streamKey, stateReference, family);
         }
 
         return timestampWrites;

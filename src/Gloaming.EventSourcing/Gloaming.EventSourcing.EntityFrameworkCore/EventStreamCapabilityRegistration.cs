@@ -13,7 +13,7 @@ public static class EventStreamCapabilityRegistration
     )
         where TContext : DbContext =>
         services.TryAddGloamingCapability<TContext>(
-            "event-streams",
+            RequiredInlineStateExtensions.Capability,
             CapabilityPhase.Validate,
             (_, context) => context.ValidateEventStreamChanges(),
             (_, context, cancellationToken) =>

@@ -141,7 +141,7 @@ public static class TenantOwnershipExtensions
             tenantProperty.Parameters
         );
         entity.HasQueryFilter(filterName, predicate);
-        entity.Metadata.Model.RequireGloamingCapability("tenant-ownership");
+        entity.Metadata.Model.RequireGloamingCapability(TenantOwnershipMetadata.Capability);
         entity.HasAnnotation(TenantOwnershipMetadata.PropertyAnnotation, member.Name);
         entity.HasAnnotation(TenantOwnershipMetadata.FilterAnnotation, filterName);
         entity.HasAnnotation(
