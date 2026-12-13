@@ -1,6 +1,4 @@
-using System.Data;
 using System.Text.Json;
-using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -40,23 +38,6 @@ internal sealed class DueIntentStorage
             );
 
         Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);
-    }
-
-    internal static IDbContextTransaction RequireTransaction(DbContext database)
-    {
-        if (
-            database.Database.CurrentTransaction is not { } transaction
-            || transaction.GetDbTransaction().Connection is null
-            || transaction.GetDbTransaction().IsolationLevel
-                != System.Data.IsolationLevel.ReadCommitted
-            || System.Transactions.Transaction.Current is not null
-            || database.Database.GetEnlistedTransaction() is not null
-        )
-            throw new InvalidOperationException(
-                "Use the original active native PostgreSQL ReadCommitted transaction; dispose failed operation state."
-            );
-
-        return transaction;
     }
 
     internal static void RequireInstant(DateTimeOffset instant)

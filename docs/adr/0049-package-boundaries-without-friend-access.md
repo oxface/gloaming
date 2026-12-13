@@ -1,12 +1,13 @@
 # 0049: Package boundaries without friend access
 
-Date: 2026-12-12. Status: Accepted. The architecture test that limits `InternalsVisibleTo` to
+Date: 2026-12-12. Status: Implemented. The architecture test that limits `InternalsVisibleTo` to
 each package's own test assemblies is in effect with no exceptions. The public messaging
 instrumentation and the public `SupportsTenantOwnership()` in
 `Gloaming.Persistence.EntityFrameworkCore` replaced the two friend pairs, and the public
-`PostgresProvidedTable.RequireMapping<TRecord>` is the one provided-table check. The public
-form of the [0047](0047-shared-staged-participation.md) module and the removal of the
-recurrence package's copy of the due-intent transaction check are pending.
+`PostgresProvidedTable.RequireMapping<TRecord>` is the one provided-table check. The public form
+of the [0047](0047-shared-staged-participation.md) module is in `Gloaming.EntityFrameworkCore`,
+and the recurrence package's copy of the due-intent transaction check is removed; 0047 tracks
+the remaining capabilities' adoption.
 
 ## Context
 

@@ -176,6 +176,12 @@ neither definition nor progress, so it still stops the generation and suppresses
 occurrences; replace it as above. Repairing or removing such a row is consumer SQL.
 
 On native save/commit, cancellation, callback or validation failure, dispose the entire operation.
+The save guard uses the shared
+[staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
+an `Unchanged` generation must match its stored values in the original transaction, and the read
+selects every mapped column, so a role that saves again in the same transaction needs `SELECT` on
+them. With the manual validators, a pooled context starts each lease with fresh state; pooling
+stays unsupported with `ConfigureGloamingCapabilities`.
 A lost commit response may already mean success: inspect retained generation/progress/finite IDs
 in fresh state. Do not replay an old proposal or blindly reuse its context. Business registration
 uncertainty needs its own logical action receipt if the caller cannot recover its original key.

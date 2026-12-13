@@ -132,7 +132,12 @@ Required validation observes both participants even when detached or prematurely
 An Unchanged participant must already match native stored values in the original transaction;
 native key reads detect premature AcceptAllChanges and rollback to a savepoint. Genuine repeated
 saves, including SaveChanges(false) followed by AcceptAllChanges, remain supported. Values and
-returned delivery IDs are proposals until native commit.
+returned delivery IDs are proposals until native commit. The guard uses the shared
+[staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
+Its stored reads select every mapped column, including the released outbox row's payload, so a
+role that saves again in the same transaction needs `SELECT` on those columns. With the manual
+validators, a pooled context starts each lease with fresh state; pooling stays unsupported with
+`ConfigureGloamingCapabilities`.
 
 The receiver still checks current source state, generation, due time and recipient/relevance
 under its own concurrency protocol. Not-yet-due is distinct from stale work and may require

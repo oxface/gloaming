@@ -1,9 +1,11 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Accepted. Adoption step 1, the architecture test that limits
-`InternalsVisibleTo` to each package's own test assemblies
-([0049](0049-package-boundaries-without-friend-access.md)), is in effect; the pilot and later
-adoption steps are not in effect on `main` yet. The
+Date: 2026-12-10. Status: Accepted. Adoption steps 1 and 2 are in effect: the architecture test
+that limits `InternalsVisibleTo` to each package's own test assemblies
+([0049](0049-package-boundaries-without-friend-access.md)), and the Messaging pilot, in which due
+intents, contributions and recurrence use the public API in
+`Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)).
+Steps 3 to 7 are not in effect on `main` yet. The
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
@@ -482,3 +484,31 @@ The pilot, its proofs, its stop condition, the adoption order from step 2 on, ea
 proposals, rules and messages, and the
 [outbox `Enqueue` verification](#outbox-enqueue-verification) stay as decided. The pilot also
 documents the public API and shows its public API difference.
+
+## Pilot 2026-12-13: settled names
+
+The pilot settles the public API in `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, documented
+in the [package README](../../src/Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
+`StagedParticipation<TProposal>`, `ParticipationScope<TProposal>`, `ParticipationTransaction`,
+`PropertyComparison`, `ParticipantValues` and `StoredParticipant`. It differs from the sketch in
+these ways:
+
+- `ParticipantValues.Matches(actual, expected, comparison)` takes no entry, and
+  `MatchesExceptGenerated` replaces the `ignoreGenerated` flag.
+- `StagedParticipation` takes the capability's name with its requirement. The scope's own
+  failures (a failed or replaced lease, a replaced transaction, an unmet requirement and a
+  stored mismatch) name it in their messages; each capability keeps the messages of its own
+  rules. A failed `RequireTransaction` latches the state, as the capabilities' operations already
+  did.
+- `StoredParticipants` and `StoredRead` are not public yet. The row-keyed audit and outbox steps
+  add the direct stored reads and the outbox's narrower read.
+
+The pilot needs no hook beyond a proposal, a tracked-rule callback, a generated-value filter and a
+property comparison override. Due intents keep one stored check of their own: an occurrence whose
+payload the provider cannot read is cancelled by native SQL and has no tracked entry, so the
+capability reads its state after `Verify` and latches the scope when the cancellation is gone.
+
+The recurrence `progress` fault named in the [Pilot](#pilot) proofs is rejected by recurrence's
+tracked snapshot check before any stored read, so it doesn't isolate the stored read. The pilot's
+isolating stored-read case for each capability stages only that capability's row and marks it
+`Unchanged` before any save.

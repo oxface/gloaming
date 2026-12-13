@@ -44,7 +44,7 @@ public sealed class PostgresContributionSets<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
@@ -143,7 +143,7 @@ public sealed class PostgresContributionSets<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
@@ -184,7 +184,7 @@ public sealed class PostgresContributionSets<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }

@@ -42,7 +42,7 @@ public sealed class PostgresRecurringIntents<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
@@ -182,7 +182,7 @@ public sealed class PostgresRecurringIntents<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
@@ -235,7 +235,7 @@ public sealed class PostgresRecurringIntents<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }

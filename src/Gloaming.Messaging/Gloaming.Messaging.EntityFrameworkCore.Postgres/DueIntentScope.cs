@@ -1,51 +1,26 @@
-using System.Runtime.CompilerServices;
-using System.Text.Json;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
 // Evidence belongs to the exact context lease and native transaction, not to a durable key.
 internal sealed class DueIntentScope
 {
-    private static readonly ConditionalWeakTable<DbContext, DueIntentScope> Scopes = new();
-    private readonly List<Proposal> proposals = [];
-    private readonly List<DueIntentKey> nativeCancellations = [];
-    private DbContextId contextId;
-    private IDbContextTransaction? transaction;
-    internal bool Failed { get; set; }
+    private static readonly StagedParticipation<Proposal> Participation = new(
+        "due-intent",
+        ParticipationTransaction.NativeReadCommitted
+    );
 
-    internal static DueIntentScope For(DbContext database)
-    {
-        var scope = Scopes.GetOrCreateValue(database);
-        if (scope.contextId != database.ContextId)
-        {
-            scope = new DueIntentScope { contextId = database.ContextId };
-            Scopes.Remove(database);
-            Scopes.Add(database, scope);
-        }
+    private readonly ParticipationScope<Proposal> scope;
 
-        return scope;
-    }
+    private DueIntentScope(ParticipationScope<Proposal> scope) => this.scope = scope;
 
-    internal void RequireTransaction(DbContext database)
-    {
-        if (Failed || contextId != database.ContextId)
-            throw new InvalidOperationException(
-                "Dispose the failed or replaced due-intent operation scope."
-            );
+    internal static DueIntentScope For(DbContext database) => new(Participation.For(database));
 
-        var current = DueIntentStorage.RequireTransaction(database);
-        if (transaction is not null && !ReferenceEquals(transaction, current))
-            throw new InvalidOperationException(
-                "Save due-intent proposals in their original native transaction."
-            );
+    internal void RequireTransaction(DbContext database) => scope.RequireTransaction(database);
 
-        transaction = current;
-    }
+    internal void Fail() => scope.Fail();
 
     internal void Record(
         DbContext database,
@@ -55,8 +30,8 @@ internal sealed class DueIntentScope
     )
     {
         database.ChangeTracker.DetectChanges();
-        proposals.Add(
-            new(
+        scope.Add(
+            new Staged(
                 row,
                 inserted,
                 database.Entry(row).CurrentValues.Clone(),
@@ -66,26 +41,26 @@ internal sealed class DueIntentScope
         );
     }
 
-    internal void RecordNativeCancellation(DueIntentKey key) => nativeCancellations.Add(key);
+    internal void RecordNativeCancellation(DueIntentKey key) =>
+        scope.Add(new NativeCancellation(key));
 
-    internal bool HasNativeCancellation(DueIntentKey key) => nativeCancellations.Contains(key);
+    internal bool HasNativeCancellation(DueIntentKey key) => NativeCancellations().Contains(key);
 
     internal bool HasNativeCancellationIn(string scopeKey) =>
-        nativeCancellations.Any(key => key.ScopeKey == scopeKey);
+        NativeCancellations().Any(key => key.ScopeKey == scopeKey);
 
     internal void Validate(DbContext database, bool includeOutbox = true)
     {
+        Prepare(database, includeOutbox);
+        scope.Verify(database, proposals => Tracked(database, proposals));
         try
         {
-            foreach (var entry in ValidateTracked(database, includeOutbox))
-                RequireStored(entry, entry.GetDatabaseValues());
-
-            foreach (var key in nativeCancellations)
-                RequireCancelled(NativeCancellation(database, key).SingleOrDefault());
+            foreach (var key in NativeCancellations())
+                RequireCancelled(StoredState(database, key).SingleOrDefault());
         }
         catch
         {
-            Failed = true;
+            scope.Fail();
             throw;
         }
     }
@@ -96,58 +71,62 @@ internal sealed class DueIntentScope
         bool includeOutbox = true
     )
     {
+        Prepare(database, includeOutbox);
+        await scope.VerifyAsync(database, proposals => Tracked(database, proposals), token);
         try
         {
-            token.ThrowIfCancellationRequested();
-
-            foreach (var entry in ValidateTracked(database, includeOutbox))
-                RequireStored(entry, await entry.GetDatabaseValuesAsync(token));
-
-            foreach (var key in nativeCancellations)
-                RequireCancelled(
-                    await NativeCancellation(database, key).SingleOrDefaultAsync(token)
-                );
+            foreach (var key in NativeCancellations())
+                RequireCancelled(await StoredState(database, key).SingleOrDefaultAsync(token));
         }
         catch
         {
-            Failed = true;
+            scope.Fail();
             throw;
         }
     }
 
-    private List<EntityEntry> ValidateTracked(DbContext database, bool includeOutbox)
+    private IEnumerable<DueIntentKey> NativeCancellations() =>
+        scope.Proposals.OfType<NativeCancellation>().Select(proposal => proposal.Key);
+
+    // Model and outbox checks run before the participation checks, and their failures latch too.
+    private void Prepare(DbContext database, bool includeOutbox)
     {
-        _ = new DueIntentStorage(database);
-        database.ChangeTracker.DetectChanges();
-        if (includeOutbox)
-            database.ValidateOutboxChanges();
+        try
+        {
+            _ = new DueIntentStorage(database);
+            if (includeOutbox)
+                database.ValidateOutboxChanges();
+        }
+        catch
+        {
+            scope.Fail();
+            throw;
+        }
+    }
 
-        if (Failed)
-            throw new InvalidOperationException(
-                "Dispose failed due-intent operation state before recovery."
-            );
-
+    private static List<StoredParticipant> Tracked(
+        DbContext database,
+        IReadOnlyList<Proposal> proposals
+    )
+    {
+        var staged = proposals.OfType<Staged>().ToList();
         foreach (var entry in database.ChangeTracker.Entries<DueIntentRecord>())
         {
             if (
                 entry.State != EntityState.Unchanged
-                && !proposals.Any(proposal => ReferenceEquals(proposal.Row, entry.Entity))
+                && !staged.Any(proposal => ReferenceEquals(proposal.Row, entry.Entity))
             )
                 throw new InvalidOperationException(
                     "Occurrence writes must originate in the selected due-intent operations."
                 );
         }
 
-        List<EntityEntry> unchanged = [];
-        if (proposals.Count == 0 && nativeCancellations.Count == 0)
-            return unchanged;
-
-        RequireTransaction(database);
-        foreach (var proposal in proposals)
+        List<StoredParticipant> unchanged = [];
+        foreach (var proposal in staged)
         {
             var entry = database.Entry(proposal.Row);
             if (
-                !Matches(entry, entry.CurrentValues, proposal.Values)
+                !ParticipantValues.Matches(entry.CurrentValues, proposal.Values)
                 || (
                     proposal.Inserted
                     && entry.State is not (EntityState.Added or EntityState.Unchanged)
@@ -178,18 +157,16 @@ internal sealed class DueIntentScope
                 );
 
             if (entry.State == EntityState.Unchanged)
-                unchanged.Add(entry);
+                unchanged.Add(new(entry));
 
             if (proposal.Outgoing is not null)
             {
                 var outgoing = database.Entry(proposal.Outgoing);
                 if (
                     outgoing.State is not (EntityState.Added or EntityState.Unchanged)
-                    || !Matches(
-                        outgoing,
+                    || !ParticipantValues.MatchesExceptGenerated(
                         outgoing.CurrentValues,
-                        proposal.OutgoingValues!,
-                        ignoreGenerated: true
+                        proposal.OutgoingValues!
                     )
                 )
                     throw new InvalidOperationException(
@@ -197,17 +174,14 @@ internal sealed class DueIntentScope
                     );
 
                 if (outgoing.State == EntityState.Unchanged)
-                    unchanged.Add(outgoing);
+                    unchanged.Add(new(outgoing));
             }
         }
 
         return unchanged;
     }
 
-    private static IQueryable<DueIntentState> NativeCancellation(
-        DbContext database,
-        DueIntentKey key
-    ) =>
+    private static IQueryable<DueIntentState> StoredState(DbContext database, DueIntentKey key) =>
         database
             .Set<DueIntentRecord>()
             .Where(row =>
@@ -226,45 +200,16 @@ internal sealed class DueIntentScope
             );
     }
 
-    private static void RequireStored(EntityEntry entry, PropertyValues? stored)
-    {
-        // Unchanged may be genuine saved evidence, premature acceptance, or a rolled-back savepoint.
-        if (stored is null || !Matches(entry, stored, entry.CurrentValues))
-            throw new InvalidOperationException(
-                "An unchanged due-intent handoff participant must already match native stored values in the original transaction."
-            );
-    }
+    private abstract record Proposal;
 
-    private static bool Matches(
-        EntityEntry entry,
-        PropertyValues actual,
-        PropertyValues expected,
-        bool ignoreGenerated = false
-    ) =>
-        expected.Properties.All(property =>
-            (ignoreGenerated && property.ValueGenerated != ValueGenerated.Never)
-            || Equal(
-                entry.Metadata.FindProperty(property.Name)!,
-                actual[property.Name],
-                expected[property.Name]
-            )
-        );
-
-    private static bool Equal(IProperty property, object? actual, object? expected) =>
-        (actual, expected) switch
-        {
-            (JsonElement left, JsonElement right) => left.ValueKind != JsonValueKind.Undefined
-                && right.ValueKind != JsonValueKind.Undefined
-                && JsonElement.DeepEquals(left, right),
-            (DateTimeOffset left, DateTimeOffset right) => left.EqualsExact(right),
-            _ => property.GetValueComparer()?.Equals(actual, expected) ?? Equals(actual, expected),
-        };
-
-    private sealed record Proposal(
+    private sealed record Staged(
         DueIntentRecord Row,
         bool Inserted,
         PropertyValues Values,
         OutboxMessageRecord? Outgoing,
         PropertyValues? OutgoingValues
-    );
+    ) : Proposal;
+
+    // Suppressing a provider-unreadable occurrence writes natively and tracks no row.
+    private sealed record NativeCancellation(DueIntentKey Key) : Proposal;
 }
