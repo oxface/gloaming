@@ -9,6 +9,7 @@ namespace Gloaming.Persistence.EntityFrameworkCore;
 internal static class TenantOwnershipMetadata
 {
     private static readonly ConditionalWeakTable<IModel, object> ValidatedModels = new();
+    internal const string Capability = "tenant-ownership";
     internal const string PropertyAnnotation = "Gloaming:TenantOwnershipProperty";
     internal const string FilterAnnotation = "Gloaming:TenantOwnershipFilter";
     internal const string ContextMemberAnnotation = "Gloaming:TenantContextMember";

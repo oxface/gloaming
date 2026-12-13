@@ -1,8 +1,12 @@
 # Committed event feed and secondary projections
 
-This optional PostgreSQL 18 module captures immutable source rows and explicitly executes bounded
-secondary projection turns. It references native Npgsql EF Core and DI abstractions only. Existing
-provider-free event sourcing, required inline state and ordinary stream reads remain independent.
+This optional PostgreSQL 18 module is the only Gloaming package that supplies a committed event
+feed. Over a fixed set of installed sources, it captures immutable source rows, serves committed
+multi-stream reads and explicitly executes bounded transactional secondary projection turns,
+which also backfill a new projection generation before it is conditionally cut over. Capture
+serializes the writers selected into the feed; see [installation and write cost](#installation-and-write-cost).
+It references native Npgsql EF Core and DI abstractions only. Existing provider-free event
+sourcing, required inline state and ordinary stream reads remain independent.
 
 ## Installation and write cost
 

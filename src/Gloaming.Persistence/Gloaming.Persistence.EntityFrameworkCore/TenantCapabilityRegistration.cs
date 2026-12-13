@@ -18,7 +18,7 @@ public static class TenantCapabilityRegistration
         ArgumentNullException.ThrowIfNull(requireTenant);
 
         return services.TryAddGloamingCapability<TContext>(
-            "tenant-ownership",
+            TenantOwnershipMetadata.Capability,
             CapabilityPhase.Validate,
             (_, context) => context.ValidateTenantChanges(() => requireTenant(context))
         );

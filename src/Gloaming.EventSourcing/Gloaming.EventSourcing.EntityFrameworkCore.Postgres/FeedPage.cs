@@ -160,6 +160,10 @@ public sealed record FeedPage(
 );
 
 /// <summary>The first retained event exceeds this turn's byte bound; no progress was made.</summary>
+/// <param name="position">Retained transaction position.</param>
+/// <param name="source">Retained source identity.</param>
+/// <param name="eventKey">Complete retained event key as native JSON.</param>
+/// <param name="bytes">Required native UTF-8 JSON envelope bytes.</param>
 public sealed class FeedEventTooLargeException(
     long position,
     string source,

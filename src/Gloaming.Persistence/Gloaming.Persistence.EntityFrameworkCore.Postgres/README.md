@@ -149,10 +149,12 @@ to them retains the tenant. Retry the whole failed attempt from fresh database s
 change tenancy or the setting behind EF. Apart from connection scope's per-open-connection
 record, there is no in-memory readiness flag or tenant rebinding.
 
+### Explicit utility or this interceptor
+
 The [explicit utility](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-remains independently usable for manually integrated consumers. Both run a parameterized
-`set_config(setting, tenant, true)` on the context's exact native transaction and verify the
-returned tenant, but they are separate implementations with different rules:
+remains independently usable for manually integrated consumers, without ownership mapping. Both run
+a parameterized `set_config(setting, tenant, true)` on the context's exact native transaction and
+verify the returned tenant, but they are separate implementations with different rules:
 
 | Rule | Explicit utility | This interceptor |
 | --- | --- | --- |
@@ -165,7 +167,8 @@ returned tenant, but they are separate implementations with different rules:
 | Later commands | Not guarded. | Reader, non-query and scalar commands are checked by the same interceptor. |
 
 The DbContext extension can't be called unchanged in the callback because `CurrentTransaction`
-is not assigned yet. Choose one integration for a context.
+is not assigned yet. Choose one integration for each context: the explicit utility or this
+interceptor.
 
 ## Opt-in connection scope
 

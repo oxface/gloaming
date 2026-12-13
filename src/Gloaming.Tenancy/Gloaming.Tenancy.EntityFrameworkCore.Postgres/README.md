@@ -102,8 +102,6 @@ repository's rootless Podman workstation, use the socket environment in the
 [development guide](../../../docs/development.md#native-provider-and-process-tests).
 
 The separate [Persistence/PostgreSQL adapter](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-composes ownership mapping and automatic transaction-local setup. This package remains the
-independent explicit transaction-local utility; select one integration lifetime mode. The
-adapter applies stricter setting-name, baseline, pool-mode and ambient-transaction checks,
-calls schema-qualified functions and guards later commands; its README
-[compares the two](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#existing-operation-owner-begins-the-transaction).
+composes ownership mapping with automatic tenant setup. Its README
+[compares it with this utility](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#explicit-utility-or-this-interceptor);
+choose one of the two for each context.

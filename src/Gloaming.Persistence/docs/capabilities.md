@@ -38,10 +38,8 @@ ownership package requires no Tenancy or ActorIdentity dependency. The optional 
 adapter reads Tenancy core through the host-provided immutable accessor; admission and
 within-tenant permissions remain consumer policy.
 
-The package READMEs specify public types, explicit integration steps, errors and unsupported
-configuration. Copying or referencing one package does not automatically install another
-family's context or policy. Consumers keep DI lifetimes, host wiring and native dependency
-selection visible.
+Package selection, wiring and deferred features follow the
+[rules shared by every family](../../../docs/design.md#dependencies-and-optional-execution).
 
 An optional [Sales HTTP composition](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
 exercises the PostgreSQL capability against six finite tables, including accepted profile
@@ -58,8 +56,6 @@ mappings remain unsupported. The optional PostgreSQL adapter supplies explicit p
 opt-in policy scaffolding in EF migrations and bounded read/write isolation; it requires
 restricted runtime credentials and deployed policies. An interceptor alone does not provide
 database enforcement.
-
-Deferred features need executable contract proofs before support can be claimed.
 
 ## Consumer composition
 

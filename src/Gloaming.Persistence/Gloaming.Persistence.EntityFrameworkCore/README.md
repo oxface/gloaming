@@ -288,12 +288,14 @@ The ownership filter name and the context member are internal annotations, not p
 metadata. A provider builds its own predicate from the property and its own tenant setting.
 
 The [Sales isolation fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
-demonstrates restricted policies and native setup. RLS does not enforce within-tenant permissions
-or contain a credential holder who can forge the custom tenant setting.
+demonstrates restricted policies and native setup with the explicit utility below. RLS does not
+enforce within-tenant permissions or contain a credential holder who can forge the custom tenant
+setting.
 
-The explicit transaction-setup recipe uses the independent
+For PostgreSQL tenant setup, choose per context between the independent
 [Tenancy/PostgreSQL context utility](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-instead of automatic interceptor setup. Choose one integration lifetime mode. The base ownership
-package generates no policies and binds no tenant context; provider-specific setup belongs to
-the selected optional package. The shared save coordinator retains its own dependencies and
-does not perform transaction setup.
+and the RLS adapter's interceptor; the adapter
+[compares the two](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#explicit-utility-or-this-interceptor).
+The base ownership package generates no policies and binds no tenant context; provider-specific
+setup belongs to the selected optional package. The shared save coordinator retains its own
+dependencies and does not perform transaction setup.
