@@ -37,7 +37,7 @@ See the [test map](../../../tests/README.md) for current proof ownership.
 Local/broker route-exclusion proofs live in `Reservations/Local` and
 `Reservations/Broker`, using a synthetic unselected route. `Api/ProfileMigrationTests` proves
 the Sales retirement upgrade preserves profiles, audit and queued envelopes, removes listing
-storage and stops profile publication; native HTTP RLS proofs reject and revoke old outbox grants.
+storage and stops profile publication; native HTTP RLS proofs reject outbox grants.
 
 `OrganizationAdmissionTests` proves that workflow messages, Sales workflow starts and Worker
 operator roles admit only the configured Organizations. Fixtures admit `wholesale-alpha` and

@@ -84,10 +84,16 @@ public sealed partial class CompositionTests
         Assert.Equal(2, (await ReadAuditsAsync(app)).Length);
         Assert.Equal(pending, await PendingAsync());
 
+        // RenameMessagingColumns renames owner_key, so rows are compared under the current name.
         Task<string> PendingAsync() =>
             database
                 .Database.SqlQueryRaw<string>(
-                    "SELECT jsonb_agg(to_jsonb(m) ORDER BY message_id)::text AS \"Value\" FROM sales.outbox_messages m"
+                    """
+                    SELECT jsonb_agg((to_jsonb(m) - 'owner_key' - 'tenant_key')
+                        || jsonb_build_object('tenant_key', coalesce(to_jsonb(m) -> 'tenant_key', to_jsonb(m) -> 'owner_key'))
+                        ORDER BY message_id)::text AS "Value"
+                    FROM sales.outbox_messages m
+                    """
                 )
                 .SingleAsync(Token);
 

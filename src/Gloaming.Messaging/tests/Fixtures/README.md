@@ -15,8 +15,6 @@ Gloaming package or a required application architecture.
 | [Wakeups](Wakeups/README.md) | Dedicated native listener, independent retained hints, typed inbox/outbox workers, reconnect/fallback and terminal fault supervision; no new reusable mechanism. | [Native composition tests](../MessagingOutboxPostgres.IntegrationTests/WakeupTests.cs). |
 | [DueTimeIntent](DueTimeIntent/README.md) | Public finite occurrence operations with distinct consumer policies, atomic outbox release, stale-generation rejection, process recovery and opaque payload release. | [Provider/composition](../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.cs), [races](../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Races.cs), [processes](../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs), [library contract](../MessagingOutboxPostgres.IntegrationTests/DueIntentContractTests.cs). |
 
-Schemas, migration IDs and wire data are preserved. The Exports/Rendering CLR namespaces
-and sample assemblies were renamed during consolidation; there are no external consumers.
 The shared Linux child-process harness lives in [repository test support](../../../../tests/Support/Processes/ChildHost.cs).
 Messaging's own [telemetry probe](../TestSupport/MessagingTelemetryProbe.cs) is a separate
 non-packable project that the inbox and outbox suites reference.

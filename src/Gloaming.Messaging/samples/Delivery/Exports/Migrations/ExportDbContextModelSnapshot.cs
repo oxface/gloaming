@@ -18,7 +18,7 @@ namespace OutboxDemo.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -131,7 +131,7 @@ namespace OutboxDemo.Migrations
                     .HasColumnType("integer")
                     .HasColumnName("schema_version");
 
-                b.Property<string>("TenantKey").HasColumnType("text").HasColumnName("owner_key");
+                b.Property<string>("TenantKey").HasColumnType("text").HasColumnName("tenant_key");
 
                 b.Property<string>("TraceParent")
                     .HasColumnType("text")

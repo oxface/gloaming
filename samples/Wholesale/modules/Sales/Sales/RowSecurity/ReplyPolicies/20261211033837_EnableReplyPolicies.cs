@@ -33,7 +33,7 @@ public partial class EnableReplyPolicies : Migration
             ALTER TABLE sales.outbox_messages ENABLE ROW LEVEL SECURITY;
             ALTER TABLE sales.outbox_messages FORCE ROW LEVEL SECURITY;
             CREATE POLICY wholesale_outbox_enqueue ON sales.outbox_messages FOR INSERT TO PUBLIC
-                WITH CHECK (owner_key COLLATE "C" = NULLIF(current_setting('app.tenant_key', true), ''));
+                WITH CHECK (tenant_key COLLATE "C" = NULLIF(current_setting('app.tenant_key', true), ''));
             CREATE POLICY wholesale_outbox_read ON sales.outbox_messages FOR SELECT TO PUBLIC
                 USING (true);
             CREATE POLICY wholesale_outbox_delivery ON sales.outbox_messages FOR UPDATE TO PUBLIC

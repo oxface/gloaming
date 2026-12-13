@@ -31,8 +31,7 @@ with code `publication-failed` (`MessagingFailureCodes.PublicationFailed`) and d
 observations. There is no default publisher-failure threshold.
 [Exports' policy](../tests/Fixtures/OutboxHost/ExportOutboxFailurePolicy.cs) illustrates consumer
 HTTP classification and a three-observation cycle budget; it does not govern RabbitMQ.
-Direct construction can append the named `failurePolicy:` argument; existing three/four-argument
-calls remain valid.
+Direct construction accepts an optional named `failurePolicy:` argument.
 
 ## Counts, leases and uncertain outcomes
 
@@ -68,10 +67,10 @@ expired claims make no accounting change. Ordinary recorded failures still throw
 
 After normal publication return, completion locks the current row and rechecks the same
 fence at its final write. Published requires observed completion commit; zero changed rows
-returns ClaimLost. Completion SQL/commit failures throw OutboxCompletionException: they never invoke
-failure policy or a compensating failure write. A lease can expire while waiting for a lock;
-both completion and accounting recheck after that wait. Competing dispatchers skip locked
-rows and can process unrelated work during accounting.
+returns ClaimLost. Completion SQL/commit failures throw OutboxCompletionException
+([completion faults](#accounting-and-completion-faults-supervision)). A lease can expire while
+waiting for a lock; both completion and accounting recheck after that wait. Competing
+dispatchers skip locked rows and can process unrelated work during accounting.
 
 Publication cancellation retains the claim for expiry. Successful acceptance followed by uncommitted
 completion failure can redeliver the same MessageId/envelope after expiry. A missing commit
@@ -118,20 +117,19 @@ services.Configure<HostOptions>(options =>
 ```
 
 Callable consumers can catch OutboxCompletionException, record its MessageId, suspend that
-dispatch lane and inspect fresh storage after repair. Existing catches for native completion
-SQL/IO errors must now inspect InnerException. Completion-stage requested cancellation also
-throws this typed fault with the original OperationCanceledException inside; attempt telemetry
-still reports cancelled. Publication-stage requested cancellation keeps its existing
-OperationCanceledException contract. Requested shutdown during accounting or completion ends
-the optional worker normally without another poll. Direct callers still receive the typed
-fault. Ordinary claim/publication failures retain FailureDelay and fresh scopes, provided
-publication-failure accounting was confirmed.
+dispatch lane and inspect fresh storage after repair. Native completion SQL/IO errors are its
+InnerException. Completion-stage requested cancellation also throws this typed fault with the
+original OperationCanceledException inside; attempt telemetry still reports cancelled.
+Publication-stage requested cancellation throws OperationCanceledException. Requested shutdown
+during accounting or completion ends the optional worker normally without another poll.
+Direct callers still receive the typed fault. Ordinary claim/publication failures retain
+FailureDelay and fresh scopes, provided publication-failure accounting was confirmed.
 
 Repair the failing dependency and inspect fresh state before restarting dispatch. A retained abandoned claim
 waits for expiry. A dead letter requires separately authorized retry; restarting a worker
 does not retry stopped work. A completed row needs no action. An undispatched row can publish
 again after expiry with the same identity/payload. The existing dead-letter Retry is inapplicable
-to both pending and completed work. There is no new recovery command for completion faults.
+to both pending and completed work. There is no recovery command for completion faults.
 
 Stopping one worker contains its polling loop. Other dispatchers or an external supervisor
 that repeatedly restarts an unrepaired host can still repeat accepted deliveries after expiry,
@@ -203,24 +201,24 @@ on either stopped or completed work. The candidate index excludes dead letters; 
 guards reject assigned recovery values and all later edits/deletes. Native/bulk writes are
 privileged and remain outside those guards.
 
-New recovery fields start at zero/null. Before 1.0 no retained-data upgrade is guaranteed
-([compatibility](../../../docs/compatibility.md)). Inbox retains its existing physical quarantined_at column; outbox uses the new
-dead_lettered_at name. Apply migrations and reviewed restricted grants before deploying.
-Stop old dispatchers before using dead letters: they ignore the exclusion predicate.
-Mixed versions or rollback to binaries that ignore it are unsupported. Workers perform no DDL.
+New recovery fields start at zero/null. Apply migrations and reviewed restricted grants before
+deploying. Every dispatcher and operator of one outbox runs the same Gloaming release; mixed
+releases and rollback across a schema change are unsupported. Before 1.0, a release need not
+read rows that an earlier release stored
+([pre-1.0 versions](../../../docs/compatibility.md#pre-10-versions)). Workers perform no DDL.
 
 Dispatch needs SELECT plus UPDATE on lease_token, lease_until, attempts, available_at,
 dispatched_at, revision, failure_count, failures_since_redrive, last_failed_at,
 last_failure_code and dead_lettered_at. It does not need operator-only redrive_count or
 last_redriven_at UPDATE. [Restricted Sales setup](../../../samples/Wholesale/Worker/Broker/sales-outbox-dispatch.md)
-verifies the actual effective grants, including PUBLIC/inherited privileges. Existing roles
-need an explicit owner-reviewed grant update; finite provisioning does not reconcile roles.
+verifies the actual effective grants, including PUBLIC/inherited privileges. Finite
+provisioning does not reconcile roles; changing an existing role's grants is an explicit owner
+action.
 
 Restricted EF producers also need SELECT on the four generated counter defaults returned
 by INSERT: revision, failure_count, failures_since_redrive and redrive_count, alongside
 queued_at/available_at. The restricted Sales reply producer provisions/verifies these six
-columns explicitly and still has no payload SELECT or outbox lifecycle UPDATE. Existing
-producer roles need a reviewed SELECT grant update too.
+columns explicitly and has no payload SELECT or outbox lifecycle UPDATE.
 
 SELECT-only credentials can inspect. Retry additionally needs UPDATE on dead_lettered_at,
 available_at, failures_since_redrive, revision, redrive_count and last_redriven_at, plus SELECT

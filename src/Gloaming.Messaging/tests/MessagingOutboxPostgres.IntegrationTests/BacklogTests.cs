@@ -126,7 +126,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             GRANT SELECT (destination, dispatched_at, dead_lettered_at, available_at, lease_until, queued_at)
                 ON messages.pending TO "{role}";
             ALTER TABLE messages.pending ENABLE ROW LEVEL SECURITY;
-            CREATE POLICY admitted_backlog ON messages.pending TO "{role}" USING (owner_key = 'tenant-alpha');
+            CREATE POLICY admitted_backlog ON messages.pending TO "{role}" USING (tenant_key = 'tenant-alpha');
             """
         );
         string restricted = new NpgsqlConnectionStringBuilder(connection)

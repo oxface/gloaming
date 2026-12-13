@@ -89,7 +89,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.DoesNotContain("payload", json, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("tenantKey", json, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("exception", json, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("quarantinedAt", json, StringComparison.OrdinalIgnoreCase);
             var page = (await response.Content.ReadFromJsonAsync<InboxDeadLetterPage>(Token))!;
             Assert.Single(page.Items);
             all.AddRange(page.Items);

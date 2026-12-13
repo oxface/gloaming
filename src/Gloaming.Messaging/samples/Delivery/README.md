@@ -93,7 +93,7 @@ process proofs. Linux child processes run against real PostgreSQL/RabbitMQ conta
 OTLP proofs also start a real Collector. Set `DOCKER_HOST` to the user socket for rootless
 Podman. Tests use private databases/queues and terminate only their own processes.
 
-Earlier HTTP/operator/maintenance hosts and finite broker journeys are now
+HTTP/operator/maintenance hosts and finite broker journeys are
 [test fixtures](../../tests/Fixtures/README.md), rather than additional advertised applications.
 They retain explicit auth, restricted-grant, retention and failure-injection evidence.
 The [workflow deployment fixture](../../tests/Fixtures/WorkflowDeployment/README.md)

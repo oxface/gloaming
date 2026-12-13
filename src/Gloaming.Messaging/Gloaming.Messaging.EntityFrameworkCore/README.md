@@ -38,13 +38,10 @@ Optional IOutboxFailurePolicy selects delayed retry or dead-letter state after p
 An unreadable retained envelope is dead-lettered under the same lease fence without calling the
 publisher or its policy. Attempts counts committed claims; publisher failures do not prove
 transport rejection. Independently registered IOutboxDeadLetters concentrates bounded metadata
-List/Get and revision-conditional retry of the unchanged envelope. OutboxFailureAccountingException
-preserves both errors. OutboxCompletionException identifies unconfirmed completion after publication
-returns normally, retaining MessageId and the original InnerException, including completion-stage
-cancellation. Both faults stop the optional worker without another poll; native host supervision
-governs shutdown. Requested shutdown ends the worker normally. Completion faults never trigger
-publication-failure accounting and may follow an actual commit. See
-[outbox recovery, authority and rollout](../docs/outbox-recovery.md).
+List/Get and revision-conditional retry of the unchanged envelope. Unconfirmed failure
+accounting and unconfirmed completion throw typed faults; see
+[accounting and completion faults](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision)
+and [outbox recovery, authority and deployment](../docs/outbox-recovery.md).
 
 OutboxBacklogSnapshot is detached aggregate metadata: pending/eligible/delayed/leased and
 dead-letter counts, database observation time and nullable oldest eligible age. The PostgreSQL
@@ -58,11 +55,11 @@ Optional subscription-keyed IInboxFailurePolicy selects delayed retry or dead-le
 durable confirmed-failure counts. Independently registered IInboxDeadLetters supplies bounded
 metadata list/detail and receipt-generation/revision-conditional retry; caller authorization
 remains consumer wiring. ReceiptId distinguishes a retained receipt from later intake after
-deletion. No revision-only retry overload is retained.
+deletion; retry requires both ReceiptId and revision.
 AddInboxHandler<TDbContext,THandler>(subscriptionKey) binds a consumer-owned scoped handler
 through native keyed DI. The handler stages bounded local effects on that context, including
-optional outbox work. It does not commit or perform external effects. No public lease or
-prepared-message handle is introduced. AddInboxWorker<TDbContext>(subscriptionKey,options)
+optional outbox work. It does not commit or perform external effects. There is no public lease
+or prepared-message handle. AddInboxWorker<TDbContext>(subscriptionKey,options)
 is selected from the optional hosting package and uses fresh scopes, native logging and cooperative cancellation.
 An InboxFailureAccountingException retains delivery identity and both original errors when
 failure accounting is unconfirmed. It faults the optional inbox worker without another poll;
@@ -84,5 +81,5 @@ local processing transaction. See [inbox setup](../docs/inbox.md),
 [failure/recovery obligations](../docs/inbox-recovery.md) and
 [complete obligations](../docs/capabilities.md).
 
-See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
+See [durable message observability](../docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.

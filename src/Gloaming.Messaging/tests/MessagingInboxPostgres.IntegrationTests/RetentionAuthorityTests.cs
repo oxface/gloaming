@@ -69,16 +69,16 @@ public sealed partial class RetentionTests
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'proof' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
             GRANT USAGE ON SCHEMA receiver TO "{role}";
-            GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, quarantined_at), DELETE
+            GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, dead_lettered_at), DELETE
                 ON receiver.inbox TO "{role}";
             ALTER TABLE receiver.inbox ENABLE ROW LEVEL SECURITY;
             ALTER TABLE receiver.inbox FORCE ROW LEVEL SECURITY;
             CREATE POLICY maintenance_select ON receiver.inbox FOR SELECT TO "{role}"
                 USING (tenant_key = 'alpha' AND subscription_key = 'render' AND producer_key = 'exports'
-                    AND processed_at IS NOT NULL AND quarantined_at IS NULL);
+                    AND processed_at IS NOT NULL AND dead_lettered_at IS NULL);
             CREATE POLICY maintenance_delete ON receiver.inbox FOR DELETE TO "{role}"
                 USING (tenant_key = 'alpha' AND subscription_key = 'render' AND producer_key = 'exports'
-                    AND processed_at IS NOT NULL AND quarantined_at IS NULL);
+                    AND processed_at IS NOT NULL AND dead_lettered_at IS NULL);
             """
         );
         string runtime = RoleConnection(connection, role);
@@ -139,9 +139,9 @@ public sealed partial class RetentionTests
         {
             "intake" => "INSERT",
             "processor" =>
-                "UPDATE(processed_at, available_at, revision, failure_count, failures_since_redrive, last_failed_at, last_failure_code, quarantined_at)",
+                "UPDATE(processed_at, available_at, revision, failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)",
             _ =>
-                "UPDATE(available_at, revision, quarantined_at, failures_since_redrive, redrive_count, last_redriven_at)",
+                "UPDATE(available_at, revision, dead_lettered_at, failures_since_redrive, redrive_count, last_redriven_at)",
         };
         await SqlAsync(
             connection,
@@ -180,7 +180,7 @@ public sealed partial class RetentionTests
             connection,
             """
             UPDATE receiver.inbox SET revision = 1, failure_count = 1, failures_since_redrive = 1,
-                last_failed_at = clock_timestamp(), last_failure_code = 'review', quarantined_at = clock_timestamp();
+                last_failed_at = clock_timestamp(), last_failure_code = 'review', dead_lettered_at = clock_timestamp();
             """
         );
         string role = "inbox_inspector_" + Guid.NewGuid().ToString("N");
@@ -190,7 +190,7 @@ public sealed partial class RetentionTests
             CREATE ROLE "{role}" LOGIN PASSWORD 'proof' NOSUPERUSER NOBYPASSRLS;
             GRANT USAGE ON SCHEMA receiver TO "{role}";
             GRANT SELECT(subscription_key, producer_key, message_id, message_name, schema_version, revision,
-                failure_count, failures_since_redrive, received_at, quarantined_at, last_failure_code,
+                failure_count, failures_since_redrive, received_at, dead_lettered_at, last_failure_code,
                 last_failed_at, redrive_count, last_redriven_at, processed_at) ON receiver.inbox TO "{role}";
             """
         );

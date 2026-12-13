@@ -53,9 +53,6 @@ Payloads are stored as provider text, preserving nested native JSON metadata/pro
 Writes validate the retained reader's 64-container nesting limit before staging or flushing any
 changes. Configuring MAF serialization with a larger depth does not raise this store limit;
 reduce nested state or externalize large/deep artifacts before creating a checkpoint.
-Migration: previously accepted documents deeper than 64 containers were not restorable by this
-reader. Inspect retained checkpoints with the owning application's compatible serializer and
-migrate that state explicitly; the store neither rewrites them nor silently raises its read limit.
 Returned JSON owns its lifetime independently of the temporary document. Do not map these
 opaque payloads to PostgreSQL `jsonb`; an outer out-of-order setting alone does not establish
 nested MAF reader compatibility. PostgreSQL is verified at the

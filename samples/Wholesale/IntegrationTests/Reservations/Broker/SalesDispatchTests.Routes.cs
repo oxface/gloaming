@@ -10,7 +10,7 @@ public sealed partial class SalesDispatchTests
         await proof.Workflow.StartAsync(Request(), token);
         await proof.SqlAsync(
             """
-            INSERT INTO sales.outbox_messages (message_id, destination, message_name, schema_version, payload, owner_key, attempts)
+            INSERT INTO sales.outbox_messages (message_id, destination, message_name, schema_version, payload, tenant_key, attempts)
             VALUES (gen_random_uuid(), 'unselected.destination', 'unselected.message', 1, '{}', 'wholesale-alpha', 0)
             """,
             token

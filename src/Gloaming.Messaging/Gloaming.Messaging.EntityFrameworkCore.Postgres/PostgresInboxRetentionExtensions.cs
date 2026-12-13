@@ -56,7 +56,7 @@ public static class PostgresInboxRetentionExtensions
             WITH candidates AS MATERIALIZED (
                 SELECT subscription_key, producer_key, message_id, receipt_id FROM {storage.Table}
                 WHERE subscription_key = @subscription AND producer_key = @producer
-                    AND processed_at < @cutoff AND quarantined_at IS NULL
+                    AND processed_at < @cutoff AND dead_lettered_at IS NULL
                 ORDER BY processed_at, message_id LIMIT @batch
             )
             DELETE FROM {storage.Table} AS incoming USING candidates
@@ -64,7 +64,7 @@ public static class PostgresInboxRetentionExtensions
                 AND incoming.producer_key = candidates.producer_key AND incoming.message_id = candidates.message_id
                 AND incoming.receipt_id = candidates.receipt_id
                 AND incoming.subscription_key = @subscription AND incoming.producer_key = @producer
-                AND incoming.processed_at < @cutoff AND incoming.quarantined_at IS NULL
+                AND incoming.processed_at < @cutoff AND incoming.dead_lettered_at IS NULL
             """
         );
         PostgresCommands.Parameter(command, "subscription", subscriptionKey);

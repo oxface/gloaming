@@ -84,7 +84,7 @@ need a valid envelope. These recovery paths do not relax admission or migrate re
 
 ## Observability
 
-See [durable message observability](../docs/observability.md) for optional W3C context, schema upgrades, native
+See [durable message observability](../docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration. Hosts subscribe with
 `MessagingInstrumentation.ActivitySourceName` and `MessagingInstrumentation.MeterName`, both
 `Gloaming.Messaging`. The core has no logging or OTel dependency.

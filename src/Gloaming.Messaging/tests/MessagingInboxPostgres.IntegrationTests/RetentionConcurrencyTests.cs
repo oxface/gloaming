@@ -235,7 +235,7 @@ public sealed partial class RetentionTests
             connection,
             """
             UPDATE receiver.inbox SET received_at = '2019-01-01Z', failure_count = 1, failures_since_redrive = 1,
-                revision = 1, last_failed_at = '2020-01-01Z', last_failure_code = 'review', quarantined_at = '2020-01-01Z';
+                revision = 1, last_failed_at = '2020-01-01Z', last_failure_code = 'review', dead_lettered_at = '2020-01-01Z';
             """
         );
         var services = Services(Named(connection, "operator-retention"));
@@ -251,7 +251,7 @@ public sealed partial class RetentionTests
             CREATE FUNCTION receiver.hold_operator() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN PERFORM pg_advisory_xact_lock(282004); RETURN NEW; END; $$;
             CREATE TRIGGER hold_operator BEFORE UPDATE ON receiver.inbox FOR EACH ROW
-                WHEN (OLD.quarantined_at IS NOT NULL AND NEW.quarantined_at IS NULL)
+                WHEN (OLD.dead_lettered_at IS NOT NULL AND NEW.dead_lettered_at IS NULL)
                 EXECUTE FUNCTION receiver.hold_operator();
             """
         );

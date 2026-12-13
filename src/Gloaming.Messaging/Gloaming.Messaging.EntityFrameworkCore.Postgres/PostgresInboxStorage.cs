@@ -82,7 +82,7 @@ internal sealed class PostgresInboxStorage
             $"""
             SELECT producer_key, message_id, failure_count, failures_since_redrive
             FROM {Table}
-            WHERE subscription_key = @subscription AND processed_at IS NULL AND quarantined_at IS NULL AND available_at <= clock_timestamp()
+            WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= clock_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
             FOR UPDATE SKIP LOCKED LIMIT 1
             """
@@ -174,7 +174,7 @@ internal sealed class PostgresInboxStorage
             transaction,
             $"""
             UPDATE {Table} SET processed_at = clock_timestamp(), revision = revision + 1
-            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id AND processed_at IS NULL AND quarantined_at IS NULL
+            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id AND processed_at IS NULL AND dead_lettered_at IS NULL
             """
         );
         IdentityParameters(command, subscriptionKey, message);
@@ -200,10 +200,10 @@ internal sealed class PostgresInboxStorage
             UPDATE {Table}
             SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
                 revision = revision + 1, last_failed_at = clock_timestamp(), last_failure_code = @code,
-                quarantined_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,
+                dead_lettered_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,
                 available_at = CASE WHEN @deadLetter THEN available_at ELSE clock_timestamp() + @delay END
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
-                AND processed_at IS NULL AND quarantined_at IS NULL
+                AND processed_at IS NULL AND dead_lettered_at IS NULL
             """
         );
         IdentityParameters(command, subscriptionKey, delivery.ProducerKey, delivery.MessageId);

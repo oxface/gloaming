@@ -94,7 +94,7 @@ its own children.
 - [Different review-cycle policy](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Growth.cs)
 - [Actual process recovery and opaque payloads](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs)
 
-Run the existing outbox suite; its CI Messaging lane owns these tests:
+Run the outbox suite, which owns these tests:
 
 ~~~bash
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj

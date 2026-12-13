@@ -82,16 +82,6 @@ public static class SalesHttpRowSecurity
                 await grant.ExecuteNonQueryAsync(cancellationToken);
             }
 
-            // Older HTTP setup granted directory publication. That role no longer uses the outbox.
-            await using (
-                var revoke = new NpgsqlCommand(
-                    $"REVOKE ALL ON sales.outbox_messages FROM {role}",
-                    connection,
-                    transaction
-                )
-            )
-                await revoke.ExecuteNonQueryAsync(cancellationToken);
-
             await transaction.CommitAsync(cancellationToken);
         }
     }

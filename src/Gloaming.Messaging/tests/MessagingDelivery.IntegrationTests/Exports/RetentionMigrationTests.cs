@@ -60,10 +60,16 @@ public sealed class RetentionMigrationTests(PostgreSqlFixture postgres)
             )
         );
 
+        // RenameMessagingColumns renames owner_key, so rows are compared under the current name.
         Task<string> RowsAsync() =>
             database
                 .Database.SqlQueryRaw<string>(
-                    "SELECT jsonb_agg(to_jsonb(q) ORDER BY message_id)::text AS \"Value\" FROM exports.outgoing_work q"
+                    """
+                    SELECT jsonb_agg((to_jsonb(q) - 'owner_key' - 'tenant_key')
+                        || jsonb_build_object('tenant_key', coalesce(to_jsonb(q) -> 'tenant_key', to_jsonb(q) -> 'owner_key'))
+                        ORDER BY message_id)::text AS "Value"
+                    FROM exports.outgoing_work q
+                    """
                 )
                 .SingleAsync(token);
     }

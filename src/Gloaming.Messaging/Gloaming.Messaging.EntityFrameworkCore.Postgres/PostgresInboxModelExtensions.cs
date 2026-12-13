@@ -28,7 +28,7 @@ public static class PostgresInboxModelExtensions
                 item.AvailableAt,
                 item.ReceivedAt,
             })
-            .HasFilter("processed_at IS NULL AND quarantined_at IS NULL");
+            .HasFilter("processed_at IS NULL AND dead_lettered_at IS NULL");
         row.HasIndex(item => new
             {
                 item.SubscriptionKey,
@@ -36,7 +36,7 @@ public static class PostgresInboxModelExtensions
                 item.DeadLetteredAt,
                 item.MessageId,
             })
-            .HasFilter("processed_at IS NULL AND quarantined_at IS NOT NULL");
+            .HasFilter("processed_at IS NULL AND dead_lettered_at IS NOT NULL");
         row.ToTable(table, schema, mapping =>
         {
             mapping.HasCheckConstraint("ck_inbox_schema", "schema_version > 0");
@@ -50,11 +50,11 @@ public static class PostgresInboxModelExtensions
             );
             mapping.HasCheckConstraint(
                 "ck_inbox_recovery_state",
-                "processed_at IS NULL OR quarantined_at IS NULL"
+                "processed_at IS NULL OR dead_lettered_at IS NULL"
             );
             mapping.HasCheckConstraint(
                 "ck_inbox_failure_metadata",
-                "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND quarantined_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
+                "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
             );
             mapping.HasCheckConstraint(
                 "ck_inbox_redrive_metadata",

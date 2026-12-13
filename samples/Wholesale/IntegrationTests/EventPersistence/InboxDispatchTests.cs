@@ -338,7 +338,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
                       AND (a.details->>'Version')::bigint = (NEW.payload->>'expectedVersion')::bigint + 1
                       AND (a.details->>'Quantity')::numeric = (NEW.payload->>'quantity')::numeric
                       AND o.message_name = 'inventory.stock-issue-recorded'
-                      AND o.owner_key = NEW.tenant_key
+                      AND o.tenant_key = NEW.tenant_key
                       AND o.payload->>'stockPositionId' = a.subject_key
                       AND (o.payload->>'version')::bigint = (a.details->>'Version')::bigint
                 ) THEN RAISE EXCEPTION 'completed accepted issue without expected audit/reply'; END IF;

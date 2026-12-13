@@ -2,7 +2,9 @@
 
 Date: 2026-10-18. Status: Implemented. Supervision and dead-letter refinements
 follow the same protocol. Receipt-generation refinement is in
-[ADR 0020](0020-inbox-expiry-and-receipt-generations.md).
+[ADR 0020](0020-inbox-expiry-and-receipt-generations.md). The
+[2026-12-12 amendment](#amendment-2026-12-12-dead-letter-column-name) replaces the retained
+physical column name.
 See the [current contract](../../src/Gloaming.Messaging/docs/inbox-recovery.md).
 
 The existing post-transaction pending-only retry update protects successor completion but
@@ -48,3 +50,12 @@ DeadLetter/DeadLetteredAt are public lifecycle names; the native quarantined_at 
 compatible with existing migrations. Live keyset paging uses database timestamp/UUID order,
 grants no authority and reserves no work. Consumer auth/RLS, repair and restart remain explicit.
 Forward migrations add the lookup index.
+
+## Amendment 2026-12-12: dead-letter column name
+
+DeadLetteredAt maps to the `dead_lettered_at` column, the name the outbox already uses. This
+replaces "the native quarantined_at column remains compatible with existing migrations". Before
+1.0, Gloaming-owned stored formats change without retained-data compatibility
+([0037](0037-pre-1.0-distribution.md#amendment-2026-12-08-no-pre-10-retained-data-compatibility));
+consumers rename the column in their own migration. PostgreSQL carries the rename into the
+lookup index and check constraints, and the lookup index's generated name changes with it.

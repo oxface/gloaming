@@ -259,7 +259,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         await using var command = new NpgsqlCommand(
             $"""
             SELECT md5(concat_ws('|', destination, message_name, schema_version, payload::text,
-                                 owner_key, correlation_id, causation_id, trace_parent, trace_state))
+                                 tenant_key, correlation_id, causation_id, trace_parent, trace_state))
             FROM messages.pending WHERE message_id = '{messageId}'
             """,
             database

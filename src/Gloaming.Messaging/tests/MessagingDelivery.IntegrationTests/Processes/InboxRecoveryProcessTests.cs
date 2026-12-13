@@ -102,7 +102,7 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
     }
 
     [Fact]
-    public async Task DurableBudgetSurvivesKilledProcessorAndQuarantineSurvivesAnotherProcessRestart()
+    public async Task DurableBudgetSurvivesKilledProcessorAndDeadLetterSurvivesAnotherProcessRestart()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;

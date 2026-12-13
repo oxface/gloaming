@@ -120,11 +120,8 @@ loss reuse the same ReceiptId/revision pair, not automatically refreshed tokens.
 intake deduplicates while its receipt remains. An old request cannot apply to a new receipt
 generation after cleanup even if revision values repeat.
 
-Apply `--setup` with old processors stopped before using the updated model. The additive recovery
-migration preserves historical pending/completed rows, setting unknown past counts to zero. Old
-processors ignore dead-letter state: mixed versions/binary rollback need a separately reviewed plan.
-Startup still performs no migration. The additional lookup migration only creates the dead-letter
-index; DeadLetteredAt retains the physical `quarantined_at` column and existing row data/grants.
+Apply `--setup` before using the model; startup performs no migration. The Rendering migrations
+create the recovery columns and the dead-letter lookup index.
 
 Optional message diagnostic context and native telemetry setup are documented in the
 [Messaging observability contract](../../../docs/observability.md).
@@ -137,11 +134,10 @@ local job for equivalent business requirements. Library delivery deduplication i
 when the processed receipt is deleted. A changed envelope under that expired delivery key
 can also be admitted under current decoding/business rules.
 
-Apply `--setup` using migration authority, upgrade every intake/operator binary and caller,
-then separately authorize the finite cleanup command. The new receipt-generation migration
-backfills `receipt_id` and adds Rendering's processed-row index; native migration locks apply.
-An existing column-restricted operator role needs receipt_id SELECT. No intake/processing/
-operator role should receive DELETE just to use this command.
+Apply `--setup` using migration authority, then separately authorize the finite cleanup
+command. The Rendering migrations create `receipt_id` and Rendering's processed-row index;
+native migration locks apply. A column-restricted operator role needs receipt_id SELECT. No
+intake/processing/operator role should receive DELETE just to use this command.
 
 Example dedicated role provisioning, run explicitly by the database owner and adapted to
 local credential handling:
@@ -150,7 +146,7 @@ local credential handling:
 CREATE ROLE rendering_maintenance LOGIN PASSWORD 'replace-with-private-secret'
     NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT;
 GRANT USAGE ON SCHEMA rendering TO rendering_maintenance;
-GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, quarantined_at),
+GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, dead_lettered_at),
     DELETE ON rendering.incoming_work TO rendering_maintenance;
 ```
 

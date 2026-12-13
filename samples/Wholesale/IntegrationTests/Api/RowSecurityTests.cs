@@ -160,7 +160,7 @@ public sealed partial class CompositionTests
         await using var publication = new NpgsqlCommand(
             """
             INSERT INTO sales.outbox_messages
-                (message_id, destination, message_name, schema_version, payload, owner_key, attempts)
+                (message_id, destination, message_name, schema_version, payload, tenant_key, attempts)
             VALUES (gen_random_uuid(), 'unselected.destination', 'unselected.message', 1,
                 '{}', 'wholesale-alpha', 0)
             """,

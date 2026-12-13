@@ -3,9 +3,10 @@
 Date: 2026-12-12. Status: Accepted. The architecture test that limits `InternalsVisibleTo` to
 each package's own test assemblies is in effect with no exceptions. The public messaging
 instrumentation and the public `SupportsTenantOwnership()` in
-`Gloaming.Persistence.EntityFrameworkCore` replaced the two friend pairs. The public form of the
-[0047](0047-shared-staged-participation.md) module and the removal of the recurrence package's
-copy of the due-intent transaction check are pending.
+`Gloaming.Persistence.EntityFrameworkCore` replaced the two friend pairs, and the public
+`PostgresProvidedTable.RequireMapping<TRecord>` is the one provided-table check. The public
+form of the [0047](0047-shared-staged-participation.md) module and the removal of the
+recurrence package's copy of the due-intent transaction check are pending.
 
 ## Context
 
@@ -27,10 +28,10 @@ an internal staged-participation module in `Gloaming.EntityFrameworkCore`, reach
 capability packages through reviewed grants. Its pilot has not landed.
 [0044](0044-json-admission-package.md) also allows a mechanism to be duplicated deliberately.
 `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` carries a copy of the due-intent
-transaction check, and the open change that holds each provided Messaging table to its
-`Configure` mapping ([#232](https://github.com/oxface/gloaming/pull/232)) adds an internal
-model check, `FixedTable`, to `Gloaming.Messaging.EntityFrameworkCore.Postgres` and a copy,
-identical apart from its namespace and a note, to the recurrence package.
+transaction check, and the change that holds each provided Messaging table to its
+`Configure` mapping ([#232](https://github.com/oxface/gloaming/pull/232)) drafted an internal
+model check, `FixedTable`, in `Gloaming.Messaging.EntityFrameworkCore.Postgres` and a copy,
+identical apart from its namespace and a note, in the recurrence package.
 
 Friend access between shipped packages has three costs:
 
@@ -80,7 +81,7 @@ source attributes and grants added by imports. It accepts no other grant.
 | --- | --- | --- |
 | `MessagingTelemetry` | Internal in `Gloaming.Messaging`; read by `Gloaming.Messaging.EntityFrameworkCore.Postgres` through friend access. | Public instrumentation in `Gloaming.Messaging` for transports and providers: the `ActivitySource` and `Meter` names, and starting and completing an attempt with its outcome. Span and metric names, attributes and log messages don't change. |
 | `TenantOwnershipShape` | Internal in `Gloaming.Persistence.EntityFrameworkCore`; read by its PostgreSQL package through friend access. | A public metadata accessor in `Gloaming.Persistence.EntityFrameworkCore` that providers read from the EF model, as EF providers read model metadata through public extensions. Another row-security provider can use it. |
-| `FixedTable` (open change [#232](https://github.com/oxface/gloaming/pull/232)) | Internal in `Gloaming.Messaging.EntityFrameworkCore.Postgres`, with a copy in the recurrence package. | A public check in `Gloaming.Messaging.EntityFrameworkCore.Postgres`, which the recurrence package already references; the copy is deleted. It stays there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
+| `PostgresProvidedTable.RequireMapping<TRecord>` | Public in `Gloaming.Messaging.EntityFrameworkCore.Postgres`; the recurrence package calls it and keeps no copy. | No change. It stays there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
 | Staged participation ([0047](0047-shared-staged-participation.md)) | Eight private implementations in seven packages; the recurrence package copies the due-intent transaction check. | A public extension API in `Gloaming.EntityFrameworkCore` for capability authors, adopted in 0047's order ([amendment](0047-shared-staged-participation.md#amendment-2026-12-12-public-extension-api-instead-of-friend-access)). |
 
 Each follow-up change settles its public names and signatures in its own review and shows its

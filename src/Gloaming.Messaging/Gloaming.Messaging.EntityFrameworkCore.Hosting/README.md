@@ -58,11 +58,8 @@ consumer host responsibilities. See [process recovery](../docs/worker-recovery.m
 
 ## Adoption and proofs
 
-The six worker/options/registration types moved from the EF package into this package and
-the `Gloaming.Messaging.EntityFrameworkCore.Hosting` namespace. Existing consumers add the
-package reference and namespace import. Native logger categories follow the moved worker
-namespace; adjust category-specific host filters if needed. Polling and supervision behavior
-is retained. Database mappings, fixtures, schemas and migrations are unchanged.
+The worker, options and registration types are in the
+`Gloaming.Messaging.EntityFrameworkCore.Hosting` namespace, which native logger categories follow.
 
 Executable hosts include [the worker example](../samples/Delivery/README.md) and
 [Wholesale](../../../samples/Wholesale/Worker/README.md). Provider/process tests exercise startup
