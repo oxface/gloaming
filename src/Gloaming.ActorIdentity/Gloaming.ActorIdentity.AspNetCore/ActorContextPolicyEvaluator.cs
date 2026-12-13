@@ -6,6 +6,9 @@ using Microsoft.AspNetCore.Http;
 namespace Gloaming.ActorIdentity.AspNetCore;
 
 /// <summary>Establishes actor context after native policy authentication and before authorization.</summary>
+/// <param name="inner">The native policy evaluator this evaluator delegates to.</param>
+/// <param name="resolver">Maps an authenticated principal to its actor context.</param>
+/// <param name="initializer">Publishes the established actor context, resolved or anonymous, for the request's operation.</param>
 public sealed class ActorContextPolicyEvaluator(
     IPolicyEvaluator inner,
     IHttpActorContextResolver resolver,

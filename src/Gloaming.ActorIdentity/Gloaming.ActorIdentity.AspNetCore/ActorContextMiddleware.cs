@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 namespace Gloaming.ActorIdentity.AspNetCore;
 
 /// <summary>Completes actor establishment for requests where no policy invoked the evaluator.</summary>
+/// <param name="next">The next middleware in the pipeline.</param>
 public sealed class ActorContextMiddleware(RequestDelegate next)
 {
     private readonly RequestDelegate _next = next ?? throw new ArgumentNullException(nameof(next));
