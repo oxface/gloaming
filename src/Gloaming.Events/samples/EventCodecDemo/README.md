@@ -17,9 +17,9 @@ applies on reads; serialization writes the declared current shape without changi
 original stored envelope.
 
 See [Fixtures](Fixtures/README.md) for the literal envelope shapes. The library's
-[codec](../../tests/EventSerialization.Tests/CodecTests.cs),
-[upcasting](../../tests/EventSerialization.Tests/UpcastingTests.cs) and
-[history](../../tests/EventHistory.Tests/HistoryTests.cs) suites own the unknown/invalid schema,
+[codec](../../tests/EventsSerialization.Tests/CodecTests.cs),
+[upcasting](../../tests/EventsSerialization.Tests/UpcastingTests.cs) and
+[history](../../tests/EventsHistory.Tests/HistoryTests.cs) suites own the unknown/invalid schema,
 renamed-field, chained-upcast and range-integrity proofs. For native JSON behavior and
 extension limits, read the [serialization contract](../../Gloaming.Events.Serialization/README.md).
 History remains an independently selected [library](../../Gloaming.Events.History/README.md).

@@ -159,7 +159,7 @@ business DTO/reference, not an HTTP status/header/body replay cache.
 
 ## Executable proofs
 
-The [independent provider/deployment suite](../tests/CommandReceipt.IntegrationTests/CommandReceipt.IntegrationTests.csproj)
+The [independent provider/deployment suite](../tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)
 checks concurrency, save/rollback/uncertain commit, cancellation, append-only guards, scope/key
 isolation and explicit removal ending protection. A separate consumer process proves killed
 writers before/after commit, replaying committed work, and waits on the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptHost/README.md)

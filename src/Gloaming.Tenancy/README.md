@@ -25,7 +25,7 @@ See the [native operation recipe](docs/composition.md) and its
 
 Library tests:
 
-- [Tenant.Tests](tests/Tenant.Tests/Tenant.Tests.csproj)
+- [Tenancy.Tests](tests/Tenancy.Tests/Tenancy.Tests.csproj)
 - [TenancyAspNetCore.Tests](tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj)
 - [TenancyPostgres.Tests](tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj)
 

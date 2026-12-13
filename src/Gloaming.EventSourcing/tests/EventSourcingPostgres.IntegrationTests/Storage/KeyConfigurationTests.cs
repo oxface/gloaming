@@ -2,7 +2,7 @@ using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Samples.EventStorageDemo.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
 
 public sealed class KeyConfigurationTests
 {

@@ -46,7 +46,7 @@ Shared/inherited/split entity mappings and owned entities remain rejected. The
 [base relational contract](../Gloaming.Persistence.EntityFrameworkCore/README.md#native-relational-complex-value-setup)
 and [JSON contract](../Gloaming.Persistence.EntityFrameworkCore/README.md#native-json-value-setup-and-compatibility)
 describe verified shapes and consumer migration obligations. The
-[restricted relational proof](../tests/Postgres.Tests/RelationalRowSecurityTests.cs) exercises
+[restricted relational proof](../tests/PersistencePostgres.Tests/RelationalRowSecurityTests.cs) exercises
 nested-only writes, guard rejection, database isolation without the guard, commit and rollback.
 The adapter shares the base package's table/graph classifier and checks selected completed
 models even when only a dependent entry changes. An owned dependent's separate table is
@@ -129,7 +129,7 @@ failed attempt returns.
 Setup and the [adoption check](#opt-in-same-tenant-adoption) call `pg_catalog.current_setting`
 and `pg_catalog.set_config` by schema-qualified name, and the check compares under
 `pg_catalog."C"`, so a function or collation of the same name earlier on the search path can't
-take their place; the [search-path proofs](../tests/Postgres.Tests/SearchPathTests.cs) shadow
+take their place; the [search-path proofs](../tests/PersistencePostgres.Tests/SearchPathTests.cs) shadow
 each. Their comparison operators still resolve through the search path, so keep schemas where
 untrusted roles can create objects off the runtime role's search path.
 The command guard checks transaction presence and exact connection/transaction identity; it
@@ -218,7 +218,7 @@ sends it before the next lease's first statement. Together with the empty-baseli
 reused physical connection either starts clean or fails setup; it never inherits another
 tenant. The session value does remain on the idle backend until the next lease. The interceptor
 sends no `RESET` on close, and Gloaming makes no promise to discard a physical connection whose
-reset fails. The [connection-scope proofs](../tests/Postgres.Tests/ConnectionScopeTests.cs)
+reset fails. The [connection-scope proofs](../tests/PersistencePostgres.Tests/ConnectionScopeTests.cs)
 interleave tenants, tenantless and unselected contexts on one pooled backend and assert
 `pg_backend_pid` reuse and the setting after each close, including after cancelled commands and
 cancelled setup.
@@ -317,7 +317,7 @@ Limits:
   transaction.
 - Adoption across databases or connections is unsupported.
 
-The [adoption proofs](../tests/Postgres.Tests/AdoptionTests.cs) commit and roll back both
+The [adoption proofs](../tests/PersistencePostgres.Tests/AdoptionTests.cs) commit and roll back both
 contexts' writes together under their policies, reject the adopting context's commit and
 rollback, also under the owner's transaction id, and reject both for a context without a
 selected entity, also when another operation scope's provider built it, after which the owner
@@ -447,7 +447,7 @@ must be a table without RLS.
 Data seeded by the migration that creates a table is inserted before its policy exists. Reverting
 a migration that adopted a helper-deployed policy removes that policy; add the explicit helper
 to that migration's `Down` to restore it, as the
-[adoption proof migration](../tests/Postgres.Tests/ScaffoldedMigrations/20261210081524_AdoptArchivePolicy.cs)
+[adoption proof migration](../tests/PersistencePostgres.Tests/ScaffoldedMigrations/20261210081524_AdoptArchivePolicy.cs)
 does.
 
 The SQL is generated when the migration is applied, not when it is scaffolded. If the options
@@ -463,7 +463,7 @@ selected table in place.
 The extension adds a model convention and replaces EF's `IRelationalAnnotationProvider` and
 `IMigrationsSqlGenerator` with implementations derived from Npgsql's; don't replace those
 services again. Npgsql's annotation provider and the generator's constructor dependency are in
-Npgsql's internal namespace, so the [scaffolding proofs](../tests/Postgres.Tests/ScaffoldingTests.cs)
+Npgsql's internal namespace, so the [scaffolding proofs](../tests/PersistencePostgres.Tests/ScaffoldingTests.cs)
 cover the pinned Npgsql version. A migration whose annotation value this version doesn't fully
 understand, such as one with properties a later version adds, fails instead of creating a
 partial policy.
@@ -686,25 +686,25 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 
 ## Consumer and proofs
 
-[Independent consumer](../tests/Postgres.Tests/ConsumerDatabase.cs),
-[mixed uuid/text consumer](../tests/Postgres.Tests/LedgerDatabase.cs),
-[adopting consumer](../tests/Postgres.Tests/JournalDatabase.cs),
-[audit history consumer](../tests/Postgres.Tests/AuditHistoryDatabase.cs),
-[scaffolding consumer](../tests/Postgres.Tests/ScaffoldedDatabase.cs) with its
-[generated migrations](../tests/Postgres.Tests/ScaffoldedMigrations),
-[lane consumer](../tests/Postgres.Tests/LaneDatabase.cs),
-[policy/role provisioning](../tests/Postgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
-[text](../tests/Postgres.Tests/RowSecurityTests.cs) and
-[uuid](../tests/Postgres.Tests/UuidRowSecurityTests.cs) ownership,
-[connection scope](../tests/Postgres.Tests/ConnectionScopeTests.cs),
-[scaffolding](../tests/Postgres.Tests/ScaffoldingTests.cs),
-[same-tenant adoption](../tests/Postgres.Tests/AdoptionTests.cs),
-[lanes](../tests/Postgres.Tests/LaneTests.cs) and the
-[verifier](../tests/Postgres.Tests/InventoryTests.cs) exercise this without
+[Independent consumer](../tests/PersistencePostgres.Tests/ConsumerDatabase.cs),
+[mixed uuid/text consumer](../tests/PersistencePostgres.Tests/LedgerDatabase.cs),
+[adopting consumer](../tests/PersistencePostgres.Tests/JournalDatabase.cs),
+[audit history consumer](../tests/PersistencePostgres.Tests/AuditHistoryDatabase.cs),
+[scaffolding consumer](../tests/PersistencePostgres.Tests/ScaffoldedDatabase.cs) with its
+[generated migrations](../tests/PersistencePostgres.Tests/ScaffoldedMigrations),
+[lane consumer](../tests/PersistencePostgres.Tests/LaneDatabase.cs),
+[policy/role provisioning](../tests/PersistencePostgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
+[text](../tests/PersistencePostgres.Tests/RowSecurityTests.cs) and
+[uuid](../tests/PersistencePostgres.Tests/UuidRowSecurityTests.cs) ownership,
+[connection scope](../tests/PersistencePostgres.Tests/ConnectionScopeTests.cs),
+[scaffolding](../tests/PersistencePostgres.Tests/ScaffoldingTests.cs),
+[same-tenant adoption](../tests/PersistencePostgres.Tests/AdoptionTests.cs),
+[lanes](../tests/PersistencePostgres.Tests/LaneTests.cs) and the
+[verifier](../tests/PersistencePostgres.Tests/InventoryTests.cs) exercise this without
 Wholesale, Access or HTTP dependencies. Run from the repository root:
 
 ```bash
-dotnet test --project src/Gloaming.Persistence/tests/Postgres.Tests/Postgres.Tests.csproj
+dotnet test --project src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj
 ```
 
 Use the [development guide](../../../docs/development.md) for containers.

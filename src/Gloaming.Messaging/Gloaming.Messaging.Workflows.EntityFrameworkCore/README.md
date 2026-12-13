@@ -53,5 +53,5 @@ consumers replace `Gloaming.Messaging.Workflows` with this package. Definition t
 assembly while their CLR namespaces, persisted wire names, process rows and mappings remain
 unchanged. No type-forwarding compatibility package is supplied.
 
-The [deployment tests](../tests/WorkflowDeployment.IntegrationTests/DeploymentTests.cs) continue
+The [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests/DeploymentTests.cs) continue
 stored rows in fresh processes and exercise consumer reader compatibility.

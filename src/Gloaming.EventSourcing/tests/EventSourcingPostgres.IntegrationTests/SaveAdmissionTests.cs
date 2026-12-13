@@ -4,9 +4,9 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 
 // Event rows can reach a save without AppendAsync admitting their payloads: staged directly
 // through EF, or replaced on the tracked row after the append. The save guard admits them.

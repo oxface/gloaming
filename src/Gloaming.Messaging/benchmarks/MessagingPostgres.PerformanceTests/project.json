@@ -1,0 +1,8 @@
+{
+  "targets": {
+    "performance": {
+      "cache": false,
+      "command": "dotnet run --project src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests --configuration Release -- --filter \"*\" --artifacts .artifacts/performance/messaging-postgres"
+    }
+  }
+}

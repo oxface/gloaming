@@ -224,8 +224,8 @@ requirement rejects exactly what the relational extension methods reject today.
 ### Visibility
 
 `Gloaming.EntityFrameworkCore` grants `InternalsVisibleTo` to exactly the packages that hold an
-implementation above, and to its coordinator test suite `Capability.Tests`. Each friend package
-declares a direct, exact-version dependency on `Gloaming.EntityFrameworkCore`, and the
+implementation above, and to its coordinator test suite `EntityFrameworkCore.Tests`. Each friend
+package declares a direct, exact-version dependency on `Gloaming.EntityFrameworkCore`, and the
 architecture tests list every grant. Two friend packages that require different versions then
 fail restore. A consumer who references an older `Gloaming.EntityFrameworkCore` directly fails
 restore with `NU1605`, which the .NET SDK treats as an error by default. One who references a
@@ -282,10 +282,10 @@ current columns.
 Its proofs:
 
 - connection-free lease replacement, latch and comparison cases in the coordinator suite
-  `Capability.Tests`;
+  `EntityFrameworkCore.Tests`;
 - in each pilot package's suite, its release check rejecting a differing grantor version, and
   running on every entry path before the package's first internal call;
-- the existing PostgreSQL contracts in `OutboxPostgres.IntegrationTests` for due intents,
+- the existing PostgreSQL contracts in `MessagingOutboxPostgres.IntegrationTests` for due intents,
   contributions and recurrence (premature acceptance, savepoint rollback, repeated saves,
   native async reads), passing without edits to their assertions;
 - new contracts in that suite for each of the three capabilities: a pooled context reused in
@@ -459,8 +459,8 @@ This replaces:
 - "The interface is internal" and the `internal` modifiers in the interface sketch. The types
   and members become public; their names and the namespace settle in the pilot review;
 - [Visibility](#visibility): `Gloaming.EntityFrameworkCore` may grant `InternalsVisibleTo` only
-  to its own test suite, `Capability.Tests`, and the seven packages reference it with ordinary
-  minimum-version dependencies. Its paragraph against a public seam no longer applies;
+  to its own test suite, `EntityFrameworkCore.Tests`, and the seven packages reference it with
+  ordinary minimum-version dependencies. Its paragraph against a public seam no longer applies;
 - adoption step 1, which is now 0049's architecture test;
 - the friend grants in the Consequences; its amendment of
   [0008](0008-native-optimistic-aggregate-rebuilding.md), where the maintenance association

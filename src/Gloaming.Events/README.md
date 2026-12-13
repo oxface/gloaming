@@ -16,12 +16,12 @@ The [executable consumer](samples/EventCodecDemo/README.md) demonstrates adoptio
 
 Library tests:
 
-- [EventSerialization.Tests](tests/EventSerialization.Tests/EventSerialization.Tests.csproj)
-- [EventHistory.Tests](tests/EventHistory.Tests/EventHistory.Tests.csproj)
+- [EventsSerialization.Tests](tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj)
+- [EventsHistory.Tests](tests/EventsHistory.Tests/EventsHistory.Tests.csproj)
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;
 [development commands](../../docs/development.md) cover native/container setup.
 
-Run the [event codec benchmarks](benchmarks/EventCodec.PerformanceTests/README.md) in
+Run the [event codec benchmarks](benchmarks/EventsCodec.PerformanceTests/README.md) in
 Release to measure decode time and allocations for current and retained schemas.

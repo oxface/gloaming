@@ -5,7 +5,7 @@ using JsonOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
-namespace Gloaming.PersistenceTests;
+namespace Gloaming.Persistence.Tests;
 
 public sealed class JsonOwnershipTests(PostgreSqlFixture postgres)
 {

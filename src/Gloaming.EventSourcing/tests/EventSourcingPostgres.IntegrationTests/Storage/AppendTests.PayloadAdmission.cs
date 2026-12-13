@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+using Gloaming.Samples.EventStorageDemo;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Samples.EventStorageDemo.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
 
 public sealed partial class AppendTests
 {

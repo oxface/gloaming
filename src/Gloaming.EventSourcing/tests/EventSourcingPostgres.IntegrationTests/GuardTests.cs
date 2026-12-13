@@ -1,9 +1,9 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 
 public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {

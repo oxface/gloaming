@@ -19,7 +19,7 @@ The [independent document-editor consumer](samples/AgentPersistenceDemo/README.m
 these packages with the Conversations transcript. It configures one module-owned context/schema
 and commits checkpoints, history, visible entries and its business-selected head together. Its
 context calls the three manual save validators. The
-[native PostgreSQL tests](tests/AgentPersistence.Tests/AgentPersistence.Tests.csproj)
+[native PostgreSQL tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)
 exercise restoration, branching/isolation, tool protocol, reduction, rollback, database grants,
 tracked-save guards, consumer lock acquisition, sequence-index collisions between unlocked
 appends, multiple pending ports, failure and cancellation. A test-owned context registers the

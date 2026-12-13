@@ -7,10 +7,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
 using IsolationLevel = System.Data.IsolationLevel;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 
 // Independent direct-JSON adopter: no Wholesale, tenancy, codec, actor or host policy.
 public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>

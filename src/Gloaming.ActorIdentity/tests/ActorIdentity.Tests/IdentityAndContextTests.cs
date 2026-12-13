@@ -1,6 +1,6 @@
 using Gloaming.ActorIdentity;
 
-namespace Gloaming.ActorIdentityTests;
+namespace Gloaming.ActorIdentity.Tests;
 
 public sealed class IdentityAndContextTests
 {
