@@ -41,7 +41,10 @@ A family's suite is named `<Family>[Area].<Suite>`, for example `PersistencePost
 `src/Gloaming.Persistence/tests`, and its namespaces start with
 `Gloaming.<Family>[.<Area>].<Suite>`. A Wholesale suite uses `Wholesale.<Suite>` and
 `Gloaming.Samples.Wholesale.<Suite>`. The [suite tests](../eng/repository/test-suites.test.ts)
-check both; root suites in this directory name no family.
+check both; root suites in this directory name no family. They also reject a Fast suite that
+declares a fixture type more than once: xUnit creates one instance per assembly, class or
+collection fixture declaration, so a class fixture of the assembly fixture's type starts a
+second container.
 
 | Suffix | Suite | Contents | Command | Runs in CI |
 | --- | --- | --- | --- | --- |
