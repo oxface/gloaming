@@ -71,15 +71,6 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                     });
 
                     b.HasAnnotation(
-                            "Gloaming:RequiredInlineState:main:inventory.stock-position",
-                            new[]
-                            {
-                                "inventory.stock-position",
-                                "Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent",
-                                "Gloaming.Samples.Wholesale.Inventory.StockPositions.StockPositionStateRow",
-                            }
-                        )
-                        .HasAnnotation(
                             "Gloaming:TenantContextMember",
                             "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
                         )
@@ -119,6 +110,18 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                     });
 
                     b.HasAnnotation(
+                            "Gloaming:RequiredInlineStateEvents",
+                            "Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent"
+                        )
+                        .HasAnnotation(
+                            "Gloaming:RequiredInlineStateFamily",
+                            "inventory.stock-position"
+                        )
+                        .HasAnnotation(
+                            "Gloaming:RequiredInlineStateStream",
+                            "Gloaming.Samples.Wholesale.Inventory.StockPositions.EventStream"
+                        )
+                        .HasAnnotation(
                             "Gloaming:TenantContextMember",
                             "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
                         )

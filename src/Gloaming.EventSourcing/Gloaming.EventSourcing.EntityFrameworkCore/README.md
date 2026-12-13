@@ -27,8 +27,14 @@ Map one IInlineStateRecord row per complete stream key, its Version as a native 
 token, and its RecordedAt. The row's primary key is its foreign key to the complete stream primary
 key; you choose those property names, and the library fills them from the header through the
 native model. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
-registers the required aggregate. Call ValidateEventStreamChanges() in **both** native
-SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before calling base.
+registers the required aggregate. Each inline-state row type serves one registration per model;
+map a separate row type for each stream family. The registration is three string annotations on
+the inline-state entity type: Gloaming:RequiredInlineStateFamily holds streamType, and
+Gloaming:RequiredInlineStateStream and Gloaming:RequiredInlineStateEvents hold the stream and event
+entity type names. Migration snapshots and designers include them; they change no schema, so a
+model difference in them alone produces an empty migration. Call ValidateEventStreamChanges() in
+**both** native SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before
+calling base.
 It validates complete event/state/header metadata participation before SQL and admits each
 inserted event payload (see [payload admission](#payload-admission)). An omitted append
 timestamp must already match its proposed stored value; this conditional native read preserves

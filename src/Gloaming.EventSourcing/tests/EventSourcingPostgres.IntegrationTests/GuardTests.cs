@@ -95,11 +95,15 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         var (connection, _) = await SeedAsync(postgres);
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new UnconfiguredStore(database).GetForWritingAsync(
                 Guid.NewGuid(),
                 cancellationToken: Token
             )
+        );
+        Assert.Equal(
+            "Configure the registered inline aggregate state before writing.",
+            error.Message
         );
         Assert.Empty(database.ChangeTracker.Entries());
     }

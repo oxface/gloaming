@@ -1,7 +1,11 @@
+using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 
@@ -111,7 +115,136 @@ public sealed class RegistrationTests
     }
 
     [Fact]
-    public void AStreamFamilyCannotRegisterTwoAggregateStates()
+    public void AFamilyCannotRegisterASecondInlineRow()
+    {
+        var model = RegisteredLedgerModel();
+        var original = Annotations(model.Model);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, AlternateState>(
+                "ledger"
+            )
+        );
+
+        Assert.Equal("This required inline state is already registered.", error.Message);
+        Assert.Equal(original, Annotations(model.Model));
+    }
+
+    [Fact]
+    public void AnInlineRowCannotServeASecondFamily()
+    {
+        var model = RegisteredLedgerModel();
+        var original = Annotations(model.Model);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, BalanceRow>("other")
+        );
+
+        Assert.Equal(
+            "Use a distinct inline row type per registered aggregate family.",
+            error.Message
+        );
+        Assert.Equal(original, Annotations(model.Model));
+    }
+
+    // Migration snapshots are generated from the design-time model; runtime checks read the
+    // runtime model. Both must carry the same three named strings and nothing positional.
+    [Fact]
+    public void ARegistrationIsThreeNamedStringsOnTheInlineRowInBothModels()
+    {
+        using var database = Open(NotOpened);
+        (string, string, object?)[] expected =
+        [
+            (
+                nameof(BalanceRow),
+                "Gloaming:RequiredInlineStateEvents",
+                typeof(StoredEventRecord).FullName
+            ),
+            (nameof(BalanceRow), "Gloaming:RequiredInlineStateFamily", "ledger"),
+            (
+                nameof(BalanceRow),
+                "Gloaming:RequiredInlineStateStream",
+                typeof(LedgerStream).FullName
+            ),
+        ];
+
+        Assert.Equal(expected, Annotations(database.GetService<IDesignTimeModel>().Model));
+        Assert.Equal(expected, Annotations(database.Model));
+    }
+
+    [Fact]
+    public void StoresAndRebuildersFindTheRegistrationInTheRuntimeModel()
+    {
+        using var database = Open(NotOpened);
+
+        _ = new ProbeStore<StoredEventRecord, BalanceRow>(
+            database,
+            "ledger",
+            new LedgerStateMapping()
+        );
+        _ = new ProbeRebuilder<BalanceRow>(database, "ledger", new LedgerStateMapping());
+    }
+
+    [Fact]
+    public void AStoreRefusesAFamilyEnvelopeOrInlineRowThatIsNotRegistered()
+    {
+        using var database = Open(NotOpened);
+        Action[] stores =
+        [
+            () =>
+                _ = new ProbeStore<StoredEventRecord, BalanceRow>(
+                    database,
+                    "other",
+                    new LedgerStateMapping()
+                ),
+            () =>
+                _ = new ProbeStore<AlternateEnvelope, BalanceRow>(
+                    database,
+                    "ledger",
+                    new LedgerStateMapping()
+                ),
+            () =>
+                _ = new ProbeStore<StoredEventRecord, AlternateState>(
+                    database,
+                    "ledger",
+                    new AlternateStateMapping()
+                ),
+        ];
+
+        Assert.All(stores, create =>
+            Assert.Equal(
+                "Register this aggregate state in the native model/save contract.",
+                Assert.Throws<InvalidOperationException>(create).Message
+            )
+        );
+    }
+
+    [Fact]
+    public void ARebuilderRefusesAFamilyOrInlineRowThatIsNotRegistered()
+    {
+        using var database = Open(NotOpened);
+        Action[] rebuilders =
+        [
+            () => _ = new ProbeRebuilder<BalanceRow>(database, "other", new LedgerStateMapping()),
+            () =>
+                _ = new ProbeRebuilder<AlternateState>(
+                    database,
+                    "ledger",
+                    new AlternateStateMapping()
+                ),
+        ];
+
+        Assert.All(rebuilders, create =>
+            Assert.Equal(
+                "Register the aggregate state in the native model/save contract.",
+                Assert.Throws<InvalidOperationException>(create).Message
+            )
+        );
+    }
+
+    private const string NotOpened = "Host=localhost;Database=not_opened";
+
+    private static ModelBuilder RegisteredLedgerModel()
     {
         var model = new ModelBuilder();
         model.ConfigureEventSourcingStorage<LedgerStream, StoredEventRecord>(
@@ -130,15 +263,24 @@ public sealed class RegistrationTests
         alternate.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
         alternate.Property(row => row.RecordedAt);
         model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, BalanceRow>("ledger");
-        var original = model.Model.FindEntityType(typeof(LedgerStream))!.GetAnnotations().ToArray();
-
-        Assert.Throws<InvalidOperationException>(() =>
-            model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, AlternateState>(
-                "ledger"
-            )
-        );
-        Assert.Equal(original, model.Model.FindEntityType(typeof(LedgerStream))!.GetAnnotations());
+        return model;
     }
+
+    private static (string, string, object?)[] Annotations(IReadOnlyModel model) =>
+        model
+            .GetEntityTypes()
+            .SelectMany(entity =>
+                entity
+                    .GetAnnotations()
+                    .Select(annotation => (entity.ClrType.Name, annotation.Name, annotation.Value))
+            )
+            .Where(annotation =>
+                annotation.Item2.StartsWith(
+                    "Gloaming:RequiredInlineState",
+                    StringComparison.Ordinal
+                )
+            )
+            .ToArray();
 
     private static ServiceCollection Services()
     {
@@ -177,6 +319,69 @@ public sealed class RegistrationTests
         public Guid StreamId { get; set; }
         public long Version { get; set; }
         public DateTimeOffset RecordedAt { get; set; }
+    }
+
+    private sealed class AlternateStateMapping : AggregateStateMapping<Ledger, AlternateState>
+    {
+        public override Ledger ToAggregate(AlternateState stateRow) =>
+            throw new NotSupportedException();
+
+        public override AlternateState ToRow(Ledger aggregate) => throw new NotSupportedException();
+    }
+
+    // Construction alone runs the registration lookup; these doubles perform no event I/O.
+    private sealed class ProbeStore<TEnvelope, TState>
+        : EventStore<Ledger, Movement, LedgerStream, TEnvelope>
+        where TEnvelope : class, IStoredEventRecord
+        where TState : class, IInlineStateRecord
+    {
+        internal ProbeStore(
+            LedgerDatabase database,
+            string family,
+            AggregateStateMapping<Ledger, TState> mapping
+        )
+            : base(database, new ProbeRecords<TEnvelope>(family), TimeProvider.System) =>
+            ConfigureInlineState(mapping);
+
+        protected override LedgerStream CreateStream(Guid id) => new();
+    }
+
+    private sealed class ProbeRecords<TEnvelope>(string family)
+        : EventRecordMapping<Movement, LedgerStream, TEnvelope>
+        where TEnvelope : class, IStoredEventRecord
+    {
+        public override string StreamType => family;
+
+        public override TEnvelope ToRow(Movement @event, LedgerStream observedStream) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class AlternateEnvelope : IStoredEventRecord
+    {
+        public Guid EventId { get; set; }
+        public Guid StreamId { get; set; }
+        public long StreamVersion { get; set; }
+        public string EventName { get; set; } = "";
+        public int SchemaVersion { get; set; }
+        public DateTimeOffset RecordedAt { get; set; }
+        public JsonElement Payload { get; set; }
+    }
+
+    private sealed class ProbeRebuilder<TState>(
+        LedgerDatabase database,
+        string family,
+        AggregateStateMapping<Ledger, TState> mapping
+    )
+        : AggregateRebuilder<Ledger, Movement, LedgerStream, TState>(
+            database,
+            family,
+            mapping,
+            new LedgerHistoryReader(database)
+        )
+        where TState : class, IInlineStateRecord
+    {
+        protected override Ledger Rehydrate(LedgerStream stream, IReadOnlyList<Movement> events) =>
+            throw new NotSupportedException();
     }
 
     private sealed class OtherAggregate;
