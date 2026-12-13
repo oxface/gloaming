@@ -86,6 +86,13 @@ admission, model calls and external-effect recovery remain consumer responsibili
 packages acquire no AI dependencies. See [ADR 0031](adr/0031-native-agent-persistence.md) for the
 decision and review status.
 
+A family's package READMEs, with its capability guide where it has one, form its contract. A
+package README specifies public types, explicit integration steps, errors and unsupported
+configuration.
+Copying or referencing one package does not automatically install another family's context or
+policy; consumers keep DI lifetimes, host wiring and native dependency selection visible. A
+deferred feature needs executable contract proofs before support can be claimed.
+
 Select only the documented package closure. ActorIdentity and Tenancy cores are independent
 and package-free. Persistence ownership requires neither context family. Event sourcing needs
 no messaging; state-stored modules need no event-sourcing types. Technical libraries reference

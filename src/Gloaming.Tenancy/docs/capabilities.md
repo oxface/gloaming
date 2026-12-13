@@ -27,10 +27,8 @@ capabilities and present failures. HTTP establishment runs after native authoriz
 selected actor completion; tenant context is not available to native authorization handlers in this
 composition. The family requires neither ActorIdentity nor a particular Organization model.
 
-The package READMEs specify public types, explicit integration steps, errors and unsupported
-configuration. Copying or referencing one package does not automatically install another
-family's context or policy. Consumers keep DI lifetimes, host wiring and native dependency
-selection visible.
+Package selection, wiring and deferred features follow the
+[rules shared by every family](../../../docs/design.md#dependencies-and-optional-execution).
 
 ## Deferred context
 
@@ -39,12 +37,10 @@ row-isolation provisioning are not supplied here. Persistence ownership is a sep
 family. Admission and future transport trust need consumer-specific proofs; tenantless
 execution never grants unrestricted access.
 
-Deferred features need executable contract proofs before support can be claimed.
-
 ## Consumer composition
 
 The [Persistence RLS adapter](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-can establish immutable tenant context when a protected native transaction begins.
-This family's utility remains an independent explicit option. Roles, policies, admission,
-resource permission and transport trust remain consumer-owned; core Tenancy has no
-Access, authorization-engine or Persistence dependency.
+can establish immutable tenant context when a protected native transaction begins; it
+[compares that with this family's utility](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#explicit-utility-or-this-interceptor).
+Roles, policies, admission, resource permission and transport trust remain consumer-owned; core
+Tenancy has no Access, authorization-engine or Persistence dependency.

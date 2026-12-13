@@ -209,7 +209,7 @@ and dashboard UX remain consumer policy.
 
 Dispatch ordering and retained delivery rows supply no safe replay cursor or snapshot boundary.
 The separately selected [EventSourcing PostgreSQL module](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
-provides a fixed-source committed feed and atomic secondary-projection progress. Whole-service
+supplies a committed feed and states its scope and writer cost. Whole-service
 bootstrap, business import and receiver-specific integration remain consumer-owned.
 
 Durable workflows begin with module-owned state and the existing messaging contracts. The
