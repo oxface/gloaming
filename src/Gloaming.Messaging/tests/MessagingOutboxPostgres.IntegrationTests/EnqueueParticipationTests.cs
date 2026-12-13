@@ -34,15 +34,21 @@ public sealed class EnqueueParticipationTests(PostgreSqlFixture postgres)
             { "savepoint-rollback-then-same-key-committed", true },
         };
 
-    public static TheoryData<string, bool> Disconnected =>
-        new()
+    public static TheoryData<string, string, bool> Ended()
+    {
+        TheoryData<string, string, bool> cases = [];
+        foreach (string ending in new[] { "close", "commit", "rollback", "dispose" })
         {
-            { "enqueue", false },
-            { "added", false },
-            { "added", true },
-            { "unchanged", false },
-            { "unchanged", true },
-        };
+            cases.Add(ending, "enqueue", false);
+            foreach (string stage in new[] { "added", "unchanged" })
+            {
+                cases.Add(ending, stage, false);
+                cases.Add(ending, stage, true);
+            }
+        }
+
+        return cases;
+    }
 
     [Theory]
     [MemberData(nameof(LostInserts))]
@@ -168,8 +174,9 @@ public sealed class EnqueueParticipationTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [MemberData(nameof(Disconnected))]
-    public async Task StagingAndSavesRequireTheTransactionToKeepItsConnection(
+    [MemberData(nameof(Ended))]
+    public async Task StagingAndSavesRequireAnActiveTransaction(
+        string ending,
         string stage,
         bool asynchronous
     )
@@ -183,10 +190,25 @@ public sealed class EnqueueParticipationTests(PostgreSqlFixture postgres)
         if (stage == "unchanged")
             await SaveAsync(writer, asynchronous);
 
-        // EF keeps the wrapper current; the native transaction loses its connection.
-        await writer.Database.GetDbConnection().CloseAsync();
+        // EF keeps the wrapper current while the native transaction ends underneath it.
+        var native = transaction.GetDbTransaction();
+        switch (ending)
+        {
+            case "close":
+                await writer.Database.GetDbConnection().CloseAsync();
+                break;
+            case "commit":
+                await native.CommitAsync(Token);
+                break;
+            case "rollback":
+                await native.RollbackAsync(Token);
+                break;
+            default:
+                await native.DisposeAsync();
+                break;
+        }
+
         Assert.Same(transaction, writer.Database.CurrentTransaction);
-        Assert.Null(transaction.GetDbTransaction().Connection);
 
         if (stage == "enqueue")
             Assert.Equal(

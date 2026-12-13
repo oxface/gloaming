@@ -174,7 +174,8 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
 
     // EF's wrapper stays current when its native transaction ends underneath it. The requirement
     // rejects that transaction at staging and at save, and latches. The explicit validators run
-    // the workflow guard before the outbox guard, which keeps its own connection rule.
+    // the workflow guard first. Where the outbox guard runs first, as in a coordinated save that
+    // registers it first, it rejects the same transaction with its own message.
     [Theory]
     [MemberData(nameof(NativeEndings))]
     public async Task ANativelyEndedTransactionIsRejectedAndLatches(string ending, string step)

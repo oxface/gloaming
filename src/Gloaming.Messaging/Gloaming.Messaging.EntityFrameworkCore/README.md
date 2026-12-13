@@ -22,11 +22,14 @@ for the currently supported runtime. No second provider is certified by this bas
 Call `ValidateOutboxChanges()` before base in SaveChanges(bool) and
 `ValidateOutboxChangesAsync(cancellationToken)` in SaveChangesAsync(bool,CancellationToken). They
 reject edits and deletes of tracked outbox rows through EF. `Enqueue` needs the caller's native
-transaction to still have its connection, and an added row is saved only in that active, connected
-transaction; it must keep its envelope and leave its lifecycle unassigned, because technical
-initial timestamps and counters are database-generated. While the enqueuing transaction is
-current, a row EF already reports as saved, `Unchanged`, must still match its stored row: the
-guard reads it by `message_id` through the
+transaction to be active, and an added row is saved only in that active transaction, by the shared
+`Pinned`
+[transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
+a native transaction committed, rolled back or disposed underneath EF's wrapper, or whose
+connection closed, has ended. The row must keep its envelope and leave its lifecycle unassigned,
+because technical initial timestamps and counters are database-generated. While the enqueuing
+transaction is current, a row EF already reports as saved, `Unchanged`, must still match its
+stored row: the guard reads it by `message_id` through the
 [shared stored reads](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
 (`StoredRead.KeyAndGenerated`) and compares the key and every generated column, which for the
 provided mapping are `queued_at`, `available_at`, `revision`, `failure_count`,

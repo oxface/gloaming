@@ -1,5 +1,5 @@
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore;
 
@@ -26,9 +26,11 @@ public sealed class EfOutbox<TDbContext> : IOutbox<TDbContext>
     public void Enqueue(OutgoingMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        var transaction = database.Database.CurrentTransaction;
-        if (transaction is null || transaction.GetDbTransaction().Connection is null)
-            throw new InvalidOperationException(
+        var transaction = ParticipationTransactions.Current(
+            database,
+            ParticipationTransaction.Pinned
+        )
+            ?? throw new InvalidOperationException(
                 "Enqueue requires the caller's explicit native EF transaction."
             );
         var row = OutboxMessageRecord.Create(message);
