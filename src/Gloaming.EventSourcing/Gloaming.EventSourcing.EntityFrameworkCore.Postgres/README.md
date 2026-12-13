@@ -5,8 +5,9 @@ feed. Over a fixed set of installed sources, it captures immutable source rows, 
 multi-stream reads and explicitly executes bounded transactional secondary projection turns,
 which also backfill a new projection generation before it is conditionally cut over. Capture
 serializes the writers selected into the feed; see [installation and write cost](#installation-and-write-cost).
-It references native Npgsql EF Core and DI abstractions only. Existing provider-free event
-sourcing, required inline state and ordinary stream reads remain independent.
+It references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md), native
+Npgsql EF Core and DI abstractions. Existing provider-free event sourcing, required inline state
+and ordinary stream reads remain independent.
 
 ## Installation and write cost
 
@@ -129,9 +130,15 @@ generation; a hash collision can cause extra `Busy` results. There is no FIFO. T
 selected output changes; the operation saves them, advances the exact checkpoint and commits both
 together. It may run again after rollback. Callbacks must not save, clear/disconnect staged changes,
 replace/commit transactions, append source facts, mutate technical progress, independently commit
-or perform external effects. Ordinary EF saves during callback are rejected and transaction escape
-is detected afterward. The module cannot undo effects from unsupported callback behavior or enforce
-arbitrary consumer output schemas. Consumer reducers/readers own aliases, upcasting and admission.
+or perform external effects. Ordinary EF saves during callback are rejected. A callback that
+replaces the transaction, commits, rolls back or disposes it through EF or natively, or closes the
+connection fails the turn afterward with `The callback replaced or completed the owning
+transaction.` The check is [`ParticipationTransactions.Current`](../../Gloaming.EntityFrameworkCore/README.md)
+at `Pinned`, plus the connection identity, and shares that check's limit: Npgsql reuses a native
+transaction object for the next transaction begun natively on the connection, so a callback that
+ends the transaction and natively begins another passes. The module cannot undo effects from
+unsupported callback behavior or enforce arbitrary consumer output schemas. Consumer
+reducers/readers own aliases, upcasting and admission.
 
 The owned save detects pending/suppressed writes and verifies each selected row/deletion against
 native stored values before checkpoint advancement. Selected scalar values must survive the save

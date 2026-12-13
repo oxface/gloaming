@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Transactions;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -396,10 +397,15 @@ public sealed class PostgresEventFeed<TContext>
             throw new InvalidOperationException("Feed operations require a fresh native context.");
     }
 
+    // The shared check also rejects a native transaction the callback ended underneath EF's
+    // wrapper, which stays current, before its connection is read.
     private static void RequireTransaction(TContext database, IDbContextTransaction transaction)
     {
         if (
-            !ReferenceEquals(database.Database.CurrentTransaction, transaction)
+            !ReferenceEquals(
+                ParticipationTransactions.Current(database, ParticipationTransaction.Pinned),
+                transaction
+            )
             || transaction.GetDbTransaction().Connection != FeedStorage.Connection(database)
         )
             throw new InvalidOperationException(

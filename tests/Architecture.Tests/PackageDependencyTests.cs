@@ -75,7 +75,9 @@ public sealed class PackageDependencyTests
             ],
             packages: [EfRelational, DiAbstractions]
         ),
+        // The feed's callback guard uses ParticipationTransactions.Current (ADR 0047).
         ["Gloaming.EventSourcing.EntityFrameworkCore.Postgres"] = Declares(
+            projects: ["Gloaming.EntityFrameworkCore"],
             packages: [NpgsqlEf, DiAbstractions]
         ),
         ["Gloaming.Json"] = Declares(),
