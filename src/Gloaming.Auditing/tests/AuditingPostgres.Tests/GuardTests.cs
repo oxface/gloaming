@@ -8,6 +8,9 @@ namespace Gloaming.Auditing.Postgres.Tests;
 
 public sealed class GuardTests(PostgreSqlFixture postgres)
 {
+    private const string StoredMismatch =
+        "An unchanged audit participant must already match stored values in the original transaction.";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -108,13 +111,11 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         database.ChangeTracker.AcceptAllChanges();
         database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
 
-        if (synchronous)
-            Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
-        else
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.SaveChangesAsync(Token)
-            );
+        var failure = synchronous
+            ? Assert.Throws<InvalidOperationException>(() => database.SaveChanges())
+            : await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(database));
 
+        Assert.Equal(StoredMismatch, failure.Message);
         Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
         await transaction.RollbackAsync(Token);
         await AssertEmptyAsync(connection);
@@ -135,13 +136,11 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await transaction.RollbackToSavepointAsync("before_audit", Token);
         database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
 
-        if (synchronous)
-            Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
-        else
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.SaveChangesAsync(Token)
-            );
+        var failure = synchronous
+            ? Assert.Throws<InvalidOperationException>(() => database.SaveChanges())
+            : await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(database));
 
+        Assert.Equal(StoredMismatch, failure.Message);
         Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
         await transaction.RollbackAsync(Token);
         await AssertEmptyAsync(connection);
@@ -214,7 +213,14 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         );
         database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
+        Assert.Equal(
+            StoredMismatch,
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    database.SaveChangesAsync(Token)
+                )
+            ).Message
+        );
 
         Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
         await transaction.RollbackAsync(Token);
@@ -343,6 +349,53 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         Assert.Equal("accepted", (await read.Set<AuditRecord>().SingleAsync(Token)).Outcome);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AnUnchangedStagedAuditMustMatchEveryColumnTheConsumerMapped(
+        bool synchronous,
+        bool changeStoredNote
+    )
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using var database = ExtendedAuditDatabase.Open(connection);
+        await database.Database.EnsureCreatedAsync(Token);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var staged = AuditConsumer.Entry();
+        new EfAudit<ExtendedAuditDatabase>(database).Stage(staged);
+        var row = database.ChangeTracker.Entries<AuditRecord>().Single();
+        row.Property(ExtendedAuditDatabase.Note).CurrentValue = "kept";
+        // PostgreSQL keeps whole microseconds, as for the envelope's OccurredAt.
+        row.Property(ExtendedAuditDatabase.ObservedAt).CurrentValue =
+            DateTimeOffset.UnixEpoch.AddTicks(19);
+        await database.SaveChangesAsync(Token);
+        if (changeStoredNote)
+            Assert.Equal(
+                1,
+                await database.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE operations.extended_log SET note = 'changed' WHERE id = {staged.Id}",
+                    Token
+                )
+            );
+
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
+        if (!changeStoredNote)
+        {
+            // Each mapped column reads back as tracked: the database-filled one exactly and the
+            // assigned timestamp at PostgreSQL's precision.
+            Assert.Equal(1, synchronous ? database.SaveChanges() : await SaveAsync(database));
+            return;
+        }
+
+        var failure = synchronous
+            ? Assert.Throws<InvalidOperationException>(() => database.SaveChanges())
+            : await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(database));
+        Assert.Equal(StoredMismatch, failure.Message);
+        Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
+    }
+
     private async Task<string> SetupAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
@@ -356,4 +409,6 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await using var read = AuditDatabase.Open(connection);
         Assert.Empty(await read.Set<AuditRecord>().ToArrayAsync(Token));
     }
+
+    private static Task<int> SaveAsync(DbContext database) => database.SaveChangesAsync(Token);
 }

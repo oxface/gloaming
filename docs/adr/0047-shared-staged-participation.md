@@ -1,13 +1,14 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Accepted. Adoption steps 1 to 5 are in effect: the architecture test
+Date: 2026-12-10. Status: Accepted. Adoption steps 1 to 6 are in effect: the architecture test
 that limits `InternalsVisibleTo` to each package's own test assemblies
 ([0049](0049-package-boundaries-without-friend-access.md)), the Messaging pilot, in which due
 intents, contributions and recurrence use the public API in
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)),
 command receipts, Workflows and event-sourcing maintenance
-([step 5](#step-5-2026-12-13-event-sourcing-maintenance)) on the same API. Steps 6 and 7 are not in
-effect on `main` yet. The
+([step 5](#step-5-2026-12-13-event-sourcing-maintenance)) on the same API, and audit, which verifies
+its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)).
+Step 7 is not in effect on `main` yet. The
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
@@ -537,3 +538,35 @@ only appends.
 connection was closed under EF's wrapper. Npgsql keeps a natively committed transaction's
 `Connection`, so that case still reaches the provider, which rejects the first command, as
 before this step.
+
+## Audit step 2026-12-13: direct stored reads
+
+Adoption step 6 adds `StoredParticipants` to `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
+for row-keyed capabilities. It differs from the sketch in these ways:
+
+- `Verify(name, unchanged)` and `VerifyAsync(name, unchanged, cancellationToken)` take the
+  capability's name, which the stored-mismatch message carries, as `StagedParticipation` does.
+  They reject a participant that isn't `Unchanged` with `ArgumentException` before any read. They
+  check no transaction and hold no state, so nothing latches. `ParticipationScope` runs the same
+  reads.
+- `StoredParticipants.RequireTransaction` isn't added. Audit's `Pinned` rule is unchanged and stays
+  in the capability with its messages: staging needs a current transaction that still has its
+  connection, and a save needs each staged row's registration to name the saving lease and the
+  same connected wrapper.
+- `StoredRead` isn't added either; the outbox step adds it with the narrower read.
+
+Audit keeps its row association, its exact-text pending check and its check of an `Unchanged`
+row's tracked values against the staged envelope. Its stored check moves onto the shared reads: it
+compares every stored property with the tracked value instead of the stored envelope with the
+staged entry. Its PostgreSQL normalization is a comparison override for `DateTimeOffset`
+properties: they compare by instant, as `OccurredAt` did, and under Npgsql they accept the tracked
+value at PostgreSQL's microsecond precision. The default comparison already ignores the member
+order JSONB stores. Two public failures change:
+
+- A column the consumer maps onto `AuditRecord` beyond the envelope, such as a shadow property
+  added through the `ConfigureAudit` builder, must also read back as tracked. A stored value that
+  differs now rejects the save, including one the database stores differently from the tracked
+  value, such as a rounded `numeric` or padded `char(n)`. A value the database generates at
+  insert reads back as tracked.
+- A missing or mismatched stored row fails with the module's message, `An unchanged audit
+  participant must already match stored values in the original transaction.`

@@ -190,12 +190,21 @@ not eviction at commit and not transaction reuse.
 
 An `Unchanged` staged row costs one native key lookup per save in the original transaction.
 `GetDatabaseValues` ignores EF query filters but honors database permissions and row-level
-security. The writer must be able to read the staged rows to save again. For stored values,
-the guard compares JSON structurally, ignoring the member order JSONB stores, and accepts
-Npgsql's default microsecond timestamp representation. Admitted details repeat no property
-name, so JSONB keeps every member. Custom mappings
-must preserve the envelope within these comparison rules. Unstaged `Unchanged` query results
-cause no lookup.
+security. The writer must be able to read every mapped column of the staged rows to save again.
+The guard first checks the tracked envelope against the staged one, then reads the row through
+the shared stored reads of
+[`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
+and compares every mapped property with its tracked value, through the property's value comparer
+unless a rule below applies. JSON compares structurally, ignoring the member order JSONB stores.
+`DateTimeOffset` values compare by instant and accept Npgsql's default microsecond timestamp
+representation. Admitted details repeat no property name, so JSONB keeps every member. Columns a
+consumer maps onto `AuditRecord` beyond the envelope, such as shadow properties added through the
+`ConfigureAudit` builder, are compared too: a value the database generates at insert reads back
+as tracked, and any other value must round-trip within these rules. A value the database stores
+differently from the tracked one, such as a `numeric` rounded to its scale, padded `char(n)` text
+or a value a trigger rewrites, rejects every later save in the transaction. Custom mappings must
+preserve the envelope within these comparison rules. Unstaged `Unchanged` query results cause no
+lookup.
 
 OutboxEnqueueRegistry uses the same row/context/transaction association. The event-sourcing
 maintenance registry instead attaches evidence to a DbContext instance for its exact native
@@ -205,8 +214,10 @@ by durable name/version, which must remain strongly held for decoding historical
 ## Errors and supported contract
 
 Missing model configuration, missing/ended native transaction, changed transaction, unstaged
-record insertion, staged-envelope changes, missing or mismatched stored envelopes, and tracked
-audit updates/deletes fail with InvalidOperationException. Invalid envelope inputs use native
+record insertion, staged-envelope changes, missing or mismatched stored rows, and tracked
+audit updates/deletes fail with InvalidOperationException. A missing or mismatched stored row
+fails with `An unchanged audit participant must already match stored values in the original
+transaction.` Invalid envelope inputs use native
 argument exceptions. Details beyond the admission limits fail with `JsonException` at
 construction, before anything is staged.
 EF/provider/concurrency failures propagate; no business fault classification is installed.
@@ -218,7 +229,8 @@ operation can safely reuse its context.
 
 PostgreSQL proofs cover no implicit save, cross-connection visibility, explicit commit,
 rollback, participant faults, cancellation, fresh recovery, context/transaction association,
-duplicate IDs, guarded tracked writes and details at the admission limits. See the
+duplicate IDs, guarded tracked writes, stored consumer-mapped columns and details at the
+admission limits. See the
 [family contract](../docs/transactional-audit.md).
 
 The guard cannot detect a business change that omitted Stage, prove detail truth, prevent

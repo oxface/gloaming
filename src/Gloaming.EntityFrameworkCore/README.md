@@ -68,8 +68,8 @@ the caller, needs its save guard to accept only the rows its operations proposed
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
 Messaging's due intents, contribution sets, recurrence and workflows, command receipts and
-event-sourcing maintenance use it. Applications that only consume those capabilities don't use
-this API.
+event-sourcing maintenance use it, and audit uses its direct stored reads. Applications that only
+consume those capabilities don't use this API.
 
 ```csharp
 internal sealed class ReservationParticipation
@@ -158,11 +158,19 @@ these obligations:
   rollback undid; only its stored values tell them apart. The read selects every mapped column,
   so the saving role needs `SELECT` on all of them.
 
+A row-keyed capability, which keeps its evidence with each staged row instead of with the context
+lease, keeps that association and its own transaction checks. Its save guard runs its tracked
+rules, then passes the `Unchanged` participants to `StoredParticipants.Verify(name, unchanged)`
+or `VerifyAsync`. These run the same reads and comparison as a scope's `Verify`, and the failure
+message names the capability. They reject a participant that isn't `Unchanged` with
+`ArgumentException` before any read, check no transaction and latch nothing.
+
 Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging, command-receipt and EventSourcing capability suites.
+PostgreSQL stored reads in the Messaging, command-receipt, EventSourcing and Auditing capability
+suites.
 
 ## Boundaries
 
