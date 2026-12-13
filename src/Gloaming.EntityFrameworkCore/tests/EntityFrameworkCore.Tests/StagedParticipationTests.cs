@@ -1,0 +1,667 @@
+using System.Data;
+using System.Data.Common;
+using System.Text.Json;
+using System.Transactions;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+using IsolationLevel = System.Data.IsolationLevel;
+
+namespace Gloaming.EntityFrameworkCore.Tests;
+
+// Connection-free proofs of the lease, pin, latch, requirement and comparison rules. Stored reads
+// need a database; the Messaging PostgreSQL suites prove them for each capability.
+public sealed class StagedParticipationTests
+{
+    private const string ReadCommittedRequired =
+        "Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for probe operations.";
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void ARentedPooledContextStartsWithFreshStateAndRejectsTheEarlierLeaseState()
+    {
+        var participation = Participation();
+        var pool = new PooledDbContextFactory<ProbeContext>(Options());
+        var first = pool.CreateDbContext();
+        var earlier = participation.For(first);
+        var lease = first.ContextId;
+        Transactions(first).CurrentTransaction = Transaction();
+        earlier.RequireTransaction(first);
+        earlier.Add("earlier");
+        first.Dispose();
+
+        var second = pool.CreateDbContext();
+        Assert.Same(first, second);
+        Assert.NotEqual(lease, second.ContextId);
+        Transactions(second).CurrentTransaction = Transaction();
+        Assert.Equal(
+            "Dispose failed or replaced probe operation state.",
+            Assert
+                .Throws<InvalidOperationException>(() => earlier.RequireTransaction(second))
+                .Message
+        );
+
+        var current = participation.For(second);
+        Assert.NotSame(earlier, current);
+        Assert.Empty(current.Proposals);
+        current.RequireTransaction(second);
+        current.Verify(second, _ => []);
+        Assert.Same(current, participation.For(second));
+    }
+
+    [Fact]
+    public void AFailedLeaseDoesNotFailTheNextLease()
+    {
+        var participation = Participation();
+        var pool = new PooledDbContextFactory<ProbeContext>(Options());
+        using (var first = pool.CreateDbContext())
+            participation.For(first).Fail();
+
+        using var second = pool.CreateDbContext();
+        Transactions(second).CurrentTransaction = Transaction();
+        var scope = participation.For(second);
+        scope.RequireTransaction(second);
+        scope.Add("next");
+        scope.Verify(second, _ => []);
+    }
+
+    [Fact]
+    public void ParticipationInstancesKeepSeparateState()
+    {
+        using var database = Context();
+        Transactions(database).CurrentTransaction = Transaction();
+        Participation().For(database).Fail();
+
+        var other = Participation().For(database);
+        other.RequireTransaction(database);
+        other.Verify(database, _ => []);
+    }
+
+    [Fact]
+    public void AFailedOperationLatchesEveryLaterCheckInTheLease()
+    {
+        using var database = Context();
+        Transactions(database).CurrentTransaction = Transaction();
+        var participation = Participation();
+        var scope = participation.For(database);
+        scope.RequireTransaction(database);
+        scope.Add("staged");
+        scope.Fail();
+
+        AssertLatched(participation, database);
+    }
+
+    [Fact]
+    public async Task ARejectedSaveLatchesEveryLaterCheckInTheLease()
+    {
+        using var database = Context();
+        Transactions(database).CurrentTransaction = Transaction();
+        var participation = Participation();
+        var scope = participation.For(database);
+        scope.RequireTransaction(database);
+        scope.Add("staged");
+
+        Assert.Equal(
+            "A capability rule rejected the save.",
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    scope.VerifyAsync(
+                        database,
+                        _ =>
+                            throw new InvalidOperationException(
+                                "A capability rule rejected the save."
+                            ),
+                        Token
+                    )
+                )
+            ).Message
+        );
+
+        AssertLatched(participation, database);
+    }
+
+    [Fact]
+    public async Task CancellationBeforeVerificationLatchesTheLease()
+    {
+        using var database = Context();
+        var participation = Participation();
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            participation.For(database).VerifyAsync(database, _ => [], cancelled.Token)
+        );
+
+        AssertLatched(participation, database);
+    }
+
+    [Fact]
+    public void ATransactionThatFailsTheRequirementLatchesTheLease()
+    {
+        using var database = Context();
+        var participation = Participation();
+        Assert.Equal(
+            ReadCommittedRequired,
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    participation.For(database).RequireTransaction(database)
+                )
+                .Message
+        );
+
+        Transactions(database).CurrentTransaction = Transaction();
+        AssertLatched(participation, database);
+    }
+
+    [Fact]
+    public void TheFirstStagingPinsTheTransactionForLaterStagingAndSaves()
+    {
+        using var database = Context();
+        var pinned = Transaction();
+        Transactions(database).CurrentTransaction = pinned;
+        var participation = Participation();
+        var scope = participation.For(database);
+        Assert.Same(pinned, scope.RequireTransaction(database));
+        scope.Add("staged");
+        Assert.Same(pinned, scope.RequireTransaction(database));
+        scope.Verify(database, _ => []);
+
+        Transactions(database).CurrentTransaction = Transaction();
+        Assert.Equal(
+            "Save probe proposals in their original native transaction.",
+            Assert.Throws<InvalidOperationException>(() => scope.Verify(database, _ => [])).Message
+        );
+
+        Transactions(database).CurrentTransaction = pinned;
+        AssertLatched(participation, database);
+    }
+
+    [Fact]
+    public void ASaveWithoutProposalsRunsTheCapabilityRulesWithoutATransaction()
+    {
+        using var database = Context();
+        int inspected = 0;
+        Participation()
+            .For(database)
+            .Verify(database, proposals =>
+            {
+                Assert.Empty(proposals);
+                inspected++;
+                return [];
+            });
+        Assert.Equal(1, inspected);
+    }
+
+    [Fact]
+    public void ASaveWithProposalsChecksTheTransactionBeforeTheCapabilityRules()
+    {
+        using var database = Context();
+        Transactions(database).CurrentTransaction = Transaction();
+        var scope = Participation().For(database);
+        scope.RequireTransaction(database);
+        scope.Add("staged");
+        Transactions(database).CurrentTransaction = null;
+
+        Assert.Equal(
+            ReadCommittedRequired,
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    scope.Verify(database, _ =>
+                        throw new InvalidOperationException("Rules ran first.")
+                    )
+                )
+                .Message
+        );
+    }
+
+    [Fact]
+    public void StoredParticipantsWithoutProposalsStillNeedTheRequiredTransaction()
+    {
+        using var database = Context();
+        var entry = database.Attach(new Probe { Id = 1 });
+
+        Assert.Equal(
+            ReadCommittedRequired,
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Participation().For(database).Verify(database, _ => [new(entry)])
+                )
+                .Message
+        );
+    }
+
+    [Fact]
+    public void MissingRuleResultsAreRejected()
+    {
+        using var database = Context();
+        Assert.Equal(
+            "Return the Unchanged participants, or none, from the capability's rules.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Participation().For(database).Verify(database, _ => null!)
+                )
+                .Message
+        );
+        Assert.Equal(
+            "Return only Unchanged participants tracked by the saving context.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Participation().For(database).Verify(database, _ => [null!])
+                )
+                .Message
+        );
+    }
+
+    [Fact]
+    public void TheCapabilityRulesReceiveTheProposalsInStagingOrder()
+    {
+        using var database = Context();
+        Transactions(database).CurrentTransaction = Transaction();
+        var scope = Participation().For(database);
+        scope.RequireTransaction(database);
+        scope.Add("first");
+        scope.Add("second");
+
+        IReadOnlyList<string>? seen = null;
+        scope.Verify(database, proposals =>
+        {
+            seen = proposals;
+            return [];
+        });
+        Assert.Equal(["first", "second"], seen);
+        Assert.False(seen is IList<string> { IsReadOnly: false });
+    }
+
+    [Theory]
+    [InlineData("added")]
+    [InlineData("other-context")]
+    public void StoredParticipantsMustBeUnchangedEntriesOfTheSavingContext(string fault)
+    {
+        using var database = Context();
+        using var other = Context();
+        var entry =
+            fault == "added"
+                ? database.Add(new Probe { Id = 1 })
+                : other.Attach(new Probe { Id = 1 });
+
+        Assert.Equal(
+            "Return only Unchanged participants tracked by the saving context.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Participation().For(database).Verify(database, _ => [new(entry)])
+                )
+                .Message
+        );
+    }
+
+    [Theory]
+    [InlineData("none", false, false, false)]
+    [InlineData("completed", false, false, false)]
+    [InlineData("not-relational", false, false, false)]
+    [InlineData("serializable", true, true, false)]
+    [InlineData("read-committed", true, true, true)]
+    [InlineData("read-committed-ambient", true, false, false)]
+    [InlineData("read-committed-enlisted", true, false, false)]
+    public void EachRequirementRejectsExactlyWhatTheRelationalExtensionsReject(
+        string shape,
+        bool pinned,
+        bool native,
+        bool readCommitted
+    )
+    {
+        foreach (
+            var (requirement, expected) in new[]
+            {
+                (ParticipationTransaction.Pinned, pinned),
+                (ParticipationTransaction.Native, native),
+                (ParticipationTransaction.NativeReadCommitted, readCommitted),
+            }
+        )
+        {
+            using var database = Context();
+            var transactions = Transactions(database);
+            transactions.CurrentTransaction = shape switch
+            {
+                "none" => null,
+                "completed" => Transaction(connected: false),
+                "not-relational" => new CoreTransaction(),
+                "serializable" => Transaction(IsolationLevel.Serializable),
+                _ => Transaction(),
+            };
+            using var enlisted = new CommittableTransaction();
+            if (shape == "read-committed-enlisted")
+                transactions.EnlistedTransaction = enlisted;
+
+            using var ambient =
+                shape == "read-committed-ambient"
+                    ? new TransactionScope(TransactionScopeOption.RequiresNew)
+                    : null;
+            Assert.Equal(expected, Relational(database, requirement));
+
+            var scope = new StagedParticipation<string>("probe", requirement).For(database);
+            if (expected)
+                Assert.Same(transactions.CurrentTransaction, scope.RequireTransaction(database));
+            else
+                Assert.Throws<InvalidOperationException>(() => scope.RequireTransaction(database));
+        }
+    }
+
+    [Fact]
+    public void UndefinedRequirementsAndBlankNamesAreRejected()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new StagedParticipation<string>("probe", 0)
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new StagedParticipation<string>(" ", ParticipationTransaction.Pinned)
+        );
+    }
+
+    [Fact]
+    public void DefaultComparisonUsesStructuralJsonExactInstantsAndValueComparers()
+    {
+        using var database = Context();
+        var entry = database.Add(
+            new Probe
+            {
+                Id = 1,
+                Document = Json("""{"a":1,"b":[true,null]}"""),
+                At = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero),
+                Bytes = [1, 2, 3],
+                Name = "name",
+            }
+        );
+        var snapshot = entry.CurrentValues.Clone();
+
+        entry.Entity.Document = Json("""{ "b": [true, null], "a": 1 }""");
+        entry.Entity.Bytes = [1, 2, 3];
+        database.ChangeTracker.DetectChanges();
+        Assert.True(ParticipantValues.Matches(entry.CurrentValues, snapshot));
+
+        entry.Entity.Document = Json("""{"a":2,"b":[true,null]}""");
+        database.ChangeTracker.DetectChanges();
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
+
+        entry.Entity.Document = Json("""{"a":1,"b":[true,null]}""");
+        entry.Entity.At = new DateTimeOffset(2026, 12, 13, 13, 0, 0, TimeSpan.FromHours(1));
+        database.ChangeTracker.DetectChanges();
+        Assert.Equal(snapshot[nameof(Probe.At)], entry.Entity.At);
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
+
+        entry.Entity.At = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+        entry.Entity.Bytes = [1, 2, 4];
+        database.ChangeTracker.DetectChanges();
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
+    }
+
+    [Fact]
+    public void AnUndefinedJsonElementNeverMatches()
+    {
+        using var database = Context();
+        var entry = database.Add(new Probe { Id = 1 });
+        var snapshot = entry.CurrentValues.Clone();
+
+        Assert.Equal(JsonValueKind.Undefined, entry.Entity.Document.ValueKind);
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
+        Assert.True(
+            ParticipantValues.Matches(entry.CurrentValues, snapshot, (property, _, _) =>
+                property.Name == nameof(Probe.Document) ? true : null
+            )
+        );
+    }
+
+    [Fact]
+    public void AnOverrideDecidesItsPropertiesAndDefersOthersToTheDefault()
+    {
+        using var database = Context();
+        var entry = database.Add(
+            new Probe
+            {
+                Id = 1,
+                Document = Json("1"),
+                Name = "name",
+            }
+        );
+        var snapshot = entry.CurrentValues.Clone();
+        entry.Entity.Name = "NAME";
+        database.ChangeTracker.DetectChanges();
+
+        bool? IgnoreCase(
+            Microsoft.EntityFrameworkCore.Metadata.IProperty property,
+            object? actual,
+            object? expected
+        ) =>
+            property.Name == nameof(Probe.Name)
+                ? string.Equals(
+                    (string?)actual,
+                    (string?)expected,
+                    StringComparison.OrdinalIgnoreCase
+                )
+                : null;
+
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
+        Assert.True(ParticipantValues.Matches(entry.CurrentValues, snapshot, IgnoreCase));
+
+        entry.Entity.Bytes = [9];
+        database.ChangeTracker.DetectChanges();
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot, IgnoreCase));
+        Assert.True(ParticipantValues.Matches(entry.CurrentValues, snapshot, (_, _, _) => true));
+        Assert.False(
+            ParticipantValues.Matches(entry.CurrentValues, entry.CurrentValues, (_, _, _) => false)
+        );
+    }
+
+    [Fact]
+    public void GeneratedValuesAreIgnoredOnlyWhenRequested()
+    {
+        using var database = Context();
+        var entry = database.Add(new Probe { Id = 1, Document = Json("1") });
+        var snapshot = entry.CurrentValues.Clone();
+        entry.Property(probe => probe.Generated).CurrentValue = 42;
+
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
+        Assert.True(ParticipantValues.MatchesExceptGenerated(entry.CurrentValues, snapshot));
+
+        entry.Entity.Name = "changed";
+        database.ChangeTracker.DetectChanges();
+        Assert.False(ParticipantValues.MatchesExceptGenerated(entry.CurrentValues, snapshot));
+    }
+
+    [Fact]
+    public void ValuesOfDifferentTypesAreNotCompared()
+    {
+        using var database = Context();
+        var probe = database.Add(new Probe { Id = 1 });
+        var other = database.Add(new Other { Id = 1 });
+
+        Assert.Throws<ArgumentException>(() =>
+            ParticipantValues.Matches(probe.CurrentValues, other.CurrentValues)
+        );
+    }
+
+    private static void AssertLatched(StagedParticipation<string> participation, DbContext database)
+    {
+        var scope = participation.For(database);
+        Assert.Equal(
+            "Dispose failed or replaced probe operation state.",
+            Assert
+                .Throws<InvalidOperationException>(() => scope.RequireTransaction(database))
+                .Message
+        );
+        Assert.Equal(
+            "Dispose failed probe operation state before recovery.",
+            Assert.Throws<InvalidOperationException>(() => scope.Verify(database, _ => [])).Message
+        );
+    }
+
+    // The oracle is the relational extension methods the Messaging capabilities used.
+    private static bool Relational(DbContext database, ParticipationTransaction requirement)
+    {
+        if (database.Database.CurrentTransaction is not { } transaction)
+            return false;
+
+        DbTransaction native;
+        try
+        {
+            native = transaction.GetDbTransaction();
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        if (native.Connection is null)
+            return false;
+
+        if (
+            requirement != ParticipationTransaction.Pinned
+            && (
+                System.Transactions.Transaction.Current is not null
+                || database.Database.GetEnlistedTransaction() is not null
+            )
+        )
+            return false;
+
+        return requirement != ParticipationTransaction.NativeReadCommitted
+            || native.IsolationLevel == IsolationLevel.ReadCommitted;
+    }
+
+    private static StagedParticipation<string> Participation() =>
+        new("probe", ParticipationTransaction.NativeReadCommitted);
+
+    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+
+    private static DbContextOptions<ProbeContext> Options() =>
+        new DbContextOptionsBuilder<ProbeContext>()
+            .UseNpgsql("Host=unused;Database=unused;Username=unused")
+            .ReplaceService<IDbContextTransactionManager, FakeTransactions>()
+            .Options;
+
+    private static ProbeContext Context() => new(Options());
+
+    private static FakeTransactions Transactions(DbContext database) =>
+        (FakeTransactions)database.GetService<IDbContextTransactionManager>();
+
+    private static FakeTransaction Transaction(
+        IsolationLevel isolation = IsolationLevel.ReadCommitted,
+        bool connected = true
+    ) => new(new FakeDbTransaction(connected ? new NpgsqlConnection() : null, isolation));
+
+    public sealed class ProbeContext(DbContextOptions<ProbeContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Probe>(probe =>
+            {
+                probe.Property(value => value.Id).ValueGeneratedNever();
+                probe.Property(value => value.Generated).ValueGeneratedOnAdd();
+            });
+            modelBuilder.Entity<Other>().Property(value => value.Id).ValueGeneratedNever();
+        }
+    }
+
+    public sealed class Probe
+    {
+        public int Id { get; set; }
+        public JsonElement Document { get; set; }
+        public DateTimeOffset At { get; set; }
+        public byte[] Bytes { get; set; } = [];
+        public string Name { get; set; } = "";
+        public long Generated { get; set; }
+    }
+
+    public sealed class Other
+    {
+        public int Id { get; set; }
+    }
+
+    private sealed class FakeTransactions
+        : IDbContextTransactionManager,
+            ITransactionEnlistmentManager
+    {
+        public IDbContextTransaction? CurrentTransaction { get; set; }
+
+        public System.Transactions.Transaction? EnlistedTransaction { get; set; }
+
+        public void EnlistTransaction(System.Transactions.Transaction? transaction) =>
+            EnlistedTransaction = transaction;
+
+        public IDbContextTransaction BeginTransaction() => throw new NotSupportedException();
+
+        public Task<IDbContextTransaction> BeginTransactionAsync(
+            CancellationToken cancellationToken = default
+        ) => throw new NotSupportedException();
+
+        public void CommitTransaction() => throw new NotSupportedException();
+
+        public Task CommitTransactionAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public void RollbackTransaction() => throw new NotSupportedException();
+
+        public Task RollbackTransactionAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public void ResetState() { }
+
+        public Task ResetStateAsync(CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class FakeTransaction(DbTransaction native)
+        : IDbContextTransaction,
+            IInfrastructure<DbTransaction>
+    {
+        public Guid TransactionId { get; } = Guid.NewGuid();
+
+        public DbTransaction Instance => native;
+
+        public void Commit() { }
+
+        public Task CommitAsync(CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public void Rollback() { }
+
+        public Task RollbackAsync(CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public void Dispose() { }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class CoreTransaction : IDbContextTransaction
+    {
+        public Guid TransactionId { get; } = Guid.NewGuid();
+
+        public void Commit() { }
+
+        public Task CommitAsync(CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public void Rollback() { }
+
+        public Task RollbackAsync(CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public void Dispose() { }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FakeDbTransaction(DbConnection? connection, IsolationLevel isolation)
+        : DbTransaction
+    {
+        public override IsolationLevel IsolationLevel => isolation;
+
+        protected override DbConnection? DbConnection => connection;
+
+        public override void Commit() { }
+
+        public override void Rollback() { }
+    }
+}

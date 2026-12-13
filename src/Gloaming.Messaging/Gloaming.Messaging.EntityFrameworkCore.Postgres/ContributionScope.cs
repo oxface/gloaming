@@ -1,54 +1,32 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
 internal sealed class ContributionScope
 {
-    private static readonly ConditionalWeakTable<DbContext, ContributionScope> Scopes = new();
-    private readonly List<Proposal> proposals = [];
-    private DbContextId contextId;
-    private IDbContextTransaction? transaction;
-    internal bool Failed { get; set; }
+    private static readonly StagedParticipation<Proposal> Participation = new(
+        "contribution",
+        ParticipationTransaction.NativeReadCommitted
+    );
 
-    internal static ContributionScope For(DbContext database)
-    {
-        var scope = Scopes.GetOrCreateValue(database);
-        if (scope.contextId != database.ContextId)
-        {
-            scope = new ContributionScope { contextId = database.ContextId };
-            Scopes.Remove(database);
-            Scopes.Add(database, scope);
-        }
+    private readonly ParticipationScope<Proposal> scope;
 
-        return scope;
-    }
+    private ContributionScope(ParticipationScope<Proposal> scope) => this.scope = scope;
 
-    internal void RequireTransaction(DbContext database)
-    {
-        if (Failed || contextId != database.ContextId)
-            throw new InvalidOperationException(
-                "Dispose failed or replaced contribution operation state."
-            );
+    internal static ContributionScope For(DbContext database) => new(Participation.For(database));
 
-        var current = DueIntentStorage.RequireTransaction(database);
-        if (transaction is not null && !ReferenceEquals(transaction, current))
-            throw new InvalidOperationException(
-                "Save contribution proposals in their original native transaction."
-            );
+    internal void RequireTransaction(DbContext database) => scope.RequireTransaction(database);
 
-        transaction = current;
-    }
+    internal void Fail() => scope.Fail();
 
     internal void Record(DbContext database, object entity, bool inserted)
     {
         database.ChangeTracker.DetectChanges();
-        proposals.Add(
+        scope.Add(
             new(
                 entity,
                 inserted,
@@ -60,43 +38,35 @@ internal sealed class ContributionScope
 
     internal void Validate(DbContext database)
     {
-        try
-        {
-            foreach (var entry in Tracked(database))
-                Stored(entry, entry.GetDatabaseValues());
-        }
-        catch
-        {
-            Failed = true;
-            throw;
-        }
+        Prepare(database);
+        scope.Verify(database, proposals => Tracked(database, proposals));
     }
 
     internal async Task ValidateAsync(DbContext database, CancellationToken token)
     {
+        Prepare(database);
+        await scope.VerifyAsync(database, proposals => Tracked(database, proposals), token);
+    }
+
+    // The model check runs before the participation checks, and its failure latches too.
+    private void Prepare(DbContext database)
+    {
         try
         {
-            token.ThrowIfCancellationRequested();
-
-            foreach (var entry in Tracked(database))
-                Stored(entry, await entry.GetDatabaseValuesAsync(token));
+            _ = new ContributionStorage(database);
         }
         catch
         {
-            Failed = true;
+            scope.Fail();
             throw;
         }
     }
 
-    private List<EntityEntry> Tracked(DbContext database)
+    private static List<StoredParticipant> Tracked(
+        DbContext database,
+        IReadOnlyList<Proposal> proposals
+    )
     {
-        _ = new ContributionStorage(database);
-        database.ChangeTracker.DetectChanges();
-        if (Failed)
-            throw new InvalidOperationException(
-                "Dispose failed contribution operation state before recovery."
-            );
-
         foreach (
             var entry in database
                 .ChangeTracker.Entries()
@@ -110,21 +80,20 @@ internal sealed class ContributionScope
                     "Contribution writes must originate in the selected set operations."
                 );
 
-        List<EntityEntry> unchanged = [];
-        if (proposals.Count == 0)
-            return unchanged;
-
-        RequireTransaction(database);
+        List<StoredParticipant> unchanged = [];
         foreach (var proposal in proposals)
         {
             var entry = database.Entry(proposal.Entity);
+            bool matches =
+                proposal.Entity is OutboxMessageRecord
+                    ? ParticipantValues.MatchesExceptGenerated(
+                        entry.CurrentValues,
+                        proposal.Values,
+                        JsonText
+                    )
+                    : ParticipantValues.Matches(entry.CurrentValues, proposal.Values, JsonText);
             if (
-                !Matches(
-                    entry,
-                    entry.CurrentValues,
-                    proposal.Values,
-                    ignoreGenerated: proposal.Entity is OutboxMessageRecord
-                )
+                !matches
                 || proposal.Inserted
                     && entry.State is not (EntityState.Added or EntityState.Unchanged)
                 || !proposal.Inserted
@@ -138,7 +107,7 @@ internal sealed class ContributionScope
                 !proposal.Inserted
                 && entry.State == EntityState.Modified
                 && (
-                    !Matches(entry, entry.OriginalValues, proposal.Original!)
+                    !ParticipantValues.Matches(entry.OriginalValues, proposal.Original!, JsonText)
                     || (long)entry.Property(nameof(ContributionSetRecord.Revision)).OriginalValue!
                         != ((ContributionSetRecord)proposal.Entity).Revision - 1
                     || entry.Properties.Any(property =>
@@ -156,37 +125,17 @@ internal sealed class ContributionScope
                 );
 
             if (entry.State == EntityState.Unchanged)
-                unchanged.Add(entry);
+                unchanged.Add(new(entry, JsonText));
         }
 
         return unchanged;
     }
 
-    private static bool Matches(
-        EntityEntry entry,
-        PropertyValues actual,
-        PropertyValues expected,
-        bool ignoreGenerated = false
-    ) =>
-        expected.Properties.All(property =>
-            ignoreGenerated && property.ValueGenerated != ValueGenerated.Never
-            || Equal(
-                entry.Metadata.FindProperty(property.Name)!,
-                actual[property.Name],
-                expected[property.Name]
-            )
-        );
-
-    private static bool Equal(IProperty property, object? left, object? right) =>
-        (left, right) switch
-        {
-            (JsonElement a, JsonElement b) => a.ValueKind != JsonValueKind.Undefined
-                && b.ValueKind != JsonValueKind.Undefined
-                && JsonElement.DeepEquals(a, b),
-            (DateTimeOffset a, DateTimeOffset b) => a.EqualsExact(b),
-            (string a, string b) when property.GetColumnType() == "jsonb" => JsonTextEquals(a, b),
-            _ => property.GetValueComparer()?.Equals(left, right) ?? Equals(left, right),
-        };
+    // Retained definitions and content are jsonb text, which PostgreSQL normalizes on storage.
+    private static bool? JsonText(IProperty property, object? actual, object? expected) =>
+        (actual, expected) is (string left, string right) && property.GetColumnType() == "jsonb"
+            ? JsonTextEquals(left, right)
+            : null;
 
     private static bool JsonTextEquals(string left, string right)
     {
@@ -194,14 +143,6 @@ internal sealed class ContributionScope
         using var actual = JsonDocument.Parse(left, options);
         using var expected = JsonDocument.Parse(right, options);
         return JsonElement.DeepEquals(actual.RootElement, expected.RootElement);
-    }
-
-    private static void Stored(EntityEntry entry, PropertyValues? stored)
-    {
-        if (stored is null || !Matches(entry, stored, entry.CurrentValues))
-            throw new InvalidOperationException(
-                "An unchanged contribution participant must already match stored values in the original transaction."
-            );
     }
 
     private sealed record Proposal(

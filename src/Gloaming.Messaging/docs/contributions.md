@@ -134,7 +134,12 @@ participants, plus finite suppression. Omitted/detached/mutated/prematurely acce
 changed EF original values reject before SQL. Unchanged proposals require matching native stored
 values in the original transaction, including after savepoint rollback. Successful true saves and
 false saves followed by native AcceptAllChanges support repeated validation. Native failure,
-cancellation, conflict or validation failure requires disposal and fresh recovery.
+cancellation, conflict or validation failure requires disposal and fresh recovery. The guards use
+the shared [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
+Their stored reads select every mapped column, including outgoing outbox payloads, so a role that
+saves again in the same transaction needs `SELECT` on those columns. With the manual validators, a
+pooled context starts each lease with fresh state; pooling stays unsupported with
+`ConfigureGloamingCapabilities`.
 
 Add and timeout rebuild the generation's retained definition, including its terminal templates,
 under the lock. A definition that direct SQL left outside these rules fails both operations with

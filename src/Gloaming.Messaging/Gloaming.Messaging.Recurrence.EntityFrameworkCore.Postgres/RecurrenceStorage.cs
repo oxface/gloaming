@@ -1,4 +1,3 @@
-using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -47,22 +46,5 @@ internal sealed class RecurrenceStorage
             );
 
         Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);
-    }
-
-    internal static IDbContextTransaction Transaction(DbContext database)
-    {
-        if (
-            database.Database.CurrentTransaction is not { } transaction
-            || transaction.GetDbTransaction().Connection is null
-            || transaction.GetDbTransaction().IsolationLevel
-                != System.Data.IsolationLevel.ReadCommitted
-            || System.Transactions.Transaction.Current is not null
-            || database.Database.GetEnlistedTransaction() is not null
-        )
-            throw new InvalidOperationException(
-                "Use the original active native PostgreSQL ReadCommitted transaction."
-            );
-
-        return transaction;
     }
 }

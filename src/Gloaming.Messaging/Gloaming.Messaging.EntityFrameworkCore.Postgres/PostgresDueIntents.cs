@@ -42,7 +42,7 @@ public sealed partial class PostgresDueIntents<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
@@ -91,7 +91,7 @@ public sealed partial class PostgresDueIntents<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
@@ -241,7 +241,7 @@ public sealed partial class PostgresDueIntents<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }

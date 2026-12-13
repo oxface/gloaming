@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Opt-in, model-selected composition of Gloaming save preparation and validation through native EF Core saving.</Description>
+    <Description>Opt-in, model-selected composition of Gloaming save preparation and validation through native EF Core saving, and staged participation for capability authors.</Description>
     <PackageTags>efcore;savechanges;interceptors</PackageTags>
   </PropertyGroup>
   <ItemGroup>

@@ -89,12 +89,16 @@ public sealed class PackageDependencyTests
             packages: [Ef, DiAbstractions, "Microsoft.Extensions.Hosting.Abstractions", Logging]
         ),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.Messaging.EntityFrameworkCore"],
+            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [Logging, NpgsqlEf]
         ),
         ["Gloaming.Messaging.RabbitMQ"] = Declares(packages: [Logging, "RabbitMQ.Client"]),
         ["Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
+            projects:
+            [
+                "Gloaming.EntityFrameworkCore",
+                "Gloaming.Messaging.EntityFrameworkCore.Postgres",
+            ],
             packages: ["Cronos"]
         ),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Declares(

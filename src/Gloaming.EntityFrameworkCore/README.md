@@ -1,7 +1,8 @@
 # Gloaming.EntityFrameworkCore
 
-Opt-in, model-selected integration for existing Gloaming save capabilities. Dependencies are EF Core
-and DI Abstractions; this package depends on no feature family or provider.
+Opt-in, model-selected integration for existing Gloaming save capabilities, and a
+staged-participation API for capability authors. Dependencies are EF Core and DI Abstractions;
+this package depends on no feature family or provider.
 
 The independent [coordinator contract suite](tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj) uses
 only this library, native EF/Npgsql and DI, with no database connection or sample dependency:
@@ -59,6 +60,108 @@ new domain decisions. External context overrides/events/interceptors retain thei
 Gloaming cannot reorder them. Earlier suppression is rejected for required capabilities; later
 suppression is unsupported. Nested saving during capability execution is rejected even if its inner error is swallowed.
 Observed capability errors fault the operation. Native write/commit failures have no universal reuse guard.
+
+## Staged participation for capability authors
+
+A capability that stages rows in the caller's native transaction, and leaves saving and commit to
+the caller, needs its save guard to accept only the rows its operations proposed, in the same
+context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
+namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
+Messaging's due intents, contribution sets and recurrence use it. Applications that only consume
+those capabilities don't use this API.
+
+```csharp
+internal sealed class ReservationParticipation
+{
+    // Private: other code can add no proposal and present no evidence this guard accepts.
+    private static readonly StagedParticipation<Proposal> Participation =
+        new("reservation", ParticipationTransaction.NativeReadCommitted);
+
+    internal static void Stage(DbContext database, ReservationRow row)
+    {
+        var scope = Participation.For(database);
+        try
+        {
+            scope.RequireTransaction(database);
+            database.Add(row);
+            database.ChangeTracker.DetectChanges();
+            scope.Add(new(row, database.Entry(row).CurrentValues.Clone()));
+        }
+        catch
+        {
+            scope.Fail();
+            throw;
+        }
+    }
+
+    // Register this as the capability's Validate binding, or call it from a manual validator.
+    internal static Task VerifyAsync(DbContext database, CancellationToken cancellationToken) =>
+        Participation.For(database).VerifyAsync(database, proposals =>
+        {
+            List<StoredParticipant> unchanged = [];
+            foreach (var entry in database.ChangeTracker.Entries<ReservationRow>())
+                if (entry.State != EntityState.Unchanged
+                    && !proposals.Any(proposal => ReferenceEquals(proposal.Row, entry.Entity)))
+                    throw new InvalidOperationException("Reservations come from Stage only.");
+
+            foreach (var proposal in proposals)
+            {
+                var entry = database.Entry(proposal.Row);
+                if (!ParticipantValues.Matches(entry.CurrentValues, proposal.Values)
+                    || entry.State is not (EntityState.Added or EntityState.Unchanged))
+                    throw new InvalidOperationException("Keep the staged reservation unchanged.");
+
+                if (entry.State == EntityState.Unchanged)
+                    unchanged.Add(new(entry));
+            }
+
+            return unchanged;
+        }, cancellationToken);
+
+    private sealed record Proposal(ReservationRow Row, PropertyValues Values);
+}
+```
+
+The capability keeps its proposal record, its rules against writes no proposal explains, its
+allowed transitions and its messages. The API keeps the rest, and the capability author takes on
+these obligations:
+
+- **Lease association.** `For` returns the state of the context's current lease, identified by
+  `DbContext.ContextId`. A pooled instance receives a new lease each time it is rented, and the
+  earlier lease's proposals, pin and latch are replaced. A scope obtained in an earlier lease
+  rejects the new one.
+- **Transaction requirement.** `RequireTransaction` runs before every staging operation, and
+  `Verify` runs it again at save while proposals exist. The first call pins the current
+  transaction wrapper and later calls require the same one. Every requirement needs a native
+  transaction that still has its connection; `Native` also rejects an ambient
+  `Transaction.Current` and a transaction enlisted on the context, and `NativeReadCommitted` also
+  requires ReadCommitted isolation. These are the rules the relational `GetDbTransaction` extension
+  and EF's `GetEnlistedTransaction` expose.
+- **Failure latch.** Call `Fail` when a staging operation fails. A failed requirement check,
+  capability rule or stored read latches the state too. A check the capability runs itself, such
+  as a read of a row it changed with native SQL, calls `Fail` when it rejects. A latched lease
+  rejects every later staging operation and save; the caller rolls back, disposes the context and
+  retries the whole operation from fresh state.
+- **Value comparison.** Clone snapshots after change detection. `ParticipantValues.Matches`
+  treats two `JsonElement` values as equal only when both are defined and structurally equal, two
+  `DateTimeOffset` values only when instant and offset are equal, and other values through the
+  property's value comparer. A `PropertyComparison` override decides individual properties and
+  returns `null` for the rest. `MatchesExceptGenerated` skips properties EF marks as generated
+  (any `ValueGenerated` other than `Never`), such as values an `INSERT ... RETURNING` fills in
+  after a save.
+- **Stored reads.** `Verify` reads each `Unchanged` participant the rules return by key, in a
+  transaction that meets the requirement, with a native synchronous read for sync saves and a
+  cancellable asynchronous read for async saves. It compares every mapped property, using the
+  participant's override, and rejects a missing row. An `Unchanged` participant can be a genuine
+  earlier save in the same transaction, premature `AcceptAllChanges` or a save a savepoint
+  rollback undid; only its stored values tell them apart. The read selects every mapped column,
+  so the saving role needs `SELECT` on all of them.
+
+Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
+the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
+outside the contract. The connection-free rules are proven in
+[`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
+PostgreSQL stored reads in the Messaging capability suites.
 
 ## Boundaries
 
