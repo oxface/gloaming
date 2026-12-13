@@ -524,11 +524,13 @@ concurrency stamp changes, one write per lease, the regeneration executor's targ
 conflict identity. It needs no hook beyond a proposal and a tracked-rule callback.
 
 The step applies the [Decision](#decision)'s latch to both failure kinds: a failed `RebuildAsync`
-latches the lease as well as a rejected maintenance save, so a later save in that lease fails,
-including an ordinary append. The documented recovery already discarded failed contexts. Change
-detection runs before the maintenance checks, and a save in a lease without a staged repair reads
-nothing, so neither a change-detection failure nor a cancelled token latches a lease that only
-appends.
+latches the lease as well as a rejected maintenance save, so a later save or rebuild in that
+lease fails, including an ordinary append. `RebuildAsync` pins its transaction before it reads,
+so a rebuild that finds no stream still pins it, and a later rebuild in another transaction of
+the same lease fails and latches. The documented recovery already discarded failed contexts.
+Change detection runs before the maintenance checks, and a save in a lease without a staged repair
+reads nothing, so neither a change-detection failure nor a cancelled token latches a lease that
+only appends.
 
 `Pinned` detects a native transaction whose connection is gone, such as one whose native
 connection was closed under EF's wrapper. Npgsql keeps a natively committed transaction's

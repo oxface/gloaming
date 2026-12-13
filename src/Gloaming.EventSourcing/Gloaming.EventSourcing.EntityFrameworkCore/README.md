@@ -259,8 +259,12 @@ proposal that has not been saved; discard failed contexts and replay from fresh 
 `RebuildAsync` has checked its arguments and cancellation token, any failure latches the context
 lease, as does a rejected or cancelled maintenance save: every later save in that lease fails
 with "Dispose failed event-sourcing maintenance operation state before recovery.", including an
-ordinary append and a save after the fault was removed. A rebuild that returns null stages
-nothing and doesn't latch, but its transaction stays pinned for the lease.
+ordinary append and a save after the fault was removed, and every later `RebuildAsync` in it
+fails with "Dispose failed or replaced event-sourcing maintenance operation state.". A rebuild
+that returns null stages nothing and doesn't latch, but its transaction stays pinned for the
+lease: a later `RebuildAsync` in another transaction of that context fails with "Save
+event-sourcing maintenance proposals in their original native transaction." and latches. Rebuild
+each transaction's streams in its own context.
 
 Every append and repair generates a new stamp. A stale writer can decide from pre-repair state,
 but its native header UPDATE loses after repair commits. An append can likewise invalidate an

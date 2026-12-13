@@ -15,6 +15,8 @@ public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
 {
     private const string Latched =
         "Dispose failed event-sourcing maintenance operation state before recovery.";
+    private const string LatchedStaging =
+        "Dispose failed or replaced event-sourcing maintenance operation state.";
     private const string Disconnected =
         "Use the original active native transaction for event-sourcing maintenance operations.";
     private const string Replaced =
@@ -493,6 +495,65 @@ public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
         Assert.Empty(commands.Commands);
         Assert.Empty(database.ChangeTracker.Entries());
         await AssertUnrepairedAsync(connection, missing: false);
+    }
+
+    // A rebuild pins its transaction before it reads, even when it then finds no stream, and a
+    // rebuild refused for lack of a transaction latches. Either way a later rebuild in another
+    // transaction of the same context lease fails, so recovery starts from a fresh context.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task ALaterRebuildInAnotherTransactionOfTheLeaseIsRejected(
+        bool notFound,
+        bool asynchronous
+    )
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await using var database = Open(connection);
+        Exception? refused = null;
+        if (notFound)
+        {
+            await using var first = await database.Database.BeginTransactionAsync(Token);
+            Assert.Null(await new LedgerRebuilder(database).RebuildAsync(Guid.NewGuid(), Token));
+            await first.CommitAsync(Token);
+        }
+        else
+            refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new LedgerRebuilder(database).RebuildAsync(id, Token)
+            );
+
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        Assert.Equal(
+            notFound ? Replaced : LatchedStaging,
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    new LedgerRebuilder(database).RebuildAsync(id, Token)
+                )
+            ).Message
+        );
+
+        // The lease is latched for later rebuilds and for an ordinary append.
+        Assert.Equal(
+            LatchedStaging,
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    new LedgerRebuilder(database).RebuildAsync(id, Token)
+                )
+            ).Message
+        );
+        var store = new LedgerStore(database);
+        var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+        ledger.Move(1);
+        await store.AppendAsync(ledger, Token);
+        Assert.Equal(Latched, await RejectedAsync(database, asynchronous));
+        // Check the refusal's message last; the rows above pin what the refusal leads to.
+        if (refused is not null)
+            Assert.Equal(Disconnected, refused.Message);
+
+        await transaction.RollbackAsync(Token);
+        await AssertCommittedAsync(connection, id);
     }
 
     [Theory]
