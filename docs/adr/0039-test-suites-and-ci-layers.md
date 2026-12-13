@@ -1,7 +1,9 @@
 # 0039: Test suites and CI layers
 
-Date: 2026-12-08. Status: Accepted. Workflow and suite selection are in effect on `main`;
-sharing at most one PostgreSQL container per Fast project is not yet in effect across all projects.
+Date: 2026-12-08. Status: Implemented. Workflow and suite selection are in effect on `main`,
+and every Fast project shares at most one PostgreSQL container; the
+[suite tests](../../eng/repository/test-suites.test.ts) reject a Fast project that declares a
+fixture type more than once.
 
 CI had grown layers by appending: a path map and scope job choosing among `off`, `fast`,
 `affected` and `full` native modes, smoke and full Wholesale modes, package proof modes, a

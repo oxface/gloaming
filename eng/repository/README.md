@@ -16,7 +16,8 @@ registry publication and announcement, and the pull-request [title check](#commi
 It also checks that every test project in `Gloaming.slnx` is an Nx project with a `test`
 target that matches exactly one suite name pattern; that case needs the root Nx install
 (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
-the pre-commit snapshot. `Repository integrity` includes the check, including for
+the pre-commit snapshot. It checks suite and namespace names and that a Fast suite declares
+each xUnit fixture type once. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
 workflow and tooling inputs. The release cases run the workflow's shell with Bash and
 coreutils against stub `gh`, `dotnet` and `npm` commands; they do not publish, reach a

@@ -9,8 +9,9 @@ namespace Gloaming.Persistence.Postgres.Tests;
 // The interceptor's setup and adoption-check SQL call pg_catalog.current_setting and
 // pg_catalog.set_config and compare under pg_catalog."C", so functions or a collation of the
 // same name earlier on the search path can't fake the tenant setting. Each shadow below lies
-// in the direction that would weaken isolation.
-public sealed class SearchPathTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+// in the direction that would weaken isolation. The shadows live in each proof's own database,
+// and the search_path default is set only on that proof's own runtime role, which disposal drops.
+public sealed class SearchPathTests(PostgreSqlFixture postgres)
 {
     private const string SettingSql = """
         SELECT NULLIF(pg_catalog.current_setting('consumer.partition_key', true), '') AS "Value"
