@@ -12,8 +12,8 @@ using IsolationLevel = System.Data.IsolationLevel;
 namespace Gloaming.EntityFrameworkCore.Tests;
 
 // Connection-free proofs of the lease, pin, latch, requirement and comparison rules, and of the
-// direct stored reads' argument rules. Stored reads need a database; the Messaging PostgreSQL
-// suites prove them for each capability.
+// direct stored reads' argument rules. Stored reads need a database; the Messaging and Auditing
+// PostgreSQL suites prove them for each capability.
 public sealed class StagedParticipationTests
 {
     private const string ReadCommittedRequired =

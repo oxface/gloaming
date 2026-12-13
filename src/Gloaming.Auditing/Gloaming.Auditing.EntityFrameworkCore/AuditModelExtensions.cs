@@ -1,6 +1,6 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -9,6 +9,16 @@ namespace Gloaming.Auditing.EntityFrameworkCore;
 /// <summary>Editable native relational mapping and explicit validation of tracked audit writes.</summary>
 public static class AuditModelExtensions
 {
+    private const string ParticipantName = "audit";
+    private const string NpgsqlProvider = "Npgsql.EntityFrameworkCore.PostgreSQL";
+
+    // Comparison overrides for the stored reads; see Timestamp.
+    private static readonly PropertyComparison StoredTime = (_, stored, tracked) =>
+        Timestamp(stored, tracked, useNpgsqlTimestampPrecision: false);
+
+    private static readonly PropertyComparison NpgsqlStoredTime = (_, stored, tracked) =>
+        Timestamp(stored, tracked, useNpgsqlTimestampPrecision: true);
+
     /// <summary>Maps one provided record per context; consumer supplies provider JSON mapping and ownership policy.</summary>
     public static EntityTypeBuilder<AuditRecord> ConfigureAudit(
         this ModelBuilder model,
@@ -59,8 +69,7 @@ public static class AuditModelExtensions
     {
         ArgumentNullException.ThrowIfNull(database);
 
-        foreach (var (tracked, staged) in ValidateTrackedAudits(database))
-            RequireStoredAudit(tracked, tracked.GetDatabaseValues(), staged);
+        StoredParticipants.Verify(ParticipantName, ValidateTrackedAudits(database));
     }
 
     /// <summary>Validates tracked audit participation before an asynchronous native save.</summary>
@@ -73,20 +82,18 @@ public static class AuditModelExtensions
         ArgumentNullException.ThrowIfNull(database);
         cancellationToken.ThrowIfCancellationRequested();
 
-        foreach (var (tracked, staged) in ValidateTrackedAudits(database))
-            RequireStoredAudit(
-                tracked,
-                await tracked.GetDatabaseValuesAsync(cancellationToken),
-                staged
-            );
+        await StoredParticipants.VerifyAsync(
+            ParticipantName,
+            ValidateTrackedAudits(database),
+            cancellationToken
+        );
     }
 
-    private static List<(
-        EntityEntry<AuditRecord> Tracked,
-        AuditEntry Staged
-    )> ValidateTrackedAudits(DbContext database)
+    // Returns the Unchanged staged audits, whose stored rows the shared reads verify.
+    private static List<StoredParticipant> ValidateTrackedAudits(DbContext database)
     {
-        List<(EntityEntry<AuditRecord>, AuditEntry)>? unchanged = null;
+        List<StoredParticipant> unchanged = [];
+        bool npgsql = database.Database.ProviderName == NpgsqlProvider;
         database.ChangeTracker.DetectChanges();
         foreach (var tracked in database.ChangeTracker.Entries<AuditRecord>())
         {
@@ -113,42 +120,28 @@ public static class AuditModelExtensions
 
             bool accepted = tracked.State == EntityState.Unchanged;
             bool matches = accepted
-                ? MatchesStoredRepresentation(tracked, tracked.Entity, registration.Entry)
+                ? tracked.Entity.MatchesStored(registration.Entry, npgsql)
                 : tracked.Entity.MatchesPending(registration.Entry);
             if (!matches)
                 throw new InvalidOperationException("Do not change a staged audit envelope.");
 
             // EF acceptance does not establish that the insert survived in the transaction.
             if (accepted)
-                (unchanged ??= []).Add((tracked, registration.Entry));
+                unchanged.Add(new(tracked, npgsql ? NpgsqlStoredTime : StoredTime));
         }
 
-        return unchanged ?? [];
+        return unchanged;
     }
 
-    private static void RequireStoredAudit(
-        EntityEntry<AuditRecord> tracked,
-        PropertyValues? stored,
-        AuditEntry staged
-    )
-    {
-        if (
-            stored?.ToObject() is not AuditRecord row
-            || !MatchesStoredRepresentation(tracked, row, staged)
-        )
-            throw new InvalidOperationException(
-                "An unchanged staged audit must match the stored envelope in its original transaction."
-            );
-    }
-
-    private static bool MatchesStoredRepresentation(
-        EntityEntry<AuditRecord> tracked,
-        AuditRecord row,
-        AuditEntry staged
-    )
-    {
-        bool npgsql =
-            tracked.Context.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
-        return row.MatchesStored(staged, useNpgsqlTimestampPrecision: npgsql);
-    }
+    // Every stored timestamp keeps instant equality, and under Npgsql it may be the tracked value
+    // at PostgreSQL's microsecond precision. Other properties use the default comparison, which
+    // already ignores the member order JSONB stores.
+    private static bool? Timestamp(
+        object? stored,
+        object? tracked,
+        bool useNpgsqlTimestampPrecision
+    ) =>
+        (stored, tracked) is (DateTimeOffset storedTime, DateTimeOffset trackedTime)
+            ? AuditRecord.MatchesStoredTime(storedTime, trackedTime, useNpgsqlTimestampPrecision)
+            : null;
 }

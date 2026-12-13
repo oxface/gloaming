@@ -13,9 +13,10 @@
    Install shared capability save composition or explicitly validate both native save overrides
    as documented in the package setup. Both paths validate added row/envelope/transaction
    association and reject modified/deleted tracked audits. For an `Unchanged` staged row,
-   the guard reads the stored envelope by key in the original transaction and rejects a missing
-   row or mismatched values. EF acceptance and a successful save later undone by a savepoint
-   rollback do not establish persistence. Unstaged `Unchanged` query results are not checked.
+   the guard reads the stored row by key in the original transaction and rejects a missing
+   row or a mapped value that differs from the tracked one. EF acceptance and a successful save
+   later undone by a savepoint rollback do not establish persistence. Unstaged `Unchanged`
+   query results are not checked.
 4. Consumer saves once or several times in the original transaction, then commits explicitly.
    A new operation uses a fresh context. Disposal never commits.
    A failed participant or cancellation rolls back business effects and audit; recovery uses

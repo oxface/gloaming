@@ -63,6 +63,49 @@ internal sealed class BusinessRow
 
 internal sealed class BareDatabase(DbContextOptions<BareDatabase> options) : DbContext(options);
 
+// A consumer that maps columns of its own onto the provided record: two its code assigns and one
+// the database fills in at insert.
+internal sealed class ExtendedAuditDatabase(DbContextOptions<ExtendedAuditDatabase> options)
+    : DbContext(options)
+{
+    internal const string Note = "Note";
+    internal const string ObservedAt = "ObservedAt";
+
+    internal static ExtendedAuditDatabase Open(string connection) =>
+        new(new DbContextOptionsBuilder<ExtendedAuditDatabase>().UseNpgsql(connection).Options);
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        var audit = model.ConfigureAudit("operations", "extended_log");
+        audit.Property(row => row.Details).HasColumnType("jsonb");
+        audit.Property<string>(Note).HasColumnName("note");
+        audit.Property<DateTimeOffset>(ObservedAt).HasColumnName("observed_at");
+        audit
+            .Property<DateTimeOffset>("RecordedAt")
+            .HasColumnName("recorded_at")
+            .HasDefaultValueSql("clock_timestamp()");
+        var business = model.Entity<BusinessRow>();
+        business.ToTable("extended_documents", "operations");
+        business.HasKey(row => row.Id);
+        business.Property(row => row.Id).ValueGeneratedNever();
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        this.ValidateAuditChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await this.ValidateAuditChangesAsync(cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+}
+
 internal sealed class AlternateAuditDatabase(DbContextOptions<AlternateAuditDatabase> options)
     : DbContext(options)
 {

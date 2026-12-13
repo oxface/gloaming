@@ -83,25 +83,29 @@ public sealed class AuditRecord
         && Details.GetRawText() == entry.Details.GetRawText();
 
     // Admission leaves no repeated property names, so JSONB's reordering of object members is
-    // the only difference a stored value can show, and DeepEquals ignores member order.
+    // the only difference a stored or reloaded value can show, and DeepEquals ignores member order.
     internal bool MatchesStored(AuditEntry entry, bool useNpgsqlTimestampPrecision) =>
         MatchesEnvelope(entry)
-        && MatchesStoredTime(entry.OccurredAt, useNpgsqlTimestampPrecision)
+        && MatchesStoredTime(OccurredAt, entry.OccurredAt, useNpgsqlTimestampPrecision)
         && Details.ValueKind != JsonValueKind.Undefined
         && JsonElement.DeepEquals(Details, entry.Details);
 
-    private bool MatchesStoredTime(DateTimeOffset staged, bool useNpgsqlTimestampPrecision)
+    internal static bool MatchesStoredTime(
+        DateTimeOffset stored,
+        DateTimeOffset expected,
+        bool useNpgsqlTimestampPrecision
+    )
     {
-        if (OccurredAt == staged)
+        if (stored == expected)
             return true;
 
-        if (!useNpgsqlTimestampPrecision || staged == DateTimeOffset.MaxValue)
+        if (!useNpgsqlTimestampPrecision || expected == DateTimeOffset.MaxValue)
             return false;
 
         // Npgsql encodes signed whole microseconds from PostgreSQL's 2000-01-01 UTC epoch.
         var epoch = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var ticks = (staged - epoch).Ticks;
-        return OccurredAt == staged.AddTicks(-(ticks % TimeSpan.TicksPerMicrosecond));
+        var ticks = (expected - epoch).Ticks;
+        return stored == expected.AddTicks(-(ticks % TimeSpan.TicksPerMicrosecond));
     }
 
     private bool MatchesEnvelope(AuditEntry entry) =>
