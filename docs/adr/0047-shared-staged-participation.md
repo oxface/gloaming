@@ -15,7 +15,8 @@ exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
 internal module and its friend grants with a public extension API. The
 [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) makes every transaction
-requirement reject a native transaction committed, rolled back or disposed underneath EF's wrapper.
+requirement, and the audit and outbox guards through `ParticipationTransactions.Current`, reject a
+native transaction committed, rolled back or disposed underneath EF's wrapper.
 
 ## Context
 
@@ -558,7 +559,9 @@ for row-keyed capabilities. It differs from the sketch in these ways:
 - `StoredParticipants.RequireTransaction` isn't added. Audit's `Pinned` rule is unchanged and stays
   in the capability with its messages: staging needs a current transaction that still has its
   connection, and a save needs each staged row's registration to name the saving lease and the
-  same connected wrapper.
+  same connected wrapper. The
+  [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) replaces the
+  connection check with `ParticipationTransactions.Current` at `Pinned`.
 - `StoredRead` isn't added either; the outbox step adds it with the narrower read.
 
 Audit keeps its row association, its exact-text pending check and its check of an `Unchanged`
@@ -592,7 +595,9 @@ from the sketch in these ways:
 - The stored reads reject an undefined `Read` before any read: the direct reads with
   `ArgumentException`, a scope's `Verify` with its message for an invalid participant.
 - `StoredParticipants.RequireTransaction` still isn't added. The outbox's `Pinned` rule stays in
-  the capability with its messages, as audit's does.
+  the capability with its messages, as audit's does; the
+  [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) replaces its
+  connection check with `ParticipationTransactions.Current`.
 
 The outbox keeps its row association, its field and exact payload-text checks for added rows and
 its messages. It adds `ValidateOutboxChangesAsync`, which its capability registration and due
@@ -654,33 +659,46 @@ connection, and a disposed one throws `ObjectDisposedException` from `Connection
 Every `ParticipationTransaction` requirement now needs an active native transaction: one whose
 `DbTransaction.IsolationLevel` and `Connection` both return, with a connection. A provider's
 `InvalidOperationException` from either member, which includes `ObjectDisposedException`, marks
-the transaction as ended. The scope then rejects it with its requirement message and latches, at
-staging and at save, before any command. The check uses only these two public ADO.NET members; it
-has no provider-specific code or reflection. Npgsql 10 refuses the isolation level of a committed
-or rolled-back transaction and both members of a disposed one, and returns no connection once the
-connection closes.
+the transaction as ended. The check uses only these two public ADO.NET members; it has no
+provider-specific code or reflection. Npgsql 10 refuses the isolation level of a committed,
+rolled-back or closed transaction, and both members of a disposed one.
+
+The amendment adds `ParticipationTransactions.Current(database, requirement)` to
+`Gloaming.EntityFrameworkCore.CapabilityAuthoring`. It returns the context's current transaction
+when it meets the requirement and `null` otherwise, and pins, latches and reads nothing.
+`ParticipationScope.RequireTransaction` runs it, and the row-keyed audit and outbox guards replace
+their own `Connection` checks with it at `Pinned`, keeping their association and messages. The
+[audit](#audit-step-2026-12-13-direct-stored-reads) and
+[outbox](#outbox-step-2026-12-13-key-and-generated-reads) steps kept these rules in the
+capabilities with their messages; the query keeps the messages there and gives every adopter one
+rule.
 
 What the check can't detect:
 
 - A provider that keeps returning both members after its transaction ends passes the check, and
   its first command fails instead.
-- Npgsql reuses a native transaction object for the next transaction begun natively on the same
-  connection, so the reused object passes as the original. EF refuses to begin a transaction while
-  its wrapper is current, so only native code reaches this.
-- The row-keyed guards keep their own checks ([audit](#audit-step-2026-12-13-direct-stored-reads),
-  [outbox](#outbox-step-2026-12-13-key-and-generated-reads)): a current transaction whose native
-  `Connection` is non-null. With Npgsql they accept a natively committed or rolled-back transaction
-  and throw `ObjectDisposedException` for a disposed one. A coordinated save runs the outbox guard
-  before the Workflows guard, so a Workflows save under a disposed native transaction still fails
-  with that exception there.
+- Npgsql derives a native transaction's completion from its connection's transaction status and
+  reuses the object, even a disposed one, for the next transaction begun natively on that
+  connection. Once the connection is in a transaction again, the object passes as the original.
+  EF refuses to begin a transaction while its wrapper is current, so only native code reaches
+  this.
 
-Public failures that change, for due intents, contributions, recurrence, command receipts,
-Workflows and event-sourcing maintenance:
+Public failures that change, under a native transaction committed, rolled back or disposed
+underneath EF's wrapper:
 
-- A staging operation or save under a natively committed or rolled-back transaction fails with the
-  capability's requirement message, `Use the original active native ... for {name} operations.`,
-  and latches the lease. The `NativeReadCommitted` capabilities used to fail with Npgsql's `This
-  NpgsqlTransaction has completed; it is no longer usable.`, the `Native` and `Pinned` ones at
-  their first command with `Transaction is already completed`.
-- Under a disposed native transaction they throw that `InvalidOperationException` instead of
-  `ObjectDisposedException`.
+- Due intents, contributions, recurrence, command receipts, Workflows and event-sourcing
+  maintenance reject an acquisition, staging operation or save with the capability's requirement
+  message, `Use the original active native ... for {name} operations.`, before any command. The
+  `NativeReadCommitted` capabilities used to fail with Npgsql's `This NpgsqlTransaction has
+  completed; it is no longer usable.` after a commit or rollback, which already latched; the
+  `Native` and `Pinned` ones failed at their first command with `Transaction is already
+  completed`. A rejected save now latches the lease for those too.
+- `IOutbox.Enqueue` and `IAudit.Stage` reject with `Enqueue requires the caller's explicit native
+  EF transaction.` and `Audit staging requires an active native EF transaction.`; an outbox or
+  audit save rejects with `Save outgoing work in the native transaction that enqueued it.` and
+  `Save audits in the active native transaction that staged them.` They used to accept a committed
+  or rolled-back transaction, whose first command then failed with `Transaction is already
+  completed`.
+- Where any of these used to throw `ObjectDisposedException` for a disposed native transaction,
+  they throw their `InvalidOperationException` instead. A save runs its guards in registration or
+  override order, so the first guard to run names the failure.

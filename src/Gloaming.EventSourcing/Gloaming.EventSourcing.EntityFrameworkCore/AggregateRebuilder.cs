@@ -175,7 +175,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             observedStream.UpdatedAt
         );
         cancellationToken.ThrowIfCancellationRequested();
-        // Replay must end in the same pinned, still connected transaction.
+        // Replay must end in the same pinned, still active transaction.
         maintenance.RequireTransaction(database);
 
         // A same-version repair must invalidate writers which observed the old state.
