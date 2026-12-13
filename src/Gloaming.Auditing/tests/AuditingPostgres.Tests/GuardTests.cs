@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Auditing.Postgres.Tests;
@@ -288,6 +289,71 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         Assert.Throws<InvalidOperationException>(() => audit.Stage(AuditConsumer.Entry()));
         await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
         await AssertEmptyAsync(connection);
+    }
+
+    // EF keeps the wrapper current while the native transaction ends underneath it.
+    [Theory]
+    [MemberData(nameof(NativeEndings))]
+    public async Task ANativelyEndedTransactionIsRejectedAtStagingAndSave(
+        string ending,
+        string step
+    )
+    {
+        string connection = await SetupAsync();
+        await using var database = AuditDatabase.Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var audit = new EfAudit<AuditDatabase>(database);
+        if (step != "stage")
+            audit.Stage(AuditConsumer.Entry());
+
+        var native = transaction.GetDbTransaction();
+        switch (ending)
+        {
+            case "close":
+                await database.Database.GetDbConnection().CloseAsync();
+                break;
+            case "commit":
+                await native.CommitAsync(Token);
+                break;
+            case "rollback":
+                await native.RollbackAsync(Token);
+                break;
+            default:
+                await native.DisposeAsync();
+                break;
+        }
+
+        Assert.Same(transaction, database.Database.CurrentTransaction);
+        if (step == "stage")
+            Assert.Equal(
+                "Audit staging requires an active native EF transaction.",
+                Assert
+                    .Throws<InvalidOperationException>(() => audit.Stage(AuditConsumer.Entry()))
+                    .Message
+            );
+        else
+            Assert.Equal(
+                "Save audits in the active native transaction that staged them.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        step == "save-async"
+                            ? database.SaveChangesAsync(Token)
+                            : Task.FromResult(database.SaveChanges())
+                    )
+                ).Message
+            );
+
+        await AssertEmptyAsync(connection);
+    }
+
+    public static TheoryData<string, string> NativeEndings()
+    {
+        TheoryData<string, string> cases = [];
+        foreach (string ending in new[] { "close", "commit", "rollback", "dispose" })
+        foreach (string step in new[] { "stage", "save", "save-async" })
+            cases.Add(ending, step);
+
+        return cases;
     }
 
     [Theory]

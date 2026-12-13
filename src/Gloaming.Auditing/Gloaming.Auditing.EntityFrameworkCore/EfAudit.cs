@@ -1,5 +1,5 @@
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
@@ -31,9 +31,11 @@ public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
     public void Stage(AuditEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        var transaction = database.Database.CurrentTransaction;
-        if (transaction is null || transaction.GetDbTransaction().Connection is null)
-            throw new InvalidOperationException(
+        var transaction = ParticipationTransactions.Current(
+            database,
+            ParticipationTransaction.Pinned
+        )
+            ?? throw new InvalidOperationException(
                 "Audit staging requires an active native EF transaction."
             );
 

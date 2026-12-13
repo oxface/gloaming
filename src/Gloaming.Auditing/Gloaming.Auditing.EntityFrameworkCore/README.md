@@ -179,7 +179,11 @@ AuditStageRegistry attaches one Registration to each AuditRecord instance throug
 ConditionalWeakTable. Its key is the row object, not its GUID or the DbContext. The value
 contains the ContextId (including pool lease), original immutable AuditEntry and exact native
 transaction wrapper. The save guard requires that lease and the active transaction wrapper to
-match and checks the tracked envelope. A copied/materialized/unstaged row has no evidence;
+match and checks the tracked envelope. Staging and save accept the current wrapper only while its
+native transaction is active, by the shared `Pinned`
+[transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
+a native transaction committed, rolled back or disposed underneath EF's wrapper, or whose
+connection closed, has ended. A copied/materialized/unstaged row has no evidence;
 detach/reattach to another context or lease does not establish it.
 
 The table does not keep the row alive. While a caller or tracker holds the row, the value
