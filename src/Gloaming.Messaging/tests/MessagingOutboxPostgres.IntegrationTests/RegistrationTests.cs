@@ -218,7 +218,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
                 .Options
         );
         Assert.Throws<InvalidOperationException>(() =>
-            new PostgresOutboxDispatcher<MissingModel>(
+            RegisteredDispatcher.Create(
                 context,
                 new RecordingPublisher(),
                 new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
@@ -226,7 +226,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         );
         using var unmapped = new MissingModel(new DbContextOptionsBuilder<MissingModel>().Options);
         Assert.Throws<InvalidOperationException>(() =>
-            new PostgresOutboxDispatcher<MissingModel>(
+            RegisteredDispatcher.Create(
                 unmapped,
                 new RecordingPublisher(),
                 new(TimeSpan.FromSeconds(1), TimeSpan.Zero)

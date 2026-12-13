@@ -144,12 +144,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using (var database = ExportDbContext.Create(connection))
         {
             var failure = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                new PostgresOutboxDispatcher<ExportDbContext>(
-                    database,
-                    new HttpCommandPublisher(sender, receiver.Endpoint),
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-                    failurePolicy: policy
-                ).DispatchNextAsync(Token)
+                Dispatch(database, sender, receiver.Endpoint, policy).DispatchNextAsync(Token)
             );
             Assert.Equal(message, failure.MessageId);
             Assert.IsType<PostgresException>(failure.InnerException);
@@ -327,17 +322,23 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         return (await database.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId;
     }
 
-    private static PostgresOutboxDispatcher<ExportDbContext> Dispatch(
+    private static IOutboxDispatcher<ExportDbContext> Dispatch(
         ExportDbContext database,
         HttpClient client,
-        Uri receiver
-    ) =>
-        new(
-            database,
-            new HttpCommandPublisher(client, receiver),
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-            failurePolicy: new ExportOutboxFailurePolicy()
-        );
+        Uri receiver,
+        IOutboxFailurePolicy<ExportDbContext>? policy = null
+    )
+    {
+        using var services = new ServiceCollection()
+            .AddSingleton(database)
+            .AddSingleton(new HttpCommandPublisher(client, receiver))
+            .AddSingleton(policy ?? new ExportOutboxFailurePolicy())
+            .AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            )
+            .BuildServiceProvider();
+        return services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
+    }
 
     private static async Task<OutboxMessageRecord> ReadAsync(string connection)
     {

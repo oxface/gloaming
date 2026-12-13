@@ -184,7 +184,7 @@ public sealed class DeclarationTests
     [InlineData("role")]
     [InlineData("app.Bad")]
     [InlineData("app.x'; SELECT 1")]
-    public void BothDeclarationAndMigrationRejectUnsupportedSettingNames(string setting)
+    public void DeclarationsAndMigrationRejectUnsupportedSettingNames(string setting)
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -192,13 +192,27 @@ public sealed class DeclarationTests
         entity.ToTable("notes");
         entity.Property(row => row.Partition);
         probe.Own(entity);
-        Assert.Throws<ArgumentException>(() => entity.WithRls(setting));
-        Assert.Throws<ArgumentException>(() =>
-            new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL").EnableTenantRowSecurity(
-                "notes",
-                "partition",
-                setting
-            )
+        Assert.Equal(
+            "settingName",
+            Assert.Throws<ArgumentException>(() => entity.WithRls(setting)).ParamName
+        );
+        Assert.Equal(
+            "settingName",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    entity.WithRlsPolicy(nameof(Note.Partition), setting)
+                )
+                .ParamName
+        );
+        Assert.Equal(
+            "settingName",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    new MigrationBuilder(
+                        "Npgsql.EntityFrameworkCore.PostgreSQL"
+                    ).EnableTenantRowSecurity("notes", "partition", setting)
+                )
+                .ParamName
         );
     }
 

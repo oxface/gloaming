@@ -436,7 +436,7 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
     {
         await using var database = PersonnelContext(connection);
         var publisher = new RecordingPublisher();
-        var dispatcher = new PostgresOutboxDispatcher<PersonnelDatabase>(
+        var dispatcher = RegisteredDispatcher.Create(
             database,
             publisher,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)

@@ -33,12 +33,10 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
             connectionString,
             "ALTER TABLE inventory.outbox_messages ADD CONSTRAINT test_completion CHECK (dispatched_at IS NULL)"
         );
-        await using var provider = DemoComposition
-            .CreateServices(connectionString)
-            .BuildServiceProvider();
+        await using var provider = Services(connectionString, channel);
         await using (var scope = provider.CreateAsyncScope())
             await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                Dispatcher(scope, channel).DispatchNextAsync(Token)
+                Dispatcher(scope).DispatchNextAsync(Token)
             );
         var first = await ReceiveAsync(channel);
         await SqlAsync(
@@ -48,7 +46,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         await using (var recovery = provider.CreateAsyncScope())
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await Dispatcher(recovery, channel).DispatchNextAsync(Token)
+                await Dispatcher(recovery).DispatchNextAsync(Token)
             );
         var second = await ReceiveAsync(channel);
         Assert.Equal(first.MessageId, second.MessageId);
@@ -88,18 +86,16 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
             ifEmpty: false,
             cancellationToken: Token
         );
-        await using var provider = DemoComposition
-            .CreateServices(connectionString)
-            .BuildServiceProvider();
+        await using var provider = Services(connectionString, channel);
         await using (var scope = provider.CreateAsyncScope())
             await Assert.ThrowsAsync<PublishReturnException>(() =>
-                Dispatcher(scope, channel).DispatchNextAsync(Token)
+                Dispatcher(scope).DispatchNextAsync(Token)
             );
         await DeclareAsync(channel);
         await using (var scope = provider.CreateAsyncScope())
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await Dispatcher(scope, channel).DispatchNextAsync(Token)
+                await Dispatcher(scope).DispatchNextAsync(Token)
             );
         Assert.NotNull((await ReceiveAsync(channel)).MessageId);
     }
@@ -179,15 +175,18 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
             Token
         );
 
-    private static PostgresOutboxDispatcher<InventoryDbContext> Dispatcher(
-        AsyncServiceScope scope,
-        IChannel channel
-    ) =>
-        new(
-            scope.ServiceProvider.GetRequiredService<InventoryDbContext>(),
-            new InventoryRabbitMqPublisher(channel),
+    private static IOutboxDispatcher<InventoryDbContext> Dispatcher(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IOutboxDispatcher<InventoryDbContext>>();
+
+    private static ServiceProvider Services(string connectionString, IChannel channel)
+    {
+        var services = DemoComposition.CreateServices(connectionString);
+        services.AddScoped(_ => new InventoryRabbitMqPublisher(channel));
+        services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryRabbitMqPublisher>(
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
+        return services.BuildServiceProvider();
+    }
 
     private static async Task DeclareAsync(IChannel channel)
     {

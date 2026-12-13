@@ -196,12 +196,14 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }.ConnectionString;
         await using var database = Context(named);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var attempt = new PostgresOutboxDispatcher<OutboxConsumer>(
-            database,
-            publisher,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-            failurePolicy: Stop
-        ).DispatchNextAsync(cancellation.Token);
+        var attempt = RegisteredDispatcher
+            .Create(
+                database,
+                publisher,
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                failurePolicy: Stop
+            )
+            .DispatchNextAsync(cancellation.Token);
         try
         {
             await WaitAsync(

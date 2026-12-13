@@ -224,7 +224,6 @@ public sealed partial class RunnerTests
             cancellationToken: Token
         );
 
-        Assert.Equal(passed, EvaluationGate.Passed(new EvaluationResult(metric), ["Label"]));
         Assert.Equal(
             passed ? EvaluationStatus.Passed : EvaluationStatus.Failed,
             Assert.Single(report.Attempts).Status

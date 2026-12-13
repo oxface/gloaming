@@ -127,12 +127,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             },
         };
         await using var oldContext = Context(connection);
-        var oldAttempt = new PostgresOutboxDispatcher<OutboxConsumer>(
-            oldContext,
-            old,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-            failurePolicy: Stop
-        ).DispatchNextAsync(Token);
+        var oldAttempt = RegisteredDispatcher
+            .Create(
+                oldContext,
+                old,
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                failurePolicy: Stop
+            )
+            .DispatchNextAsync(Token);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         try
         {
@@ -201,12 +203,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             ApplicationName = "expiry-accounting",
         }.ConnectionString;
         await using var database = Context(dispatchConnection);
-        var attempt = new PostgresOutboxDispatcher<OutboxConsumer>(
-            database,
-            publisher,
-            new(TimeSpan.FromSeconds(2), TimeSpan.Zero),
-            failurePolicy: Stop
-        ).DispatchNextAsync(Token);
+        var attempt = RegisteredDispatcher
+            .Create(
+                database,
+                publisher,
+                new(TimeSpan.FromSeconds(2), TimeSpan.Zero),
+                failurePolicy: Stop
+            )
+            .DispatchNextAsync(Token);
         try
         {
             await WaitAsync(
@@ -261,7 +265,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 .AddInterceptors(new LostCommitResponse(2))
                 .Options
         );
-        var dispatcher = new PostgresOutboxDispatcher<OutboxConsumer>(
+        var dispatcher = RegisteredDispatcher.Create(
             database,
             publisher,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
@@ -330,12 +334,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var database = Context(connection);
         var publisher = new RecordingPublisher { OnPublish = (_, _) => throw publication };
         var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
-            new PostgresOutboxDispatcher<OutboxConsumer>(
-                database,
-                publisher,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-                failurePolicy: policy
-            ).DispatchNextAsync(Token)
+            RegisteredDispatcher
+                .Create(
+                    database,
+                    publisher,
+                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                    failurePolicy: policy
+                )
+                .DispatchNextAsync(Token)
         );
         Assert.Equal(original.MessageId, error.MessageId);
         Assert.Same(publication, error.PublicationFailure);
@@ -389,12 +395,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 OnPublish = (_, _) => throw new IOException("publication observation"),
             };
             var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
-                new PostgresOutboxDispatcher<OutboxConsumer>(
-                    database,
-                    publisher,
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-                    failurePolicy: policy
-                ).DispatchNextAsync(Token)
+                RegisteredDispatcher
+                    .Create(
+                        database,
+                        publisher,
+                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                        failurePolicy: policy
+                    )
+                    .DispatchNextAsync(Token)
             );
             var rejection = Assert.IsType<InvalidOperationException>(error.AccountingFailure);
             Assert.Equal(
@@ -448,12 +456,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             ApplicationName = "terminate-accounting",
         }.ConnectionString;
         await using var database = Context(named);
-        var attempt = new PostgresOutboxDispatcher<OutboxConsumer>(
-            database,
-            publisher,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-            failurePolicy: Stop
-        ).DispatchNextAsync(Token);
+        var attempt = RegisteredDispatcher
+            .Create(
+                database,
+                publisher,
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                failurePolicy: Stop
+            )
+            .DispatchNextAsync(Token);
         try
         {
             await WaitAsync(

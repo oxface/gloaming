@@ -188,11 +188,14 @@ public static class SchemaCompatibilityJourney
     {
         await using (var database = ExportDbContext.Create(connection))
         {
-            var dispatcher = new PostgresOutboxDispatcher<ExportDbContext>(
-                database,
-                new RabbitMqExportPublisher(channel, queue),
-                new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
-            );
+            await using var services = new ServiceCollection()
+                .AddSingleton(database)
+                .AddSingleton(new RabbitMqExportPublisher(channel, queue))
+                .AddPostgresOutboxDispatcher<ExportDbContext, RabbitMqExportPublisher>(
+                    new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
+                )
+                .BuildServiceProvider();
+            var dispatcher = services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
             if (await dispatcher.DispatchNextAsync(cancellation) != OutboxDispatchResult.Published)
                 throw new InvalidOperationException("Expected a retained outgoing render command.");
         }

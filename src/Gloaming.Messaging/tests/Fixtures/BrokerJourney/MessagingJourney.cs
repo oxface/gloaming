@@ -70,11 +70,16 @@ public static class MessagingJourney
             cancellationToken: cancellationToken
         );
         await using var dispatchContext = ExportDbContext.Create(senderConnection);
-        var dispatched = await new PostgresOutboxDispatcher<ExportDbContext>(
-            dispatchContext,
-            new RabbitMqExportPublisher(channel, queue),
-            new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
-        ).DispatchNextAsync(cancellationToken);
+        await using var dispatching = new ServiceCollection()
+            .AddSingleton(dispatchContext)
+            .AddSingleton(new RabbitMqExportPublisher(channel, queue))
+            .AddPostgresOutboxDispatcher<ExportDbContext, RabbitMqExportPublisher>(
+                new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
+            )
+            .BuildServiceProvider();
+        var dispatched = await dispatching
+            .GetRequiredService<IOutboxDispatcher<ExportDbContext>>()
+            .DispatchNextAsync(cancellationToken);
         var delivery = await channel.BasicGetAsync(queue, autoAck: false, cancellationToken)
             ?? throw new InvalidOperationException("No confirmed export was available.");
         var received = await new RabbitMqRenderReceiver(

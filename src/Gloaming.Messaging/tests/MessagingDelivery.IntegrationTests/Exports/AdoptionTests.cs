@@ -182,16 +182,21 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     private static ExportRequestCommands Commands(ExportDbContext database) =>
         new(database, new EfOutbox<ExportDbContext>(database));
 
-    private static PostgresOutboxDispatcher<ExportDbContext> Dispatcher(
+    private static IOutboxDispatcher<ExportDbContext> Dispatcher(
         ExportDbContext database,
         HttpClient client,
         Uri endpoint
-    ) =>
-        new(
-            database,
-            new HttpCommandPublisher(client, endpoint),
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
-        );
+    )
+    {
+        using var services = new ServiceCollection()
+            .AddSingleton(database)
+            .AddSingleton(new HttpCommandPublisher(client, endpoint))
+            .AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            )
+            .BuildServiceProvider();
+        return services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
+    }
 
     private static async Task<Guid> DraftAsync(string connection)
     {

@@ -2,6 +2,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Messaging.Tests.Fixtures.Outbox;
 
@@ -38,12 +39,15 @@ public static class DemoJourneys
         }
         await using var dispatchContext = ExportDbContext.Create(connection);
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        var dispatcher = new PostgresOutboxDispatcher<ExportDbContext>(
-            dispatchContext,
-            new HttpCommandPublisher(client, receiver),
-            new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)),
-            failurePolicy: new ExportOutboxFailurePolicy()
-        );
+        await using var services = new ServiceCollection()
+            .AddSingleton(dispatchContext)
+            .AddSingleton(new HttpCommandPublisher(client, receiver))
+            .AddSingleton<IOutboxFailurePolicy<ExportDbContext>>(new ExportOutboxFailurePolicy())
+            .AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
+                new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5))
+            )
+            .BuildServiceProvider();
+        var dispatcher = services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
         var result = await dispatcher.DispatchNextAsync(cancellationToken);
         output.WriteLine($"export {id}: submitted; one dispatch={result}");
     }

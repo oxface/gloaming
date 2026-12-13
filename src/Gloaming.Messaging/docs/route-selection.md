@@ -15,10 +15,11 @@ services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, InventoryPublisher>(
 The existing options type is in `Gloaming.Messaging.EntityFrameworkCore`; native claim SQL is
 in `Gloaming.Messaging.EntityFrameworkCore.Postgres`. No transport or sample dependency is added.
 `IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
-An empty collection, null entry or whitespace entry throws `ArgumentException` during constructor
-or registration validation, before database I/O. Keys are exact and case-sensitive; whitespace
-is not trimmed. A dispatcher copies the supplied collection once at construction. Configuration
-changes require a fresh dispatcher; changing a mutable input cannot retarget a live dispatcher.
+An empty collection, null entry or whitespace entry throws `ArgumentException` during
+registration or when the dispatcher is resolved, before database I/O. Keys are exact and
+case-sensitive; whitespace is not trimmed. Each resolved dispatcher copies the supplied
+collection once. Configuration changes require a fresh dispatcher; changing a mutable input
+cannot retarget a live dispatcher.
 
 PostgreSQL claims apply a parameterized `destination COLLATE "C" = ANY(@routeKeys)` predicate
 before `FOR UPDATE SKIP LOCKED`. The predicate is omitted for null. Excluded rows retain attempts,

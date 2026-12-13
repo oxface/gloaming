@@ -114,7 +114,7 @@ public sealed partial class DueTimeIntentTests
     {
         await using var database = GrowthContext(connection);
         var publisher = new RecordingPublisher();
-        var dispatcher = new PostgresOutboxDispatcher<GrowthDatabase>(
+        var dispatcher = RegisteredDispatcher.Create(
             database,
             publisher,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)

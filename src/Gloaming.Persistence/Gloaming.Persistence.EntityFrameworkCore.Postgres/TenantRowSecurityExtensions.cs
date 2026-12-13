@@ -61,7 +61,7 @@ public static class TenantRowSecurityExtensions
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(exemptRoles);
-        ValidateSetting(settingName);
+        ValidateSetting(settingName, nameof(settingName));
         string[] roles = ValidateExemptRoles(exemptRoles, nameof(exemptRoles));
         ValidateOwnership(entity.Metadata);
         Select(entity, settingName, roles);
@@ -88,7 +88,7 @@ public static class TenantRowSecurityExtensions
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
-        ValidateSetting(settingName);
+        ValidateSetting(settingName, nameof(settingName));
         string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
         ValidatePolicyProperty(entity.Metadata, propertyName);
         Select(entity, settingName, roles);
@@ -120,7 +120,7 @@ public static class TenantRowSecurityExtensions
     {
         ArgumentNullException.ThrowIfNull(migration);
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantColumn);
-        ValidateSetting(settingName);
+        ValidateSetting(settingName, nameof(settingName));
         string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
 
         migration.Sql(
@@ -316,7 +316,7 @@ public static class TenantRowSecurityExtensions
             var columnType = checkTypeMappings
                 ? ColumnType(property)
                 : ColumnType(property.ClrType);
-            ValidateSetting(selected);
+            ValidateSetting(selected, nameof(setting));
             if (setting is not null && setting != selected)
                 throw new InvalidOperationException(
                     "One DbContext must use one authoritative RLS setting."
@@ -418,9 +418,9 @@ public static class TenantRowSecurityExtensions
             + identifiers.QuoteIdentifier(table);
     }
 
-    internal static void ValidateSetting(string setting)
+    internal static void ValidateSetting(string setting, string parameterName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(setting);
+        ArgumentException.ThrowIfNullOrWhiteSpace(setting, parameterName);
         var parts = setting.Split('.');
         if (
             parts.Length < 2
@@ -438,7 +438,7 @@ public static class TenantRowSecurityExtensions
         )
             throw new ArgumentException(
                 "Use a qualified lowercase PostgreSQL custom setting name.",
-                nameof(setting)
+                parameterName
             );
     }
 }

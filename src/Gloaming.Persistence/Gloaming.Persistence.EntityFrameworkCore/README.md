@@ -28,6 +28,26 @@ expression must read a property or field of the DbContext instance, typically a 
 property that resolves the consumer's selected tenant. Capturing a local key constant is
 rejected. Model construction never resolves the key; cached models use each current context.
 
+Where the model is built outside the context's own `OnModelCreating`, for example in a native
+`IModelCustomizer`, pass the context being configured and read the member from it:
+
+```csharp
+public override void Customize(ModelBuilder modelBuilder, DbContext context)
+{
+    base.Customize(modelBuilder, context);
+    modelBuilder.Entity<StockRow>().HasTenantOwnership(
+        row => row.OrganizationKey,
+        (InventoryDbContext)context,
+        inventory => inventory.RequiredOrganizationKey,
+        filterName: "OrganizationScope");
+}
+```
+
+The key expression must read a property or field of its context parameter directly. The
+filter reads it from the given instance, as `OnModelCreating` reads it from `this`; native EF
+replaces that instance with the querying context, so a cached model still uses each current
+context. The member must be accessible to the customizer.
+
 This call configures a non-null, consumer-populated property with `ValueGenerated.Never`,
 before-save behavior `Save`, a named equality filter, ownership annotations and a native
 concurrency token. It returns the native builder. Filter names, entity registration, keys,

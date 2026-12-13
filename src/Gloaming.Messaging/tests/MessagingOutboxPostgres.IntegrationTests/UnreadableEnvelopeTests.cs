@@ -176,15 +176,17 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
             );
 
         using var probe = new MessagingTelemetryProbe();
-        var logger = new ContextLogger<PostgresOutboxDispatcher<OutboxConsumer>>();
+        var logger = new ContextLogger<object>();
         await using (var database = Context(connection))
         {
-            var dispatch = new PostgresOutboxDispatcher<OutboxConsumer>(
-                database,
-                new RecordingPublisher(),
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-                logger
-            ).DispatchNextAsync(Token);
+            var dispatch = RegisteredDispatcher
+                .Create(
+                    database,
+                    new RecordingPublisher(),
+                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                    logger: logger
+                )
+                .DispatchNextAsync(Token);
             if (accountingFails)
                 await Assert.ThrowsAsync<OutboxFailureAccountingException>(() => dispatch);
             else
@@ -215,12 +217,14 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
     )
     {
         await using var database = Context(connection);
-        var dispatch = new PostgresOutboxDispatcher<OutboxConsumer>(
-            database,
-            publisher,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-            failurePolicy: Forbidden
-        ).DispatchNextAsync(Token);
+        var dispatch = RegisteredDispatcher
+            .Create(
+                database,
+                publisher,
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                failurePolicy: Forbidden
+            )
+            .DispatchNextAsync(Token);
         if (defect == "name")
             await Assert.ThrowsAnyAsync<ArgumentException>(() => dispatch);
         else
