@@ -22,11 +22,14 @@ for the currently supported runtime. No second provider is certified by this bas
 Call `ValidateOutboxChanges()` before base in SaveChanges(bool) and
 `ValidateOutboxChangesAsync(cancellationToken)` in SaveChangesAsync(bool,CancellationToken). They
 reject edits and deletes of tracked outbox rows through EF. `Enqueue` needs the caller's native
-transaction to still have its connection, and an added row is saved only in that active, connected
-transaction; it must keep its envelope and leave its lifecycle unassigned, because technical
-initial timestamps and counters are database-generated. While the enqueuing transaction is
-current, a row EF already reports as saved, `Unchanged`, must still match its stored row: the
-guard reads it by `message_id` through the
+transaction to be active, and an added row is saved only in that active transaction, by the shared
+`Pinned`
+[transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
+a native transaction committed, rolled back or disposed underneath EF's wrapper, or whose
+connection closed, has ended. The row must keep its envelope and leave its lifecycle unassigned,
+because technical initial timestamps and counters are database-generated. While the enqueuing
+transaction is current, a row EF already reports as saved, `Unchanged`, must still match its
+stored row: the guard reads it by `message_id` through the
 [shared stored reads](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
 (`StoredRead.KeyAndGenerated`) and compares the key and every generated column, which for the
 provided mapping are `queued_at`, `available_at`, `revision`, `failure_count`,
@@ -34,9 +37,10 @@ provided mapping are `queued_at`, `available_at`, `revision`, `failure_count`,
 or after a savepoint rollback undid the insert, therefore rejects with
 `An unchanged outbox participant must already match stored values in the original transaction.`
 A producer that saves again in that transaction needs `SELECT` on `message_id` and those
-columns, and no payload `SELECT`. Once the enqueuing transaction has ended, a later save in
-another transaction neither reads nor rejects the row, because the dispatcher may already have
-advanced its stored lifecycle. The guard tells transactions apart by EF's transaction object, so
+columns, and no payload `SELECT`. Once EF's enqueuing transaction is no longer current, a later
+save in another transaction neither reads nor rejects the row, because the dispatcher may already
+have advanced its stored lifecycle. While that wrapper is current, an `Unchanged` row also needs
+its native transaction active. The guard tells transactions apart by EF's transaction object, so
 after `UseTransaction` adopts the same native transaction again the row counts as one from an
 ended transaction. A row detached before a later save stays outside the check too.
 No base context or implicit interceptor installs these obligations without the explicit shared

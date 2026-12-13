@@ -1,8 +1,5 @@
 using System.Collections.ObjectModel;
-using System.Data.Common;
-using System.Transactions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
@@ -63,7 +60,7 @@ public sealed class ParticipationScope<TProposal>
                     $"Dispose failed or replaced {name} operation state."
                 );
 
-            var current = Satisfying(database, requirement)
+            var current = ParticipationTransactions.Current(database, requirement)
                 ?? throw new InvalidOperationException(RequirementMessage());
             if (transaction is not null && !ReferenceEquals(transaction, current))
                 throw new InvalidOperationException(
@@ -199,38 +196,6 @@ public sealed class ParticipationScope<TProposal>
             RequireTransaction(database);
 
         return unchanged;
-    }
-
-    // Core EF exposes the native transaction through the same accessor as the relational
-    // GetDbTransaction extension, and enlistment through GetEnlistedTransaction.
-    private static IDbContextTransaction? Satisfying(
-        DbContext database,
-        ParticipationTransaction requirement
-    )
-    {
-        if (
-            database.Database.CurrentTransaction is not { } current
-            || current
-                is not IInfrastructure<DbTransaction> { Instance: { Connection: not null } native }
-        )
-            return null;
-
-        if (
-            requirement != ParticipationTransaction.Pinned
-            && (
-                Transaction.Current is not null
-                || database.Database.GetEnlistedTransaction() is not null
-            )
-        )
-            return null;
-
-        if (
-            requirement == ParticipationTransaction.NativeReadCommitted
-            && native.IsolationLevel != System.Data.IsolationLevel.ReadCommitted
-        )
-            return null;
-
-        return current;
     }
 
     private string RequirementMessage() =>

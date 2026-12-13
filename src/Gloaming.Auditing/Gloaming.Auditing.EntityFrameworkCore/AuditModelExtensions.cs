@@ -2,7 +2,6 @@ using Gloaming.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
@@ -106,13 +105,12 @@ public static class AuditModelExtensions
             if (tracked.State == EntityState.Unchanged && registration is null)
                 continue;
 
-            var transaction = database.Database.CurrentTransaction;
             if (
                 registration is null
                 || registration.ContextId != database.ContextId
-                || transaction is null
-                || !ReferenceEquals(registration.Transaction, transaction)
-                || transaction.GetDbTransaction().Connection is null
+                || ParticipationTransactions.Current(database, ParticipationTransaction.Pinned)
+                    is not { } active
+                || !ReferenceEquals(registration.Transaction, active)
             )
                 throw new InvalidOperationException(
                     "Save audits in the active native transaction that staged them."

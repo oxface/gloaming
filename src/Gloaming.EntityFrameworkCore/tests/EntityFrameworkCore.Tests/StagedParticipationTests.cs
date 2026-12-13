@@ -363,7 +363,7 @@ public sealed class StagedParticipationTests
 
     [Theory]
     [InlineData("none", false, false, false)]
-    [InlineData("completed", false, false, false)]
+    [InlineData("disconnected", false, false, false)]
     [InlineData("not-relational", false, false, false)]
     [InlineData("serializable", true, true, false)]
     [InlineData("read-committed", true, true, true)]
@@ -390,7 +390,7 @@ public sealed class StagedParticipationTests
             transactions.CurrentTransaction = shape switch
             {
                 "none" => null,
-                "completed" => Transaction(connected: false),
+                "disconnected" => Transaction(connected: false),
                 "not-relational" => new CoreTransaction(),
                 "serializable" => Transaction(IsolationLevel.Serializable),
                 _ => Transaction(),
@@ -404,6 +404,10 @@ public sealed class StagedParticipationTests
                     ? new TransactionScope(TransactionScopeOption.RequiresNew)
                     : null;
             Assert.Equal(expected, Relational(database, requirement));
+            Assert.Same(
+                expected ? transactions.CurrentTransaction : null,
+                ParticipationTransactions.Current(database, requirement)
+            );
 
             var scope = new StagedParticipation<string>("probe", requirement).For(database);
             if (expected)
@@ -413,11 +417,83 @@ public sealed class StagedParticipationTests
         }
     }
 
+    // EF's wrapper stays current when its native transaction ends underneath it. Each requirement
+    // rejects that transaction with its own message, at staging and at save, and latches.
+    [Theory]
+    [MemberData(nameof(NativelyEndedTransactions))]
+    public async Task ANativelyEndedTransactionFailsEveryRequirementAndLatches(
+        ParticipationTransaction requirement,
+        string ending,
+        string step
+    )
+    {
+        using var database = Context();
+        var transaction = Transaction();
+        Transactions(database).CurrentTransaction = transaction;
+        var participation = new StagedParticipation<string>("probe", requirement);
+        var scope = participation.For(database);
+        if (step != "stage")
+        {
+            scope.RequireTransaction(database);
+            scope.Add("staged");
+        }
+
+        switch (ending)
+        {
+            case "commit":
+                transaction.Instance.Commit();
+                break;
+            case "rollback":
+                transaction.Instance.Rollback();
+                break;
+            default:
+                transaction.Instance.Dispose();
+                break;
+        }
+
+        Assert.Same(transaction, database.Database.CurrentTransaction);
+        Assert.Null(ParticipationTransactions.Current(database, requirement));
+
+        var error = step switch
+        {
+            "stage" => Assert.Throws<InvalidOperationException>(() =>
+                scope.RequireTransaction(database)
+            ),
+            "save" => Assert.Throws<InvalidOperationException>(() =>
+                scope.Verify(database, _ => [])
+            ),
+            _ => await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                scope.VerifyAsync(database, _ => [], Token)
+            ),
+        };
+
+        Assert.Equal(RequirementMessage(requirement), error.Message);
+        AssertLatched(participation, database);
+    }
+
+    public static TheoryData<ParticipationTransaction, string, string> NativelyEndedTransactions()
+    {
+        TheoryData<ParticipationTransaction, string, string> cases = [];
+        foreach (var requirement in Enum.GetValues<ParticipationTransaction>())
+        foreach (string ending in new[] { "commit", "rollback", "dispose" })
+        foreach (string step in new[] { "stage", "save", "save-async" })
+            cases.Add(requirement, ending, step);
+
+        return cases;
+    }
+
     [Fact]
     public void UndefinedRequirementsAndBlankNamesAreRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new StagedParticipation<string>("probe", 0)
+        );
+        using var database = Context();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ParticipationTransactions.Current(database, 0)
+        );
+        Assert.Throws<ArgumentNullException>(() =>
+            ParticipationTransactions.Current(null!, ParticipationTransaction.Pinned)
         );
         Assert.Throws<ArgumentException>(() =>
             new StagedParticipation<string>(" ", ParticipationTransaction.Pinned)
@@ -593,6 +669,16 @@ public sealed class StagedParticipationTests
             || native.IsolationLevel == IsolationLevel.ReadCommitted;
     }
 
+    private static string RequirementMessage(ParticipationTransaction requirement) =>
+        requirement switch
+        {
+            ParticipationTransaction.Pinned =>
+                "Use the original active native transaction for probe operations.",
+            ParticipationTransaction.Native =>
+                "Use the original active native transaction, with no ambient or enlisted transaction, for probe operations.",
+            _ => ReadCommittedRequired,
+        };
+
     private static StagedParticipation<string> Participation() =>
         new("probe", ParticipationTransaction.NativeReadCommitted);
 
@@ -717,15 +803,43 @@ public sealed class StagedParticipationTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
+    // Reports a natively ended transaction as Npgsql 10 does: a committed or rolled-back one keeps
+    // its connection but refuses its isolation level, and a disposed one refuses both.
     private sealed class FakeDbTransaction(DbConnection? connection, IsolationLevel isolation)
         : DbTransaction
     {
-        public override IsolationLevel IsolationLevel => isolation;
+        private bool completed;
+        private bool disposed;
 
-        protected override DbConnection? DbConnection => connection;
+        public override IsolationLevel IsolationLevel
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                if (completed)
+                    throw new InvalidOperationException("The transaction has completed.");
 
-        public override void Commit() { }
+                return isolation;
+            }
+        }
 
-        public override void Rollback() { }
+        protected override DbConnection? DbConnection
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                return connection;
+            }
+        }
+
+        public override void Commit() => completed = true;
+
+        public override void Rollback() => completed = true;
+
+        protected override void Dispose(bool disposing)
+        {
+            disposed = true;
+            base.Dispose(disposing);
+        }
     }
 }

@@ -68,7 +68,7 @@ the caller, needs its save guard to accept only the rows its operations proposed
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
 Messaging's due intents, contribution sets, recurrence and workflows, command receipts and
-event-sourcing maintenance use it; audit and the outbox use its direct stored reads. Applications
+event-sourcing maintenance use it; audit and the outbox use its transaction check and direct stored reads. Applications
 that only consume those capabilities don't use this API.
 
 ```csharp
@@ -133,11 +133,18 @@ these obligations:
   rejects the new one.
 - **Transaction requirement.** `RequireTransaction` runs before every staging operation, and
   `Verify` runs it again at save while proposals exist. The first call pins the current
-  transaction wrapper and later calls require the same one. Every requirement needs a native
-  transaction that still has its connection; `Native` also rejects an ambient
-  `Transaction.Current` and a transaction enlisted on the context, and `NativeReadCommitted` also
-  requires ReadCommitted isolation. These are the rules the relational `GetDbTransaction` extension
-  and EF's `GetEnlistedTransaction` expose.
+  transaction wrapper and later calls require the same one. Every requirement needs an active
+  native transaction, one that still returns its connection and isolation level; `Native` also
+  rejects an ambient `Transaction.Current` and a transaction enlisted on the context, and
+  `NativeReadCommitted` also requires ReadCommitted isolation. EF's wrapper stays current when its
+  native transaction is committed, rolled back or disposed underneath it, or its connection closes.
+  The requirement rejects that transaction with the scope's message when the provider refuses
+  either value with `InvalidOperationException` or `ObjectDisposedException`, or returns no
+  connection; Npgsql does in each of these cases. A provider that keeps returning both values for
+  an ended transaction passes the check, and its first command fails instead. Npgsql derives a
+  native transaction's completion from its connection's transaction status and reuses the object,
+  even a disposed one, for the next transaction begun natively on that connection; once the
+  connection is in a transaction again, the object passes as the original.
 - **Failure latch.** Call `Fail` when a staging operation fails. A failed requirement check,
   capability rule or stored read latches the state too. A check the capability runs itself, such
   as a read of a row it changed with native SQL, calls `Fail` when it rejects. A latched lease
@@ -165,7 +172,10 @@ these obligations:
   its own generated values. The outbox uses it for rows `Enqueue` staged.
 
 A row-keyed capability, which keeps its evidence with each staged row instead of with the context
-lease, keeps that association and its own transaction checks. Its save guard runs its tracked
+lease, keeps that association and its own transaction checks and messages. It checks the current
+transaction with `ParticipationTransactions.Current(database, requirement)`, which returns the
+current wrapper when it meets the requirement and `null` otherwise, by the same rules as
+`RequireTransaction`; it pins and latches nothing and issues no command. Its save guard runs its tracked
 rules, then passes the `Unchanged` participants to `StoredParticipants.Verify(name, unchanged)`
 or `VerifyAsync`. These run the same reads and comparison as a scope's `Verify`, and the failure
 message names the capability. They reject a participant that isn't `Unchanged`, or has an
@@ -177,7 +187,10 @@ the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitte
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
 PostgreSQL stored reads in the Messaging, command-receipt, EventSourcing and Auditing capability
-suites, and the narrower read in the Messaging outbox suite.
+suites, and the narrower read in the Messaging outbox suite. The Messaging (due intents,
+contributions, recurrence and the outbox), Workflows, EventSourcing and Auditing suites prove the
+transaction check against natively committed, rolled-back and disposed Npgsql transactions;
+command receipts share the `NativeReadCommitted` rule the Messaging cases prove.
 
 ## Boundaries
 
