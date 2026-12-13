@@ -23,3 +23,11 @@ Explicit numbering does not prevent a cast or deserializer from producing 0 or a
 undefined value. Validate enum values at external-input and persistence boundaries before
 accepting them as valid application state. The context factories expose named actor
 construction rather than accepting a caller-supplied enum value.
+
+## Positional parameters
+
+Give every positional parameter of a public record in a shipping package a `<param>` tag on the
+record. The compiler reports a missing tag only when another parameter of the same record has
+one, so the [architecture tests](../../tests/Architecture.Tests/PublicDocumentationTests.cs)
+check every package's documentation file. Document the primary-constructor parameters of a public
+class the same way; compiled metadata doesn't identify them, so no test checks them.
