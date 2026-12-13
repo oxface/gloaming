@@ -1,114 +1,88 @@
-using System.Data;
 using System.Runtime.CompilerServices;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
 
+// Evidence belongs to the exact context lease and native transaction, not to a durable key.
 internal sealed class ReceiptScope
 {
-    private static readonly ConditionalWeakTable<DbContext, ReceiptScope> Scopes = new();
-    private DbContextId contextId;
-    internal IDbContextTransaction? Transaction { get; set; }
-    internal bool Acquired { get; set; }
-    internal bool Failed { get; set; }
-    internal CommandReceiptRecord? Record { get; set; }
-    internal Dictionary<string, object?>? Values { get; set; }
+    private static readonly StagedParticipation<Proposal> Participation = new(
+        "command-receipt",
+        ParticipationTransaction.NativeReadCommitted
+    );
 
-    internal static ReceiptScope For(DbContext database)
+    // A lease's participation state is replaced with the lease, and its acquisition with it.
+    private static readonly ConditionalWeakTable<
+        ParticipationScope<Proposal>,
+        object
+    > Acquisitions = new();
+
+    private readonly ParticipationScope<Proposal> scope;
+
+    private ReceiptScope(ParticipationScope<Proposal> scope) => this.scope = scope;
+
+    internal static ReceiptScope For(DbContext database) => new(Participation.For(database));
+
+    internal bool Retained => scope.Proposals.Count != 0;
+
+    internal void RequireTransaction(DbContext database) => scope.RequireTransaction(database);
+
+    internal void Fail() => scope.Fail();
+
+    // Returns false when this lease already acquired a command.
+    internal bool Acquire() => Acquisitions.TryAdd(scope, Acquisitions);
+
+    internal void Record(DbContext database, CommandReceiptRecord row) =>
+        scope.Add(new(row, database.Entry(row).CurrentValues.Clone()));
+
+    internal void Validate(DbContext database) =>
+        scope.Verify(database, proposals => Tracked(database, proposals));
+
+    internal Task ValidateAsync(DbContext database, CancellationToken cancellationToken) =>
+        scope.VerifyAsync(database, proposals => Tracked(database, proposals), cancellationToken);
+
+    private static List<StoredParticipant> Tracked(
+        DbContext database,
+        IReadOnlyList<Proposal> proposals
+    )
     {
-        var scope = Scopes.GetOrCreateValue(database);
-        if (scope.contextId != database.ContextId)
-        {
-            scope = new ReceiptScope { contextId = database.ContextId };
-            Scopes.Remove(database);
-            Scopes.Add(database, scope);
-        }
-
-        return scope;
-    }
-
-    internal void RequireTransaction(DbContext database)
-    {
-        if (
-            Failed
-            || contextId != database.ContextId
-            || database.Database.CurrentTransaction is not { } current
-            || (Transaction is not null && !ReferenceEquals(current, Transaction))
-            || current.GetDbTransaction().Connection is null
-            || current.GetDbTransaction().IsolationLevel != IsolationLevel.ReadCommitted
-            || System.Transactions.Transaction.Current is not null
-        )
-            throw new InvalidOperationException(
-                "Use the original active ReadCommitted transaction and dispose failed receipt scopes."
-            );
-    }
-
-    internal void Validate(DbContext database)
-    {
-        var proposal = ValidateTrackedChanges(database);
-        if (proposal?.State == EntityState.Unchanged)
-            ValidateStoredValues(proposal.GetDatabaseValues());
-    }
-
-    internal async Task ValidateAsync(DbContext database, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var proposal = ValidateTrackedChanges(database);
-        if (proposal?.State == EntityState.Unchanged)
-            ValidateStoredValues(await proposal.GetDatabaseValuesAsync(cancellationToken));
-    }
-
-    private EntityEntry<CommandReceiptRecord>? ValidateTrackedChanges(DbContext database)
-    {
-        database.ChangeTracker.DetectChanges();
-        if (Failed)
-            throw new InvalidOperationException(
-                "Dispose the failed receipt scope before another attempt."
-            );
-
         foreach (var entry in database.ChangeTracker.Entries<CommandReceiptRecord>())
         {
             if (
                 entry.State is EntityState.Modified or EntityState.Deleted
-                || (entry.State == EntityState.Added && !ReferenceEquals(entry.Entity, Record))
+                || (
+                    entry.State == EntityState.Added
+                    && !proposals.Any(proposal => ReferenceEquals(proposal.Row, entry.Entity))
+                )
             )
                 throw new InvalidOperationException(
                     "Tracked receipts are append-only and must originate in an acquired attempt."
                 );
         }
 
-        if (Record is null)
-            return null;
-
-        RequireTransaction(database);
-        var proposal = database.Entry(Record);
-        if (proposal.State is EntityState.Detached or EntityState.Deleted)
-            throw new InvalidOperationException(
-                "The completed receipt must remain tracked with its business changes."
-            );
-
-        foreach (var value in Values!)
+        List<StoredParticipant> unchanged = [];
+        foreach (var proposal in proposals)
         {
-            if (!Equals(proposal.Property(value.Key).CurrentValue, value.Value))
+            var entry = database.Entry(proposal.Row);
+            if (entry.State is EntityState.Detached or EntityState.Deleted)
+                throw new InvalidOperationException(
+                    "The completed receipt must remain tracked with its business changes."
+                );
+
+            if (!ParticipantValues.Matches(entry.CurrentValues, proposal.Values))
                 throw new InvalidOperationException(
                     "A retained receipt proposal was changed outside its attempt."
                 );
+
+            // Unchanged can mean a completed save, premature acceptance, or an undone savepoint.
+            if (entry.State == EntityState.Unchanged)
+                unchanged.Add(new(entry));
         }
 
-        return proposal;
+        return unchanged;
     }
 
-    private void ValidateStoredValues(PropertyValues? stored)
-    {
-        // Unchanged can mean a completed save, premature acceptance, or an undone savepoint.
-        // Only the original transaction's stored values distinguish those cases.
-        if (stored is null || Values!.Any(value => !Equals(stored[value.Key], value.Value)))
-            throw new InvalidOperationException(
-                "An unchanged receipt must already be stored with its retained values in the original transaction."
-            );
-    }
+    private sealed record Proposal(CommandReceiptRecord Row, PropertyValues Values);
 }

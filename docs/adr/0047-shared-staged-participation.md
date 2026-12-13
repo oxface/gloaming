@@ -1,11 +1,11 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Accepted. Adoption steps 1 and 2 are in effect: the architecture test
+Date: 2026-12-10. Status: Accepted. Adoption steps 1 to 3 are in effect: the architecture test
 that limits `InternalsVisibleTo` to each package's own test assemblies
-([0049](0049-package-boundaries-without-friend-access.md)), and the Messaging pilot, in which due
+([0049](0049-package-boundaries-without-friend-access.md)), the Messaging pilot, in which due
 intents, contributions and recurrence use the public API in
-`Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)).
-Steps 3 to 7 are not in effect on `main` yet. The
+`Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)),
+and command receipts on the same API. Steps 4 to 7 are not in effect on `main` yet. The
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
