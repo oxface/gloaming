@@ -26,6 +26,17 @@ public enum EvaluationStatus
 }
 
 /// <summary>Stable identity and evidence for one selected matrix cell, including unstarted cancellations.</summary>
+/// <param name="CaseId">The case's ID.</param>
+/// <param name="TargetId">The target's ID.</param>
+/// <param name="Repetition">The one-based repetition number.</param>
+/// <param name="Status">The attempt's outcome.</param>
+/// <param name="OutputAvailable">Whether the target returned, which distinguishes a produced default or null value from no output.</param>
+/// <param name="Output">The target's output when <paramref name="OutputAvailable"/> is true; otherwise the default value.</param>
+/// <param name="Metrics">The native metrics accepted from the checks; partial when the attempt stopped early, and can include metrics from a check whose result was then rejected.</param>
+/// <param name="Duration">The attempt's elapsed time, including its checks.</param>
+/// <param name="ModelCalls">The wrapped physical chat calls admitted for this attempt, including judges.</param>
+/// <param name="ErrorType">The full type name of the exception that stopped the attempt, without its message or stack; null when none did.</param>
+/// <param name="Artifacts">The JSON evidence recorded through <see cref="EvaluationExecution.RecordArtifact"/>.</param>
 public sealed record EvaluationAttempt<TOutput>(
     string CaseId,
     string TargetId,
@@ -41,6 +52,10 @@ public sealed record EvaluationAttempt<TOutput>(
 );
 
 /// <summary>Selected target provenance. Metadata such as prompt/model/options versions is consumer-owned.</summary>
+/// <param name="Id">The target's ID.</param>
+/// <param name="Version">The target's implementation version.</param>
+/// <param name="Kind">The provenance of the target's evidence.</param>
+/// <param name="Metadata">A copy of the target's metadata; empty when it supplied none.</param>
 public sealed record EvaluationTargetInfo(
     string Id,
     string Version,
@@ -49,6 +64,10 @@ public sealed record EvaluationTargetInfo(
 );
 
 /// <summary>Selected native metric/check provenance.</summary>
+/// <param name="Id">The check's ID.</param>
+/// <param name="Version">The check's version.</param>
+/// <param name="MetricNames">The native metric names the check declares.</param>
+/// <param name="IsJudge">Whether the check is a judge.</param>
 public sealed record EvaluationCheckInfo(
     string Id,
     string Version,
@@ -57,6 +76,13 @@ public sealed record EvaluationCheckInfo(
 );
 
 /// <summary>Paired numeric deltas have no built-in direction or acceptance threshold.</summary>
+/// <param name="CaseId">The case both attempts ran.</param>
+/// <param name="Repetition">The one-based repetition both attempts share.</param>
+/// <param name="BaselineTargetId">The selected baseline target's ID.</param>
+/// <param name="TargetId">The compared target's ID.</param>
+/// <param name="BaselineStatus">The baseline attempt's outcome.</param>
+/// <param name="TargetStatus">The compared attempt's outcome.</param>
+/// <param name="NumericDeltas">Finite target-minus-baseline differences of the numeric metrics both attempts report with a value, by metric name; empty unless both attempts passed or failed.</param>
 public sealed record EvaluationComparison(
     string CaseId,
     int Repetition,
@@ -68,6 +94,17 @@ public sealed record EvaluationComparison(
 );
 
 /// <summary>A typed run ledger. Callers own storage/disclosure and any business acceptance thresholds.</summary>
+/// <param name="ExecutionId">A new unique ID for this run.</param>
+/// <param name="SuiteId">The suite's ID.</param>
+/// <param name="DatasetVersion">The suite's dataset version.</param>
+/// <param name="StartedAt">The UTC time before the first attempt started.</param>
+/// <param name="CompletedAt">The UTC time after every attempt and its cleanup completed.</param>
+/// <param name="Options">A validated copy of the run's options.</param>
+/// <param name="Targets">The selected targets.</param>
+/// <param name="Checks">The selected checks, deterministic checks before judges.</param>
+/// <param name="Attempts">One entry per planned case, target and repetition, in deterministic order regardless of completion order.</param>
+/// <param name="Comparisons">The baseline pairings; empty when no baseline was selected.</param>
+/// <param name="ModelCalls">The wrapped physical chat calls admitted across the run.</param>
 public sealed record EvaluationReport<TOutput>(
     string ExecutionId,
     string SuiteId,

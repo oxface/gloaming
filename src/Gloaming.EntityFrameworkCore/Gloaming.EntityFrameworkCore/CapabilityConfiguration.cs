@@ -39,7 +39,8 @@ public static class CapabilityConfiguration
         model.SetAnnotation(Prefix + key, true);
     }
 
-    /// <summary>Registers one context-typed preparation or validation callback; repeated identical registrations do not add another execution.</summary>
+    /// <summary>Registers one context-typed preparation or validation callback.</summary>
+    /// <remarks>The first registration of a key for a context wins; later calls with the same key are ignored, even when their phase or callbacks differ.</remarks>
     public static IServiceCollection TryAddGloamingCapability<TContext>(
         this IServiceCollection services,
         string key,

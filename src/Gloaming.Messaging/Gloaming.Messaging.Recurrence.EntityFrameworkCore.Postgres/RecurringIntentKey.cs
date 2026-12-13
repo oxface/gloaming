@@ -56,10 +56,18 @@ public enum RecurringIntentState
 }
 
 /// <summary>Identity and nominal UTC instant supplied to a pure consumer envelope factory.</summary>
+/// <param name="MessageId">Deterministic delivery identity; the factory's <c>OutgoingMessage</c> must use it as its message ID.</param>
+/// <param name="OccurrenceId">Deterministic finite-occurrence identity within the generation.</param>
+/// <param name="DueAt">The occurrence's nominal UTC instant.</param>
 public sealed record RecurringOccurrence(Guid MessageId, Guid OccurrenceId, DateTimeOffset DueAt);
 
 /// <summary>A bounded planning proposal; counts and progress become durable only after native save and commit.</summary>
+/// <param name="Staged">Finite occurrences proposed by this call, including any newly armed future occurrence.</param>
+/// <param name="Examined">Forward elapsed-candidate steps taken by this call, at most <c>maximumExamined</c>.</param>
+/// <param name="MoreWork">Whether another bounded call in a fresh context has work left; it promises no fairness or delay.</param>
 public sealed record RecurrencePlan(int Staged, int Examined, bool MoreWork);
 
 /// <summary>A bounded suppression proposal; released occurrences cannot be recalled.</summary>
+/// <param name="Suppressed">Pending finite occurrences suppressed by this call.</param>
+/// <param name="MoreWork">Whether pending occurrences remain; repeat with a fresh context until it is false.</param>
 public sealed record RecurrenceStop(int Suppressed, bool MoreWork);
