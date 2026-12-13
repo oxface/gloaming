@@ -16,9 +16,9 @@ public contract and dependencies; the family is not an umbrella runtime package.
 explain composition. Follow the selected package's README for explicit setup and errors.
 The [executable consumer](../../samples/Wholesale/Api/README.md) demonstrates adoption.
 
-For ownership-declared automatic PostgreSQL transaction setup, select the separate optional
-[Persistence/PostgreSQL adapter](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md).
-The transaction-local utility above remains independently usable without ownership mapping.
+For ownership-declared automatic PostgreSQL setup, select the separate optional
+[Persistence/PostgreSQL adapter](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md);
+it [compares itself with the explicit transaction-local utility above](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#explicit-utility-or-this-interceptor).
 
 See the [native operation recipe](docs/composition.md) and its
 [cross-family composition proofs](../../tests/ContextComposition.Tests/CompositionTests.cs).

@@ -83,7 +83,6 @@ regeneration are also supplied by the EventSourcing adapter; they remain explici
 Snapshot-plus-tail loading remains unsupported. This provider-free range validator supplies no
 secondary projector or committed feed: range success cannot establish excluded history or global
 progress. The separately selected [PostgreSQL feed module](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
-provides fixed-source committed reads, bounded secondary/multi-stream projection turns and generation
-backfill/cutover under its native deployment and writer-lock contract. Current metadata validation
+supplies both and states their scope and writer cost. Current metadata validation
 remains independently adoptable; see the [event-store capability record](../../Gloaming.EventSourcing/docs/capabilities.md)
 for the remaining limits.

@@ -25,8 +25,8 @@ Deferred capabilities include generated discovery, alternative serializers, AOT 
 other transport/deployment compatibility and schema-migration orchestration. No domain-event bus follows from
 this registry. EventSourcing's explicit regeneration executor and separately selected
 [PostgreSQL feed/projection module](../../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
-own persisted maintenance and secondary-generation backfill/cutover. They are independent of this
-codec; extra inline views and fleet orchestration remain consumer-owned.
+own persisted maintenance and secondary projections, independently of this codec; extra inline
+views and fleet orchestration remain consumer-owned.
 
 Evidence and adoption:
 

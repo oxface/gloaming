@@ -23,10 +23,10 @@ selection and initial stream lookup remain consumer-owned. Rebuilders inject thi
 reader; writing requires no history registration. Native
 Queries/Filters can filter and join stored aggregate state without persisting secondary views.
 The optional [PostgreSQL feed module](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
-provides committed multi-stream reads, bounded transactional secondary projections and generation
-backfill/cutover over explicitly installed sources. It adds a declared writer-serialization cost.
-Secondary inline projection composition remains consumer-owned. Main aggregate state must remain
-current within every successful append transaction.
+provides committed multi-stream reads and bounded transactional secondary projection turns, and
+states their scope and writer cost. Secondary inline projection composition remains
+consumer-owned. Main aggregate state must remain current within every successful append
+transaction.
 
 Optional Events.Serialization supplies forward JSON upcasting and PassThrough for
 compatible changes. Inventory composes it during historical decoding/full replay; ordinary

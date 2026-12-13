@@ -22,15 +22,11 @@ attribution, authorize work and select error responses. They own operation scope
 order. ActorIdentity does not select a tenant, resolve an Access directory or register an
 authentication scheme.
 
-The package READMEs specify public types, explicit integration steps, errors and unsupported
-configuration. Copying or referencing one package does not automatically install another
-family's context or policy. Consumers keep DI lifetimes, host wiring and native dependency
-selection visible.
+Package selection, wiring and deferred features follow the
+[rules shared by every family](../../../docs/design.md#dependencies-and-optional-execution).
 
 ## Deferred context
 
 Cross-process context formats, automatic message propagation, principal rebinding and universal
 provider/claims mapping are unsupported. Any later transport adapter needs explicit trust,
 attribution, lifetime and compatibility proofs.
-
-Deferred features need executable contract proofs before support can be claimed.
