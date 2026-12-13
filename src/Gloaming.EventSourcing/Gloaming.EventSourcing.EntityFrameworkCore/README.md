@@ -244,10 +244,23 @@ capture instead raises a native concurrency exception. Healthy state need not be
 rewritten. Repair preserves facts, event version and recorded times, changing only the header's
 technical stamp. A private exact write association lets the native save guard accept this
 state replacement; it is not a public bypass or maintenance scheduling framework.
+The association is a private instance of the
+[staged-participation API](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
+with the `Pinned` requirement. `RebuildAsync` requires the context's current transaction, whose
+native `DbTransaction` still has its connection, pins that wrapper for the context lease and
+requires it again before staging. Every save after a staged repair in that lease requires the same
+pinned, still connected wrapper. A transaction whose native connection was closed under EF's
+wrapper is rejected before any command. With Npgsql, a natively committed transaction keeps its
+connection, so this check doesn't detect it; its first command fails in the provider instead.
 An `Unchanged` tracking state alone is not evidence that the repair participated in saving.
 After `SaveChanges(false)`, accept the successfully saved changes before another save, as native
 EF requires for retaining the original optimistic tokens until acceptance. Do not accept a
-proposal that has not been saved; discard failed contexts and replay from fresh state.
+proposal that has not been saved; discard failed contexts and replay from fresh state. Once
+`RebuildAsync` has checked its arguments and cancellation token, any failure latches the context
+lease, as does a rejected or cancelled maintenance save: every later save in that lease fails
+with "Dispose failed event-sourcing maintenance operation state before recovery.", including an
+ordinary append and a save after the fault was removed. A rebuild that returns null stages
+nothing and doesn't latch, but its transaction stays pinned for the lease.
 
 Every append and repair generates a new stamp. A stale writer can decide from pre-repair state,
 but its native header UPDATE loses after repair commits. An append can likewise invalidate an

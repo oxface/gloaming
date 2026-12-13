@@ -65,11 +65,27 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var transaction = database.Database.CurrentTransaction
-            ?? throw new InvalidOperationException(
-                "Rebuilding requires an explicit native transaction."
-            );
-        if (database.ChangeTracker.Entries().Any() || MaintenanceWriteRegistry.HasWrite(database))
+        // Any failure from here on latches the lease's maintenance state: discard the context.
+        var maintenance = MaintenanceScope.For(database);
+        try
+        {
+            return await StageAsync(id, maintenance, cancellationToken);
+        }
+        catch
+        {
+            maintenance.Fail();
+            throw;
+        }
+    }
+
+    private async Task<AggregateRebuildResult?> StageAsync(
+        Guid id,
+        MaintenanceScope maintenance,
+        CancellationToken cancellationToken
+    )
+    {
+        var transaction = maintenance.RequireTransaction(database);
+        if (database.ChangeTracker.Entries().Any() || maintenance.HasWrite)
             throw new InvalidOperationException("Rebuild once in a fresh operation context.");
 
         var observedStream = await database
@@ -159,14 +175,14 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             observedStream.UpdatedAt
         );
         cancellationToken.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(transaction, database.Database.CurrentTransaction))
-            throw new InvalidOperationException("The native transaction changed during replay.");
+        // Replay must end in the same pinned, still connected transaction.
+        maintenance.RequireTransaction(database);
 
         // A same-version repair must invalidate writers which observed the old state.
         database.Set<TStreamRecord>().Attach(observedStream);
         observedStream.ConcurrencyStamp = Guid.NewGuid();
         var state = writer.AddOrUpdate(persistedStateRow, candidate);
-        MaintenanceWriteRegistry.Record(database, observedStream, state, transaction);
+        maintenance.Record(database, observedStream, state, transaction);
         return new(observedStream.Version, observedStream.UpdatedAt);
     }
 }

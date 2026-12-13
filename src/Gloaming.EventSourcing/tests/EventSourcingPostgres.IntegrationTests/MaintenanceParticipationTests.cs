@@ -4,6 +4,7 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
 
@@ -12,6 +13,13 @@ namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {
+    private const string Latched =
+        "Dispose failed event-sourcing maintenance operation state before recovery.";
+    private const string Disconnected =
+        "Use the original active native transaction for event-sourcing maintenance operations.";
+    private const string Replaced =
+        "Save event-sourcing maintenance proposals in their original native transaction.";
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -374,6 +382,212 @@ public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
 
         Assert.True(commands.ReadCount > 0);
         await AssertCommittedAsync(connection, id);
+    }
+
+    // The save coordinator rejects every save after a failed one, so only the explicit guard
+    // reaches the maintenance latch on a second save in the same lease.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedValidationRejectsALaterSaveInTheSameLease(bool asynchronous)
+    {
+        var (connection, id) = await DamagedAsync(false);
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await new LedgerRebuilder(database).RebuildAsync(id, Token);
+        // An unrelated tracked row breaks the whole-tracker rule.
+        var unrelated = await database.Set<StoredEventRecord>().FirstAsync(Token);
+        Assert.Equal(
+            "Save the exact maintenance header/state in its original transaction.",
+            await RejectedAsync(database, asynchronous)
+        );
+
+        // Removing the fault doesn't restore the lease; recovery starts from a fresh context.
+        database.Entry(unrelated).State = EntityState.Detached;
+        Assert.Equal(Latched, await RejectedAsync(database, asynchronous));
+
+        await transaction.RollbackAsync(Token);
+        await AssertUnrepairedAsync(connection, missing: false);
+        await AssertFreshRepairAsync(connection, id);
+    }
+
+    [Fact]
+    public async Task AChangeDetectionFailureDoesNotLatchAnOrdinaryLease()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var store = new LedgerStore(database);
+        var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+        ledger.Move(1);
+        await store.AppendAsync(ledger, Token);
+        var state = database.ChangeTracker.Entries<BalanceRow>().Single().Entity;
+
+        // EF refuses a changed key while detecting changes, before the maintenance checks.
+        state.LedgerId = Guid.NewGuid();
+        Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
+        state.LedgerId = id;
+        database.SaveChanges();
+
+        await transaction.CommitAsync(Token);
+        await AssertCommittedAsync(connection, id, 16, 3);
+    }
+
+    [Theory]
+    [InlineData(false, "sync")]
+    [InlineData(false, "async")]
+    [InlineData(false, "registered")]
+    [InlineData(true, "sync")]
+    [InlineData(true, "async")]
+    [InlineData(true, "registered")]
+    public async Task AFailedRebuildRejectsALaterSaveInTheSameLease(bool append, string guard)
+    {
+        var (connection, id) = append ? await SeedAsync(postgres) : await DamagedAsync(false);
+        await using var guarded = Guarded.Open(connection, guard);
+        var database = guarded.Database;
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        if (append)
+        {
+            // The failed replay staged nothing, yet an ordinary append in its lease is rejected.
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                new LedgerRebuilder(database, "identity").RebuildAsync(id, Token)
+            );
+            var store = new LedgerStore(database);
+            var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+            ledger.Move(1);
+            await store.AppendAsync(ledger, Token);
+        }
+        else
+        {
+            // A second rebuild fails, so the first one's staged repair can't be saved.
+            await new LedgerRebuilder(database).RebuildAsync(id, Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new LedgerRebuilder(database).RebuildAsync(id, Token)
+            );
+        }
+
+        Assert.Equal(Latched, await RejectedAsync(database, guard));
+        await transaction.RollbackAsync(Token);
+        if (append)
+            await AssertCommittedAsync(connection, id);
+        else
+            await AssertUnrepairedAsync(connection, missing: false);
+    }
+
+    [Fact]
+    public async Task RebuildingRequiresAConnectedNativeTransaction()
+    {
+        var (connection, id) = await DamagedAsync(false);
+        var commands = new CommandTrace();
+        await using var database = Open(connection, commands);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        // Closing the native connection unbinds the transaction while EF's wrapper stays current.
+        await database.Database.GetDbConnection().CloseAsync();
+        Assert.Same(transaction, database.Database.CurrentTransaction);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new LedgerRebuilder(database).RebuildAsync(id, Token)
+        );
+
+        Assert.Equal(Disconnected, error.Message);
+        Assert.Empty(commands.Commands);
+        Assert.Empty(database.ChangeTracker.Entries());
+        await AssertUnrepairedAsync(connection, missing: false);
+    }
+
+    [Theory]
+    [InlineData(false, "sync")]
+    [InlineData(false, "async")]
+    [InlineData(false, "registered")]
+    [InlineData(true, "sync")]
+    [InlineData(true, "async")]
+    [InlineData(true, "registered")]
+    public async Task SavingRequiresTheOriginalConnectedTransaction(bool replace, string guard)
+    {
+        var (connection, id) = await DamagedAsync(false);
+        await using var guarded = Guarded.Open(connection, guard);
+        var database = guarded.Database;
+        var original = await database.Database.BeginTransactionAsync(Token);
+        await new LedgerRebuilder(database).RebuildAsync(id, Token);
+        IDbContextTransaction? replacement = null;
+        if (replace)
+        {
+            await original.CommitAsync(Token);
+            await original.DisposeAsync();
+            replacement = await database.Database.BeginTransactionAsync(Token);
+        }
+        else
+            await database.Database.GetDbConnection().CloseAsync();
+
+        Assert.Equal(replace ? Replaced : Disconnected, await RejectedAsync(database, guard));
+
+        await (replacement ?? original).DisposeAsync();
+        await AssertUnrepairedAsync(connection, missing: false);
+    }
+
+    // "sync" and "async" save through the explicit guard, which always reads synchronously;
+    // "registered" saves asynchronously through the registered capability's async guard.
+    private static async Task<string> RejectedAsync(LedgerDatabase database, string guard) =>
+        (
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                SaveAsync(database, guard != "sync")
+            )
+        ).Message;
+
+    private static Task<string> RejectedAsync(LedgerDatabase database, bool asynchronous) =>
+        RejectedAsync(database, asynchronous ? "async" : "sync");
+
+    private sealed class Guarded : IAsyncDisposable
+    {
+        private readonly ServiceProvider? provider;
+        private readonly AsyncServiceScope? scope;
+
+        private Guarded(
+            LedgerDatabase database,
+            ServiceProvider? provider,
+            AsyncServiceScope? scope
+        )
+        {
+            Database = database;
+            this.provider = provider;
+            this.scope = scope;
+        }
+
+        internal LedgerDatabase Database { get; }
+
+        internal static Guarded Open(string connection, string guard)
+        {
+            if (guard != "registered")
+                return new(RebuildConsumer.Open(connection), null, null);
+
+            var services = new ServiceCollection();
+            services.AddEventStreamValidation<LedgerDatabase>();
+            services.AddDbContext<LedgerDatabase>(
+                (dependencies, options) =>
+                    options
+                        .UseNpgsql(connection)
+                        .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
+            );
+            services.AddScoped(dependencies => new LedgerDatabase(
+                dependencies.GetRequiredService<DbContextOptions<LedgerDatabase>>(),
+                useCoordinator: true
+            ));
+            var provider = services.BuildServiceProvider();
+            var scope = provider.CreateAsyncScope();
+            return new(scope.ServiceProvider.GetRequiredService<LedgerDatabase>(), provider, scope);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (scope is not { } created)
+            {
+                await Database.DisposeAsync();
+                return;
+            }
+
+            await created.DisposeAsync();
+            await provider!.DisposeAsync();
+        }
     }
 
     private async Task<(string Connection, Guid Id)> DamagedAsync(bool missing)

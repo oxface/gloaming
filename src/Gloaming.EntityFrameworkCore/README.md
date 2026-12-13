@@ -67,8 +67,8 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's due intents, contribution sets and recurrence use it. Applications that only consume
-those capabilities don't use this API.
+Messaging's due intents, contribution sets and recurrence, and event-sourcing maintenance, use it.
+Applications that only consume those capabilities don't use this API.
 
 ```csharp
 internal sealed class ReservationParticipation
@@ -161,7 +161,7 @@ Every check can only reject a save. Code that builds its own `StagedParticipatio
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging capability suites.
+PostgreSQL stored reads in the Messaging and EventSourcing capability suites.
 
 ## Boundaries
 
