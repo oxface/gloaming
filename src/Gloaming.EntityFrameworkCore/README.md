@@ -67,8 +67,8 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's due intents, contribution sets and recurrence use it, and audit uses its direct stored
-reads. Applications that only consume those capabilities don't use this API.
+Messaging's due intents, contribution sets and recurrence use it; audit and the outbox use its
+direct stored reads. Applications that only consume those capabilities don't use this API.
 
 ```csharp
 internal sealed class ReservationParticipation
@@ -151,24 +151,32 @@ these obligations:
   after a save.
 - **Stored reads.** `Verify` reads each `Unchanged` participant the rules return by key, in a
   transaction that meets the requirement, with a native synchronous read for sync saves and a
-  cancellable asynchronous read for async saves. It compares every mapped property, using the
+  cancellable asynchronous read for async saves. It compares every selected property, using the
   participant's override, and rejects a missing row. An `Unchanged` participant can be a genuine
   earlier save in the same transaction, premature `AcceptAllChanges` or a save a savepoint
-  rollback undid; only its stored values tell them apart. The read selects every mapped column,
-  so the saving role needs `SELECT` on all of them.
+  rollback undid; only its stored values tell them apart. By default the read selects every mapped
+  column, so the saving role needs `SELECT` on all of them. A participant created with
+  `Read: StoredRead.KeyAndGenerated` is read by key, selecting and comparing only the key and the
+  scalar properties EF marks as generated, so the role needs `SELECT` on just those columns; its
+  entity type must be one EF can query directly, not an owned type. It suits a row whose other
+  columns the saving role may not read and whose insert returned its generated values: a row
+  whose insert did not survive is missing, and another transaction's row under the same key has
+  its own generated values. The outbox uses it for rows `Enqueue` staged.
 
 A row-keyed capability, which keeps its evidence with each staged row instead of with the context
 lease, keeps that association and its own transaction checks. Its save guard runs its tracked
 rules, then passes the `Unchanged` participants to `StoredParticipants.Verify(name, unchanged)`
 or `VerifyAsync`. These run the same reads and comparison as a scope's `Verify`, and the failure
-message names the capability. They reject a participant that isn't `Unchanged` with
-`ArgumentException` before any read, check no transaction and latch nothing.
+message names the capability. They reject a participant that isn't `Unchanged`, or has an
+undefined `StoredRead`, with `ArgumentException` before any read, check no transaction and latch
+nothing.
 
 Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging and Auditing capability suites.
+PostgreSQL stored reads in the Messaging and Auditing capability suites, the narrower read in the
+Messaging outbox suite.
 
 ## Boundaries
 

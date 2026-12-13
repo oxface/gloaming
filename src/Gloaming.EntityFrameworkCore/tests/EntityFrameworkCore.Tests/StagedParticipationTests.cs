@@ -18,6 +18,8 @@ public sealed class StagedParticipationTests
 {
     private const string ReadCommittedRequired =
         "Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for probe operations.";
+    private const string InvalidParticipant =
+        "Return only Unchanged participants tracked by the saving context, with a defined stored read.";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -247,7 +249,7 @@ public sealed class StagedParticipationTests
                 .Message
         );
         Assert.Equal(
-            "Return only Unchanged participants tracked by the saving context.",
+            InvalidParticipant,
             Assert
                 .Throws<InvalidOperationException>(() =>
                     Participation().For(database).Verify(database, _ => [null!])
@@ -279,20 +281,23 @@ public sealed class StagedParticipationTests
     [Theory]
     [InlineData("added")]
     [InlineData("other-context")]
+    [InlineData("undefined-read")]
     public void StoredParticipantsMustBeUnchangedEntriesOfTheSavingContext(string fault)
     {
         using var database = Context();
         using var other = Context();
-        var entry =
-            fault == "added"
-                ? database.Add(new Probe { Id = 1 })
-                : other.Attach(new Probe { Id = 1 });
+        StoredParticipant participant = fault switch
+        {
+            "added" => new(database.Add(new Probe { Id = 1 })),
+            "other-context" => new(other.Attach(new Probe { Id = 1 })),
+            _ => new(database.Attach(new Probe { Id = 1 }), Read: 0),
+        };
 
         Assert.Equal(
-            "Return only Unchanged participants tracked by the saving context.",
+            InvalidParticipant,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(database, _ => [new(entry)])
+                    Participation().For(database).Verify(database, _ => [participant])
                 )
                 .Message
         );
@@ -302,9 +307,8 @@ public sealed class StagedParticipationTests
     [InlineData("added")]
     [InlineData("deleted")]
     [InlineData("missing")]
-    public async Task DirectStoredReadsRejectAnyParticipantThatIsNotUnchangedBeforeReading(
-        string fault
-    )
+    [InlineData("undefined-read")]
+    public async Task DirectStoredReadsRejectAnInvalidParticipantBeforeReading(string fault)
     {
         using var database = Context();
         // A read of the valid first participant would fail on the unreachable host instead.
@@ -313,6 +317,7 @@ public sealed class StagedParticipationTests
         {
             "added" => new(database.Add(new Probe { Id = 2 })),
             "deleted" => new(database.Remove(database.Attach(new Probe { Id = 3 }).Entity)),
+            "undefined-read" => new(database.Attach(new Probe { Id = 4 }), Read: 0),
             _ => null!,
         };
 
