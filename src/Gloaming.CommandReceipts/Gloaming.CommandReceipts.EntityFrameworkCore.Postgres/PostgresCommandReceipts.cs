@@ -36,7 +36,7 @@ public sealed class PostgresCommandReceipts<TContext>
         try
         {
             scope.RequireTransaction(database);
-            if (!database.Database.IsNpgsql() || scope.Acquired)
+            if (!database.Database.IsNpgsql() || !scope.Acquire())
                 throw new InvalidOperationException(
                     "Use PostgreSQL and one acquired command per fresh context scope."
                 );
@@ -66,8 +66,6 @@ public sealed class PostgresCommandReceipts<TContext>
             CommandReceiptConfiguration.ValidateIdentifier(schema, nameof(schema));
             CommandReceiptConfiguration.ValidateIdentifier(table, nameof(table));
 
-            scope.Acquired = true;
-            scope.Transaction = database.Database.CurrentTransaction;
             long lockKey = LockKey(schema, table, key);
             await database.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT pg_advisory_xact_lock({lockKey})",
@@ -99,7 +97,7 @@ public sealed class PostgresCommandReceipts<TContext>
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
