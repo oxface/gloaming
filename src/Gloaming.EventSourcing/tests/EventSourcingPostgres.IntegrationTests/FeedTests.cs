@@ -1,6 +1,7 @@
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.EventSourcing.Postgres.IntegrationTests.FeedConsumer;
@@ -406,6 +407,77 @@ public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
                 session
             );
             Assert.Equal(failure == "commit" ? 1L : 0L, await checkpoint.ExecuteScalarAsync(Token));
+        }
+
+        Assert.Equal(
+            ProjectionStatus.Applied,
+            (await feed.ProjectNextAsync(Ledger(), Limits, Token)).Status
+        );
+    }
+
+    // EF's wrapper stays current when the callback ends the native transaction underneath it.
+    // Npgsql keeps a committed or rolled-back transaction's connection and refuses a disposed
+    // one's; closing the connection already failed the connection identity check.
+    [Theory]
+    [InlineData("commit")]
+    [InlineData("rollback")]
+    [InlineData("dispose")]
+    [InlineData("close")]
+    public async Task CallbackThatEndsTheNativeTransactionFailsTheTurnWithTheGuardMessage(
+        string ending
+    )
+    {
+        string connection = await SetupAsync();
+        await LedgerAsync(connection, 1, 10, Token);
+        await using var services = Services(connection);
+        var feed = Feed(services);
+        var bad = new ProjectionGeneration<Views>(
+            "ledger",
+            "v1",
+            "ledger-v1",
+            async (database, generation, _, token) =>
+            {
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = StreamId,
+                        Amount = 999,
+                    }
+                );
+                var native = database.Database.CurrentTransaction!.GetDbTransaction();
+                if (ending == "commit")
+                    await native.CommitAsync(token);
+                else if (ending == "rollback")
+                    await native.RollbackAsync(token);
+                else if (ending == "dispose")
+                    await native.DisposeAsync();
+                else
+                    await database.Database.GetDbConnection().CloseAsync();
+            }
+        );
+
+        var result = await feed.ProjectNextAsync(bad, Limits, Token);
+
+        Assert.Equal(ProjectionStatus.Failed, result.Status);
+        Assert.Equal(
+            "The callback replaced or completed the owning transaction.",
+            Assert.IsType<InvalidOperationException>(result.Error).Message
+        );
+        await using (var session = new NpgsqlConnection(connection))
+        {
+            await session.OpenAsync(Token);
+            await using var query = new NpgsqlCommand(
+                "SELECT count(*) FROM app.ledger_view",
+                session
+            );
+            Assert.Equal(0L, await query.ExecuteScalarAsync(Token));
+            // A native commit persists the turn's checkpoint row, as the existing commit case does.
+            await using var checkpoint = new NpgsqlCommand(
+                "SELECT count(*) FROM feed.projection_checkpoints",
+                session
+            );
+            Assert.Equal(ending == "commit" ? 1L : 0L, await checkpoint.ExecuteScalarAsync(Token));
         }
 
         Assert.Equal(

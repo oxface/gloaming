@@ -15,8 +15,9 @@ exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
 internal module and its friend grants with a public extension API. The
 [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) makes every transaction
-requirement, and the audit and outbox guards through `ParticipationTransactions.Current`, reject a
-native transaction committed, rolled back or disposed underneath EF's wrapper.
+requirement, and the audit and outbox guards and the committed feed's callback guard through
+`ParticipationTransactions.Current`, reject a native transaction committed, rolled back or
+disposed underneath EF's wrapper.
 
 ## Context
 
@@ -673,6 +674,12 @@ The [audit](#audit-step-2026-12-13-direct-stored-reads) and
 capabilities with their messages; the shared check leaves the messages there and gives every
 adopter one rule.
 
+The committed feed's callback guard runs it at `Pinned` too. After a projection callback, the
+guard checks that the turn's own transaction is still current on the feed's connection; it used
+the same `Connection` check. `Gloaming.EventSourcing.EntityFrameworkCore.Postgres` therefore
+references `Gloaming.EntityFrameworkCore`. The feed stages no evidence, so the rest of this
+decision still doesn't apply to it.
+
 What the check can't detect:
 
 - A provider that keeps returning both members after its transaction ends passes the check, and
@@ -701,6 +708,10 @@ underneath EF's wrapper:
   completed`. These guards latch nothing.
 - Where any of these used to throw `ObjectDisposedException` for a disposed native transaction,
   they throw their `InvalidOperationException` instead.
+- A committed-feed projection turn whose callback commits, rolls back or disposes the native
+  transaction fails with `The callback replaced or completed the owning transaction.` before the
+  turn's save. It used to fail at its next command with `Transaction is already completed`, or
+  with `ObjectDisposedException` from the guard after disposal. The status stays `Failed`.
 - A save runs its guards in registration or override order, and due intents' validator runs the
   outbox guard before its own check, so the first guard to run names the failure. A due-intent,
   contribution or Workflows save carrying an enqueued outbox row can therefore fail with the
