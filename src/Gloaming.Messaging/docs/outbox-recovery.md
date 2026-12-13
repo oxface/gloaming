@@ -217,8 +217,13 @@ action.
 
 Restricted EF producers also need SELECT on the four generated counter defaults returned
 by INSERT: revision, failure_count, failures_since_redrive and redrive_count, alongside
-queued_at/available_at. The restricted Sales reply producer provisions/verifies these six
-columns explicitly and has no payload SELECT or outbox lifecycle UPDATE.
+queued_at/available_at. A producer that saves again in the transaction that enqueued and saved a
+row also needs SELECT on message_id: the outbox guard reads that row back by key and
+compares those six columns, never the payload
+([Native EF messaging composition](../Gloaming.Messaging.EntityFrameworkCore/README.md)). The
+restricted Sales reply producer provisions/verifies these seven columns explicitly and has no
+payload SELECT or outbox lifecycle UPDATE. Its outbox reads are scoped to its operation tenant,
+so it cannot read another tenant's message_id.
 
 SELECT-only credentials can inspect. Retry additionally needs UPDATE on dead_lettered_at,
 available_at, failures_since_redrive, revision, redrive_count and last_redriven_at, plus SELECT

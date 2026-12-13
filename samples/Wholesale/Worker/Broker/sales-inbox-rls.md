@@ -24,9 +24,11 @@ role has UPDATE on `processed_at`, `available_at`, `revision`, `failure_count`,
 `failures_since_redrive`, `last_failed_at`, `last_failure_code` and `dead_lettered_at`; it has no
 redrive count/time rights. On the outbox it has INSERT, plus SELECT on the generated insertion
 defaults `queued_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive` and
-`redrive_count`, which EF reads through INSERT RETURNING. It has no outbox payload SELECT or
+`redrive_count`, which EF reads through INSERT RETURNING, and on `message_id`, by which the outbox
+guard reads a saved row back when the processor saves again. It has no outbox payload SELECT or
 lifecycle UPDATE authority. Finite setup grants this exact inventory and startup validates it.
 Setup is not a grant reconciler: changing an already provisioned role is an explicit owner action.
+A role provisioned without SELECT on `message_id` fails startup validation until its owner grants it.
 See [outbox recovery](../../../../src/Gloaming.Messaging/docs/outbox-recovery.md).
 
 First apply the [module/queue setup](README.md#run-the-executable). The finite setup mode
@@ -38,9 +40,10 @@ ConnectionStrings__SalesReplies='Host=localhost;Database=sales;Username=wholesal
   dotnet run --project samples/Wholesale/Worker -- --role setup-sales-replies
 ```
 
-The table owner needs role-creation authority. Setup first applies the Sales
-[reply policy migration](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs),
-which has its own history table, `sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary
+The table owner needs role-creation authority. Setup first applies the Sales reply policy
+migrations ([policies](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs)
+and [tenant-scoped producer reads](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261213190000_ScopeProducerOutboxReads.cs)),
+which have their own history table, `sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary
 Sales migrations stay policy-free. One native transaction then creates a new LOGIN with its
 grants and commits. Separate actual-runtime connections verify the finite role/policy
 inventory afterward. A later failure can leave the applied policies, or the whole setup,
@@ -90,8 +93,8 @@ rows are denied by the policies, and this selected model requires a tenant.
 | --- | --- | --- |
 | `workflow_instances` | SELECT and UPDATE. | ENABLE/FORCE with tenant equality in USING/WITH CHECK; raw/bulk/filter bypass stays tenant-scoped. No INSERT/DELETE or within-tenant workflow-type/field permission policy. |
 | `inbox_messages` | SELECT; UPDATE completion, availability, revision, failure counts/code/time and dead-letter state. | ENABLE/FORCE restricts selection, completion and accounting to the admitted tenant. No intake INSERT, redrive count/time UPDATE, envelope mutation or DELETE. Same-tenant subscriptions are not a separate database permission boundary. |
-| `outbox_messages` append | INSERT; SELECT generated timestamps and initial recovery counters. | ENABLE/FORCE with tenant equality specifically for INSERT WITH CHECK. Missing/foreign context rejects native writes. Tracked outgoing ownership/save validation remains. The six generated-default columns are readable across queued tenants; payloads are not. |
-| Outbox delivery | Processor has no lifecycle UPDATE or payload SELECT. | Read and delivery UPDATE policies remain global. The separately granted dispatcher scans every queued tenant, with no INSERT rights and no RLS bypass flag. |
+| `outbox_messages` append | INSERT; SELECT `message_id`, generated timestamps and initial recovery counters. | ENABLE/FORCE with tenant equality for INSERT WITH CHECK, and for SELECT by any role without table-wide SELECT. Missing/foreign context rejects native writes and hides other tenants' queued rows, including their `message_id`. Tracked outgoing ownership/save validation remains. Payloads are not readable. |
+| Outbox delivery | Processor has no lifecycle UPDATE or payload SELECT. | The read policy admits every row to a role with table-wide SELECT, and the delivery UPDATE policy stays global. The separately granted dispatcher, which holds that SELECT, scans every queued tenant, with no INSERT rights and no RLS bypass flag. |
 | Other application relations | No table/column/sequence access. | Startup checks effective grants and ownership, including PUBLIC and role memberships. Other databases, routines/SECURITY DEFINER paths, extension/trigger bodies and later privilege changes need separate review. |
 | Operation identity | Trusted host configuration establishes tenant and receiver-owned system actor once per scope. | Envelope checks and original continuation/correlation rules remain consumer authorization. RLS does not authenticate tenants or recheck an initiating human's current membership. A credential holder can forge the mutable GUC. |
 
@@ -106,9 +109,9 @@ expressions, and the login's role attributes, ownership and tenantless baseline;
 a writable endpoint and `TEMPORARY` on the database, which PostgreSQL grants to `PUBLIC` by
 default. Sales also rejects any restrictive policy on those tables, because it deploys none. The
 host's own checks then validate the grant inventory and the [outbox policies](SalesOutboxPolicies.cs):
-command inventory and clause presence, including the global read/delivery expressions. They do
-not certify a replaced enqueue tenant predicate or every SQL path; owners must review that
-deployed expression. Native
+command inventory and clause presence, including the exact read and global delivery expressions
+as PostgreSQL renders them. They do not certify a replaced enqueue tenant predicate or every SQL
+path; owners must review that deployed expression. Native
 [PostgreSQL row security](https://www.postgresql.org/docs/18/ddl-rowsecurity.html),
 [locking SELECT](https://www.postgresql.org/docs/18/sql-select.html#SQL-FOR-UPDATE-SHARE) and
 [column grants](https://www.postgresql.org/docs/18/sql-grant.html) supply these boundaries.

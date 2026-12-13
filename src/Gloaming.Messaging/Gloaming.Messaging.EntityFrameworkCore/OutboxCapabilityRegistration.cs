@@ -13,6 +13,7 @@ public static class OutboxCapabilityRegistration
         services.TryAddGloamingCapability<TContext>(
             OutboxModelExtensions.Capability,
             CapabilityPhase.Validate,
-            (_, context) => context.ValidateOutboxChanges()
+            (_, context) => context.ValidateOutboxChanges(),
+            (_, context, cancellationToken) => context.ValidateOutboxChangesAsync(cancellationToken)
         );
 }

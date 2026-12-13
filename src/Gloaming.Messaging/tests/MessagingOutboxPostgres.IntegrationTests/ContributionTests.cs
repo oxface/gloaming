@@ -827,7 +827,8 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await database.SaveChangesAsync(Token);
         int before = interceptor.Reads;
         Assert.Equal(0, await database.SaveChangesAsync(Token));
-        Assert.Equal(before + 4, interceptor.Reads);
+        // The outbox guard also reads the enqueued completion notice, asynchronously.
+        Assert.Equal(before + 5, interceptor.Reads);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

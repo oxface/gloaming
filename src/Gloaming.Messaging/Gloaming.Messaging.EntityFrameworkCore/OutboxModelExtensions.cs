@@ -1,6 +1,8 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore;
 
@@ -9,6 +11,7 @@ public static class OutboxModelExtensions
 {
     internal const string Capability = "outbox";
     internal const string Annotation = "Gloaming:Outbox";
+    private const string ParticipantName = "outbox";
 
     /// <summary>Registers one provided outbox record in this context at the supplied schema and table.</summary>
     /// <remarks>Provider-specific payload and database-time configuration is still required.</remarks>
@@ -64,33 +67,95 @@ public static class OutboxModelExtensions
         return row;
     }
 
-    /// <summary>Call from both native SaveChanges overrides. Does not guard raw SQL or bulk writes.</summary>
+    /// <summary>
+    /// Validates tracked outbox writes before a synchronous native save. Does not guard raw SQL or bulk
+    /// writes.
+    /// </summary>
     /// <remarks>
-    /// Rejects edits/deletes and added records whose envelope or enqueue transaction changed.
-    /// Native transaction atomicity works independently; these guards protect the supported tracked-write contract.
+    /// Rejects edits and deletes, and records enqueued in this context lease that are still to be
+    /// inserted unless the save runs in the active native transaction that enqueued them. An added
+    /// record must keep its envelope and leave its database-managed lifecycle unassigned. While that
+    /// transaction is current, a record EF already reports as saved must still match its stored key
+    /// and generated columns, so premature acceptance or an insert a savepoint rollback undid
+    /// rejects the save. Call <see cref="ValidateOutboxChangesAsync"/> from the asynchronous save
+    /// override.
     /// </remarks>
+    /// <param name="database">The saving context.</param>
+    /// <exception cref="InvalidOperationException">The save is rejected.</exception>
     public static void ValidateOutboxChanges(this DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
 
+        StoredParticipants.Verify(ParticipantName, ValidateTrackedOutbox(database));
+    }
+
+    /// <summary>
+    /// Validates tracked outbox writes before an asynchronous native save, as
+    /// <see cref="ValidateOutboxChanges"/> does, with cancellable native asynchronous reads.
+    /// </summary>
+    /// <param name="database">The saving context.</param>
+    /// <param name="cancellationToken">Cancels the stored reads.</param>
+    /// <returns>A task that completes when the save is accepted.</returns>
+    /// <exception cref="InvalidOperationException">The save is rejected.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static async Task ValidateOutboxChangesAsync(
+        this DbContext database,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await StoredParticipants.VerifyAsync(
+            ParticipantName,
+            ValidateTrackedOutbox(database),
+            cancellationToken
+        );
+    }
+
+    // Returns the Unchanged enqueued records, whose stored rows the narrow shared read verifies.
+    private static List<StoredParticipant> ValidateTrackedOutbox(DbContext database)
+    {
+        List<StoredParticipant> unchanged = [];
         database.ChangeTracker.DetectChanges();
         foreach (var entry in database.ChangeTracker.Entries<OutboxMessageRecord>())
         {
-            if (entry.State is EntityState.Unchanged or EntityState.Detached)
-                continue;
-            if (entry.State != EntityState.Added)
+            if (entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new InvalidOperationException(
                     "Tracked outbox envelopes and lifecycle cannot be edited or deleted."
                 );
+
             var row = entry.Entity;
             var registration = OutboxEnqueueRegistry.Find(database, row);
+            var transaction = database.Database.CurrentTransaction;
+
+            // A row this lease loaded rather than enqueued, or one whose enqueuing transaction has
+            // ended, is not verified: after commit the dispatcher may advance its stored lifecycle.
+            if (
+                entry.State == EntityState.Unchanged
+                && (registration is null || !ReferenceEquals(registration.Transaction, transaction))
+            )
+                continue;
+
             if (
                 registration is null
-                || !ReferenceEquals(registration.Transaction, database.Database.CurrentTransaction)
+                || transaction is null
+                || !ReferenceEquals(registration.Transaction, transaction)
+                || transaction.GetDbTransaction().Connection is null
             )
                 throw new InvalidOperationException(
                     "Save outgoing work in the native transaction that enqueued it."
                 );
+
+            // EF acceptance does not establish that the insert survived in the transaction. The
+            // producer may lack payload SELECT, so the read selects only the key and the values the
+            // insert returned.
+            if (entry.State == EntityState.Unchanged)
+            {
+                unchanged.Add(new(entry, Read: StoredRead.KeyAndGenerated));
+                continue;
+            }
+
             var message = registration.Message;
             if (
                 row.MessageId != message.MessageId
@@ -123,5 +188,7 @@ public static class OutboxModelExtensions
                     "Do not change the enqueued envelope or assign its database-managed lifecycle."
                 );
         }
+
+        return unchanged;
     }
 }

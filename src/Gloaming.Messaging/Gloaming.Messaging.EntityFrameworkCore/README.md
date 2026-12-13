@@ -19,12 +19,28 @@ transaction. DbSet declarations are optional; use native Set<OutboxMessageRecord
 must specialize payload/time storage. Use [ConfigurePostgresOutbox](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md)
 for the currently supported runtime. No second provider is certified by this base mapping.
 
-Call `ValidateOutboxChanges()` before base in both SaveChanges(bool) and
-SaveChangesAsync(bool,CancellationToken) overrides. It checks that added rows came from enqueue
-in the same native transaction and rejects envelope/lifecycle mutation or deletion through
-tracked EF writes. Technical initial timestamps are database-generated. No base context or
-implicit interceptor installs these obligations without the explicit shared configuration. Omitted guards, bulk/raw SQL and external
-writers are outside this contract.
+Call `ValidateOutboxChanges()` before base in SaveChanges(bool) and
+`ValidateOutboxChangesAsync(cancellationToken)` in SaveChangesAsync(bool,CancellationToken). They
+reject edits and deletes of tracked outbox rows through EF. `Enqueue` needs the caller's native
+transaction to still have its connection, and an added row is saved only in that active, connected
+transaction; it must keep its envelope and leave its lifecycle unassigned, because technical
+initial timestamps and counters are database-generated. While the enqueuing transaction is
+current, a row EF already reports as saved, `Unchanged`, must still match its stored row: the
+guard reads it by `message_id` through the
+[shared stored reads](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
+(`StoredRead.KeyAndGenerated`) and compares the key and every generated column, which for the
+provided mapping are `queued_at`, `available_at`, `revision`, `failure_count`,
+`failures_since_redrive` and `redrive_count`. A business save after premature `AcceptAllChanges`,
+or after a savepoint rollback undid the insert, therefore rejects with
+`An unchanged outbox participant must already match stored values in the original transaction.`
+A producer that saves again in that transaction needs `SELECT` on `message_id` and those
+columns, and no payload `SELECT`. Once the enqueuing transaction has ended, a later save in
+another transaction neither reads nor rejects the row, because the dispatcher may already have
+advanced its stored lifecycle. The guard tells transactions apart by EF's transaction object, so
+after `UseTransaction` adopts the same native transaction again the row counts as one from an
+ended transaction. A row detached before a later save stays outside the check too.
+No base context or implicit interceptor installs these obligations without the explicit shared
+configuration. Omitted guards, bulk/raw SQL and external writers are outside this contract.
 
 `IOutboxDispatcher<TDbContext>` supplies one separately callable dispatch operation.
 NoWork means no eligible row was claimed at that moment; Published means acceptance plus

@@ -143,6 +143,8 @@ public sealed partial class SalesReplyTests
     [InlineData("missing-update", HostVerifier)]
     [InlineData("tenant-baseline", LibraryVerifier)]
     [InlineData("outbox-policy", HostVerifier)]
+    [InlineData("missing-outbox-key-read", HostVerifier)]
+    [InlineData("global-outbox-read", HostVerifier)]
     public async Task RuntimeRejectsUnsafeRolesPoliciesAndEffectiveColumnGrants(
         string fault,
         string verifier
@@ -185,6 +187,10 @@ public sealed partial class SalesReplyTests
                         $"ALTER ROLE {role} SET app.tenant_key = 'wholesale-alpha'",
                     "outbox-policy" =>
                         "DROP POLICY wholesale_outbox_enqueue ON sales.outbox_messages",
+                    "missing-outbox-key-read" =>
+                        $"REVOKE SELECT (message_id) ON sales.outbox_messages FROM {role}",
+                    "global-outbox-read" =>
+                        "ALTER POLICY wholesale_outbox_read ON sales.outbox_messages USING (true)",
                     _ => throw new InvalidOperationException("Unknown startup fault."),
                 },
                 token

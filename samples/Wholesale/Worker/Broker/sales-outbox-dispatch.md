@@ -7,7 +7,12 @@ no business context, tenant accessor, inbox processing or deadline worker. The o
 combined `run` role remains available and retains its existing credential composition.
 
 This is the delivery boundary around tenant-scoped business operations. Dispatch needs to
-read committed messages for different tenants, so the queue retains global read/delivery authority.
+read committed messages for different tenants. Under the
+[reply policies](sales-inbox-rls.md#selected-persistence-and-permissions), the read policy admits
+every queued row to a role with table-wide SELECT, which this login holds, and delivery UPDATE
+stays global; a producer with column SELECT reads only its operation tenant's rows. On a database
+with the reply policies, dispatch startup verifies that exact read expression, so apply the reply
+policy migrations before starting it.
 This context does not install `.UseRls()` or a synthetic tenantless business scope. The dispatch login
 has no BYPASSRLS, ownership or access to the RLS-protected Sales business tables. Business
 operations still establish their own immutable actor/tenant context and own their commits.
@@ -60,7 +65,8 @@ covers only the listed keys; it does not detect credentials under other names.
 Startup verifies the actual login, effective table/column grants and the existing outbox,
 then passively checks the existing workflow queues. It creates no storage or queues. It accepts
 the ordinary unprotected queue or the explicit command policies installed by the optional
-[RLS reply processor](sales-inbox-rls.md): tenant-checked INSERT, global SELECT and delivery UPDATE.
+[RLS reply processor](sales-inbox-rls.md): tenant-checked INSERT, SELECT that is global for a role with table-wide SELECT and
+otherwise tenant-scoped, and delivery UPDATE.
 Other RLS policy inventories reject; this role never disables policies. Its grants still deny
 INSERT and limit UPDATE to delivery columns. The existing broker
 adapter opens its normal channels and checks all five workflow queues; narrower broker ACLs
