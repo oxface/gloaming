@@ -138,7 +138,8 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
 - Writes require an explicit native EF transaction. Ambient/enlisted transactions are rejected.
   The first `StartAsync`, `HandleReplyAsync` or `SignalAsync` in a context lease pins that
   transaction, even when it stages nothing; later operations and every save of a proposal in the
-  lease require the same one, still connected and with no ambient or enlisted transaction.
+  lease require the same one, with its native transaction still active (not committed, rolled back
+  or disposed underneath EF) and with no ambient or enlisted transaction.
   Commit ends the lease's workflow use: run the next turn in a fresh scope.
   Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
   writers. The loser discards its context/transaction and retries from fresh committed state.

@@ -5,6 +5,7 @@ using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
@@ -126,6 +127,62 @@ public sealed class StagedParticipationContractTests(PostgreSqlFixture postgres)
         );
         await transaction.RollbackAsync(Token);
         Assert.Equal(0, await CountAsync(connection, capability));
+    }
+
+    // EF's wrapper stays current when its native transaction ends underneath it. The requirement
+    // rejects that transaction at staging and at save, with the capability's message, and latches.
+    [Theory]
+    [MemberData(nameof(NativeEndings))]
+    public async Task ANativelyEndedTransactionIsRejectedAndLatches(
+        string capability,
+        string ending,
+        string step
+    )
+    {
+        string connection = await SetupAsync();
+        await using var database = new ParticipationDatabase(Options(connection));
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        if (step != "stage")
+            Stage(database, capability, 1);
+
+        var native = transaction.GetDbTransaction();
+        switch (ending)
+        {
+            case "commit":
+                await native.CommitAsync(Token);
+                break;
+            case "rollback":
+                await native.RollbackAsync(Token);
+                break;
+            default:
+                await native.DisposeAsync();
+                break;
+        }
+
+        Assert.Equal(
+            $"Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for {capability} operations.",
+            step == "stage"
+                ? Assert
+                    .Throws<InvalidOperationException>(() => Stage(database, capability, 2))
+                    .Message
+                : await RejectedAsync(database, step == "save-async")
+        );
+        Assert.Equal(
+            $"Dispose failed {capability} operation state before recovery.",
+            await RejectedAsync(database, asynchronous: true)
+        );
+        Assert.Equal(0, await CountAsync(connection, capability));
+    }
+
+    public static TheoryData<string, string, string> NativeEndings()
+    {
+        TheoryData<string, string, string> cases = [];
+        foreach (string capability in new[] { DueIntents, Contributions, Recurrence })
+        foreach (string ending in new[] { "commit", "rollback", "dispose" })
+        foreach (string step in new[] { "stage", "save", "save-async" })
+            cases.Add(capability, ending, step);
+
+        return cases;
     }
 
     public static TheoryData<string, bool> Cases()

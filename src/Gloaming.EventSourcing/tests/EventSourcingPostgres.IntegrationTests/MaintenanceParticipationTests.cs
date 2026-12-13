@@ -476,15 +476,19 @@ public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
             await AssertUnrepairedAsync(connection, missing: false);
     }
 
-    [Fact]
-    public async Task RebuildingRequiresAConnectedNativeTransaction()
+    // EF's wrapper stays current when its native transaction ends underneath it.
+    [Theory]
+    [InlineData("close")]
+    [InlineData("commit")]
+    [InlineData("rollback")]
+    [InlineData("dispose")]
+    public async Task RebuildingRequiresAnActiveNativeTransaction(string ending)
     {
         var (connection, id) = await DamagedAsync(false);
         var commands = new CommandTrace();
         await using var database = Open(connection, commands);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        // Closing the native connection unbinds the transaction while EF's wrapper stays current.
-        await database.Database.GetDbConnection().CloseAsync();
+        await EndNativelyAsync(database, ending);
         Assert.Same(transaction, database.Database.CurrentTransaction);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -494,6 +498,14 @@ public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
         Assert.Equal(Disconnected, error.Message);
         Assert.Empty(commands.Commands);
         Assert.Empty(database.ChangeTracker.Entries());
+        Assert.Equal(
+            LatchedStaging,
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    new LedgerRebuilder(database).RebuildAsync(id, Token)
+                )
+            ).Message
+        );
         await AssertUnrepairedAsync(connection, missing: false);
     }
 
@@ -557,13 +569,8 @@ public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData(false, "sync")]
-    [InlineData(false, "async")]
-    [InlineData(false, "registered")]
-    [InlineData(true, "sync")]
-    [InlineData(true, "async")]
-    [InlineData(true, "registered")]
-    public async Task SavingRequiresTheOriginalConnectedTransaction(bool replace, string guard)
+    [MemberData(nameof(SaveEndings))]
+    public async Task SavingRequiresTheOriginalActiveTransaction(string ending, string guard)
     {
         var (connection, id) = await DamagedAsync(false);
         await using var guarded = Guarded.Open(connection, guard);
@@ -571,19 +578,53 @@ public sealed class MaintenanceParticipationTests(PostgreSqlFixture postgres)
         var original = await database.Database.BeginTransactionAsync(Token);
         await new LedgerRebuilder(database).RebuildAsync(id, Token);
         IDbContextTransaction? replacement = null;
-        if (replace)
+        if (ending == "replace")
         {
             await original.CommitAsync(Token);
             await original.DisposeAsync();
             replacement = await database.Database.BeginTransactionAsync(Token);
         }
         else
-            await database.Database.GetDbConnection().CloseAsync();
+            await EndNativelyAsync(database, ending);
 
-        Assert.Equal(replace ? Replaced : Disconnected, await RejectedAsync(database, guard));
+        Assert.Equal(
+            ending == "replace" ? Replaced : Disconnected,
+            await RejectedAsync(database, guard)
+        );
 
         await (replacement ?? original).DisposeAsync();
         await AssertUnrepairedAsync(connection, missing: false);
+    }
+
+    public static TheoryData<string, string> SaveEndings()
+    {
+        TheoryData<string, string> cases = [];
+        foreach (string ending in new[] { "replace", "close", "commit", "rollback", "dispose" })
+        foreach (string guard in new[] { "sync", "async", "registered" })
+            cases.Add(ending, guard);
+
+        return cases;
+    }
+
+    // Ends the native transaction underneath EF's wrapper, which stays current.
+    private static async Task EndNativelyAsync(DbContext database, string ending)
+    {
+        var native = database.Database.CurrentTransaction!.GetDbTransaction();
+        switch (ending)
+        {
+            case "close":
+                await database.Database.GetDbConnection().CloseAsync();
+                break;
+            case "commit":
+                await native.CommitAsync(Token);
+                break;
+            case "rollback":
+                await native.RollbackAsync(Token);
+                break;
+            default:
+                await native.DisposeAsync();
+                break;
+        }
     }
 
     // "sync" and "async" save through the explicit guard, which always reads synchronously;

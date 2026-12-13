@@ -247,11 +247,12 @@ state replacement; it is not a public bypass or maintenance scheduling framework
 The association is a private instance of the
 [staged-participation API](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
 with the `Pinned` requirement. `RebuildAsync` requires the context's current transaction, whose
-native `DbTransaction` still has its connection, pins that wrapper for the context lease and
-requires it again before staging. Every save after a staged repair in that lease requires the same
-pinned, still connected wrapper. A transaction whose native connection was closed under EF's
-wrapper is rejected before any command. With Npgsql, a natively committed transaction keeps its
-connection, so this check doesn't detect it; its first command fails in the provider instead.
+native `DbTransaction` is still active, pins that wrapper for the context lease and requires it
+again before staging. Every save after a staged repair in that lease requires the same pinned,
+still active wrapper. A native transaction committed, rolled back or disposed under EF's wrapper,
+or whose connection was closed, is rejected with the maintenance message before any command; the
+API's [transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
+names what it detects.
 An `Unchanged` tracking state alone is not evidence that the repair participated in saving.
 After `SaveChanges(false)`, accept the successfully saved changes before another save, as native
 EF requires for retaining the original optimistic tokens until acceptance. Do not accept a

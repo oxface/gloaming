@@ -133,11 +133,17 @@ these obligations:
   rejects the new one.
 - **Transaction requirement.** `RequireTransaction` runs before every staging operation, and
   `Verify` runs it again at save while proposals exist. The first call pins the current
-  transaction wrapper and later calls require the same one. Every requirement needs a native
-  transaction that still has its connection; `Native` also rejects an ambient
-  `Transaction.Current` and a transaction enlisted on the context, and `NativeReadCommitted` also
-  requires ReadCommitted isolation. These are the rules the relational `GetDbTransaction` extension
-  and EF's `GetEnlistedTransaction` expose.
+  transaction wrapper and later calls require the same one. Every requirement needs an active
+  native transaction, one that still returns its connection and isolation level; `Native` also
+  rejects an ambient `Transaction.Current` and a transaction enlisted on the context, and
+  `NativeReadCommitted` also requires ReadCommitted isolation. EF's wrapper stays current when its
+  native transaction is committed, rolled back or disposed underneath it, or its connection closes.
+  The requirement rejects that transaction with the scope's message when the provider refuses
+  either value with `InvalidOperationException` or `ObjectDisposedException`, or returns no
+  connection; Npgsql does in each of these cases. A provider that keeps returning both values for
+  an ended transaction passes the check, and its first command fails instead. Npgsql reuses a
+  native transaction object for the next transaction begun natively on the same connection, and
+  the reused object passes as the original.
 - **Failure latch.** Call `Fail` when a staging operation fails. A failed requirement check,
   capability rule or stored read latches the state too. A check the capability runs itself, such
   as a read of a row it changed with native SQL, calls `Fail` when it rejects. A latched lease
@@ -177,7 +183,9 @@ the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitte
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
 PostgreSQL stored reads in the Messaging, command-receipt, EventSourcing and Auditing capability
-suites, and the narrower read in the Messaging outbox suite.
+suites, and the narrower read in the Messaging outbox suite. The Messaging, Workflows and
+EventSourcing suites prove the requirement against natively committed, rolled-back and disposed
+Npgsql transactions.
 
 ## Boundaries
 

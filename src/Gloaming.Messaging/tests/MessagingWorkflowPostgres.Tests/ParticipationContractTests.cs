@@ -5,6 +5,7 @@ using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
@@ -169,6 +170,61 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
         }
 
         await AssertNothingStored(connection);
+    }
+
+    // EF's wrapper stays current when its native transaction ends underneath it. The requirement
+    // rejects that transaction at staging and at save, and latches. The explicit validators run
+    // the workflow guard before the outbox guard, which keeps its own connection rule.
+    [Theory]
+    [MemberData(nameof(NativeEndings))]
+    public async Task ANativelyEndedTransactionIsRejectedAndLatches(string ending, string step)
+    {
+        string connection = await Database(fixture);
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            var runner = Runner(db, new WorkspaceMethods());
+            if (step != "stage")
+                await runner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
+
+            var native = tx.GetDbTransaction();
+            switch (ending)
+            {
+                case "commit":
+                    await native.CommitAsync(Token);
+                    break;
+                case "rollback":
+                    await native.RollbackAsync(Token);
+                    break;
+                default:
+                    await native.DisposeAsync();
+                    break;
+            }
+
+            Assert.Equal(
+                Requirement,
+                step == "stage"
+                    ? (
+                        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                            runner.StartAsync(new(Guid.NewGuid()), new("other"), Token)
+                        )
+                    ).Message
+                    : await RejectedSave(db, asynchronous: step == "save-async")
+            );
+            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
+        }
+
+        await AssertNothingStored(connection);
+    }
+
+    public static TheoryData<string, string> NativeEndings()
+    {
+        TheoryData<string, string> cases = [];
+        foreach (string ending in new[] { "commit", "rollback", "dispose" })
+        foreach (string step in new[] { "stage", "save", "save-async" })
+            cases.Add(ending, step);
+
+        return cases;
     }
 
     private static async Task AssertNothingStored(string connection)

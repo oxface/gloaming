@@ -13,7 +13,9 @@ and the outbox, which verifies rows `IOutbox.Enqueue` staged with the narrower r
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
-internal module and its friend grants with a public extension API.
+internal module and its friend grants with a public extension API. The
+[2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) makes every transaction
+requirement reject a native transaction committed, rolled back or disposed underneath EF's wrapper.
 
 ## Context
 
@@ -538,7 +540,10 @@ only appends.
 `Pinned` detects a native transaction whose connection is gone, such as one whose native
 connection was closed under EF's wrapper. Npgsql keeps a natively committed transaction's
 `Connection`, so that case still reaches the provider, which rejects the first command, as
-before this step.
+before this step. The
+[2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) replaces this: every
+requirement now also rejects a native transaction committed, rolled back or disposed underneath
+EF's wrapper.
 
 ## Audit step 2026-12-13: direct stored reads
 
@@ -637,3 +642,45 @@ participant through its tracked entry, comparing stored values with the entry's 
 A provider-unreadable occurrence has no entry, because the provider cannot materialize its payload,
 and the check concerns its `State`, which is neither the key nor generated. Moving it would need a
 keyed read without an entry, a hook beyond the four the pilot allows.
+
+## Amendment 2026-12-13: natively ended transactions
+
+EF's transaction wrapper stays current when the caller commits, rolls back or disposes the native
+transaction underneath it, for example through `GetDbTransaction().Commit()`. The requirement
+checked only that the native transaction still returned a connection. With Npgsql 10 that held
+only after the connection closed: a committed or rolled-back `NpgsqlTransaction` keeps its
+connection, and a disposed one throws `ObjectDisposedException` from `Connection`.
+
+Every `ParticipationTransaction` requirement now needs an active native transaction: one whose
+`DbTransaction.IsolationLevel` and `Connection` both return, with a connection. A provider's
+`InvalidOperationException` from either member, which includes `ObjectDisposedException`, marks
+the transaction as ended. The scope then rejects it with its requirement message and latches, at
+staging and at save, before any command. The check uses only these two public ADO.NET members; it
+has no provider-specific code or reflection. Npgsql 10 refuses the isolation level of a committed
+or rolled-back transaction and both members of a disposed one, and returns no connection once the
+connection closes.
+
+What the check can't detect:
+
+- A provider that keeps returning both members after its transaction ends passes the check, and
+  its first command fails instead.
+- Npgsql reuses a native transaction object for the next transaction begun natively on the same
+  connection, so the reused object passes as the original. EF refuses to begin a transaction while
+  its wrapper is current, so only native code reaches this.
+- The row-keyed guards keep their own checks ([audit](#audit-step-2026-12-13-direct-stored-reads),
+  [outbox](#outbox-step-2026-12-13-key-and-generated-reads)): a current transaction whose native
+  `Connection` is non-null. With Npgsql they accept a natively committed or rolled-back transaction
+  and throw `ObjectDisposedException` for a disposed one. A coordinated save runs the outbox guard
+  before the Workflows guard, so a Workflows save under a disposed native transaction still fails
+  with that exception there.
+
+Public failures that change, for due intents, contributions, recurrence, command receipts,
+Workflows and event-sourcing maintenance:
+
+- A staging operation or save under a natively committed or rolled-back transaction fails with the
+  capability's requirement message, `Use the original active native ... for {name} operations.`,
+  and latches the lease. The `NativeReadCommitted` capabilities used to fail with Npgsql's `This
+  NpgsqlTransaction has completed; it is no longer usable.`, the `Native` and `Pinned` ones at
+  their first command with `Transaction is already completed`.
+- Under a disposed native transaction they throw that `InvalidOperationException` instead of
+  `ObjectDisposedException`.

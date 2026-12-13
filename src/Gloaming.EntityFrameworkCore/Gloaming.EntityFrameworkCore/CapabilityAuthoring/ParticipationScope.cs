@@ -210,8 +210,8 @@ public sealed class ParticipationScope<TProposal>
     {
         if (
             database.Database.CurrentTransaction is not { } current
-            || current
-                is not IInfrastructure<DbTransaction> { Instance: { Connection: not null } native }
+            || current is not IInfrastructure<DbTransaction> { Instance: { } native }
+            || Active(native) is not { } isolation
         )
             return null;
 
@@ -226,11 +226,29 @@ public sealed class ParticipationScope<TProposal>
 
         if (
             requirement == ParticipationTransaction.NativeReadCommitted
-            && native.IsolationLevel != System.Data.IsolationLevel.ReadCommitted
+            && isolation != System.Data.IsolationLevel.ReadCommitted
         )
             return null;
 
         return current;
+    }
+
+    // The isolation level of a native transaction that still has its connection, or null for one
+    // the provider reports as unusable. EF's wrapper stays current when the native transaction ends
+    // underneath it. Npgsql keeps a completed transaction's connection but refuses its isolation
+    // level, and refuses both on a disposed transaction, with InvalidOperationException; the
+    // ObjectDisposedException it throws derives from that.
+    private static System.Data.IsolationLevel? Active(DbTransaction native)
+    {
+        try
+        {
+            var isolation = native.IsolationLevel;
+            return native.Connection is null ? null : isolation;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private string RequirementMessage() =>
