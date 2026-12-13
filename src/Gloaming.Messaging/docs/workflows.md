@@ -136,26 +136,37 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
   A consumer method failure does not mutate the loaded process row. Methods must not save,
   commit, publish or perform external effects; logging observes attempts and may repeat after rollback.
 - Writes require an explicit native EF transaction. Ambient/enlisted transactions are rejected.
+  The first `StartAsync`, `HandleReplyAsync` or `SignalAsync` in a context lease pins that
+  transaction, even when it stages nothing; later operations and every save of a proposal in the
+  lease require the same one, still connected and with no ambient or enlisted transaction.
+  Commit ends the lease's workflow use: run the next turn in a fresh scope.
   Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
   writers. The loser discards its context/transaction and retries from fresh committed state.
 - **Install ValidateWorkflowChanges in both native SaveChanges overrides**, plus existing
   outbox/inbox guards. It rejects direct tracked row edits, altered/detached process/request
   proposals and changed transaction ownership. It cannot constrain raw SQL, deliberately bypassed
-  guards or arbitrary external side effects. One accepted turn per instance/scope; discard the
-  scope after a proposal or database failure. Pooled leases do not inherit prior proposals.
-- Guard metadata is attached to the owning DbContext through ConditionalWeakTable. A live key
-  keeps its metadata alive; the table itself does not keep an otherwise unreachable context
-  alive, even through a metadata reference back to the context. Pooled contexts stay alive
-  through the pool, so the registry also clears proposals when ContextId changes to a new lease.
+  guards or arbitrary external side effects. One accepted turn per instance/scope.
+- A failed `StartAsync`, `HandleReplyAsync` or `SignalAsync`, including a consumer method,
+  serializer, argument or cancellation failure, and a failed save validation, including a
+  cancelled or faulted stored read, fail every later operation and save in the context
+  lease, even after the tracked values are restored. Roll back, dispose the scope and retry the
+  whole operation from fresh committed state. `ReadAsync` is unaffected. The inbox processor
+  records a failed reply attempt with native SQL after rolling back to its savepoint, not
+  through a save, so the latch doesn't prevent that record.
+- Proposals, the pinned transaction and the failure latch belong to one context lease through
+  the shared [staged-participation API](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
+  A pooled context receives a new lease each time it is rented, which starts without them.
 - EF only tracks changes. The caller's save/commit or existing inbox processor provides atomic
   persistence. There is no distributed transaction or exactly-once external effect claim.
 
 An `Unchanged` tracked process or request is not proof that its write participated in the
 transaction. Save validation reads its native stored values in the originating transaction
-and compares the captured proposal; JSON comparison is semantic, including JSONB round trips.
-Missing or different stored values reject premature acceptance and detect a turn undone by
-savepoint rollback. Request comparison excludes database-generated delivery fields. Ordinary
-first saves of an `Added`/`Modified` process with an `Added` request need no verification reads.
+and compares them with the tracked values, which must still match the proposal. JSON comparison
+is semantic, including JSONB round trips. Missing or different stored values reject premature
+acceptance and detect a turn undone by savepoint rollback. The tracked request comparison
+excludes database-generated delivery fields; the stored comparison includes them, as a save
+returns them. Ordinary first saves of an `Added`/`Modified` process with an `Added` request need
+no verification reads.
 
 These complete-primary-key reads use native EF mappings and ignore EF query filters; database
 permissions/RLS still apply. Repeated saves require SELECT access to all mapped columns in
@@ -181,9 +192,10 @@ compatible bindings, JSON or business behavior.
 ## Errors and limits
 
 Argument and definition errors use native argument exceptions. Missing configuration/transaction,
-reused proposals, changed start input, invalid returned instructions or unavailable operator
-resumption use InvalidOperationException. Unknown/conflicting replies, mismatched metadata,
-business-validation failure and incompatible stored lifecycle/version use InvalidDataException.
+reused proposals, changed start input, invalid returned instructions, unavailable operator
+resumption and a failed context lease use InvalidOperationException. Unknown/conflicting
+replies, mismatched metadata, business-validation failure and incompatible stored
+lifecycle/version use InvalidDataException.
 Required fields and serializers may throw JsonException. Cancellation and native EF/provider faults
 propagate; rollback is the owning transaction's responsibility.
 

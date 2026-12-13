@@ -67,8 +67,8 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's due intents, contribution sets and recurrence, and command receipts, use it.
-Applications that only consume those capabilities don't use this API.
+Messaging's due intents, contribution sets, recurrence and workflows, and command receipts, use
+it. Applications that only consume those capabilities don't use this API.
 
 ```csharp
 internal sealed class ReservationParticipation
