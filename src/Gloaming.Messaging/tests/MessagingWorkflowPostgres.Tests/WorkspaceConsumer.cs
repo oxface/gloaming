@@ -179,11 +179,18 @@ public sealed class WorkflowDatabase(DbContextOptions<WorkflowDatabase> options)
         modelBuilder.ConfigurePostgresInbox("operations", "incoming");
     }
 
+    // Off when the save coordinator runs the registered validation instead.
+    internal bool ManualValidation { get; set; } = true;
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        this.ValidateWorkflowChanges();
-        this.ValidateOutboxChanges();
-        this.ValidateInboxChanges();
+        if (ManualValidation)
+        {
+            this.ValidateWorkflowChanges();
+            this.ValidateOutboxChanges();
+            this.ValidateInboxChanges();
+        }
+
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
@@ -192,9 +199,13 @@ public sealed class WorkflowDatabase(DbContextOptions<WorkflowDatabase> options)
         CancellationToken cancellationToken = default
     )
     {
-        this.ValidateWorkflowChanges();
-        this.ValidateOutboxChanges();
-        this.ValidateInboxChanges();
+        if (ManualValidation)
+        {
+            this.ValidateWorkflowChanges();
+            this.ValidateOutboxChanges();
+            this.ValidateInboxChanges();
+        }
+
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }
@@ -212,7 +223,28 @@ internal sealed class WorkspaceReplies(IWorkflow<SetupWorkspace, WorkspaceState>
 
 internal static class WorkflowProof
 {
+    internal const string FailedState = "Dispose failed workflow operation state before recovery.";
+
+    internal const string Requirement =
+        "Use the original active native transaction, with no ambient or enlisted transaction, for workflow operations.";
+
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    internal static async Task<string> RejectedSave(WorkflowDatabase db, bool asynchronous) =>
+        (
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                asynchronous ? db.SaveChangesAsync(Token) : Task.FromResult(db.SaveChanges())
+            )
+        ).Message;
+
+    // A failed operation leaves every loaded row as it was read.
+    internal static void AssertNothingTrackedChanged(WorkflowDatabase db)
+    {
+        db.ChangeTracker.DetectChanges();
+        Assert.All(db.ChangeTracker.Entries(), entry =>
+            Assert.Equal(EntityState.Unchanged, entry.State)
+        );
+    }
 
     internal static WorkflowDatabase Context(string connection) =>
         new(new DbContextOptionsBuilder<WorkflowDatabase>().UseNpgsql(connection).Options);

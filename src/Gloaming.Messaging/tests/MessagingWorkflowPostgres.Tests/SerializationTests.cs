@@ -98,26 +98,32 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             WorkflowTurn<WorkspaceState>.Complete(state)
         );
         json.PropertyNamingPolicy = null;
-        await using var db = Context(connection);
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        var frozenRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-            db,
-            new EfOutbox<WorkflowDatabase>(db),
-            frozen
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            frozenRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
-        );
-        Assert.Empty(db.ChangeTracker.Entries());
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            var frozenRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+                db,
+                new EfOutbox<WorkflowDatabase>(db),
+                frozen
+            );
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                frozenRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
+            );
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
+
+        // The failed operation latched its context lease, so the later definition runs in a fresh one.
+        await using var fresh = Context(connection);
+        await using var write = await fresh.Database.BeginTransactionAsync(Token);
         var laterRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-            db,
-            new EfOutbox<WorkflowDatabase>(db),
+            fresh,
+            new EfOutbox<WorkflowDatabase>(fresh),
             builder.Build()
         );
         await laterRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
-        await db.SaveChangesAsync(Token);
-        await tx.CommitAsync(Token);
-        var stored = await db.Set<WorkflowInstanceRecord>().SingleAsync(Token);
+        await fresh.SaveChangesAsync(Token);
+        await write.CommitAsync(Token);
+        var stored = await fresh.Set<WorkflowInstanceRecord>().SingleAsync(Token);
         Assert.Equal("workspace", stored.InitialInput.GetProperty("name").GetString());
         Assert.False(stored.InitialInput.TryGetProperty("Name", out _));
     }
@@ -186,8 +192,9 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             causationId: first.PendingCommandId!.Value.ToString("D")
         );
         await Assert.ThrowsAsync<JsonException>(() => runner.HandleReplyAsync(key, reply, Token));
-        await fresh.SaveChangesAsync(Token);
-        await write.CommitAsync(Token);
+        AssertNothingTrackedChanged(fresh);
+        Assert.Equal(FailedState, await RejectedSave(fresh, asynchronous: true));
+        await write.RollbackAsync(Token);
         Assert.Equal(first, await runner.ReadAsync(key, Token));
         Assert.Equal(1, await fresh.Set<OutboxMessageRecord>().CountAsync(Token));
     }

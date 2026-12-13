@@ -1,13 +1,14 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Accepted. Adoption steps 1, 2 and 6 are in effect: the architecture test
+Date: 2026-12-10. Status: Accepted. Adoption steps 1 to 6 are in effect: the architecture test
 that limits `InternalsVisibleTo` to each package's own test assemblies
 ([0049](0049-package-boundaries-without-friend-access.md)), the Messaging pilot, in which due
 intents, contributions and recurrence use the public API in
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)),
-and step 6, in which audit verifies its stored rows with the direct stored reads
-([audit step](#audit-step-2026-12-13-direct-stored-reads)). Steps 3 to 5 and 7 are not in effect
-on `main` yet. The
+command receipts, Workflows and event-sourcing maintenance
+([step 5](#step-5-2026-12-13-event-sourcing-maintenance)) on the same API, and audit, which verifies
+its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)).
+Step 7 is not in effect on `main` yet. The
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
@@ -31,16 +32,16 @@ the `DbContext` instance and two attach it to the staged row. Each repeats the l
 transaction pinning. Seven verify `Unchanged` participants against stored values; the outbox
 guard skips them. Their guarantees differ in ways no contract records.
 
-| Implementation | Association | Transaction checked at save | Failure latch | `Unchanged` participants | Value comparison |
-| --- | --- | --- | --- | --- | --- |
-| `DueIntentScope` in `Gloaming.Messaging.EntityFrameworkCore.Postgres` | Context lease: occurrence and its released outbox row | Pinned wrapper; connected, ReadCommitted, no ambient or enlisted transaction | Operation and save failures | Stored values, sync and async | Property comparer, structural JSON rejecting an undefined element, exact `DateTimeOffset`; generated outbox columns ignored |
-| `ContributionScope` in the same package | Context lease: set, contributions and outgoing rows | Same check, shared with due intents | Operation and save failures | Stored values, sync and async | As due intents, plus structural comparison of `jsonb` text |
-| `RecurrenceScope` in `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context lease: generation row | Same shape, from a private copy of the due-intent check | Operation and save failures | Stored values, sync and async | CLR `Equals` |
-| `ReceiptScope` in `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` | Context lease: one receipt | Wrapper pinned at acquisition; connected, ReadCommitted, no ambient transaction | Operation failures only | Stored values, sync and async | CLR `Equals` |
-| `WorkflowChangeRegistry` in `Gloaming.Messaging.Workflows.EntityFrameworkCore` | Context lease: process and outgoing request | Wrapper identity only | None | Stored values, sync and async; generated request fields excluded | Structural JSON, otherwise CLR `Equals` |
-| `MaintenanceWriteRegistry` in `Gloaming.EventSourcing.EntityFrameworkCore` | Context lease: one header/state pair, which must be the whole tracker | Wrapper identity only | One write per lease; no latch on failed validation | Stored values, sync and async | Property comparer, structural JSON, exact `DateTimeOffset` |
-| `AuditStageRegistry` in `Gloaming.Auditing.EntityFrameworkCore` | Staged row, with its context lease | Wrapper identity; connected | None | Stored values for registered rows, sync and async | Pending: exact JSON text. Stored: PostgreSQL microsecond timestamps and JSONB normalization |
-| `OutboxEnqueueRegistry` in `Gloaming.Messaging.EntityFrameworkCore` | Staged row, with its context lease | Wrapper identity only | None | Not verified | Field equality and exact payload text with the enqueued message; sync only |
+| Implementation                                                                    | Association                                                           | Transaction checked at save                                                     | Failure latch                                      | `Unchanged` participants                                         | Value comparison                                                                                                            |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `DueIntentScope` in `Gloaming.Messaging.EntityFrameworkCore.Postgres`             | Context lease: occurrence and its released outbox row                 | Pinned wrapper; connected, ReadCommitted, no ambient or enlisted transaction    | Operation and save failures                        | Stored values, sync and async                                    | Property comparer, structural JSON rejecting an undefined element, exact `DateTimeOffset`; generated outbox columns ignored |
+| `ContributionScope` in the same package                                           | Context lease: set, contributions and outgoing rows                   | Same check, shared with due intents                                             | Operation and save failures                        | Stored values, sync and async                                    | As due intents, plus structural comparison of `jsonb` text                                                                  |
+| `RecurrenceScope` in `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context lease: generation row                                         | Same shape, from a private copy of the due-intent check                         | Operation and save failures                        | Stored values, sync and async                                    | CLR `Equals`                                                                                                                |
+| `ReceiptScope` in `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres`         | Context lease: one receipt                                            | Wrapper pinned at acquisition; connected, ReadCommitted, no ambient transaction | Operation failures only                            | Stored values, sync and async                                    | CLR `Equals`                                                                                                                |
+| `WorkflowChangeRegistry` in `Gloaming.Messaging.Workflows.EntityFrameworkCore`    | Context lease: process and outgoing request                           | Wrapper identity only                                                           | None                                               | Stored values, sync and async; generated request fields excluded | Structural JSON, otherwise CLR `Equals`                                                                                     |
+| `MaintenanceWriteRegistry` in `Gloaming.EventSourcing.EntityFrameworkCore`        | Context lease: one header/state pair, which must be the whole tracker | Wrapper identity only                                                           | One write per lease; no latch on failed validation | Stored values, sync and async                                    | Property comparer, structural JSON, exact `DateTimeOffset`                                                                  |
+| `AuditStageRegistry` in `Gloaming.Auditing.EntityFrameworkCore`                   | Staged row, with its context lease                                    | Wrapper identity; connected                                                     | None                                               | Stored values for registered rows, sync and async                | Pending: exact JSON text. Stored: PostgreSQL microsecond timestamps and JSONB normalization                                 |
+| `OutboxEnqueueRegistry` in `Gloaming.Messaging.EntityFrameworkCore`               | Staged row, with its context lease                                    | Wrapper identity only                                                           | None                                               | Not verified                                                     | Field equality and exact payload text with the enqueued message; sync only                                                  |
 
 The differences that change a guarantee:
 
@@ -514,6 +515,29 @@ The recurrence `progress` fault named in the [Pilot](#pilot) proofs is rejected 
 tracked snapshot check before any stored read, so it doesn't isolate the stored read. The pilot's
 isolating stored-read case for each capability stages only that capability's row and marks it
 `Unchanged` before any save.
+
+## Step 5 2026-12-13: event-sourcing maintenance
+
+`Gloaming.EventSourcing.EntityFrameworkCore` keeps a private
+`StagedParticipation` instance named `event-sourcing maintenance` with the `Pinned` requirement.
+Its proposal is the header/state pair with their current and original snapshots and the pinned
+transaction. The capability keeps the whole-tracker rule, the header rule that only the
+concurrency stamp changes, one write per lease, the regeneration executor's target check and
+conflict identity. It needs no hook beyond a proposal and a tracked-rule callback.
+
+The step applies the [Decision](#decision)'s latch to both failure kinds: a failed `RebuildAsync`
+latches the lease as well as a rejected maintenance save, so a later save or rebuild in that
+lease fails, including an ordinary append. `RebuildAsync` pins its transaction before it reads,
+so a rebuild that finds no stream still pins it, and a later rebuild in another transaction of
+the same lease fails and latches. The documented recovery already discarded failed contexts.
+Change detection runs before the maintenance checks, and a save in a lease without a staged repair
+reads nothing, so neither a change-detection failure nor a cancelled token latches a lease that
+only appends.
+
+`Pinned` detects a native transaction whose connection is gone, such as one whose native
+connection was closed under EF's wrapper. Npgsql keeps a natively committed transaction's
+`Connection`, so that case still reaches the provider, which rejects the first command, as
+before this step.
 
 ## Audit step 2026-12-13: direct stored reads
 

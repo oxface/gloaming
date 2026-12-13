@@ -62,20 +62,40 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
             new EfOutbox<WorkflowDatabase>(db),
             definition
         );
+        // The native transaction exists, so only the ambient rule can reject the operation.
+        await using (var native = await db.Database.BeginTransactionAsync(Token))
         using (
             var ambient = new System.Transactions.TransactionScope(
                 System.Transactions.TransactionScopeAsyncFlowOption.Enabled
             )
         )
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                runner.StartAsync(key, new("workspace"), Token)
+            Assert.Equal(
+                Requirement,
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        runner.StartAsync(key, new("workspace"), Token)
+                    )
+                ).Message
             );
 
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runner.StartAsync(key, new("workspace"), Token)
-        );
         Assert.Empty(db.ChangeTracker.Entries());
+
+        // The ambient failure latched this lease; the returned binding is checked in a fresh one.
+        await using var fresh = Context(connection);
+        await using var tx = await fresh.Database.BeginTransactionAsync(Token);
+        Assert.Equal(
+            "A request must retain execution identity/tenant/correlation and name a reply binding.",
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+                        fresh,
+                        new EfOutbox<WorkflowDatabase>(fresh),
+                        definition
+                    ).StartAsync(key, new("workspace"), Token)
+                )
+            ).Message
+        );
+        Assert.Empty(fresh.ChangeTracker.Entries());
     }
 
     [Fact]
@@ -111,15 +131,19 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         methods.ThrowAfterCandidateMutation = true;
-        await using var db = Context(connection);
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token)
-        );
-        await db.SaveChangesAsync(Token);
-        await tx.CommitAsync(Token);
-        Assert.Equal(first, await Runner(db, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await db.Set<OutboxMessageRecord>().CountAsync(Token));
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token)
+            );
+            AssertNothingTrackedChanged(db);
+            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
+        }
+
+        await using var observer = Context(connection);
+        Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
+        Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
     }
 
     [Fact]
@@ -159,15 +183,31 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         var connection = await Database(fixture);
         var methods = new WorkspaceMethods { InvalidRequest = true };
         var key = new WorkflowKey(Guid.NewGuid());
-        await using var db = Context(connection);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Runner(db, methods).StartAsync(key, new("workspace"), Token)
+        await using (var db = Context(connection))
+        {
+            Assert.Equal(
+                Requirement,
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        Runner(db, methods).StartAsync(key, new("workspace"), Token)
+                    )
+                ).Message
+            );
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
+
+        // The missing transaction latched that lease; the returned request is checked in a fresh one.
+        await using var fresh = Context(connection);
+        await using var tx = await fresh.Database.BeginTransactionAsync(Token);
+        Assert.Equal(
+            "A request must retain execution identity/tenant/correlation and name a reply binding.",
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    Runner(fresh, methods).StartAsync(key, new("workspace"), Token)
+                )
+            ).Message
         );
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Runner(db, methods).StartAsync(key, new("workspace"), Token)
-        );
-        Assert.Empty(db.ChangeTracker.Entries());
+        Assert.Empty(fresh.ChangeTracker.Entries());
     }
 
     [Fact]
@@ -290,7 +330,10 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
             }
 
             await using var different = await db.Database.BeginTransactionAsync(Token);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Token));
+            Assert.Equal(
+                "Save workflow proposals in their original native transaction.",
+                await RejectedSave(db, asynchronous: true)
+            );
         }
 
         await Start(connection, methods, key);

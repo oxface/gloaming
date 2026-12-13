@@ -221,15 +221,19 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
             correlationId: first.Key.Id.ToString("D"),
             causationId: first.PendingCommandId!.Value.ToString("D")
         );
-        await using var db = Context(connection);
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<JsonException>(() =>
-            Runner(db, methods).HandleReplyAsync(first.Key, malformed, Token)
-        );
-        await db.SaveChangesAsync(Token);
-        await tx.CommitAsync(Token);
-        Assert.Equal(first, await Runner(db, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await db.Set<OutboxMessageRecord>().CountAsync(Token));
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            await Assert.ThrowsAsync<JsonException>(() =>
+                Runner(db, methods).HandleReplyAsync(first.Key, malformed, Token)
+            );
+            AssertNothingTrackedChanged(db);
+            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
+        }
+
+        await using var observer = Context(connection);
+        Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
+        Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
     }
 
     [Fact]

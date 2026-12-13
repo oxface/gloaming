@@ -32,8 +32,10 @@ validation verifies its stored values in the original transaction; premature acc
 missing/changed storage fails. These complete-key reads ignore EF query filters, retain database
 permissions/RLS and require SELECT on all mapped columns, including the request payload. Normal
 first saves need no verification read. Repeated saves and false-acceptance saves are supported
-with native AcceptAllChanges after a successful false-acceptance save. See the full contract
-for JSON comparison, transaction ownership and failure disposal.
+with native AcceptAllChanges after a successful false-acceptance save. The first workflow
+operation pins the context lease's native transaction, even when it stages nothing, and a failed
+operation or save validation fails every later operation and save in that lease. See the full
+contract for JSON comparison, transaction ownership and failure disposal.
 
 The runner executes only the saved method, retains requested identities/outcomes and enqueues a
 returned request through that context's typed outbox. Direct callers own native transaction,
