@@ -34,7 +34,7 @@ public sealed class ProvidedTableTests
             Outbox,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    new PostgresOutboxDispatcher<FaultyDatabase>(
+                    RegisteredDispatcher.Create(
                         database,
                         new RecordingPublisher(),
                         new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
@@ -72,7 +72,7 @@ public sealed class ProvidedTableTests
     public void ContextAdditionsKeepTheProvidedTables(string addition)
     {
         using var database = Faulty(addition);
-        _ = new PostgresOutboxDispatcher<FaultyDatabase>(
+        _ = RegisteredDispatcher.Create(
             database,
             new RecordingPublisher(),
             new(TimeSpan.FromSeconds(1), TimeSpan.Zero)

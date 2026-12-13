@@ -88,7 +88,7 @@ internal sealed record TenantRowSecurityPolicy(
                     "Expected exactly column, setting and columnType, and optionally exemptRoles."
                 );
 
-            TenantRowSecurityExtensions.ValidateSetting(setting);
+            TenantRowSecurityExtensions.ValidateSetting(setting, nameof(setting));
             return new(
                 column,
                 setting,

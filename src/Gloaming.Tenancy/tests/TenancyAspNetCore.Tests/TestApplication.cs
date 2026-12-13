@@ -77,6 +77,11 @@ internal static class TestApplication
                     observations.FailurePublished = IsPublished(context);
                     context.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
                 }
+                catch (InvalidOperationException)
+                {
+                    observations.FailurePublished = IsPublished(context);
+                    throw;
+                }
                 catch (OperationCanceledException)
                     when (context.RequestAborted.IsCancellationRequested)
                 {

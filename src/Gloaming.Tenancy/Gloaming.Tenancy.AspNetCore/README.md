@@ -102,7 +102,8 @@ membership, permissions, canonicalization and HTTP failure responses remain cons
 Consumer exceptions propagate unchanged, without retries or response normalization.
 
 The middleware checks `RequestAborted` at entry and after awaiting resolution, before
-publication. It rejects principal replacement during resolution. Keep the principal and
+publication. It rejects principal replacement during resolution with `InvalidOperationException`:
+that is a host programming error, not a resolution failure. Keep the principal and
 routing/host information stable throughout the operation. Failed resolution publishes no
 tenant and invokes no endpoint work; an actor already established by another adapter remains
 published until the host aborts/disposes that request scope. Publication is not atomic across

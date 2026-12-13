@@ -85,11 +85,10 @@ public sealed class EstablishmentTests
         };
         await using var app = await TestApplication.StartAsync(observations: observations);
         using var client = app.GetTestClient();
-        using var response = await client.GetAsync(
-            "/scope/acme",
-            TestContext.Current.CancellationToken
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.GetAsync("/scope/acme", TestContext.Current.CancellationToken)
         );
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("Tenant resolution must not replace the request principal.", failure.Message);
         Assert.False(observations.FailurePublished);
         Assert.Empty(observations.EndpointCalls);
     }

@@ -116,10 +116,10 @@ fields, operation outcomes, timing options and registration responsibilities.
   Evidence survives failed saves and same-context detach/reattach; a different context or later
   pool lease cannot adopt it. The weak table does not itself keep row objects alive. There is
   no new registration, save callback or immediate cleanup guarantee.
-- Producer/dispatcher constructors inspect native EF model metadata; this may build/cache the
-  model but does not query the database, open a connection or require applied migrations.
-  Register/configure the context first. Dispatch checks transaction/change-tracking conditions
-  at operation time and discovers database/schema availability through its actual SQL.
+- Producer construction and dispatcher resolution inspect native EF model metadata; this may
+  build/cache the model but does not query the database, open a connection or require applied
+  migrations. Register/configure the context first. Dispatch checks transaction/change-tracking
+  conditions at operation time and discovers database/schema availability through its actual SQL.
 
 The samples show application responsibilities: ExportRequestCommands handles an ordinary EF command;
 StockPositionCommands handles Inventory commands through its event store; StockIssueMessages
