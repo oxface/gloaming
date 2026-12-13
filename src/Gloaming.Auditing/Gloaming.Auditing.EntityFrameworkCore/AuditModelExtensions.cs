@@ -105,14 +105,12 @@ public static class AuditModelExtensions
             if (tracked.State == EntityState.Unchanged && registration is null)
                 continue;
 
-            var transaction = database.Database.CurrentTransaction;
             if (
                 registration is null
                 || registration.ContextId != database.ContextId
-                || transaction is null
-                || !ReferenceEquals(registration.Transaction, transaction)
                 || ParticipationTransactions.Current(database, ParticipationTransaction.Pinned)
-                    is null
+                    is not { } active
+                || !ReferenceEquals(registration.Transaction, active)
             )
                 throw new InvalidOperationException(
                     "Save audits in the active native transaction that staged them."

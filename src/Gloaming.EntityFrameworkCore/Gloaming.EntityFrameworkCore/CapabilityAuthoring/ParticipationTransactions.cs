@@ -12,8 +12,8 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// </summary>
 /// <remarks>
 /// <see cref="ParticipationScope{TProposal}.RequireTransaction"/> runs this check. A row-keyed
-/// capability, which keeps its own transaction association and messages, calls it directly. It pins,
-/// latches and reads nothing.
+/// capability, which keeps its own transaction association and messages, calls it directly. It pins
+/// and latches nothing and issues no command.
 /// </remarks>
 public static class ParticipationTransactions
 {
@@ -24,6 +24,12 @@ public static class ParticipationTransactions
     /// The current transaction wrapper, or <see langword="null"/> when there is none or it doesn't
     /// meet the requirement, including when its native transaction has ended underneath it.
     /// </returns>
+    /// <remarks>
+    /// A provider exception other than <see cref="InvalidOperationException"/> from the native
+    /// transaction's <see cref="DbTransaction.IsolationLevel"/> or
+    /// <see cref="DbTransaction.Connection"/> propagates.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="database"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The requirement is undefined.</exception>
     public static IDbContextTransaction? Current(
         DbContext database,

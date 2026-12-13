@@ -128,8 +128,9 @@ public static class OutboxModelExtensions
             var registration = OutboxEnqueueRegistry.Find(database, row);
             var transaction = database.Database.CurrentTransaction;
 
-            // A row this lease loaded rather than enqueued, or one whose enqueuing transaction has
-            // ended, is not verified: after commit the dispatcher may advance its stored lifecycle.
+            // A row this lease loaded rather than enqueued, or one whose enqueuing EF transaction is
+            // no longer current, is not verified: after commit the dispatcher may advance its stored
+            // lifecycle.
             if (
                 entry.State == EntityState.Unchanged
                 && (registration is null || !ReferenceEquals(registration.Transaction, transaction))
@@ -138,10 +139,9 @@ public static class OutboxModelExtensions
 
             if (
                 registration is null
-                || transaction is null
-                || !ReferenceEquals(registration.Transaction, transaction)
                 || ParticipationTransactions.Current(database, ParticipationTransaction.Pinned)
-                    is null
+                    is not { } active
+                || !ReferenceEquals(registration.Transaction, active)
             )
                 throw new InvalidOperationException(
                     "Save outgoing work in the native transaction that enqueued it."
