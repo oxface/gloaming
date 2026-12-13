@@ -36,28 +36,18 @@ public sealed class CommandReceiptAttempt
         try
         {
             scope.RequireTransaction(database);
-            if (
-                Result is not null
-                || scope.Record is not null
-                || !ReferenceEquals(ReceiptScope.For(database), scope)
-            )
+            if (Result is not null || scope.Retained)
                 throw new InvalidOperationException(
                     "A receipt can be retained only once for a new attempt in its original scope."
                 );
 
             var row = new CommandReceiptRecord(key, input, result);
             database.Set<CommandReceiptRecord>().Add(row);
-            scope.Record = row;
-            scope.Values = database
-                .Entry(row)
-                .Properties.ToDictionary(
-                    property => property.Metadata.Name,
-                    property => property.CurrentValue
-                );
+            scope.Record(database, row);
         }
         catch
         {
-            scope.Failed = true;
+            scope.Fail();
             throw;
         }
     }
