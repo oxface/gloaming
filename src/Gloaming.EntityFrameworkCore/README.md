@@ -141,9 +141,10 @@ these obligations:
   The requirement rejects that transaction with the scope's message when the provider refuses
   either value with `InvalidOperationException` or `ObjectDisposedException`, or returns no
   connection; Npgsql does in each of these cases. A provider that keeps returning both values for
-  an ended transaction passes the check, and its first command fails instead. Npgsql reuses a
-  native transaction object for the next transaction begun natively on the same connection, and
-  the reused object passes as the original.
+  an ended transaction passes the check, and its first command fails instead. Npgsql derives a
+  native transaction's completion from its connection's transaction status and reuses the object,
+  even a disposed one, for the next transaction begun natively on that connection; once the
+  connection is in a transaction again, the object passes as the original.
 - **Failure latch.** Call `Fail` when a staging operation fails. A failed requirement check,
   capability rule or stored read latches the state too. A check the capability runs itself, such
   as a read of a row it changed with native SQL, calls `Fail` when it rejects. A latched lease
@@ -171,7 +172,10 @@ these obligations:
   its own generated values. The outbox uses it for rows `Enqueue` staged.
 
 A row-keyed capability, which keeps its evidence with each staged row instead of with the context
-lease, keeps that association and its own transaction checks. Its save guard runs its tracked
+lease, keeps that association and its own transaction checks and messages. It checks the current
+transaction with `ParticipationTransactions.Current(database, requirement)`, which returns the
+current wrapper when it meets the requirement and `null` otherwise, by the same rules as
+`RequireTransaction`; it pins, latches and reads nothing. Its save guard runs its tracked
 rules, then passes the `Unchanged` participants to `StoredParticipants.Verify(name, unchanged)`
 or `VerifyAsync`. These run the same reads and comparison as a scope's `Verify`, and the failure
 message names the capability. They reject a participant that isn't `Unchanged`, or has an

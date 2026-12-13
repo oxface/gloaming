@@ -1,8 +1,5 @@
 using System.Collections.ObjectModel;
-using System.Data.Common;
-using System.Transactions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
@@ -63,7 +60,7 @@ public sealed class ParticipationScope<TProposal>
                     $"Dispose failed or replaced {name} operation state."
                 );
 
-            var current = Satisfying(database, requirement)
+            var current = ParticipationTransactions.Current(database, requirement)
                 ?? throw new InvalidOperationException(RequirementMessage());
             if (transaction is not null && !ReferenceEquals(transaction, current))
                 throw new InvalidOperationException(
@@ -199,56 +196,6 @@ public sealed class ParticipationScope<TProposal>
             RequireTransaction(database);
 
         return unchanged;
-    }
-
-    // Core EF exposes the native transaction through the same accessor as the relational
-    // GetDbTransaction extension, and enlistment through GetEnlistedTransaction.
-    private static IDbContextTransaction? Satisfying(
-        DbContext database,
-        ParticipationTransaction requirement
-    )
-    {
-        if (
-            database.Database.CurrentTransaction is not { } current
-            || current is not IInfrastructure<DbTransaction> { Instance: { } native }
-            || Active(native) is not { } isolation
-        )
-            return null;
-
-        if (
-            requirement != ParticipationTransaction.Pinned
-            && (
-                Transaction.Current is not null
-                || database.Database.GetEnlistedTransaction() is not null
-            )
-        )
-            return null;
-
-        if (
-            requirement == ParticipationTransaction.NativeReadCommitted
-            && isolation != System.Data.IsolationLevel.ReadCommitted
-        )
-            return null;
-
-        return current;
-    }
-
-    // The isolation level of a native transaction that still has its connection, or null for one
-    // the provider reports as unusable. EF's wrapper stays current when the native transaction ends
-    // underneath it. Npgsql keeps a completed transaction's connection but refuses its isolation
-    // level, and refuses both on a disposed transaction, with InvalidOperationException; the
-    // ObjectDisposedException it throws derives from that.
-    private static System.Data.IsolationLevel? Active(DbTransaction native)
-    {
-        try
-        {
-            var isolation = native.IsolationLevel;
-            return native.Connection is null ? null : isolation;
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
     }
 
     private string RequirementMessage() =>

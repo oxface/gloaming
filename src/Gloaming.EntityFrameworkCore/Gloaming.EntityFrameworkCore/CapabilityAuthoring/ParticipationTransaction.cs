@@ -10,16 +10,18 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// the context lease, and an active native <see cref="System.Data.Common.DbTransaction"/>: one that
 /// still returns its connection and its isolation level. EF's wrapper stays current when the native
 /// transaction is committed, rolled back or disposed underneath it, or its connection closes. The
-/// requirement rejects such a transaction, with the scope's own message, when the provider refuses
-/// either member with <see cref="InvalidOperationException"/> or
-/// <see cref="ObjectDisposedException"/>, or returns no connection. Npgsql refuses the isolation
-/// level of a committed or rolled-back transaction, refuses both members of a disposed one, and
-/// returns no connection once the connection closes.
+/// requirement rejects such a transaction when the provider refuses either member with
+/// <see cref="InvalidOperationException"/> or <see cref="ObjectDisposedException"/>, or returns no
+/// connection. Npgsql refuses the isolation level of a committed, rolled-back or closed transaction,
+/// and both members of a disposed one. <see cref="ParticipationTransactions.Current"/> runs this
+/// check.
 /// </para>
 /// <para>
 /// A provider that keeps returning both members after the transaction ends passes the check, and its
-/// first command fails instead. Npgsql reuses a native transaction object for the next transaction
-/// begun natively on the same connection; the reused object then passes as the original.
+/// first command fails instead. Npgsql derives a native transaction's completion from its
+/// connection's transaction status, and reuses the object, even a disposed one, for the next
+/// transaction begun natively on that connection; once the connection is in a transaction again,
+/// the object passes as the original.
 /// </para>
 /// </remarks>
 public enum ParticipationTransaction

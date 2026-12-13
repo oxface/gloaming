@@ -404,6 +404,10 @@ public sealed class StagedParticipationTests
                     ? new TransactionScope(TransactionScopeOption.RequiresNew)
                     : null;
             Assert.Equal(expected, Relational(database, requirement));
+            Assert.Same(
+                expected ? transactions.CurrentTransaction : null,
+                ParticipationTransactions.Current(database, requirement)
+            );
 
             var scope = new StagedParticipation<string>("probe", requirement).For(database);
             if (expected)
@@ -447,6 +451,9 @@ public sealed class StagedParticipationTests
                 break;
         }
 
+        Assert.Same(transaction, database.Database.CurrentTransaction);
+        Assert.Null(ParticipationTransactions.Current(database, requirement));
+
         var error = step switch
         {
             "stage" => Assert.Throws<InvalidOperationException>(() =>
@@ -480,6 +487,13 @@ public sealed class StagedParticipationTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new StagedParticipation<string>("probe", 0)
+        );
+        using var database = Context();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ParticipationTransactions.Current(database, 0)
+        );
+        Assert.Throws<ArgumentNullException>(() =>
+            ParticipationTransactions.Current(null!, ParticipationTransaction.Pinned)
         );
         Assert.Throws<ArgumentException>(() =>
             new StagedParticipation<string>(" ", ParticipationTransaction.Pinned)
