@@ -105,10 +105,12 @@ fields, operation outcomes, timing options and registration responsibilities.
 - OutboxCompletionException reports completion that was not confirmed after the publisher
   returned normally; [outbox recovery](outbox-recovery.md#accounting-and-completion-faults-supervision)
   states its contract. ClaimLost stays an ordinary result.
-- ValidateOutboxChanges is an explicit tracked-save guard. Native transaction atomicity and
-  dispatcher claim fencing do not depend on calling it. However, omitting it removes protection
-  against tracked edits/deletes, envelope changes and saving new work in a different transaction.
-  It is required wiring for the documented tracked-write contract, not an automatic interceptor.
+- ValidateOutboxChanges (and ValidateOutboxChangesAsync) is an explicit tracked-save guard.
+  Native transaction atomicity and dispatcher claim fencing do not depend on calling it. However,
+  omitting it removes protection against tracked edits/deletes, envelope changes, saving new work
+  in a different or disconnected transaction, and a business save in the enqueuing transaction
+  after an enqueued row's insert was prematurely accepted or undone by a savepoint rollback. It is
+  required wiring for the documented tracked-write contract, not an automatic interceptor.
 - The provided record contains only durable data. An internal weak registry attaches the
   original envelope/transaction and context lease to each enqueued row instance for validation.
   Evidence survives failed saves and same-context detach/reattach; a different context or later

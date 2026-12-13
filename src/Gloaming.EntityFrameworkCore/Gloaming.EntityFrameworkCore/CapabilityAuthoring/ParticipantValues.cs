@@ -72,14 +72,19 @@ public static class ParticipantValues
             if (!includeGenerated && property.ValueGenerated != ValueGenerated.Never)
                 continue;
 
-            object? left = actual[property];
-            object? right = expected[property];
-            if (!(comparison?.Invoke(property, left, right) ?? Default(property, left, right)))
+            if (!Matches(property, actual[property], expected[property], comparison))
                 return false;
         }
 
         return true;
     }
+
+    internal static bool Matches(
+        IProperty property,
+        object? actual,
+        object? expected,
+        PropertyComparison? comparison
+    ) => comparison?.Invoke(property, actual, expected) ?? Default(property, actual, expected);
 
     private static bool Default(IProperty property, object? actual, object? expected) =>
         (actual, expected) switch

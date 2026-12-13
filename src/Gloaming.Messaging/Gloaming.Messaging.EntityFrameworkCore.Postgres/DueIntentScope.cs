@@ -71,7 +71,7 @@ internal sealed class DueIntentScope
         bool includeOutbox = true
     )
     {
-        Prepare(database, includeOutbox);
+        await PrepareAsync(database, includeOutbox, token);
         await scope.VerifyAsync(database, proposals => Tracked(database, proposals), token);
         try
         {
@@ -96,6 +96,21 @@ internal sealed class DueIntentScope
             _ = new DueIntentStorage(database);
             if (includeOutbox)
                 database.ValidateOutboxChanges();
+        }
+        catch
+        {
+            scope.Fail();
+            throw;
+        }
+    }
+
+    private async Task PrepareAsync(DbContext database, bool includeOutbox, CancellationToken token)
+    {
+        try
+        {
+            _ = new DueIntentStorage(database);
+            if (includeOutbox)
+                await database.ValidateOutboxChangesAsync(token);
         }
         catch
         {

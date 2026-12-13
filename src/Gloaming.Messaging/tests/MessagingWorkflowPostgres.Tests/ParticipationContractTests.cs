@@ -156,8 +156,13 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
                 "UPDATE operations.outgoing SET available_at = available_at + interval '1 minute'",
                 Token
             );
+            // The request row is also an enqueued outbox row, so both guards' stored reads reject
+            // the change. The coordinator runs the outbox guard first; the explicit validators run
+            // the workflow guard first.
             Assert.Equal(
-                "An unchanged workflow participant must already match stored values in the original transaction.",
+                coordinated
+                    ? "An unchanged outbox participant must already match stored values in the original transaction."
+                    : "An unchanged workflow participant must already match stored values in the original transaction.",
                 await lease.RejectedSave()
             );
             await tx.RollbackAsync(Token);

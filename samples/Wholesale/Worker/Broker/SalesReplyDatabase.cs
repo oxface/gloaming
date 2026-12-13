@@ -19,9 +19,11 @@ internal static class SalesReplyDatabase
         "dead_lettered_at",
     ];
 
-    // EF returns generated insertion defaults. This grants no envelope SELECT or lifecycle UPDATE.
+    // EF returns generated insertion defaults, and the outbox guard reads them back by message_id
+    // when the processor saves again. This grants no envelope SELECT or lifecycle UPDATE.
     private static readonly string[] OutboxReads =
     [
+        "message_id",
         "queued_at",
         "available_at",
         "revision",

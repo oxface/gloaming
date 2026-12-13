@@ -187,9 +187,10 @@ public sealed class ParticipationScope<TProposal>
                 participant?.Entry is null
                 || !ReferenceEquals(participant.Entry.Context, database)
                 || participant.Entry.State != EntityState.Unchanged
+                || !Enum.IsDefined(participant.Read)
             )
                 throw new InvalidOperationException(
-                    "Return only Unchanged participants tracked by the saving context."
+                    "Return only Unchanged participants tracked by the saving context, with a defined stored read."
                 );
         }
 

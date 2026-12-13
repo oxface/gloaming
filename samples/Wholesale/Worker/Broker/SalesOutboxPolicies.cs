@@ -2,10 +2,15 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
-// Queue authority differs by command: enqueue belongs to an operation tenant; delivery scans all
-// tenants. The Sales reply policy migration installs these consumer policies.
+// Queue authority differs by command: enqueue and producer reads belong to an operation tenant;
+// delivery, by a role with table-wide SELECT, scans all tenants. The Sales reply policy migrations
+// install these consumer policies.
 internal static class SalesOutboxPolicies
 {
+    // PostgreSQL's rendering of the read policy's USING expression.
+    private const string Read =
+        """(( SELECT has_table_privilege('sales.outbox_messages'::text, 'SELECT'::text) AS has_table_privilege) OR ((tenant_key COLLATE "C") = NULLIF(current_setting('app.tenant_key'::text, true), ''::text)))""";
+
     internal static async Task<bool> VerifyAsync(
         NpgsqlConnection connection,
         bool requireTenantWrites,
@@ -23,7 +28,7 @@ internal static class SalesOutboxPolicies
                         AND p.polcmd::text = e.operation AND p.polpermissive AND p.polroles = ARRAY[0::oid]
                         AND CASE e.operation
                             WHEN 'a' THEN p.polqual IS NULL AND p.polwithcheck IS NOT NULL
-                            WHEN 'r' THEN pg_get_expr(p.polqual, c.oid) = 'true' AND p.polwithcheck IS NULL
+                            WHEN 'r' THEN pg_get_expr(p.polqual, c.oid) = @read AND p.polwithcheck IS NULL
                             WHEN 'w' THEN pg_get_expr(p.polqual, c.oid) = 'true' AND pg_get_expr(p.polwithcheck, c.oid) = 'true'
                             ELSE false END))
                 AND NOT EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid
@@ -35,6 +40,7 @@ internal static class SalesOutboxPolicies
             connection
         );
         command.Parameters.AddWithValue("required", requireTenantWrites);
+        command.Parameters.AddWithValue("read", Read);
         return await command.ExecuteScalarAsync(cancellationToken) is true;
     }
 }

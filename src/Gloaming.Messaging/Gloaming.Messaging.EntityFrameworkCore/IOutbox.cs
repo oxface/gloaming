@@ -8,6 +8,9 @@ public interface IOutbox<TDbContext>
     where TDbContext : DbContext
 {
     /// <summary>Adds outgoing work to this context's explicit transaction. Does not save or publish.</summary>
-    /// <remarks>The caller owns SaveChanges and commit. Use ValidateOutboxChanges in both native save overrides.</remarks>
+    /// <remarks>
+    /// The caller owns SaveChanges and commit. Use ValidateOutboxChanges and
+    /// ValidateOutboxChangesAsync in the native save overrides.
+    /// </remarks>
     void Enqueue(OutgoingMessage message);
 }

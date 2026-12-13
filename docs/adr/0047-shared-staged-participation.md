@@ -1,14 +1,15 @@
 # 0047: Shared staged participation
 
-Date: 2026-12-10. Status: Accepted. Adoption steps 1 to 6 are in effect: the architecture test
+Date: 2026-12-10. Status: Implemented. Every adoption step is in effect: the architecture test
 that limits `InternalsVisibleTo` to each package's own test assemblies
 ([0049](0049-package-boundaries-without-friend-access.md)), the Messaging pilot, in which due
 intents, contributions and recurrence use the public API in
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)),
 command receipts, Workflows and event-sourcing maintenance
-([step 5](#step-5-2026-12-13-event-sourcing-maintenance)) on the same API, and audit, which verifies
-its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)).
-Step 7 is not in effect on `main` yet. The
+([step 5](#step-5-2026-12-13-event-sourcing-maintenance)) on the same API, audit, which verifies
+its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)),
+and the outbox, which verifies rows `IOutbox.Enqueue` staged with the narrower read
+([outbox step](#outbox-step-2026-12-13-key-and-generated-reads)). The
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
@@ -368,7 +369,7 @@ The adoption step owns these obligations; this record changes no code, grant or 
   verification that check it, add `SELECT` on `message_id`. Existing producer roles need a
   reviewed grant update before they run the new binaries.
 - Wholesale's outbox reads become tenant-scoped for the producer, so the producer cannot read
-  another tenant's `message_id`. Today `gloaming_outbox_read`
+  another tenant's `message_id`. Today `wholesale_outbox_read`
   (`FOR SELECT TO PUBLIC USING (true)`) makes every queued row visible to any role with a
   column `SELECT` grant
   ([Wholesale RLS](../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md)). The producer's
@@ -570,3 +571,69 @@ order JSONB stores. Two public failures change:
   insert reads back as tracked.
 - A missing or mismatched stored row fails with the module's message, `An unchanged audit
   participant must already match stored values in the original transaction.`
+
+## Outbox step 2026-12-13: key-and-generated reads
+
+Adoption step 7 adds `StoredRead` to `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, and a
+third `StoredParticipant` parameter, `Read`, which defaults to `StoredRead.AllColumns`. It differs
+from the sketch in these ways:
+
+- `StoredRead.KeyAndGenerated` finds the row by key and selects the key and every scalar property
+  EF marks as generated (any `ValueGenerated` other than `Never`), and compares only those. For the
+  provided outbox mapping they are `message_id` and the six columns
+  [Outbox `Enqueue` verification](#outbox-enqueue-verification) names. Like EF's own
+  `GetDatabaseValues`, the read is untracked and ignores query filters; it is built from EF's
+  public provider-extension expressions, with no reflection over generic methods.
+- The stored reads reject an undefined `Read` before any read: the direct reads with
+  `ArgumentException`, a scope's `Verify` with its message for an invalid participant.
+- `StoredParticipants.RequireTransaction` still isn't added. The outbox's `Pinned` rule stays in
+  the capability with its messages, as audit's does.
+
+The outbox keeps its row association, its field and exact payload-text checks for added rows and
+its messages. It adds `ValidateOutboxChangesAsync`, which its capability registration and due
+intents' manual async validator use, so async saves read asynchronously; the sync
+`ValidateOutboxChanges` stays valid in either override.
+
+The stored check runs only while the transaction that enqueued the row is current. Once that
+transaction has ended, the dispatcher may claim the committed row and advance the generated
+`revision` and `available_at` the check compares, so a later save in another transaction neither
+reads nor rejects the row, as before this step. Rejecting such saves instead, as the context-keyed
+scopes do for their proposals, would break a scope that runs several operations in sequence on one
+context, as Wholesale's organization admission test does. The guard tells transactions apart by
+EF's transaction object, not the native transaction, because Npgsql may reuse a native transaction
+object for a later transaction; a native transaction adopted again with `UseTransaction` therefore
+counts as ended.
+
+Public failures that change:
+
+- `Enqueue` rejects a current transaction whose native transaction has lost its connection, with
+  its existing message, `Enqueue requires the caller's explicit native EF transaction.`
+- A save rejects an added row, or an `Unchanged` row while the transaction that enqueued it is
+  current, whose transaction has lost its connection, with `Save outgoing work in the native
+  transaction that enqueued it.` When no earlier guard rejects first, this happens before the
+  save's own commands, instead of failing with Npgsql's `Transaction is already completed`.
+- An `Unchanged` enqueued row whose stored key and generated columns don't match in the enqueuing
+  transaction rejects with `An unchanged outbox participant must already match stored values in
+  the original transaction.`: after premature acceptance, after a savepoint rollback undid the
+  insert, or when another transaction's row holds the same key.
+- A producer that saves again in the enqueuing transaction needs `SELECT` on `message_id`; without
+  it the read fails with PostgreSQL's `42501`.
+
+Due intents, contributions and workflows stage their outgoing rows through the outbox's
+`Enqueue`, so where the outbox guard is installed it also reads those rows with the narrower read
+when they are `Unchanged`, beside the capability's own full read. Due intents' registration
+installs it.
+
+Wholesale carries the obligations. The Sales reply producer's finite provisioning and startup
+verification add `SELECT` on `message_id`. A new migration in the Sales reply policy history
+replaces the `wholesale_outbox_read` expression, which until this step was `USING (true)`: it
+admits every row to a role with table-wide `SELECT`, which the separately granted dispatcher
+holds, and otherwise only the operation tenant's rows. The shared `SalesOutboxPolicies` verifier,
+used by both role checks, compares that expression as PostgreSQL renders it, so a dispatcher on a
+database with the reply policies starts only once the reply policy migrations are current.
+
+Due intents keep their own stored check for a native cancellation. The stored reads verify a
+participant through its tracked entry, comparing stored values with the entry's current values.
+A provider-unreadable occurrence has no entry, because the provider cannot materialize its payload,
+and the check concerns its `State`, which is neither the key nor generated. Moving it would need a
+keyed read without an entry, a hook beyond the four the pilot allows.

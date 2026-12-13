@@ -23,8 +23,9 @@ mapping/save guards; no workflow runner, recurrence package or business approval
 // In the module's native OnModelCreating:
 model.ConfigurePostgresOutbox("inventory", "outbox_messages");
 
-// In both native save overrides, before base:
-this.ValidateOutboxChanges();
+// In the native save overrides, before base:
+this.ValidateOutboxChanges();                               // SaveChanges
+await this.ValidateOutboxChangesAsync(cancellationToken);   // SaveChangesAsync
 
 // Native context registration remains consumer-owned.
 services.AddPostgresOutbox<InventoryDbContext>();
