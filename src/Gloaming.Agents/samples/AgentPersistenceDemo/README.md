@@ -22,12 +22,12 @@ The sample uses a fixed PostgreSQL transaction advisory lock namespace for its o
 Real consumers choose complete lock keys, admission and contention behavior, and account for
 holding a native transaction/connection across inference. This sample is not a deployment model.
 
-The [owning tests](../../tests/AgentPersistence.Tests/AgentPersistence.Tests.csproj) add isolation,
+The [owning tests](../../tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj) add isolation,
 older-history branching, native tools/reduction, atomic rollback, grants/guards, concurrency,
 pending-request type correlation, provider failure and active cancellation. Run:
 
 ```sh
-dotnet test --project src/Gloaming.Agents/tests/AgentPersistence.Tests/AgentPersistence.Tests.csproj
+dotnet test --project src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj
 ```
 
 Tests create/remove their own disposable PostgreSQL container through Testcontainers, at the

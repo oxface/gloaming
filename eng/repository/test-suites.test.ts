@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import test from "node:test";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -14,13 +14,15 @@ const suites = {
   System: "*.SystemTests",
 };
 
-const solutionTestProjects = () =>
+const solutionProjectPaths = () =>
   [
     ...readFileSync(resolve(root, "Gloaming.slnx"), "utf8").matchAll(
       /<Project\s+Path="([^"]+\.csproj)"/g,
     ),
-  ]
-    .map(([, path]) => path!.replaceAll("\\", "/"))
+  ].map(([, path]) => path!.replaceAll("\\", "/"));
+
+const solutionTestProjects = () =>
+  solutionProjectPaths()
     .filter((path) =>
       /<IsTestProject>true<\/IsTestProject>/.test(
         readFileSync(resolve(root, path), "utf8"),
@@ -58,3 +60,46 @@ test(
     assert.deepEqual(selected.sort(), expected);
   },
 );
+
+// A family suite is <Family>[Area].<Suite>, with root namespace Gloaming.<Family>[.<Area>].<Suite>
+// (Gloaming.Samples.<Sample>.<Suite> for a sample application), so its name shows its owner.
+// Root cross-family suites under tests/ name no family.
+test("every family suite names its family and declares its root namespace", () => {
+  const problems = solutionProjectPaths().flatMap((path) => {
+    const owner = /^(?:src\/Gloaming\.([^/]+)|samples\/([^/]+))\//.exec(path);
+    const name = basename(path, ".csproj");
+    const suite =
+      /\.(Tests|IntegrationTests|SystemTests|PerformanceTests)$/.exec(name);
+    if (owner === null || suite === null) return [];
+
+    const family = owner[1] ?? owner[2]!;
+    const area = new RegExp(`^${family}([A-Z][A-Za-z]*)?\\.${suite[1]}$`).exec(
+      name,
+    );
+    if (area === null) return [`${path}: name it ${family}[Area].${suite[1]}`];
+
+    const rootNamespace = [
+      "Gloaming",
+      ...(owner[1] === undefined ? ["Samples"] : []),
+      family,
+      ...(area[1] === undefined ? [] : [area[1]]),
+      suite[1],
+    ].join(".");
+    const directory = resolve(root, dirname(path));
+    return readdirSync(directory, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".cs") && !/(^|\/)(bin|obj)\//.test(file))
+      .flatMap((file) => {
+        const declared = /^namespace ([\w.]+)/m.exec(
+          readFileSync(resolve(directory, file), "utf8"),
+        )?.[1];
+        return declared === undefined ||
+          declared === rootNamespace ||
+          declared.startsWith(`${rootNamespace}.`)
+          ? []
+          : [
+              `${dirname(path)}/${file}: ${declared} is outside ${rootNamespace}`,
+            ];
+      });
+  });
+  assert.deepEqual(problems, []);
+});

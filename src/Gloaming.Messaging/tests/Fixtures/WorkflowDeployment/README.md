@@ -11,7 +11,7 @@ and reachable PostgreSQL:
 
 ```bash
 export WORKFLOW_DEPLOYMENT_CONNECTION='<disposable PostgreSQL connection string>'
-dotnet build src/Gloaming.Messaging/tests/WorkflowDeployment.IntegrationTests/WorkflowDeployment.IntegrationTests.csproj -m:1
+dotnet build src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj -m:1
 host=src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/bin/Debug/net10.0/WorkflowDeployment.Proof.dll
 dotnet $host setup
 dotnet $host start 84179010-ce2a-4085-87f5-806c71b14a65 src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/fixtures/input-v1.json
@@ -45,7 +45,7 @@ repaired by reinstalling compatible code.
 Automated process proofs start disposable PostgreSQL 18.6 with Testcontainers:
 
 ```bash
-dotnet test --project src/Gloaming.Messaging/tests/WorkflowDeployment.IntegrationTests/WorkflowDeployment.IntegrationTests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
+dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
 ```
 
 On the local Podman setup, set `DOCKER_HOST=unix:///run/user/1000/podman/podman.sock` and

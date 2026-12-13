@@ -7,7 +7,7 @@ using Gloaming.Samples.Wholesale.Api;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Samples.Wholesale.RuntimeComposition.Tests;
+namespace Gloaming.Samples.Wholesale.SystemTests;
 
 public sealed class RuntimeTests
 {

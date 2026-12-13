@@ -77,7 +77,7 @@ Wholesale owns its application integration/runtime suites. The solution includes
 ```bash
 dotnet tool restore
 dotnet build Gloaming.slnx
-dotnet test --project src/Gloaming.EntityFrameworkCore/tests/Capability.Tests/Capability.Tests.csproj --no-build --no-restore
+dotnet test --project src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj --no-build --no-restore
 dotnet test --project tests/ContextComposition.Tests/ContextComposition.Tests.csproj
 dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj
 ```

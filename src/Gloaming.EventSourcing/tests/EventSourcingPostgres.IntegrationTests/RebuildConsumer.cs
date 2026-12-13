@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 
 // Deliberately tenant-free, direct JSON, no Wholesale/codec dependency.
 internal sealed class LedgerStream : IEventStreamRecord

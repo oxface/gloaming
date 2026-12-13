@@ -21,7 +21,7 @@ soft-deletion filter and a global table. [SalesDbContext](Sales/SalesDbContext.c
 a same-tenant relationship and native optimistic version field. Each context owns its migration
 chain.
 
-The library suites ([model/write guards](../../tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj),
+The library suites ([model/write guards](../../tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj),
 [GUID/complex-value adopters](../../tests/Persistence.Tests/Persistence.Tests.csproj)) own stored-owner
 forgery, missing owners, detached updates/deletes and global data. Wholesale owns the consumer
 relationship, migration and transaction journeys. See the [ownership contract](../../Gloaming.Persistence.EntityFrameworkCore/README.md)

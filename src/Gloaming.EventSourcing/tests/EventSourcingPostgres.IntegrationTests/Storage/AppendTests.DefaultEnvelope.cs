@@ -1,10 +1,11 @@
 using System.Text.Json;
 using Gloaming.EventSourcing;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.Samples.EventStorageDemo;
 using Microsoft.EntityFrameworkCore;
 using DefaultEnvelope = Gloaming.EventSourcing.EntityFrameworkCore.StoredEventRecord;
 
-namespace Gloaming.Samples.EventStorageDemo.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
 
 public sealed partial class AppendTests
 {

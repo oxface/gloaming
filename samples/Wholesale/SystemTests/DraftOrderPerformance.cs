@@ -9,7 +9,7 @@ using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
-namespace Gloaming.Samples.Wholesale.RuntimeComposition.Tests;
+namespace Gloaming.Samples.Wholesale.SystemTests;
 
 public sealed partial class BrowserTests
 {

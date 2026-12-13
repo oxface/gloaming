@@ -2,7 +2,7 @@ using Gloaming.Tests.Infrastructure;
 using GuidOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.PersistenceTests;
+namespace Gloaming.Persistence.Tests;
 
 public sealed class GuidOwnershipTests(PostgreSqlFixture postgres)
 {

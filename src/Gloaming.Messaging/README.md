@@ -49,13 +49,13 @@ Tests run from the repository root:
 
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/Workflow.Tests/Workflow.Tests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/WorkflowPostgres.Tests/WorkflowPostgres.Tests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/OutboxPostgres.IntegrationTests/OutboxPostgres.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/InboxPostgres.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/Delivery.IntegrationTests/Delivery.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/RabbitMq.IntegrationTests/RabbitMq.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/WorkflowDeployment.IntegrationTests/WorkflowDeployment.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflow.Tests/MessagingWorkflow.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 

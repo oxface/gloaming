@@ -1,4 +1,4 @@
-namespace Gloaming.Samples.Wholesale.RuntimeComposition.Tests;
+namespace Gloaming.Samples.Wholesale.SystemTests;
 
 public sealed class ContainerCleanupRuntimeTests
 {

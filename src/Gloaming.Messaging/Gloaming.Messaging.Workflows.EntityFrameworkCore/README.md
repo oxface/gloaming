@@ -47,5 +47,5 @@ Definitions carry this package's EF dependency. Domain decisions and module Cont
 can remain plain C#; compose bindings in the consumer implementation that selects native EF
 execution. This package makes no alternate-runner claim.
 
-The [deployment tests](../tests/WorkflowDeployment.IntegrationTests/DeploymentTests.cs) continue
+The [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests/DeploymentTests.cs) continue
 stored rows in fresh processes and exercise consumer reader compatibility.

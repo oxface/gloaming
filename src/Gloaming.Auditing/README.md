@@ -17,11 +17,11 @@ relational mapping includes the tenant/type/item/time/ID timeline index by defau
 Ownership and native index customization remain consumer configuration.
 
 Executable consumers are the Wholesale Sales profile mutation and Inventory inbox stock
-issue. The independent `tests/AuditPostgres.Tests` executable adopts the same interface in an
+issue. The independent `tests/AuditingPostgres.Tests` executable adopts the same interface in an
 ordinary tenantless EF context with custom mapping. Run it from the repository root:
 
 ```bash
-dotnet test --project src/Gloaming.Auditing/tests/AuditPostgres.Tests/AuditPostgres.Tests.csproj
+dotnet test --project src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj
 ```
 
 PostgreSQL is the exercised provider. Classification, authorization, required-audit

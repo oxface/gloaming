@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using RelationalOwnershipConsumer;
 
-namespace Gloaming.PersistenceTests;
+namespace Gloaming.Persistence.Tests;
 
 public sealed class RelationalOwnershipTests(PostgreSqlFixture postgres)
 {

@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Gloaming.ActorIdentity;
 
-namespace Gloaming.ActorIdentityTests;
+namespace Gloaming.ActorIdentity.Tests;
 
 [SuppressMessage(
     "Performance",

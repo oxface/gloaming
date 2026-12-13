@@ -1,11 +1,13 @@
 using System.Text.Json;
 using Gloaming.EventSourcing;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.Samples.EventStorageDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using StoredEventRecord = Gloaming.Samples.EventStorageDemo.StoredEventRecord;
 
-namespace Gloaming.Samples.EventStorageDemo.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
 
 public sealed partial class AppendTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>

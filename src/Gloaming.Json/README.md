@@ -91,9 +91,9 @@ string limit edge. It needs no infrastructure:
 dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj
 ```
 
-The [inbox provider suite](../Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/PayloadBudgetTests.cs)
+The [inbox provider suite](../Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/PayloadBudgetTests.cs)
 compares the counted renderings with an actual PostgreSQL server, and its
-[storability proofs](../Gloaming.Messaging/tests/InboxPostgres.IntegrationTests/StorabilityTests.cs)
+[storability proofs](../Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/StorabilityTests.cs)
 check that the server stores the admitted limits and refuses representative rejected values. The Messaging
 and EventSourcing provider suites prove that inbox intake, outbox staging and event appends
 reject inadmissible payloads before writing them. The audit suite proves that audit entries reject

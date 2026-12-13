@@ -3,9 +3,9 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using static Gloaming.EventSourcing.Postgres.Tests.FeedConsumer;
+using static Gloaming.EventSourcing.Postgres.IntegrationTests.FeedConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 
 public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {

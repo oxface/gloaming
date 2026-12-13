@@ -40,7 +40,7 @@ name; the [test guide](../tests/README.md#suites) lists them.
 | Run Fast and Library tests affected by your changes | `npm run test:affected` |
 | Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
 | Run the Wholesale system and browser suite | `npm run test:wholesale` |
-| Run selected test projects | `npm run nx -- run-many -t test -p InboxPostgres.IntegrationTests` |
+| Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
 | Run the Fast suite and tooling checks | `npm run verify` |
 | Run the performance suites | `npm run perf` |
 | Start Wholesale with the configured AppHost | `aspire start` |

@@ -72,3 +72,12 @@ surfaces on the release PR or nightly; maintainers can dispatch the nightly work
 merging a risky change. A test placed in the wrong suite runs at the wrong time, so suite
 names are reviewed like code. Coverage can grow again by adding projects to a suite rather
 than adding modes.
+
+## Amendment 2026-12-12: family-qualified suite names
+
+A suite name also shows its owner. A family's test project is named `<Family>[Area].<Suite>`,
+for example `PersistencePostgres.Tests` under `src/Gloaming.Persistence/tests`, and its
+namespaces start with `Gloaming.<Family>[.<Area>].<Suite>`; Wholesale's are `Wholesale.<Suite>`
+and `Gloaming.Samples.Wholesale.<Suite>`. Root cross-family suites name no family. The suite
+membership tests in [`test-suites.test.ts`](../../eng/repository/test-suites.test.ts) check
+both rules.

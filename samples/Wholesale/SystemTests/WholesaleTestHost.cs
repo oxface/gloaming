@@ -4,7 +4,7 @@ using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
 using Gloaming.Samples.Wholesale.AppHost;
 
-namespace Gloaming.Samples.Wholesale.RuntimeComposition.Tests;
+namespace Gloaming.Samples.Wholesale.SystemTests;
 
 internal static class WholesaleTestHost
 {

@@ -1,6 +1,6 @@
 using Gloaming.EventSourcing;
 
-namespace Gloaming.EventSourcingTests;
+namespace Gloaming.EventSourcing.Tests;
 
 public sealed class AggregateTests
 {
