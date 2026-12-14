@@ -9,7 +9,7 @@ and checkpoint serialization; consumers compose their own native graphs.
 The first public release is 0.1.0. The 0.x line is under active development: minor releases
 may change public interfaces or supported native dependencies. Patch releases are intended
 for compatible repairs. Review the [changelog](../CHANGELOG.md) for every upgrade: its breaking
-changes state the consumer action for each change, and no separate migration notes exist. Pin
+changes describe each change, and no separate migration notes exist. Pin
 exact package versions and retain dependency locks. Version 0.1.0 starts a public baseline;
 it does not claim compatibility with unpublished development snapshots. CLR AssemblyVersion
 remains 1.0.0.0 for the reasons below; it does not promise product maturity.
@@ -108,23 +108,27 @@ uncertain commits and model/tool effects require the documented operation lifecy
 ## Upgrades
 
 Review the changelog's breaking changes for every version between the current and selected
-one. Each names the consumer action; these steps catch the ones a reading can miss:
+one. They describe each change but not always the consumer action; these steps catch what a
+reading can miss:
 
 1. Move every Gloaming package to the selected version together and regenerate dependency
    locks. A release can add a transitive Gloaming dependency, such as `Gloaming.Json`.
 2. Rebuild every project, tests included, against the new packages. Optional parameters added
-   to public methods change their compiled signatures, and undocumented public types may
-   become internal.
+   to public methods change their compiled signatures, and a release can make a public type
+   internal; the changelog names it.
 3. Run `dotnet ef migrations has-pending-model-changes` for every context that maps a
    Gloaming-provided table, then add and review the migrations. Column renames and length bounds
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
    renamed column.
 4. Compare each context's save overrides or capability registrations, runtime grants and
-   transaction lifetimes with the owning package README. Guards can start reading stored rows or
-   binding tracked rows to their transaction and context; the
-   [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract),
-   for example, rejects a save in a later transaction of a context that still tracks a saved
-   audit.
+   transaction lifetimes with the owning package README. Guards can start reading stored rows,
+   and each guard states its own transaction rule. The
+   [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
+   binds a saved audit to its staging transaction: a save in a later transaction, or none, of a
+   context that still tracks that audit rejects. The
+   [outbox guard](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md)
+   stops checking a row once its enqueuing transaction is no longer current, so a later save in
+   another transaction neither reads nor rejects it.
 5. Run the application's integration tests on the new version before deploying.
 
 Preserve original fixtures and verify native readers and provider behavior after dependency
