@@ -12,13 +12,16 @@
 3. Stage associates that row object with its exact context lease and native transaction.
    Install shared capability save composition or explicitly validate both native save overrides
    as documented in the package setup. Both paths validate added row/envelope/transaction
-   association and reject modified/deleted tracked audits. For an `Unchanged` staged row,
-   the guard reads the stored row by key in the original transaction and rejects a missing
-   row or a mapped value that differs from the tracked one. EF acceptance and a successful save
-   later undone by a savepoint rollback do not establish persistence. Unstaged `Unchanged`
-   query results are not checked.
+   association and reject modified/deleted tracked audits. For an `Unchanged` staged row, while
+   its original transaction is current, the guard reads the stored row by key in that transaction
+   and rejects a missing row or a mapped value that differs from the tracked one. EF acceptance
+   and a successful save later undone by a savepoint rollback do not establish persistence.
+   Unstaged `Unchanged` query results are not checked.
 4. Consumer saves once or several times in the original transaction, then commits explicitly.
-   A new operation uses a fresh context. Disposal never commits.
+   Disposal never commits. Once EF no longer has that transaction current (it committed, rolled
+   back or disposed it), a later save of the same context neither reads nor rejects the audits
+   it saved, so the context can run the next operation. A staged audit that no save reached
+   still rejects that later save; recovery uses a fresh context.
    A failed participant or cancellation rolls back business effects and audit; recovery uses
    a fresh operation/context. Consumer code owns retry and ambiguous commit reconciliation.
 

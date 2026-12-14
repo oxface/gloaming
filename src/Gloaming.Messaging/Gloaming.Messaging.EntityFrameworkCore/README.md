@@ -38,11 +38,12 @@ or after a savepoint rollback undid the insert, therefore rejects with
 `An unchanged outbox participant must already match stored values in the original transaction.`
 A producer that saves again in that transaction needs `SELECT` on `message_id` and those
 columns, and no payload `SELECT`. Once EF's enqueuing transaction is no longer current, a later
-save in another transaction neither reads nor rejects the row, because the dispatcher may already
-have advanced its stored lifecycle. While that wrapper is current, an `Unchanged` row also needs
-its native transaction active. The guard tells transactions apart by EF's transaction object, so
-after `UseTransaction` adopts the same native transaction again the row counts as one from an
-ended transaction. A row detached before a later save stays outside the check too.
+save in another transaction, or with none, neither reads nor rejects the row, because the
+dispatcher may already have advanced its stored lifecycle. While that wrapper is current, an
+`Unchanged` row also needs its native transaction active. The guard tells transactions apart by
+EF's transaction object: after `UseTransaction(null)` and a later `UseTransaction` of the same
+native transaction, EF's new wrapper doesn't match, so the row counts as no longer current. A row
+detached before a later save stays outside the check too.
 No base context or implicit interceptor installs these obligations without the explicit shared
 configuration. Omitted guards, bulk/raw SQL and external writers are outside this contract.
 

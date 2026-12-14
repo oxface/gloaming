@@ -228,8 +228,80 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await AssertEmptyAsync(connection);
     }
 
-    [Fact]
-    public async Task AStoredStagedAuditCannotFollowAReplacementTransaction()
+    // Once the staging transaction is no longer current, a later save neither reads nor rejects the
+    // saved audit, as the outbox guard does for enqueued rows.
+    [Theory]
+    [MemberData(nameof(LaterSaves))]
+    public async Task ASavedAuditIsReleasedOnceItsTransactionIsNoLongerCurrent(
+        string later,
+        string save
+    )
+    {
+        string connection = await SetupAsync();
+        await using var capabilities =
+            save == "composed"
+                ? new ServiceCollection().AddAuditValidation<AuditDatabase>().BuildServiceProvider()
+                : null;
+        await using var database = AuditDatabase.Open(connection, capabilities);
+        var staged = AuditConsumer.Entry();
+        await using (var original = await database.Database.BeginTransactionAsync(Token))
+        {
+            new EfAudit<AuditDatabase>(database).Stage(staged);
+            await database.SaveChangesAsync(Token);
+            await original.CommitAsync(Token);
+        }
+
+        // A stored read of the released audit would now reject the save.
+        await using (var other = AuditDatabase.Open(connection))
+            Assert.Equal(
+                1,
+                await other.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    UPDATE operations.accepted_log
+                    SET details = jsonb_build_object('Version', 5)
+                    WHERE audit_id = {staged.Id}
+                    """,
+                    Token
+                )
+            );
+
+        await using var next =
+            later == "none" ? null : await database.Database.BeginTransactionAsync(Token);
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Later" });
+        if (later == "transaction-audit")
+            new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
+
+        int expected = later == "transaction-audit" ? 2 : 1;
+        Assert.Equal(expected, save == "sync" ? database.SaveChanges() : await SaveAsync(database));
+        if (next is not null)
+        {
+            // A repeated save in the later transaction succeeds too.
+            database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Repeated" });
+            Assert.Equal(1, save == "sync" ? database.SaveChanges() : await SaveAsync(database));
+            await next.CommitAsync(Token);
+        }
+
+        await using var read = AuditDatabase.Open(connection);
+        Assert.Equal(expected, await read.Set<AuditRecord>().CountAsync(Token));
+        Assert.Equal(next is null ? 1 : 2, await read.Set<BusinessRow>().CountAsync(Token));
+    }
+
+    public static TheoryData<string, string> LaterSaves()
+    {
+        TheoryData<string, string> cases = [];
+        foreach (string later in new[] { "transaction", "transaction-audit", "none" })
+        foreach (string save in new[] { "sync", "async", "composed" })
+            cases.Add(later, save);
+
+        return cases;
+    }
+
+    // The guard doesn't detect that a rollback, or EF's disposal without commit, removed the saved
+    // audit; recovery stays the caller's, with a fresh context.
+    [Theory]
+    [InlineData("rollback")]
+    [InlineData("dispose")]
+    public async Task ASavedAuditARollbackRemovedIsNotRestoredByALaterTransaction(string ending)
     {
         string connection = await SetupAsync();
         await using var database = AuditDatabase.Open(connection);
@@ -237,16 +309,104 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         {
             new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
             await database.SaveChangesAsync(Token);
-            await original.CommitAsync(Token);
+            if (ending == "rollback")
+                await original.RollbackAsync(Token);
         }
 
-        await using var replacement = await database.Database.BeginTransactionAsync(Token);
-        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
+        Assert.Null(database.Database.CurrentTransaction);
+        await using var next = await database.Database.BeginTransactionAsync(Token);
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Later" });
+        Assert.Equal(1, await database.SaveChangesAsync(Token));
+        await next.CommitAsync(Token);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
+        Assert.Equal(
+            EntityState.Unchanged,
+            database.ChangeTracker.Entries<AuditRecord>().Single().State
+        );
+        await AssertEmptyAsync(connection);
+    }
 
-        Assert.Equal(1, await database.Set<AuditRecord>().CountAsync(Token));
-        Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
+    // EF tells transactions apart by its wrapper: adopting the same native transaction again gives
+    // a new one, so the saved audit counts as no longer current and its stored row isn't read.
+    [Fact]
+    public async Task ReadoptingTheSameNativeTransactionReleasesASavedAudit()
+    {
+        string connection = await SetupAsync();
+        await using var database = AuditDatabase.Open(connection);
+        await using var original = await database.Database.BeginTransactionAsync(Token);
+        var native = original.GetDbTransaction();
+        var staged = AuditConsumer.Entry();
+        new EfAudit<AuditDatabase>(database).Stage(staged);
+        await database.SaveChangesAsync(Token);
+        Assert.Equal(
+            1,
+            await database.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE operations.accepted_log
+                SET details = jsonb_build_object('Version', 5)
+                WHERE audit_id = {staged.Id}
+                """,
+                Token
+            )
+        );
+
+        database.Database.UseTransaction(null);
+        var adopted = database.Database.UseTransaction(native);
+        Assert.NotSame(original, adopted);
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Later" });
+        Assert.Equal(1, await database.SaveChangesAsync(Token));
+        await database.Database.CommitTransactionAsync(Token);
+
+        await using var read = AuditDatabase.Open(connection);
+        Assert.Equal(
+            5,
+            (await read.Set<AuditRecord>().SingleAsync(Token))
+                .Details.GetProperty("Version")
+                .GetInt32()
+        );
+        Assert.Equal(1, await read.Set<BusinessRow>().CountAsync(Token));
+    }
+
+    // A staged audit the rollback left unsaved stays bound to its transaction.
+    [Theory]
+    [InlineData("transaction")]
+    [InlineData("none")]
+    public async Task AnUnsavedAuditAfterRollbackStillRequiresAFreshContext(string later)
+    {
+        string connection = await SetupAsync();
+        await using (var database = AuditDatabase.Open(connection))
+        {
+            await using (var original = await database.Database.BeginTransactionAsync(Token))
+            {
+                new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
+                await original.RollbackAsync(Token);
+            }
+
+            await using var next =
+                later == "none" ? null : await database.Database.BeginTransactionAsync(Token);
+            database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Later" });
+            Assert.Equal(
+                "Save audits in the active native transaction that staged them.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        database.SaveChangesAsync(Token)
+                    )
+                ).Message
+            );
+        }
+
+        await using var fresh = AuditDatabase.Open(connection);
+        await using (var retry = await fresh.Database.BeginTransactionAsync(Token))
+        {
+            new EfAudit<AuditDatabase>(fresh).Stage(AuditConsumer.Entry());
+            fresh.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Recovered" });
+            Assert.Equal(2, await fresh.SaveChangesAsync(Token));
+            await retry.CommitAsync(Token);
+        }
+
+        await using var read = AuditDatabase.Open(connection);
+        Assert.Equal(1, await read.Set<AuditRecord>().CountAsync(Token));
+        Assert.Equal("Recovered", (await read.Set<BusinessRow>().SingleAsync(Token)).Name);
     }
 
     [Theory]
@@ -306,6 +466,13 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         if (step != "stage")
             audit.Stage(AuditConsumer.Entry());
 
+        // A saved audit stays bound while EF's wrapper is current, not only an unsaved one.
+        if (step.StartsWith("saved-", StringComparison.Ordinal))
+        {
+            await database.SaveChangesAsync(Token);
+            database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Later" });
+        }
+
         var native = transaction.GetDbTransaction();
         switch (ending)
         {
@@ -336,21 +503,29 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
                 "Save audits in the active native transaction that staged them.",
                 (
                     await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        step == "save-async"
+                        step.EndsWith("save-async", StringComparison.Ordinal)
                             ? database.SaveChangesAsync(Token)
                             : Task.FromResult(database.SaveChanges())
                     )
                 ).Message
             );
 
-        await AssertEmptyAsync(connection);
+        // Only the native commit keeps the audit saved before it; no business row follows it.
+        await using var read = AuditDatabase.Open(connection);
+        Assert.Equal(
+            ending == "commit" && step.StartsWith("saved-", StringComparison.Ordinal) ? 1 : 0,
+            await read.Set<AuditRecord>().CountAsync(Token)
+        );
+        Assert.Empty(await read.Set<BusinessRow>().ToArrayAsync(Token));
     }
 
     public static TheoryData<string, string> NativeEndings()
     {
         TheoryData<string, string> cases = [];
         foreach (string ending in new[] { "close", "commit", "rollback", "dispose" })
-        foreach (string step in new[] { "stage", "save", "save-async" })
+        foreach (
+            string step in new[] { "stage", "save", "save-async", "saved-save", "saved-save-async" }
+        )
             cases.Add(ending, step);
 
         return cases;
