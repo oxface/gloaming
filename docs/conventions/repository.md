@@ -20,7 +20,9 @@ no execution.
 
 Before 1.0, Gloaming-owned stored formats may change without retained-data compatibility;
 do not add tests or repairs for data written by earlier Gloaming versions. Consumers own their
-migrations. Moving or removing projects must account for linked inputs, suite names,
+migrations. While Gloaming is pre-release, each sample context, in Wholesale and in the family
+samples, keeps a single migration: regenerate it on a model change instead of adding another.
+Moving or removing projects must account for linked inputs, suite names,
 documentation and unique proof obligations. Assess required gaps before declaring a
 capability complete; successful substeps do not close its remaining adoption or deployment work.
 
