@@ -13,16 +13,10 @@ application applies these boundaries.
 
 ## Library boundaries
 
-A library should remove meaningful technical complexity after accounting for registration,
-configuration, failure handling and support cost. An explicitly selected operation may own
-bounded execution, including a transaction and consumer callback, when its guarantees and
-consumer obligations are clear. There is no required root runtime, automatic module discovery,
-mediator, generic repository or workflow language.
-
-Consumers own domain rules, module Contracts, tenant admission, resource permissions,
-payload meaning, schemas/migrations, transport routes, deployment and operational policy.
-A fixed technical table or provider-specific protocol can be a useful library mechanism;
-it must state its supported model rather than promise arbitrary storage/provider authority.
+The [library design conventions](conventions/library-design.md) define what "library, not
+framework" means for Gloaming, what the consumer owns, and the
+[library test](conventions/library-design.md#library-test) every new capability and guard must
+pass. Each concern below states its current contract and boundary.
 
 | Concern | Current contract and boundary |
 | --- | --- |
