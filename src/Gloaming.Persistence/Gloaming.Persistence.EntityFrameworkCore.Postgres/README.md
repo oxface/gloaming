@@ -100,10 +100,13 @@ are policy-only also fails closed on reads without a transaction unless it opts 
 other, with the column type the property maps to.
 
 Under the policy, rows whose column is NULL are invisible, and inserting NULL is rejected:
-existing audit rows with a NULL `tenant_key` disappear when the policy is deployed. Gloaming
-treats agent and conversation `PartitionKey` as opaque and can't check it, so the consumer must
-write exactly the canonical tenant value the setting carries, such as `Guid.ToString("D")` when
-the context also has `uuid` ownership. Rows under any other value are hidden.
+existing audit rows with a NULL `tenant_key` disappear when the policy is deployed. Backfill or
+remove those rows before the policy migration runs; afterwards only a
+[tenantless lane](#tenantless-lanes) reaches them. Gloaming treats agent and conversation
+`PartitionKey` as opaque and can't check it, so the consumer must write exactly the string the
+setting carries, the current `TenantId.Value`, in every context that uses the setting, for
+example `tenantGuid.ToString("D")` when the host creates tenant IDs from that text. Rows
+under any other value are hidden.
 
 ## Existing operation owner begins the transaction
 
@@ -474,7 +477,9 @@ partial policy.
 ## Verify the deployment
 
 After migrations are applied, at deployment or startup, run the verifier with the restricted
-runtime login. The context supplies only the model; build it however the host does:
+runtime login, once for each context type that selects tables. Each run checks only its own
+context's selected tables and declared exempt roles. The context supplies only the model; build it
+however the host does:
 
 ```csharp
 IReadOnlyList<TenantRowSecurityTable> verified =
