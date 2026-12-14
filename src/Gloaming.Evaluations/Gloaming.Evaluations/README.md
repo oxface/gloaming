@@ -53,11 +53,11 @@ Each selected check receives typed input, actual and expected output, the attemp
 and its cancellation token. It returns native `EvaluationResult`; checks retain native metric
 names, diagnostics, interpretations and serialization. The suite declares unique metric names
 across all its checks. Undeclared/mismatched identities are execution errors. Missing required
-metrics, missing/unknown/inconclusive interpretations, error diagnostics, false/null boolean
-values and null/nonfinite numeric values cannot pass. Native interpretations define numeric
-acceptance; the runner imposes no quality scale, business threshold or improvement direction.
-The runner applies this rule to each attempt; the package has no public gate for judging a
-standalone `EvaluationResult` outside a run.
+metrics, missing/failed/unknown/inconclusive/undefined interpretations, error diagnostics,
+false/null boolean values, null string values and null/nonfinite numeric values cannot pass.
+Native interpretations define numeric acceptance; the runner imposes no quality scale,
+business threshold or improvement direction. The runner judges each attempt's metrics against
+its checks' declared metric names with the public `EvaluationGate.Passed`, described below.
 The callback can use native `IEvaluator` with explicitly supplied chat evidence/context.
 
 Deterministic checks run before judge checks. Judges are omitted unless `IncludeJudges` is
@@ -65,6 +65,30 @@ explicitly true, and selected checks run even when an earlier completed metric f
 Judge clients/rubrics/calibration and expected negative controls remain consumer-owned.
 Judges cannot turn failed deterministic checks into a passing attempt. Exceptions stop that
 attempt's remaining checks, retain partial evidence, and do not stop unrelated attempts.
+
+## Judging a standalone result
+
+`EvaluationGate.Passed(result, expectedMetrics)` applies the runner's pass rule to an
+`EvaluationResult` produced outside a run, such as one returned directly by a native
+evaluator in a test:
+
+```csharp
+EvaluationResult result = await evaluator.EvaluateAsync(messages, response, chatConfiguration,
+    cancellationToken: token);
+result.Interpret(metric => metric is NumericMetric { Value: >= 4 }
+    ? new(EvaluationRating.Good, failed: false)
+    : new(EvaluationRating.Unacceptable, failed: true));
+Assert.True(EvaluationGate.Passed(result, evaluator.EvaluationMetricNames));
+```
+
+It returns `true` only when the expected list is nonempty and every expected metric is present
+and passes. A metric passes when its interpretation is present and not failed, its rating is
+defined and neither `Unknown` nor `Inconclusive`, and none of its diagnostics is an error. A
+`BooleanMetric` must also be `true`, a `StringMetric` non-null and a `NumericMetric` finite.
+Metrics that are not expected are ignored, and an empty expected list never passes. The gate
+reads only the interpretation's `Failed` flag and rating, with no threshold of its own. A metric
+that its evaluator left uninterpreted fails; `Interpret`, as above, applies the consumer's own
+threshold to native metrics.
 
 ## Actual chat-call budget
 
