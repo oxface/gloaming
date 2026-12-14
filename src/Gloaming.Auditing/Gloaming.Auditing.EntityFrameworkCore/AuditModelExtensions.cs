@@ -63,7 +63,11 @@ public static class AuditModelExtensions
     }
 
     /// <summary>Validates tracked audit participation before a synchronous native save.</summary>
-    /// <remarks>Does not guard raw SQL, bulk writes or omitted staging.</remarks>
+    /// <remarks>
+    /// Does not guard raw SQL, bulk writes or omitted staging. A saved audit is verified only while
+    /// the EF transaction that staged it is current; a save after that transaction is no longer
+    /// current neither reads nor rejects it.
+    /// </remarks>
     public static void ValidateAuditChanges(this DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
@@ -72,7 +76,11 @@ public static class AuditModelExtensions
     }
 
     /// <summary>Validates tracked audit participation before an asynchronous native save.</summary>
-    /// <remarks>Does not guard raw SQL, bulk writes or omitted staging.</remarks>
+    /// <remarks>
+    /// Does not guard raw SQL, bulk writes or omitted staging. A saved audit is verified only while
+    /// the EF transaction that staged it is current; a save after that transaction is no longer
+    /// current neither reads nor rejects it.
+    /// </remarks>
     public static async Task ValidateAuditChangesAsync(
         this DbContext database,
         CancellationToken cancellationToken = default
@@ -102,7 +110,19 @@ public static class AuditModelExtensions
                 );
 
             var registration = AuditStageRegistry.Find(tracked.Entity);
-            if (tracked.State == EntityState.Unchanged && registration is null)
+
+            // A row this lease loaded rather than staged, or a saved one whose staging EF
+            // transaction is no longer current, is not verified, as the outbox guard does.
+            if (
+                tracked.State == EntityState.Unchanged
+                && (
+                    registration is null
+                    || !ReferenceEquals(
+                        registration.Transaction,
+                        database.Database.CurrentTransaction
+                    )
+                )
+            )
                 continue;
 
             if (

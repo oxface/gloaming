@@ -17,7 +17,9 @@ internal module and its friend grants with a public extension API. The
 [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) makes every transaction
 requirement, and the audit and outbox guards and the committed feed's callback guard through
 `ParticipationTransactions.Current`, reject a native transaction committed, rolled back or
-disposed underneath EF's wrapper.
+disposed underneath EF's wrapper. The
+[2026-12-14 audit note](#note-2026-12-14-saved-audits-released-with-their-transaction) gives the
+audit guard the outbox's rule for saved rows once their transaction is no longer current.
 
 ## Context
 
@@ -580,6 +582,24 @@ order JSONB stores. Two public failures change:
   insert reads back as tracked.
 - A missing or mismatched stored row fails with the module's message, `An unchanged audit
   participant must already match stored values in the original transaction.`
+
+### Note 2026-12-14: saved audits released with their transaction
+
+The audit guard now follows the outbox's transaction rule
+([outbox step](#outbox-step-2026-12-13-key-and-generated-reads)). While the EF transaction that
+staged an audit is current, it keeps everything above: the association, the exact-text pending
+check, the tracked-envelope check and the stored read. Once that transaction is no longer current,
+a later save, in another transaction or with none, neither reads nor rejects the saved `Unchanged`
+audit. Until this note such a save rejected with `Save audits in the active native transaction
+that staged them.`, so a context that had saved an audit couldn't run another operation. Gloaming
+0.3.0 skipped every `Unchanged` audit; the rejection arrived with the stored check added after
+that release.
+
+The guard tells transactions apart by EF's transaction object, as the outbox's does. A staged
+audit that no save reached stays bound, and a wrapper whose native transaction ended underneath it
+still rejects through `ParticipationTransactions.Current`. The two guards each keep their own
+condition rather than a shared helper: the rule is one reference comparison against
+`DatabaseFacade.CurrentTransaction`.
 
 ## Outbox step 2026-12-13: key-and-generated reads
 

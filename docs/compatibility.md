@@ -121,14 +121,14 @@ reading can miss:
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
    renamed column.
 4. Compare each context's save overrides or capability registrations, runtime grants and
-   transaction lifetimes with the owning package README. Guards can start reading stored rows,
-   and each guard states its own transaction rule. The
+   transaction lifetimes with the owning package README. Guards can start reading stored rows.
+   The
    [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
-   binds a saved audit to its staging transaction: a save in a later transaction, or none, of a
-   context that still tracks that audit rejects. The
+   and the
    [outbox guard](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md)
-   stops checking a row once its enqueuing transaction is no longer current, so a later save in
-   another transaction neither reads nor rejects it.
+   share one transaction rule: they check a saved audit or enqueued row only while the
+   transaction that staged it is current, so a later save in another transaction, or none,
+   neither reads nor rejects it.
 5. Run the application's integration tests on the new version before deploying.
 
 Preserve original fixtures and verify native readers and provider behavior after dependency

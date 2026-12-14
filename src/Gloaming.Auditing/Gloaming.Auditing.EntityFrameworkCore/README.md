@@ -182,7 +182,9 @@ AuditStageRegistry attaches one Registration to each AuditRecord instance throug
 ConditionalWeakTable. Its key is the row object, not its GUID or the DbContext. The value
 contains the ContextId (including pool lease), original immutable AuditEntry and exact native
 transaction wrapper. The save guard requires that lease and the active transaction wrapper to
-match and checks the tracked envelope. Staging and save accept the current wrapper only while its
+match and checks the tracked envelope; it checks a saved audit only while that wrapper is
+current ([Errors and supported contract](#errors-and-supported-contract)). Staging and save
+accept the current wrapper only while its
 native transaction is active, by the shared `Pinned`
 [transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
 a native transaction committed, rolled back or disposed underneath EF's wrapper, or whose
@@ -229,15 +231,23 @@ argument exceptions. Details beyond the admission limits fail with `JsonExceptio
 construction, before anything is staged.
 EF/provider/concurrency failures propagate; no business fault classification is installed.
 
-Multiple explicit saves are supported in the original transaction. A staged audit stays bound to
-that transaction after it is saved: while the context still tracks it, every later save of the
-context, in a new transaction or without one, fails with `Save audits in the active native
-transaction that staged them.`, even when the later save stages nothing. Use a fresh context for
-each transaction; with a scoped context, that means a fresh DI scope for each operation,
-including in tests and worker loops that run several operations.
+Multiple explicit saves are supported in the original transaction. The guard checks a saved audit
+only while the EF transaction that staged it is current. Once that transaction is no longer current,
+after EF commits, rolls back or disposes it, a later save in another transaction, or with none,
+neither reads nor rejects the saved audit: the
+[outbox guard](../../Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) applies
+the same rule to enqueued rows, so a context can run several operations in sequence. The guard
+tells transactions apart by EF's transaction object: after `UseTransaction(null)` and a later
+`UseTransaction` of the same native transaction, EF's new wrapper doesn't match, so a saved audit
+counts as no longer current. While the staging wrapper is current, its native transaction must
+stay active, as for staging; a native commit, rollback or disposal underneath it rejects the save.
+A staged audit that no save reached stays bound to its transaction: a save after that
+transaction is no longer current rejects with `Save audits in the active native transaction that
+staged them.` until a fresh context replaces the one tracking it.
 Cancellation/failure requires rollback/disposal and a fresh context for recovery. Native
-commit-response loss can be ambiguous. An unchanged already-saved tracked record is not evidence
-that a rolled-back operation can safely reuse its context.
+commit-response loss can be ambiguous. The guard doesn't detect that a rollback removed a saved
+audit: an unchanged already-saved tracked record is not evidence that it persisted or that a
+rolled-back operation can safely reuse its context.
 
 PostgreSQL proofs cover no implicit save, cross-connection visibility, explicit commit,
 rollback, participant faults, cancellation, fresh recovery, context/transaction association,
