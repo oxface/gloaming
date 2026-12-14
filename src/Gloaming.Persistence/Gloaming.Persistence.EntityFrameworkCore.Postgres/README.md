@@ -101,8 +101,8 @@ other, with the column type the property maps to.
 
 Under the policy, rows whose column is NULL are invisible, and inserting NULL is rejected:
 existing audit rows with a NULL `tenant_key` disappear when the policy is deployed. Backfill or
-remove those rows before the policy migration runs; afterwards only a
-[tenantless lane](#tenantless-lanes) reaches them. Gloaming treats agent and conversation
+remove those rows before the policy migration runs; afterwards the runtime login reaches them
+only through a [tenantless lane](#tenantless-lanes). Gloaming treats agent and conversation
 `PartitionKey` as opaque and can't check it, so the consumer must write exactly the string the
 setting carries, the current `TenantId.Value`, in every context that uses the setting, for
 example `tenantGuid.ToString("D")` when the host creates tenant IDs from that text. Rows
