@@ -8,8 +8,9 @@ and checkpoint serialization; consumers compose their own native graphs.
 
 The first public release is 0.1.0. The 0.x line is under active development: minor releases
 may change public interfaces or supported native dependencies. Patch releases are intended
-for compatible repairs. Review the component changelog and migration notes for every upgrade;
-pin exact package versions and retain dependency locks. Version 0.1.0 starts a public baseline;
+for compatible repairs. Review the [changelog](../CHANGELOG.md) for every upgrade: its breaking
+changes state the consumer action for each change, and no separate migration notes exist. Pin
+exact package versions and retain dependency locks. Version 0.1.0 starts a public baseline;
 it does not claim compatibility with unpublished development snapshots. CLR AssemblyVersion
 remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 
@@ -50,9 +51,9 @@ runtime loads a package from one release beside a sibling from another without a
 A sibling member that changed between the two releases can then fail at run time with
 `MissingMethodException` or `TypeLoadException`, or behave as the other release defines it.
 Shipped packages grant internal access only to their own test assemblies
-([package boundaries](adr/0049-package-boundaries-without-friend-access.md)); the package
-that still reads a sibling's internal members is listed for removal in the
-[architecture tests](../tests/Architecture.Tests/PackageDependencyTests.cs).
+([package boundaries](adr/0049-package-boundaries-without-friend-access.md)), so no package reads
+a sibling's internal members; the
+[architecture tests](../tests/Architecture.Tests/PackageDependencyTests.cs) enforce this.
 
 Restore does not enforce the rule: a minimum-version sibling dependency accepts any newer
 sibling. Keep the versions aligned with one version source, such as one MSBuild property used
@@ -106,10 +107,29 @@ uncertain commits and model/tool effects require the documented operation lifecy
 
 ## Upgrades
 
-Review the changelog and apply the migration notes for the version you select. Preserve
-original fixtures and verify native readers and provider behavior after dependency updates,
-even when the Gloaming implementation is unchanged. Regenerate fixtures only for a separately
-reviewed application contract, never to conceal an incompatible reader.
+Review the changelog's breaking changes for every version between the current and selected
+one. Each names the consumer action; these steps catch the ones a reading can miss:
+
+1. Move every Gloaming package to the selected version together and regenerate dependency
+   locks. A release can add a transitive Gloaming dependency, such as `Gloaming.Json`.
+2. Rebuild every project, tests included, against the new packages. Optional parameters added
+   to public methods change their compiled signatures, and undocumented public types may
+   become internal.
+3. Run `dotnet ef migrations has-pending-model-changes` for every context that maps a
+   Gloaming-provided table, then add and review the migrations. Column renames and length bounds
+   on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
+   renamed column.
+4. Compare each context's save overrides or capability registrations, runtime grants and
+   transaction lifetimes with the owning package README. Guards can start reading stored rows or
+   binding tracked rows to their transaction and context; the
+   [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract),
+   for example, rejects a save in a later transaction of a context that still tracks a saved
+   audit.
+5. Run the application's integration tests on the new version before deploying.
+
+Preserve original fixtures and verify native readers and provider behavior after dependency
+updates, even when the Gloaming implementation is unchanged. Regenerate fixtures only for a
+separately reviewed application contract, never to conceal an incompatible reader.
 
 Messages and contribution values are limited to 64 JSON containers
 ([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite is supplied. Their

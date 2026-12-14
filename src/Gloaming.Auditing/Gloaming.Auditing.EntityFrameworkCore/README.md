@@ -43,7 +43,10 @@ The helper maps one provided AuditRecord type per context: ID primary key withou
 values, explicit snake_case columns, required/optional fields and the subject timeline
 index. It selects no query filter, database-time default, ownership policy or retention behavior.
 Configure those yourself when needed. TenantKey is an optional exact opaque string;
-the technical envelope does not interpret null as access to all tenants.
+the technical envelope does not interpret null as access to all tenants. Under a PostgreSQL
+row-level security policy on `tenant_key`, a null TenantKey can be neither inserted nor read
+from a tenant context
+([policy-only tables](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
 For explicit overrides, call `this.ValidateAuditChanges()` before the base call in
 `SaveChanges(bool)`. In `SaveChangesAsync(bool, CancellationToken)`, await
@@ -226,10 +229,15 @@ argument exceptions. Details beyond the admission limits fail with `JsonExceptio
 construction, before anything is staged.
 EF/provider/concurrency failures propagate; no business fault classification is installed.
 
-Multiple explicit saves are supported in the original transaction. Cancellation/failure
-requires rollback/disposal and a fresh context for recovery. Native commit-response loss can
-be ambiguous. An unchanged already-saved tracked record is not evidence that a rolled-back
-operation can safely reuse its context.
+Multiple explicit saves are supported in the original transaction. A staged audit stays bound to
+that transaction after it is saved: while the context still tracks it, every later save of the
+context, in a new transaction or without one, fails with `Save audits in the active native
+transaction that staged them.`, even when the later save stages nothing. Use a fresh context for
+each transaction; with a scoped context, that means a fresh DI scope for each operation,
+including in tests and worker loops that run several operations.
+Cancellation/failure requires rollback/disposal and a fresh context for recovery. Native
+commit-response loss can be ambiguous. An unchanged already-saved tracked record is not evidence
+that a rolled-back operation can safely reuse its context.
 
 PostgreSQL proofs cover no implicit save, cross-connection visibility, explicit commit,
 rollback, participant faults, cancellation, fresh recovery, context/transaction association,

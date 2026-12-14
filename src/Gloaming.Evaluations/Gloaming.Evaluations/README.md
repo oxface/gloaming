@@ -56,6 +56,8 @@ across all its checks. Undeclared/mismatched identities are execution errors. Mi
 metrics, missing/unknown/inconclusive interpretations, error diagnostics, false/null boolean
 values and null/nonfinite numeric values cannot pass. Native interpretations define numeric
 acceptance; the runner imposes no quality scale, business threshold or improvement direction.
+The runner applies this rule to each attempt; the package has no public gate for judging a
+standalone `EvaluationResult` outside a run.
 The callback can use native `IEvaluator` with explicitly supplied chat evidence/context.
 
 Deterministic checks run before judge checks. Judges are omitted unless `IncludeJudges` is
