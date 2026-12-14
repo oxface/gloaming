@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stands in for the contracts that would move into Gloaming.Messaging. No EF, no driver. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stands in for the thin EF adapter: EF Core Relational only, references no database package. -->
+  <ItemGroup>
+    <ProjectReference Include="../Seam.Contracts/Seam.Contracts.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+  </ItemGroup>
+</Project>

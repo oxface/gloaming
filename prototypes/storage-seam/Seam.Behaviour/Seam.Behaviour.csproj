@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Test-only seam: one behaviour suite as abstract xUnit classes; each database suite derives. -->
+  <ItemGroup>
+    <ProjectReference Include="../Seam.Contracts/Seam.Contracts.csproj" />
+    <ProjectReference Include="../Seam.EntityFrameworkCore/Seam.EntityFrameworkCore.csproj" />
+    <PackageReference Include="Dapper" Version="2.1.66" />
+    <PackageReference Include="xunit.v3.assert" Version="4.0.4" />
+    <PackageReference Include="xunit.v3.extensibility.core" Version="4.0.4" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stands in for Gloaming.Messaging.SqlServer: ADO.NET over Microsoft.Data.SqlClient, no EF reference. -->
+  <ItemGroup>
+    <ProjectReference Include="../Seam.Contracts/Seam.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.3" />
+  </ItemGroup>
+</Project>

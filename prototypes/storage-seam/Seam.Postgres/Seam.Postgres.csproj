@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stands in for Gloaming.Messaging.Postgres: ADO.NET over Npgsql, no EF reference. -->
+  <ItemGroup>
+    <ProjectReference Include="../Seam.Contracts/Seam.Contracts.csproj" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+  </ItemGroup>
+</Project>
