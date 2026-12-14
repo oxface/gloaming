@@ -9,14 +9,14 @@ decision was accepted and the status is one of:
 - **Accepted**: the maintainer approved the decision, but it is not yet fully in effect on
   `main`. A partly implemented record stays Accepted and its status line names the parts in
   effect on `main` and the parts still pending.
-- **Implemented**: the decision as amended is fully in effect on `main`, whether in the
-  libraries, samples, application guidance or repository tooling. It need not be in a release.
-- **Superseded by NNNN**: a later record replaces the whole decision. The record stays for
-  reference.
+- **Implemented**: the decision is fully in effect on `main`, whether in the libraries,
+  samples, application guidance or repository tooling. It need not be in a release.
 
-If a later record replaces only part of a decision, keep the status based on the decision as
-amended and add a forward link naming the replaced part. An additive decision does not require
-such a link.
+A record reads as the current decision. When a later decision changes part of it, edit its
+body in place, and its status line when that changes; Git keeps the earlier text, so a record
+carries no dated amendments. When a decision is merged into another record or replaced as a
+whole, delete its record and update every link to it. Its number is retired: no later record
+reuses it.
 
 | Decision | Owning boundary |
 | --- | --- |
@@ -66,4 +66,4 @@ such a link.
 | [0048 Envelope payload admission](0048-envelope-payload-admission.md) | One `JsonAdmission` rule with no option: every caller, including messages, contributions, event appends, the event save guard and audit details, rejects repeated property names; wrapper readers derive their depth from `JsonAdmission.MaximumDepth`. |
 | [0049 Package boundaries without friend access](0049-package-boundaries-without-friend-access.md) | Shipped packages grant `InternalsVisibleTo` only to their own test assemblies; shared code is public API in the lowest owning package, moves into its one user, or the packages merge; no shared source or copies. No friend access or copy remains; 0047 tracks the remaining adoption of its public API. |
 
-ADR numbers are stable. Gaps preserve earlier decision identities.
+Gaps in the numbering are retired records.
