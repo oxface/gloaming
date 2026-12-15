@@ -1,8 +1,9 @@
 name: Release
 
 # Release Please keeps the rolling release PR current. Merging that PR is the publication
-# decision: its full validation already ran on the PR head, so this workflow only tags,
-# packs the tagged source and publishes it. Registry trusted publishing binds to this file.
+# decision: its validation already ran on the PR head, so this workflow tags, packs the
+# tagged source, smoke-tests the NuGet archives and publishes them. Registry trusted
+# publishing binds to this file.
 on:
   push:
     branches: [main]
@@ -86,6 +87,7 @@ jobs:
     with:
       ref: ${{ needs.select.outputs.nuget_sha }}
       version: ${{ needs.select.outputs.nuget_version }}
+      verify: true
 
   npm:
     name: npm skill package

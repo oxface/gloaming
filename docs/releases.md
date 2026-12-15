@@ -7,9 +7,12 @@ and the changelog's breaking changes before upgrading, and retain exact versions
 
 ## From PR to publish
 
-Ordinary PRs run the repository checks and affected tests. The rolling release PR runs the
-full validation once, before merge. Squash-merging a green release PR is the publication
-decision; nothing reruns the suites afterwards and there is no per-release deployment approval.
+Ordinary PRs run the repository checks, every Fast and Library test, and the NuGet pack with
+the package smoke. The rolling release PR also runs the Wholesale suite once, before merge.
+Squash-merging a green release PR is the publication decision. Publication does not wait for
+the merge's `main`-push validation; the release run checks only the archives it packs from
+the tag, with the package smoke and the npm installer suite. There is no per-release
+deployment approval.
 [Configure publishing](#configure-publishing) before merging the first release PR.
 
 1. Merge ordinary PRs after their CI passes. On each `main` push,
@@ -22,10 +25,9 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for a
    Release Please PR (any `release-please--` branch), **Repository integrity** requires the
-   repository checks, including the npm skill check, and the
-   [full validation](../.github/workflows/full-validation.yml): every Fast and Library test,
-   the Wholesale system/browser suite and the NuGet package smoke. Wait for it to pass on the
-   current PR head.
+   repository checks, including the npm skill check, every Fast and Library test, the NuGet
+   package smoke and the [Wholesale system/browser suite](../.github/workflows/wholesale.yml).
+   Wait for it to pass on the current PR head.
 3. Before squash-merging, confirm the successful run validated the current `main` and the
    current PR head. Inspect the validation checkout's merge commit and compare its first
    parent to current `main` and second parent to the PR head. The live PR base shown by
@@ -34,7 +36,8 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
    branch protection does not require PRs to be up to date.
 4. Squash-merge the release PR. The **Release** run for that merge then:
    - tags the merge commit and creates a **draft** GitHub Release for each released component;
-   - packs each component from its tag, in a read-only job without registry identity;
+   - packs each component from its tag, in a read-only job without registry identity, and runs
+     the package smoke on those NuGet archives;
    - publishes the archive from that same run in a separate job, with trusted publishing, and
      fails if the registry already has that version;
    - publishes the draft GitHub Release only after its registry upload succeeded.
@@ -103,9 +106,10 @@ that describe what consumers need to know.
 ## Package smoke
 
 The [NuGet package workflow](../.github/workflows/nuget-packages.yml) packs the libraries and
-symbols once. In the full validation on the release PR and nightly it also runs the
-[PackageSmoke consumer](../tests/PackageSmoke/README.md) against those archives. Ordinary PRs
-do not pack. The
+symbols once and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md) against
+those archives: on every ready PR and `main` push, and in the release run on the archives
+packed from the tag, before any of them is published. A failed smoke pushes no NuGet package
+and leaves the tag and its draft GitHub Release. The
 [package guide](../eng/release/README.md) covers local packing. For npm, the release job packs
 the skill from its tag and runs the installer suite against the tarball it hands to the
 publisher. Release runs retain the package artifacts for 30 days.
@@ -130,7 +134,8 @@ To install a selected published skill version, see the [guidance package](../mod
   installs do not select it.
 - If the run can no longer be rerun, or its Release Please job failed after creating the tags,
   open **Actions → Release → Run workflow** on `main` and enter the tag, such as
-  `gloaming-v0.1.3`. Recovery packs that tag, publishes it and then publishes the draft. It
+  `gloaming-v0.1.3`. Recovery packs and checks that tag as a release run does, publishes it
+  and then publishes the draft. It
   only accepts a lightweight tag of a commit on `main`. npm provenance names the commit of
   the run that publishes, so npm recovery publishes only from a run of the tag commit; once
   `main` has advanced, release a new version instead.

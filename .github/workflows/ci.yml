@@ -14,9 +14,10 @@ concurrency:
   group: ci-required-${{ github.ref }}
   cancel-in-progress: true
 
-# Drafts and closed PRs, which still receive `edited`, allocate no runners. A same-repository
-# Release Please PR (a `release-please--` head) runs the full validation instead of the
-# affected tests; its gate requires that validation.
+# Drafts and closed PRs, which still receive `edited`, allocate no runners. Every other run
+# tests every Fast and Library project and packs and smoke-tests the NuGet packages. A
+# same-repository Release Please PR (a `release-please--` head) also runs the Wholesale
+# system tests; its gate requires them.
 jobs:
   checks:
     if: >-
@@ -82,33 +83,17 @@ jobs:
 
   tests:
     if: >-
-      ${{ github.event_name == 'push' || (github.event.pull_request.draft == false &&
-          github.event.pull_request.state == 'open' &&
-          !(startsWith(github.event.pull_request.head.ref, 'release-please--') &&
-            github.event.pull_request.head.repo.full_name == github.repository)) }}
-    name: Affected Fast and Library tests
+      ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false &&
+          github.event.pull_request.state == 'open') }}
+    name: Fast and Library tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: read
-      actions: read
     env:
       NX_DAEMON: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Find the last successful main push
-        if: github.event_name == 'push'
-        id: last_green
-        continue-on-error: true
-        uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
-        with:
-          workflow-id: ci.yml
-          last-successful-event: push
-          fallback-sha: ${{ github.sha }}
-          set-environment-variables-for-job: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -120,20 +105,10 @@ jobs:
         run: |
           npm ci --ignore-scripts
           dotnet restore Gloaming.slnx
-      - name: Run affected tests
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || (steps.last_green.outcome == 'success' && steps.last_green.outputs.base) || '' }}
-        run: |
-          args=(--parallel=3 --outputStyle=static --results-directory="$RUNNER_TEMP/test-reports"
-                --report-xunit-trx --report-xunit-markdown)
-          if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE" != "$GITHUB_SHA" ]] &&
-             git merge-base --is-ancestor "$BASE" "$GITHUB_SHA" 2>/dev/null; then
-            printf 'Affected tests from `%s` to `%s`.\n' "$BASE" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-            npm run test:affected -- --base="$BASE" --head="$GITHUB_SHA" "${args[@]}"
-          else
-            echo '::notice::No usable comparison base. Running all Fast and Library tests.'
-            npm run nx -- run-many -t test --exclude='*.SystemTests' "${args[@]}"
-          fi
+      - name: Run all Fast and Library tests
+        run: >-
+          npm run nx -- run-many -t test --exclude='*.SystemTests' --parallel=3 --outputStyle=static
+          --results-directory="$RUNNER_TEMP/test-reports" --report-xunit-trx --report-xunit-markdown
       - name: Retain test reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -143,17 +118,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  full:
+  # Packs every library and runs PackageSmoke on the archives, in parallel with the tests.
+  packages:
+    if: >-
+      ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false &&
+          github.event.pull_request.state == 'open') }}
+    name: NuGet packages
+    uses: ./.github/workflows/nuget-packages.yml
+    with:
+      verify: true
+
+  wholesale:
     if: >-
       ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
           github.event.pull_request.state == 'open' &&
           startsWith(github.event.pull_request.head.ref, 'release-please--') &&
           github.event.pull_request.head.repo.full_name == github.repository }}
-    name: Full validation
-    uses: ./.github/workflows/full-validation.yml
+    name: Wholesale
+    uses: ./.github/workflows/wholesale.yml
 
   repository:
-    needs: [checks, tests, full]
+    needs: [checks, tests, packages, wholesale]
     # always(): a cancelled run fails the required check instead of reporting it skipped,
     # because a skipped job under the required name could satisfy branch protection. For the
     # same reason, a skipped gate (a draft or a closed PR) must never carry the required name.
@@ -168,20 +153,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Exactly one of the affected tests and the release PR's full validation runs. Merging a
-      # Release Please PR publishes, so any `release-please--` head, including a fork's, passes
-      # only after the full validation.
+      # The checks, tests and packages run on every validated head. Merging a Release Please
+      # PR publishes, so any `release-please--` head, including a fork's, passes only after
+      # the Wholesale system tests as well.
       - name: Require every job to pass
         env:
           CHECKS: ${{ needs.checks.result }}
           TESTS: ${{ needs.tests.result }}
-          FULL: ${{ needs.full.result }}
+          PACKAGES: ${{ needs.packages.result }}
+          WHOLESALE: ${{ needs.wholesale.result }}
           RELEASE: ${{ startsWith(github.event.pull_request.head.ref, 'release-please--') }}
         run: |
-          printf 'checks=%s tests=%s full=%s release=%s\n' "$CHECKS" "$TESTS" "$FULL" "$RELEASE"
-          required=success:skipped
-          if [[ "$RELEASE" == true ]]; then required=skipped:success; fi
-          if [[ "$CHECKS" != success || "$TESTS:$FULL" != "$required" ]]; then
+          printf 'checks=%s tests=%s packages=%s wholesale=%s release=%s\n' \
+            "$CHECKS" "$TESTS" "$PACKAGES" "$WHOLESALE" "$RELEASE"
+          if [[ "$CHECKS:$TESTS:$PACKAGES" != success:success:success ||
+                ("$RELEASE" == true && "$WHOLESALE" != success) ]]; then
             echo '::error::A required job failed, was cancelled or did not run.'
             exit 1
           fi

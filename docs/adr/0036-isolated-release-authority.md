@@ -16,7 +16,8 @@ green Release Please PR is the maintainer's publication authorization; its full 
 runs on the PR. Keep deployment ref restrictions on the publisher environments without a
 second per-release review; see [release operations](../releases.md) for the branch policies.
 
-The package smoke executes against archives packed on the release PR before merge. Immediate
+The package smoke runs in a read-only preparation job against the archives packed from the
+release tag, before the publisher job downloads them. Immediate
 hosted smoke checks are not a release gate because registry validation and propagation are
 asynchronous. A successful upload can precede public availability.
 
