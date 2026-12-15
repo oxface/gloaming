@@ -49,7 +49,6 @@ Tests run from the repository root:
 
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflow.Tests/MessagingWorkflow.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj

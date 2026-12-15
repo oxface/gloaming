@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging.Workflows;
 
-namespace Gloaming.Messaging.Workflow.Tests;
+namespace Gloaming.Messaging.WorkflowPostgres.Tests;
 
 public sealed class DefinitionTests
 {
