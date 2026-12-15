@@ -16,6 +16,11 @@ the retarget rather than as a separate update. The same holds for the .NET relea
 packages (Microsoft.Extensions, ASP.NET Core, EF Core, Npgsql and `dotnet-ef`): Dependabot
 proposes their minor and patch updates only.
 
+The root [NuGet configuration](../nuget.config) clears the package sources that a machine's own
+NuGet configuration adds and restores every solution package from NuGet.org, so an extra or
+unreachable feed there neither supplies a package nor breaks restore. Packages already in the
+global packages folder are reused whichever feed supplied them.
+
 Restore the pinned tools and dependencies:
 
 ~~~bash
