@@ -10,7 +10,7 @@ npm --prefix eng/repository run check
 ```
 
 `check` verifies TypeScript types, tooling formatting, [local Markdown links](#local-references), that every
-third-party action in a workflow is pinned to a full commit SHA, that every job and service
+third-party action in a workflow is pinned to a full commit SHA, that every workflow and test
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection,
 registry publication and announcement, that the tests job runs every Fast and Library test
 without a comparison base, that validated runs and releases smoke-test the NuGet archives
@@ -78,10 +78,16 @@ Dependabot ignores CSharpier. A formatter version bump reformats sources, so upg
 deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
 
-Dependabot does not update workflow service container images. Each one keeps its readable
-tag with the image index digest, so the runner pulls the same image even if the tag moves.
-To move an image, choose the tag, take the `Digest` line from the following command, and
-replace the tag and digest together:
+Dependabot does not update container images, so one rule covers every image that the workflows
+and tests name: it keeps its readable tag with the image index digest, and the runtime pulls
+the same image even if the tag moves. Workflow `container` and `services` images and
+Testcontainers builder arguments are written as `name:tag@sha256:digest`; an Aspire resource
+that sets `WithImageTag` follows it with `WithImageSHA256`. The check reads literal arguments
+only; a resource left on Aspire's default image would pass unchecked, so set its tag. The
+workflows and Testcontainers builders use one reference per image name; Aspire digests are
+updated by hand. The Testcontainers package pins its own Ryuk image by digest. To move an
+image, choose the tag, take the `Digest` line from the following command, and replace the tag
+and digest together in every file that names the image:
 
 ```sh
 docker buildx imagetools inspect postgres:18.6

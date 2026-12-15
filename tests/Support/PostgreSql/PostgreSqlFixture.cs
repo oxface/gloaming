@@ -5,7 +5,9 @@ namespace Gloaming.Tests.Infrastructure;
 
 public sealed class PostgreSqlFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:18.6").Build();
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(
+        "postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+    ).Build();
 
     public async ValueTask InitializeAsync() => await _postgres.StartAsync();
 
