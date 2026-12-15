@@ -22,6 +22,9 @@ limits stay fixed. The byte budget is internal; the depth is public as
 `JsonAdmission.MaximumDepth` so that readers of wrappers around admitted values derive their
 depth from it ([0048](0048-envelope-payload-admission.md)).
 The method accepts JSON `null`; each caller keeps its own required-value checks and wording.
+The package also holds the text rule for PostgreSQL text columns, the public
+`TextAdmission.Admit` ([0046](0046-postgresql-storable-message-admission.md)), because message
+envelopes and audit entries share it and this is the lowest package both reference.
 
 `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
 `Gloaming.Auditing.EntityFrameworkCore` reference the package. `Gloaming.Json` references only

@@ -70,7 +70,10 @@ verifiers.
 The path map, scope job and selection modes; the release version-only classifier; the fast
 project list; Nx selection proofs, replaced by the suite membership test; performance run
 wrappers and report verifiers; host-smoke and separate system/browser runs; package smoke on
-ordinary PRs; and workflow-shell regression tests other than release tag selection.
+ordinary PRs; and workflow-shell regression tests, except those of the NuGet pack and
+publishing steps, the `Repository integrity` gate and the pull-request title check. The
+release workflow's tag selection and announcement run a [script](../../eng/release/release.sh)
+whose tests call it directly.
 
 ## Consequences
 

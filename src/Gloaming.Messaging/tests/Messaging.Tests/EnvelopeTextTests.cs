@@ -98,7 +98,7 @@ public sealed class EnvelopeTextTests
             )
         );
         Assert.Equal(field, rejection.ParamName);
-        Assert.StartsWith("Envelope text cannot contain an unpaired surrogate", rejection.Message);
+        Assert.StartsWith("Text cannot contain an unpaired surrogate", rejection.Message);
     }
 
     [Theory]
@@ -123,7 +123,7 @@ public sealed class EnvelopeTextTests
             )
         );
         Assert.Equal(field, rejection.ParamName);
-        Assert.StartsWith("Envelope text cannot contain an unpaired surrogate", rejection.Message);
+        Assert.StartsWith("Text cannot contain an unpaired surrogate", rejection.Message);
     }
 
     [Fact]
@@ -169,6 +169,117 @@ public sealed class EnvelopeTextTests
             value => Assert.Equal(paired, value)
         );
     }
+
+    // Each field is bounded at 256 UTF-16 code units, so a retained row and every span that
+    // copies its identity text stay within a fixed size whatever a peer sends.
+    public static TheoryData<string> IncomingFields =>
+        ["producerKey", "messageName", "tenantKey", "correlationId", "causationId"];
+
+    public static TheoryData<string> OutgoingFields =>
+        ["routeKey", "messageName", "tenantKey", "correlationId", "causationId"];
+
+    [Theory]
+    [MemberData(nameof(IncomingFields))]
+    public void IncomingIdentityTextLongerThan256CodeUnitsIsRejectedAtConstruction(string field)
+    {
+        var rejection = Assert.Throws<ArgumentException>(() => Incoming(field, Text(257)));
+        Assert.Equal(field, rejection.ParamName);
+        Assert.StartsWith("Text cannot exceed 256 UTF-16 code units.", rejection.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(OutgoingFields))]
+    public void OutgoingIdentityTextLongerThan256CodeUnitsIsRejectedAtConstruction(string field)
+    {
+        var rejection = Assert.Throws<ArgumentException>(() => Outgoing(field, Text(257)));
+        Assert.Equal(field, rejection.ParamName);
+        Assert.StartsWith("Text cannot exceed 256 UTF-16 code units.", rejection.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(IncomingFields))]
+    public void IncomingIdentityTextOf256CodeUnitsIsRetainedUnchanged(string field)
+    {
+        string longest = Text(256);
+        var message = Incoming(field, longest);
+
+        Assert.Equal(
+            longest,
+            field switch
+            {
+                "producerKey" => message.ProducerKey,
+                "messageName" => message.MessageName,
+                "tenantKey" => message.TenantKey,
+                "correlationId" => message.CorrelationId,
+                _ => message.CausationId,
+            }
+        );
+    }
+
+    [Theory]
+    [MemberData(nameof(OutgoingFields))]
+    public void OutgoingIdentityTextOf256CodeUnitsIsRetainedUnchanged(string field)
+    {
+        string longest = Text(256);
+        var message = Outgoing(field, longest);
+
+        Assert.Equal(
+            longest,
+            field switch
+            {
+                "routeKey" => message.RouteKey,
+                "messageName" => message.MessageName,
+                "tenantKey" => message.TenantKey,
+                "correlationId" => message.CorrelationId,
+                _ => message.CausationId,
+            }
+        );
+    }
+
+    // The bound counts UTF-16 code units, so a surrogate pair counts as two.
+    [Fact]
+    public void SurrogatePairsCountAsTwoCodeUnits()
+    {
+        string pairs = string.Concat(Enumerable.Repeat("\ud83d\ude00", 128));
+
+        Assert.Equal(pairs, Incoming("tenantKey", pairs).TenantKey);
+        Assert.Equal(pairs, Outgoing("tenantKey", pairs).TenantKey);
+        Assert.Equal(
+            "tenantKey",
+            Assert.Throws<ArgumentException>(() => Incoming("tenantKey", "a" + pairs)).ParamName
+        );
+        Assert.Equal(
+            "tenantKey",
+            Assert.Throws<ArgumentException>(() => Outgoing("tenantKey", "a" + pairs)).ParamName
+        );
+    }
+
+    private static string Text(int length) => new('k', length);
+
+    private static IncomingMessage Incoming(string field, string value) =>
+        new(
+            Guid.NewGuid(),
+            field == "producerKey" ? value : "exports",
+            field == "messageName" ? value : "render",
+            1,
+            Payload,
+            field == "tenantKey" ? value : "alpha",
+            field == "correlationId" ? value : "conversation",
+            field == "causationId" ? value : "cause"
+        );
+
+    private static OutgoingMessage Outgoing(string field, string value) =>
+        OutgoingMessage.FromPayload(
+            Guid.NewGuid(),
+            field == "routeKey" ? value : "exports",
+            field == "messageName" ? value : "render",
+            1,
+            new { a = 1 },
+            new JsonSerializerOptions(),
+            field == "tenantKey" ? value : "alpha",
+            field == "correlationId" ? value : "conversation",
+            field == "causationId" ? value : "cause"
+        );
 
     private static TheoryData<string, string> FieldCases(params string[] fields)
     {

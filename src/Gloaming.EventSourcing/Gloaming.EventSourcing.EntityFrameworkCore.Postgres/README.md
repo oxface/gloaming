@@ -74,6 +74,22 @@ bindings/key encodings or PostgreSQL major upgrades require a reviewed compatibi
 a new feed identity and controlled bootstrap. Keep owned migrations. Before 1.0, a release may
 change the feed's stored format without reading feed rows stored by an earlier Gloaming version.
 
+Capture groups a transaction's rows by the native transaction ID it stores in
+`feed_head.last_transaction`. A logical restore into another cluster, such as `pg_dump` and
+`pg_restore`, copies that ID from the old cluster, and a new transaction in the restored cluster
+can receive the same ID. Its rows would then join the head position, and every projection whose
+progress has already reached that position would skip them for good. After a logical restore,
+and before source writers resume, commit this statement as the migration owner, with the
+installed schema substituted:
+
+```sql
+UPDATE "feed".feed_head SET last_transaction = pg_catalog.pg_current_xact_id() WHERE singleton;
+```
+
+The stored ID then belongs to the restored cluster, and no later transaction receives it. A
+physical copy, such as a base backup or a replica, continues the original transaction IDs and
+needs no step.
+
 ## Explicit reads and turns
 
 ```csharp
@@ -102,9 +118,9 @@ bound the returned count and native UTF-8 JSON envelope bytes through limits of 
 whatever the database's server encoding.
 An oversized first event throws `FeedEventTooLargeException` with its retained identity/required
 size and no progress. Key/protocol metadata, database CPU/memory and callback duration are separate
-from that output bound. Captured envelopes and JSON-text output comparison support at most
-65 nested containers: a 64-level payload plus its whole-row wrapper. Deeper retained values
-fail with `JsonException`. The page byte budget is independent of this nesting bound.
+from that output bound. Captured envelopes support at most 65 nested containers: a 64-level
+payload plus its whole-row wrapper. Deeper retained envelopes fail with `JsonException`. The
+page byte budget is independent of this nesting bound.
 
 `EventStore.AppendAsync` and the required-inline-state save guard
 [admit](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission) only payloads
@@ -121,9 +137,12 @@ A page can split one original source transaction; projection atomicity belongs t
 Every projection turn owns a fresh scope/context and native ReadCommitted transaction. Ambient
 transactions, multiplexing, already open connections and pretracked/enlisted/current-transaction
 contexts are unsupported. Factories must return a context whose native connection is closed. The first
-turn creates progress at Start. The consumer must provide an empty generation-qualified target
-and never reuse a generation name. A retained different definition identity fails before callback;
-the identity is a consumer compatibility assertion, not a code hash or proof of business meaning.
+turn creates progress at Start. A turn that finds no events while its progress is already at
+the head does not update the checkpoint and commits nothing, returns `NoWork` and cannot return
+`Indeterminate`; idle polling adds no checkpoint row versions. The consumer must provide an empty
+generation-qualified target and never reuse a generation name. A retained different definition
+identity fails before callback; the identity is a consumer compatibility assertion, not a code
+hash or proof of business meaning.
 
 A cooperative transaction advisory lock excludes competing turns for the same feed/projection/
 generation; a hash collision can cause extra `Busy` results. There is no FIFO. The callback stages
@@ -142,8 +161,17 @@ reducers/readers own aliases, upcasting and admission.
 
 The owned save detects pending/suppressed writes and verifies each selected row/deletion against
 native stored values before checkpoint advancement. Selected scalar values must survive the save
-composition; native store-generated values may be assigned during save. This adds native reads per
-selected output row. Projection credentials require output SELECT as well as selected write rights.
+composition; native store-generated values may be assigned during save. Verification adds one
+native read to a turn that stages output, split into further reads only when the selected values
+need more than 32,767 parameters. Each selected value is bound as the save binds it and cast by
+PostgreSQL to its mapped column type, and its JSON form (`to_jsonb`) is compared with that of the
+stored value. A value therefore matches as its column stores it, such as a timestamp at
+microsecond precision or a `numeric(p,s)` value at its scale. Numbers compare by value (floating
+point at the default `extra_float_digits`) and JSON by content; strings and other values compare
+exactly, so a nondeterministic column collation does not make two different strings match. A
+selected key that matches more than one stored row fails. A deployed column that rounds further
+than its mapped type, such as `timestamptz(3)` mapped as `timestamptz`, fails verification for
+values it rounds. Projection credentials require output SELECT as well as selected write rights.
 That SELECT must have unfiltered native visibility for every selected output key; output RLS or
 other security filtering is unsupported. A hidden row cannot serve as evidence that a selected
 deletion reached storage. Consumers own and review these native visibility/grant assumptions.
@@ -233,9 +261,10 @@ activate a generation, or retry an operation. `ReadAsync` reads feed facts, not 
 matching pointer means the candidate is selected in this snapshot; a different generation may
 have superseded a successful cutover. `Indeterminate` does not return the attempted page. Without a
 trusted prior observation and control of concurrent progress, a checkpoint cannot be attributed to
-the call that returned `Indeterminate`. Even unchanged progress does not prove rollback: an empty
-turn can commit without changing the retained values. Treat cursor values as opaque; do not order
-them as strings or subtract positions to infer lag or activation readiness.
+the call that returned `Indeterminate`. A projection turn commits only when it advances the
+checkpoint, but an unchanged checkpoint read soon after `Indeterminate` does not prove rollback:
+the commit may still be in flight. Treat cursor values as opaque; do not order them as strings or
+subtract positions to infer lag or activation readiness.
 
 Use the snapshot to inform a separate, authorized decision. A new `ProjectNextAsync` call may run
 the reducer and write progress; first verify the retained definition matches the intended reducer

@@ -219,6 +219,87 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         Assert.Equal(paired, processed.CausationId);
     }
 
+    // A peer-controlled header could otherwise make every read of the retained row, and every
+    // span that copies its identity text, carry an unbounded value; an over-long producer key
+    // would fail the primary-key insert as a storage error that the receiver retries.
+    [Theory]
+    [InlineData("producerKey")]
+    [InlineData("messageName")]
+    [InlineData("tenantKey")]
+    [InlineData("correlationId")]
+    [InlineData("causationId")]
+    public async Task IdentityTextLongerThan256CodeUnitsIsRejectedBeforeIntake(string field)
+    {
+        string connection = await DatabaseAsync(fixture);
+        await using var provider = Provider(connection);
+        string bad = Widest(257);
+
+        var rejection = Assert.Throws<ArgumentException>(() =>
+            Envelope(
+                producer: field == "producerKey" ? bad : "exports",
+                name: field == "messageName" ? bad : "exports.render",
+                tenant: field == "tenantKey" ? bad : "alpha",
+                correlation: field == "correlationId" ? bad : "conversation",
+                causation: field == "causationId" ? bad : "parent"
+            )
+        );
+        Assert.Equal(field, rejection.ParamName);
+
+        var later = Envelope();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, later));
+        await using (var read = Context(connection))
+            Assert.Equal(
+                later.MessageId,
+                (await read.Set<InboxMessageRecord>().SingleAsync(Token)).MessageId
+            );
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+    }
+
+    // The widest admitted text: 256 code units of three-byte UTF-8, 768 bytes per field, in the
+    // primary key as well as the other identity columns.
+    [Fact]
+    public async Task IdentityTextAtTheLengthBoundRoundTripsThroughIntakeAndProcessing()
+    {
+        string connection = await DatabaseAsync(fixture);
+        string widest = Widest(256);
+        var handled = new List<IncomingMessage>();
+        await using var provider = Provider(
+            connection,
+            new HandlerScenario
+            {
+                OnHandle = (database, message, _) =>
+                {
+                    handled.Add(message);
+                    database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                    return Task.CompletedTask;
+                },
+            }
+        );
+        var message = Envelope(
+            producer: widest,
+            name: "exports.render",
+            tenant: widest,
+            correlation: widest,
+            causation: widest
+        );
+
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
+        Assert.Equal(768, await ScalarAsync<int>(connection, "octet_length(producer_key)"));
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        var processed = Assert.Single(handled);
+        Assert.Equal(widest, processed.ProducerKey);
+        Assert.Equal(widest, processed.TenantKey);
+        Assert.Equal(widest, processed.CorrelationId);
+        Assert.Equal(widest, processed.CausationId);
+    }
+
+    // Distinct CJK ideographs, three UTF-8 bytes each, so the value does not compress away.
+    private static string Widest(int length) => string.Create(length, 0, (characters, _) =>
+        {
+            for (int index = 0; index < characters.Length; index++)
+                characters[index] = (char)(0x4E00 + (index * 7919 % 20000));
+        });
+
     [Theory]
     [InlineData("00-0af7651916cd43dd8448eb211c80319c\0b7ad6b7169203331-01", "vendor=value")]
     [InlineData("\0", "vendor=value")]
