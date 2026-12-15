@@ -125,7 +125,10 @@ the delivery stays claimable.
 Handlers must retain the processor's transaction and must not commit, roll back, replace it or
 perform external effects in it. Enqueue external work instead. The processor checks transaction
 association before final save; this is a contract for trusted application code, not a sandbox
-against manual native commits/SQL. Another context's writes are not made atomic by resolving it
+against manual native commits/SQL. A handler that commits or rolls back the transaction also ends
+the processor's savepoint, so the attempt throws InboxFailureAccountingException, which faults the
+worker: the delivery stays pending with no recorded failure, and anything the handler committed
+stays committed. Another context's writes are not made atomic by resolving it
 in the same DI scope. Different deliveries touching the same business row still need consumer
 constraints/version predicates; inbox exclusion is only per retained delivery.
 
