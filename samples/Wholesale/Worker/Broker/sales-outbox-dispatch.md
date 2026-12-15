@@ -47,22 +47,14 @@ QueuePrefix=wf1 \
   dotnet run --project samples/Wholesale/Worker -- --role dispatch-sales
 ```
 
-Remove these inherited variables from the worker's environment:
+The worker accepts only `ConnectionStrings__SalesDispatch` and `ConnectionStrings__RabbitMq`.
+It rejects any other nonempty connection string, including the setup one, and
+`Parameters__postgres-password` before opening any connection, through the
+[guard](../../ServiceDefaults/HostCredentials.cs) every restricted Wholesale host shares. It does
+not detect credentials under other names.
 
-- `ConnectionStrings__SalesDispatchSetup`
-- `ConnectionStrings__SalesReplies`
-- `ConnectionStrings__SalesRepliesSetup`
-- `ConnectionStrings__Sales`
-- `ConnectionStrings__Inventory`
-- `ConnectionStrings__Access`
-- `ConnectionStrings__Setup`
-- `ConnectionStrings__SalesMigrations`
-- `Parameters__postgres-password`
-
-The worker rejects nonempty values for these keys before opening any connection. This check
-covers only the listed keys; it does not detect credentials under other names.
-
-Startup verifies the actual login, effective table/column grants and the existing outbox,
+Startup verifies the actual login and its effective table/column grants with the sample's one
+[login check](../../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs), then the existing outbox,
 then passively checks the existing workflow queues. It creates no storage or queues. It accepts
 the ordinary unprotected queue or the explicit command policies installed by the optional
 [RLS reply processor](sales-inbox-rls.md): tenant-checked INSERT, SELECT that is global for a role with table-wide SELECT and

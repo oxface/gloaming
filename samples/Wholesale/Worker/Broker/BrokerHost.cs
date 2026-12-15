@@ -38,26 +38,7 @@ internal static class BrokerHost
 
         if (role == "process-sales-replies")
         {
-            foreach (
-                string key in new[]
-                {
-                    "ConnectionStrings:SalesRepliesSetup",
-                    "ConnectionStrings:SalesDispatchSetup",
-                    "ConnectionStrings:SalesDispatch",
-                    "ConnectionStrings:Sales",
-                    "ConnectionStrings:Inventory",
-                    "ConnectionStrings:Access",
-                    "ConnectionStrings:Setup",
-                    "ConnectionStrings:SalesMigrations",
-                    "ConnectionStrings:RabbitMq",
-                    "Parameters:postgres-password",
-                }
-            )
-                if (!string.IsNullOrEmpty(builder.Configuration[key]))
-                    throw new InvalidOperationException(
-                        "Keep provisioning, alternate database and broker credentials out of the Sales reply host."
-                    );
-
+            HostCredentials.RequireOnly(builder.Configuration, "Sales reply", "SalesReplies");
             string runtime = Required("ConnectionStrings:SalesReplies");
             builder.Services.AddSalesReservationReplyProcessing(
                 runtime,
@@ -92,25 +73,12 @@ internal static class BrokerHost
 
         if (role is "dispatch-sales" or "inspect-sales-outbox")
         {
-            foreach (
-                string key in new[]
-                {
-                    "ConnectionStrings:SalesDispatchSetup",
-                    "ConnectionStrings:SalesReplies",
-                    "ConnectionStrings:SalesRepliesSetup",
-                    "ConnectionStrings:Sales",
-                    "ConnectionStrings:Inventory",
-                    "ConnectionStrings:Access",
-                    "ConnectionStrings:Setup",
-                    "ConnectionStrings:SalesMigrations",
-                    "Parameters:postgres-password",
-                }
-            )
-                if (!string.IsNullOrEmpty(builder.Configuration[key]))
-                    throw new InvalidOperationException(
-                        "Keep provisioning and business database credentials out of the Sales dispatch host."
-                    );
-
+            HostCredentials.RequireOnly(
+                builder.Configuration,
+                "Sales dispatch",
+                "SalesDispatch",
+                "RabbitMq"
+            );
             string runtime = Required("ConnectionStrings:SalesDispatch");
             await SalesDispatchDatabase.VerifyAsync(runtime, startup.Token);
             if (role == "inspect-sales-outbox")

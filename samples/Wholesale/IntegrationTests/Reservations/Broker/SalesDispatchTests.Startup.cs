@@ -16,7 +16,6 @@ public sealed partial class SalesDispatchTests
     [InlineData("ConnectionStrings__Inventory")]
     [InlineData("ConnectionStrings__Access")]
     [InlineData("ConnectionStrings__Setup")]
-    [InlineData("ConnectionStrings__SalesMigrations")]
     [InlineData("Parameters__postgres-password")]
     public async Task DispatchRejectsRetainedBusinessOrProvisioningCredentialsBeforeConnections(
         string key
@@ -37,7 +36,7 @@ public sealed partial class SalesDispatchTests
         );
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
         Assert.Contains(
-            "Keep provisioning and business database credentials out",
+            "Keep credentials other than ConnectionStrings:SalesDispatch, ConnectionStrings:RabbitMq out of the Sales dispatch host.",
             worker.Output,
             StringComparison.Ordinal
         );
@@ -117,7 +116,9 @@ public sealed partial class SalesDispatchTests
         await using var worker = proof.StartWorker(environment);
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
         Assert.Contains(
-            "The Sales dispatch role or outbox grants are unsafe.",
+            fault == "outbox-rls"
+                ? "The Sales outbox policies are unsafe."
+                : "login is not restricted to its declared privileges",
             worker.Output,
             StringComparison.Ordinal
         );

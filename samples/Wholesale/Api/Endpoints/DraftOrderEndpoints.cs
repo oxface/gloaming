@@ -8,26 +8,18 @@ namespace Gloaming.Samples.Wholesale.Api.Endpoints;
 
 public static class DraftOrderEndpoints
 {
-    public static void Map(
-        IEndpointRouteBuilder endpoints,
-        string pattern,
-        bool allowLifecycle = true
-    )
+    public static void Map(IEndpointRouteBuilder endpoints, string pattern)
     {
         endpoints.MapGet(pattern, SearchAsync).RequireAuthorization();
         endpoints.MapGet(pattern + "/{draftId:guid}", ReadAsync).RequireAuthorization();
-        if (allowLifecycle)
-        {
-            endpoints
-                .MapPost(pattern, CreateAsync)
-                .RequireAuthorization()
-                .AddEndpointFilter<ValidateAntiforgeryFilter>();
-            endpoints
-                .MapPost(pattern + "/{draftId:guid}/submit", SubmitAsync)
-                .RequireAuthorization()
-                .AddEndpointFilter<ValidateAntiforgeryFilter>();
-        }
-
+        endpoints
+            .MapPost(pattern, CreateAsync)
+            .RequireAuthorization()
+            .AddEndpointFilter<ValidateAntiforgeryFilter>();
+        endpoints
+            .MapPost(pattern + "/{draftId:guid}/submit", SubmitAsync)
+            .RequireAuthorization()
+            .AddEndpointFilter<ValidateAntiforgeryFilter>();
         endpoints
             .MapPut(pattern + "/{draftId:guid}/lines", ChangeLinesAsync)
             .RequireAuthorization()

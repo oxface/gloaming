@@ -377,9 +377,7 @@ public sealed partial class CompositionTests
             session,
             new ProfileEdit(SalesDemoSeed.AlphaAddressId, 1, "Second", "Second Street")
         );
-        await using var blocker = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var blocker = new NpgsqlConnection(Owner(app));
         await blocker.OpenAsync(Token);
         await using var barrier = await blocker.BeginTransactionAsync(Token);
         if (concurrent)

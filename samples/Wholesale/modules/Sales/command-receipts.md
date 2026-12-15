@@ -73,10 +73,10 @@ old actions before removing evidence if re-execution is forbidden. Storage and p
 content are consumer operational choices; a retained reference can replace a full DTO when its
 meaning remains retrievable.
 
-The [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
-installs a native receipt tenant policy and grants the runtime SELECT only. A replay reads the
-admitted Organization's retained result; other Organizations' receipts stay hidden, and the
-runtime can't replace or delete results. Native policies, grants and credential-holder trust
+The [Sales HTTP RLS composition](../../Api/README.md#restricted-logins-and-sales-row-security)
+installs a native receipt tenant policy and grants the runtime SELECT and INSERT only. A replay
+reads the admitted Organization's retained result; other Organizations' receipts stay hidden,
+and the runtime can't replace or delete results. Native policies, grants and credential-holder trust
 remain consumer configuration.
 
 The Sales migration applies deterministic `C` collation to `organization_key` and `operation`

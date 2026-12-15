@@ -32,7 +32,7 @@ public sealed partial class BrowserTests
         var session = Directory.CreateTempSubdirectory("gloaming-wholesale-session-");
         try
         {
-            await using var builder = await CreateBuilderAsync(cancellation, rowSecurity: true);
+            await using var builder = await CreateBuilderAsync(cancellation);
             bool live = builder.Configuration.GetValue<bool>("Performance:LiveDashboard");
             var api = builder.CreateResourceBuilder<ProjectResource>("api");
             builder

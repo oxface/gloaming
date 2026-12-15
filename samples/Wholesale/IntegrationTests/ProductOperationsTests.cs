@@ -21,7 +21,12 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         await using (
             var setup = new ChildHost(
                 typeof(DemoComposition).Assembly,
-                new() { ["ConnectionStrings__Access"] = connection },
+                new()
+                {
+                    ["ConnectionStrings__Setup"] = connection,
+                    ["ConnectionStrings__Access"] = Login(connection, "operations_access_"),
+                    ["ConnectionStrings__Sales"] = Login(connection, "operations_sales_"),
+                },
                 "--initialize-demo"
             )
         )
@@ -131,4 +136,12 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
             }
         }
     }
+
+    // Finite setup creates the API's two restricted logins; PostgreSQL role names are server-wide.
+    private static string Login(string owner, string prefix) =>
+        new NpgsqlConnectionStringBuilder(owner)
+        {
+            Username = prefix + Guid.NewGuid().ToString("N"),
+            Password = Guid.NewGuid().ToString("N"),
+        }.ConnectionString;
 }

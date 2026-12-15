@@ -6,16 +6,16 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Gloaming.Samples.Wholesale.Sales;
 
-/// <summary>Optional PostgreSQL row security for Sales. Each policy set matches one selected
-/// Sales model and is applied only by a deployment that selects it, from that model. The
-/// ordinary Sales migrations never install policies.</summary>
+/// <summary>PostgreSQL row security for Sales. Each policy set matches one selected Sales model
+/// and is applied only by the deployment that selects it, from that model. The ordinary Sales
+/// migrations never install policies.</summary>
 public static class SalesRowSecurityPolicies
 {
     /// <summary>The PostgreSQL setting that carries the operation's Organization.</summary>
     public const string TenantSetting = "app.tenant_key";
 
-    /// <summary>Applies the profile/draft HTTP policies to the seven Sales tables that
-    /// <see cref="SalesDatabase.AddSalesDatabase"/> selects with row security. Run it with the
+    /// <summary>Applies the HTTP policies to the eight Sales tables that
+    /// <see cref="SalesDatabase.AddSalesHttpDatabase"/> selects. Run it with the
     /// Sales table owner after the ordinary Sales migrations.</summary>
     public static async Task ApplyHttpAsync(
         string ownerConnection,
@@ -30,7 +30,7 @@ public static class SalesRowSecurityPolicies
     }
 
     /// <summary>Certifies the HTTP policies and the restricted runtime login against the model
-    /// that <see cref="SalesDatabase.AddSalesDatabase"/> selects with row security. A restrictive
+    /// that <see cref="SalesDatabase.AddSalesHttpDatabase"/> selects. A restrictive
     /// policy on a selected table also fails verification.</summary>
     public static Task<IReadOnlyList<TenantRowSecurityTable>> VerifyHttpAsync(
         string runtimeConnection,

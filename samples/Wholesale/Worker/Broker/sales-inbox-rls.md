@@ -67,11 +67,10 @@ Organization=wholesale-alpha \
 
 Start a separate instance with `Organization=wholesale-beta` for Beta. A missing admitted set or
 an unconfigured, differently cased or whitespace-modified Organization rejects before database
-connections. Remove inherited
-`ConnectionStrings__SalesRepliesSetup`, `SalesDispatchSetup`, `SalesDispatch`, `Sales`, `Inventory`,
-`Access`, `Setup`, `SalesMigrations`, `RabbitMq` and `Parameters__postgres-password` values from
-the worker environment. Nonempty values reject before any connection. These known-key checks
-are not a sandbox against arbitrary secrets. The processor needs no broker configuration and
+connections. Any other nonempty connection string, including the setup and broker ones, and
+`Parameters__postgres-password` reject before any connection, through the
+[guard](../../ServiceDefaults/HostCredentials.cs) every restricted Wholesale host shares.
+Other secret names are not detected; this is not a sandbox against arbitrary secrets. The processor needs no broker configuration and
 never creates tables, queues or runtime roles.
 
 Broker intake and starting new workflows remain separate authorities. The real-broker proof
@@ -90,7 +89,7 @@ Native EF `ConfigureDbContext` selects a stateless model customizer after ordina
 registration. It adds `HasTenantOwnership(...).WithRls(SalesRowSecurityPolicies.TenantSetting)`
 (`app.tenant_key`) to workflow rows and
 selects the inbox's existing ownership mapping. Existing query filters, save guards and workflow
-concurrency remain. This model is separate from the HTTP seven-table profile and ordinary Sales.
+concurrency remain. This model is separate from the HTTP eight-table profile and ordinary Sales.
 The workflow table's physical nullable `TenantKey` column is not migrated: tenantless stored
 rows are denied by the policies, and this selected model requires a tenant.
 
@@ -113,7 +112,8 @@ against the selected workflow/inbox model. It certifies their RLS flags and exac
 expressions, and the login's role attributes, ownership and tenantless baseline; its probe needs
 a writable endpoint and `TEMPORARY` on the database, which PostgreSQL grants to `PUBLIC` by
 default. Sales also rejects any restrictive policy on those tables, because it deploys none. The
-host's own checks then validate the grant inventory and the [outbox policies](SalesOutboxPolicies.cs):
+sample's one [login check](../../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs) then compares
+the grant inventory with the declared one, and the host checks the [outbox policies](SalesOutboxPolicies.cs):
 command inventory and clause presence, including the exact read and global delivery expressions
 as PostgreSQL renders them. They do not certify a replaced enqueue tenant predicate or every SQL
 path; owners must review that deployed expression. Native

@@ -14,11 +14,54 @@ namespace Gloaming.Samples.Wholesale.Sales;
 
 public static class SalesDatabase
 {
+    /// <summary>Registers Sales without row security, for trusted hosts such as the workflow workers
+    /// that rely on EF filters and save validation, without database tenant enforcement.</summary>
     public static IServiceCollection AddSalesDatabase(
         this IServiceCollection services,
-        string connection,
-        bool useRowSecurity = false
+        string connection
+    ) =>
+        AddCapabilities(services)
+            .AddDbContext<SalesDbContext>(
+                (provider, options) =>
+                {
+                    Configure(options, connection);
+                    options.ConfigureGloamingCapabilities<SalesDbContext>(provider);
+                }
+            );
+
+    /// <summary>Registers Sales for the HTTP host: PostgreSQL row security over the profile,
+    /// draft, allowance, audit and receipt tables that
+    /// <see cref="SalesRowSecurityPolicies.ApplyHttpAsync"/> deploys.</summary>
+    public static IServiceCollection AddSalesHttpDatabase(
+        this IServiceCollection services,
+        string connection
+    ) => AddRowSecurity<SalesRowSecurityModelCustomizer>(services, connection);
+
+    // Native EF caches one model per customizer, so each policy set selects its own model while
+    // sharing the registered capabilities and the row security interceptor.
+    internal static IServiceCollection AddRowSecurity<TCustomizer>(
+        IServiceCollection services,
+        string connection
     )
+        where TCustomizer : IModelCustomizer
+    {
+        AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>();
+        return services.AddDbContext<SalesDbContext>(
+            (provider, options) =>
+            {
+                Configure(options, connection);
+                options.ReplaceService<IModelCustomizer, TCustomizer>();
+                options.UseRls<SalesDbContext>(provider);
+            }
+        );
+    }
+
+    public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
+        options.UseNpgsql(connectionString, postgres =>
+            postgres.MigrationsHistoryTable("__EFMigrationsHistory", "sales")
+        );
+
+    private static IServiceCollection AddCapabilities(IServiceCollection services)
     {
         services.AddTenantOwnershipValidation<SalesDbContext, string>(context =>
             context.RequiredOrganizationKey
@@ -28,32 +71,11 @@ public static class SalesDatabase
         services.AddInboxValidation<SalesDbContext>();
         services.AddOutboxValidation<SalesDbContext>();
         services.AddWorkflowValidation<SalesDbContext>();
-        services.AddEventReactions<SalesDbContext, SalesModule>(events =>
+        return services.AddEventReactions<SalesDbContext, SalesModule>(events =>
             events.AddReaction<
                 DraftOrders.DraftSubmitted,
                 OrderAllowances.ReserveCustomerAllowance
             >()
         );
-        if (useRowSecurity)
-            services.AddPostgresTenantRowSecurity<SalesDbContext>();
-
-        return services.AddDbContext<SalesDbContext>(
-            (provider, options) =>
-            {
-                Configure(options, connection);
-                if (useRowSecurity)
-                {
-                    options.ReplaceService<IModelCustomizer, SalesRowSecurityModelCustomizer>();
-                    options.UseRls<SalesDbContext>(provider);
-                }
-                else
-                    options.ConfigureGloamingCapabilities<SalesDbContext>(provider);
-            }
-        );
     }
-
-    public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
-        options.UseNpgsql(connectionString, postgres =>
-            postgres.MigrationsHistoryTable("__EFMigrationsHistory", "sales")
-        );
 }

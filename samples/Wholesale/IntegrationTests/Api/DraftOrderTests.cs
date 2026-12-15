@@ -51,9 +51,11 @@ public sealed partial class CompositionTests
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
             .Initialize(TenantContext.ForTenant(new(organization.Value)));
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        var draft = await operation
-            .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token);
+        var draft = await InSalesTransactionAsync(operation, () =>
+            operation
+                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
+                .ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token)
+        );
         Assert.Equal(40, draft!.Total);
         Assert.Equal(
             "wholesale-alpha",

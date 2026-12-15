@@ -1,7 +1,8 @@
 # Wholesale API
 
-The [Wholesale product](../README.md) owns this single HTTP host. Its default composition also
-exposes `POST /organizations/{organization}/draft-orders`,
+The [Wholesale product](../README.md) owns this single HTTP host. It runs only on
+[two restricted logins](#restricted-logins-and-sales-row-security) and also exposes
+`POST /organizations/{organization}/draft-orders`,
 `PUT /organizations/{organization}/draft-orders/{draftId}/lines` and
 `POST /organizations/{organization}/draft-orders/{draftId}/submit`. Batch line editing accepts
 `expectedVersion`, `add` (complete line DTOs), `change` (the existing line-edit DTOs) and
@@ -39,9 +40,8 @@ customer allowances. Exceeding an allowance returns Conflict with the draft/allo
 A draft may use any valid three-letter currency. Submitting one whose customer has no allowance in
 that currency returns a `409` problem titled "No order allowance exists for the draft currency."
 and leaves the draft, allowances and submission key unchanged.
-No allowance administration API is supplied. The optional restricted Sales-RLS mode intentionally
-keeps existing-draft/profile operations and omits create/submit, preserving its limited grants;
-it has no blanket authority to create resource grants or update allowances.
+No allowance administration API is supplied. The Sales login reserves existing allowances
+but cannot create them.
 
 
 A runnable consumer composing the optional [actor](../../../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md)
@@ -82,17 +82,19 @@ Environment variables use double underscores instead of colons.
 
 | Key | Meaning |
 | --- | --- |
-| `ConnectionStrings:Access` | Access/Inventory runtime connection; also Sales when its optional separate connection is absent. Finite demo initialization uses this connection as migration authority. |
-| `ConnectionStrings:Sales` | Optional separate restricted Sales runtime connection; selects automatic transaction-local RLS for profile/draft HTTP operations. |
-| `ConnectionStrings:SalesMigrations` | Sales table owner, used only by `--initialize-sales-rls`. Keep this credential out of normal HTTP configuration. |
-| `ConnectionStrings:Setup` | Administrative provisioning authority, used only by the optional Aspire `--initialize-rls-demo` mode. Never pass it to normal HTTP. |
+| `ConnectionStrings:Access` | Restricted Access login; it also reads the Inventory catalog. |
+| `ConnectionStrings:Sales` | Restricted Sales login, under the Sales HTTP row security policies. |
+| `ConnectionStrings:Setup` | A login with CREATEROLE that owns the module schemas (the AppHost uses the PostgreSQL administrator), used only by finite `--initialize-demo`. The HTTP host refuses to start with it. |
 | `RuntimePasswords:Access`, `RuntimePasswords:Sales` | Optional separate secret passwords for password-free runtime connection strings. Program combines them through Npgsql before setup/service registration. |
 | `Oidc:Authority` | HTTPS OIDC provider authority for HTTP login. |
 | `Oidc:ClientId` | Registered authorization-code client. |
 | `Oidc:ClientSecret` | Credential when that client registration requires one. |
 | `DemoIdentity:Issuer`, `DemoIdentity:AlphaSubject`, `DemoIdentity:BetaSubject` | Optional finite-setup mapping inputs. Supply all three together, with HTTPS issuer and distinct subjects. |
 
-Set `ConnectionStrings__Access` to a disposable, fresh database and run the finite setup:
+Set `ConnectionStrings__Setup` to a login with CREATEROLE on a disposable, fresh database, give
+`ConnectionStrings__Access` and `ConnectionStrings__Sales` the two login names and passwords to
+create, and run the finite setup. Login names are server-wide, so pick names no other database
+on that PostgreSQL server uses:
 
 ```bash
 dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-demo
@@ -101,8 +103,10 @@ dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-
 This mode needs no OIDC configuration. It explicitly migrates `access`, `inventory` and `sales`, each
 with its own `__EFMigrationsHistory`, then stages demonstration rows and saves/commits native
 transactions. Inventory/Sales setup establishes a separate tenant context for each Organization.
-It exits without starting HTTP. Normal HTTP startup neither migrates nor seeds.
-`--initialize-access` remains an Access-only finite mode; it supplies no Inventory/Sales data.
+Last, it applies the Sales HTTP policies,
+[creates the two logins](#restricted-logins-and-sales-row-security) and verifies them.
+It exits without starting HTTP. Normal HTTP startup neither migrates nor seeds, and refuses an
+unprovisioned database.
 Setup makes no atomic cross-module transaction guarantee.
 Repeated seed reconciliation is unsupported; rerunning setup against populated demo rows
 fails instead of rewriting membership. The database is consumer-owned and is not dropped.
@@ -114,7 +118,8 @@ and `https://other-identity.test`/`shared-subject`. For actual login, provision 
 issuer/subject pair against an application user explicitly; neither request mapping nor
 setup automatically provisions provider accounts, creates users or links by email. The
 optional local Keycloak graph passes its real issuer/subjects to finite setup explicitly.
-Partial, non-HTTPS or duplicate-subject inputs fail before migrations/data setup.
+Partial, non-HTTPS or duplicate-subject inputs, and a login without a name or password, fail
+before migrations/data setup.
 
 The [design-time factory](../modules/Access/Access/Persistence/AccessDesignTimeFactory.cs) supports native EF tooling:
 
@@ -124,13 +129,14 @@ dotnet ef database update --project samples/Wholesale/modules/Inventory/Inventor
 dotnet ef database update --project samples/Wholesale/modules/Sales/Sales/Sales.csproj --context SalesDbContext
 ```
 
-This applies migrations only. Supply the connection through `ConnectionStrings__Access`.
+This applies migrations only. Supply the table owner through `ConnectionStrings__Setup`.
 Native migration scaffolding remains ordinary reviewed consumer C#.
 
 ## Run HTTP
 
 Configure OIDC and local HTTPS using native ASP.NET Core certificate setup. Register the
-actual `/signin-oidc` callback with your provider, then run:
+actual `/signin-oidc` callback with your provider. Remove `ConnectionStrings__Setup` from the
+environment, because the HTTP host refuses to start with it, then run:
 
 ```bash
 dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --urls https://localhost:7443
@@ -378,104 +384,63 @@ when required. Grant changes can affect a later statement while actor/tenant sta
 This capability supplies no permission-at-commit fence, grant editor, export/AI selection
 or role/group engine. See the [Sales guide](../modules/Sales/README.md).
 
-## Optional Sales HTTP row security
+## Restricted logins and Sales row security
 
-Supplying `ConnectionStrings:Sales` selects the optional
-[PostgreSQL capability](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-for **all profile/draft HTTP requests**. It retains EF filters and Sales resource predicates.
-Tenant admission still runs once in the existing HTTP middleware order. Endpoint reads and
-late resource checks begin short native Sales transactions; profile writes and draft edits
-retain their existing transaction owners. The interceptor supplies the admitted tenant before
-the first protected statement. No endpoint calls a tenant-database setup helper or creates
-another operation scope. Native command failures still produce server errors.
+The HTTP host runs only on two restricted PostgreSQL logins. Neither is a superuser, has
+BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION, or belongs to another role; neither owns a table,
+a schema or the database, or holds `CREATE` on the database or its schemas. Both keep `PUBLIC`'s
+`TEMPORARY`. All profile and draft requests use the
+[PostgreSQL row security capability](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
+which keeps EF filters and Sales resource predicates. Tenant admission still runs once in the
+existing HTTP middleware order. Endpoint reads and late resource checks begin short native Sales
+transactions; profile writes and draft operations keep their existing transaction owners. The
+interceptor supplies the admitted tenant before the first protected statement. Native command
+failures still produce server errors.
 
-| Sales table | Runtime privileges; database boundary |
+| Login and table | Runtime privileges; database boundary |
 | --- | --- |
-| `customer_profiles`, `customer_addresses`, `draft_orders`, `draft_order_lines` | SELECT/INSERT/UPDATE/DELETE, tenant equality through USING and WITH CHECK. |
-| `draft_order_grants` | SELECT only, tenant equality; this HTTP composition edits existing drafts and does not create grants. |
-| `audit_entries` | SELECT/INSERT, tenant equality; accepted profile audit commits with its business rows. |
-| `command_receipts` | SELECT only, tenant equality; replaying an already recorded draft submission reads its retained result. No receipt writes are granted, so this composition cannot record a new submission. |
-| Other Sales tables, including inbox/outbox/workflows | No runtime table privileges; no RLS policy claim. Stock dispatch/reply workers use separate credentials. |
-| Access/Inventory | Separate restricted connection for global admission and catalog work; no Sales table privileges. No RLS policy. |
+| Sales: `customer_profiles`, `customer_addresses`, `draft_orders`, `draft_order_lines` | SELECT/INSERT/UPDATE/DELETE, tenant equality through USING and WITH CHECK. |
+| Sales: `draft_order_grants` | SELECT/INSERT, tenant equality; creating a draft grants Edit to its creator. |
+| Sales: `customer_order_allowances` | SELECT/UPDATE, tenant equality; submission reserves an existing allowance. |
+| Sales: `audit_entries`, `command_receipts` | SELECT/INSERT, tenant equality; accepted audits and receipts commit with their business rows and are never changed. |
+| Sales: other tables, including inbox/outbox/workflows | No privileges and no HTTP tenant policy. The stock dispatch and reply workers use their own logins; the reply processor deploys its own policies on these tables. |
+| Access: `external_identities`, `organizations`, `memberships`, `audit_entries` | SELECT; UPDATE on `organizations (id)` for the membership administration `SELECT ... FOR UPDATE` lock and on `memberships (status, revision)`; INSERT on `audit_entries`. |
+| Access: `inventory.stock_availability` | SELECT for the catalog. No Sales privileges and no RLS policy. |
 
-Startup rejects unexpected transport table grants. Accepted profile edits write
-profile/address/audit only; HTTP has no outbox publication role.
+The finite [`--initialize-demo`](#configure-and-initialize) setup migrates and seeds as the table
+owner, then [creates both logins](ApiLogins.cs) through the sample's one
+[provisioning helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs). It applies the Sales
+HTTP policies from their model with
+[`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify),
+then creates the logins and grants their declared privileges in one transaction. `ApplyAsync`
+commits on its own, so a failed grant leaves the policies applied and no login. Only this
+deployment applies the policies; the ordinary Sales migrations stay policy-free. Logins are
+created once: an existing role is never altered, and passwords are not rotated.
 
-Use a fresh disposable database, a migration-owner login and two separate runtime logins.
-Provision those logins independently, without superuser/BYPASSRLS/CREATEROLE/CREATEDB,
-privileged role memberships or Sales schema CREATE. Give the owner database/schema creation
-authority for finite migrations. Do not reuse the AppHost's default PostgreSQL admin credential.
-There is no automatic role/password creation.
-
-The separate [Aspire opt-in](../AppHost/README.md#optional-sales-rls-graph) supplies a finite
-`--initialize-rls-demo` mode that creates the two named disposable-demo runtime logins before
-the migrations/seed/policy steps. That mode alone receives `ConnectionStrings:Setup`; it is
-not called by ordinary HTTP startup. Use that graph's workflow instead of the manual role
-provisioning steps below. Normal RLS HTTP startup rejects nonempty setup/migration/admin
-parameter credentials; empty overrides are used to remove known inherited AppHost values.
-
-1. Run `--initialize-demo` with `ConnectionStrings:Access` temporarily supplied as the owner
-   connection. This applies the ordinary module migrations and seeds before RLS is installed.
-2. As the owner, grant the Access runtime login only the privileges needed for admission,
-   membership administration and catalog reads. For example:
-
-   ```sql
-   GRANT USAGE ON SCHEMA access, inventory TO wholesale_access;
-   GRANT SELECT ON access.external_identities, access.organizations, access.memberships TO wholesale_access;
-   GRANT UPDATE (id) ON access.organizations TO wholesale_access;
-   GRANT UPDATE (status, revision) ON access.memberships TO wholesale_access;
-   GRANT SELECT, INSERT ON access.audit_entries TO wholesale_access;
-   GRANT SELECT ON inventory.stock_availability TO wholesale_access;
-   ```
-
-   The Organization column grant supports the membership administration `SELECT ... FOR UPDATE` lock.
-   Audit entries can be read and appended, but not modified or deleted. The runtime role receives
-   no privileges on `access.users` or `access."__EFMigrationsHistory"`.
-
-3. Set `ConnectionStrings:Access` to that restricted login, `ConnectionStrings:Sales` to
-   the separate Sales login, and `ConnectionStrings:SalesMigrations` to the table owner.
-   All three connections target that same database. Run:
-
-   ```bash
-   dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-sales-rls
-   ```
-
-4. Remove the migration credential from HTTP configuration and start HTTP normally.
-
-The finite [installer](SalesHttpRowSecurity.cs) checks the owner and runtime roles and applies
-the Sales HTTP policies from the seven-table model with
-[`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify).
-It then grants only the listed Sales privileges in a separate transaction. `ApplyAsync` commits
-on its own, so a failed grant leaves the policies applied and the runtime role without access.
-Only this optional deployment applies the policies, so the ordinary Sales migrations stay
-policy-free for hosts that don't select them.
-
-Startup runs the library's
+Every HTTP startup first refuses any connection string other than `Access` and `Sales`, and the
+database administrator's password. It then runs the library's
 [deployed-policy verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-against the same seven-table model with the Sales runtime credential. It certifies RLS flags, the
-exact policy expressions, the login's role attributes and ownership, schema `CREATE` and the
-tenantless baseline. Its probe needs a writable endpoint and `TEMPORARY` on the database, which
-PostgreSQL grants to `PUBLIC` by default. Sales also rejects any restrictive policy on these
-tables, because it deploys none. The host then checks its own Sales table privileges and rejects
-Access credentials with Access audit mutation or migration history privileges. A failed check
-stops startup. Views/functions, other secrets and subsequent administrative changes still need
-separate review. Readiness runs the ordinary connectivity/schema check; it does not continually
-re-attest RLS policy.
-Never pass migration credentials to the HTTP host or enable these credentials in transport
-workers. The standard AppHost graph uses its ordinary credentials; its separate RLS opt-in
-provisions restricted credentials through explicit setup. Default single-connection
-HTTP mode remains supported and also uses the explicit read transactions; it enables no RLS.
+with the Sales login. That certifies RLS flags, the exact policy expressions, the login's role
+attributes and ownership, schema `CREATE` and the tenantless baseline. Its probe needs a writable
+endpoint and `TEMPORARY` on the database, which PostgreSQL grants to `PUBLIC` by default. Sales
+also rejects any restrictive policy on these tables, because it deploys none. Last, it checks
+that each login holds exactly its declared table and column privileges, with no grant option,
+sequence privilege, ownership or `CREATE` right on any table, view, sequence or schema outside the
+system schemas. A failed check stops
+startup. Views/functions, other secrets and later administrative changes still need separate
+review. Readiness runs the ordinary connectivity/schema check; it does not re-attest the policies.
 
 RLS supplies database tenant equality, not private-draft permissions, authentication or
 membership freshness. A credential holder can forge the custom tenant setting; same-tenant
 private rows still require Sales predicates. Missing/tenantless context and missing caller
 transactions reject protected EF work. DbContext pooling, external poolers and failover are
-not proved by this composition. Direct module callers in this selected mode must begin their
-own native Sales transaction around reads, resource checks and writes.
+not proved by this composition. Direct module callers must begin their own native Sales
+transaction around reads, resource checks and writes.
 
 [HTTP/PostgreSQL proofs](../IntegrationTests/Api/RowSecurityTests.cs) exercise native HTTP
-admission, restricted roles, backend reuse, unfiltered SQL, exact varchar keys, resource
-permissions, raw write rejection and profile/audit rollback. The
-[policy deployment proof](../IntegrationTests/Api/RowSecurityTests.Migrations.cs) applies both
-Sales policy sets to ordinarily migrated storage, shows that applying them again leaves the same
-policies, and reverts the outbox policy history.
+admission, restricted logins, backend reuse, unfiltered SQL, exact varchar keys, resource
+permissions, raw write rejection and profile/audit rollback. Every other
+[composition proof](../IntegrationTests/Api/CompositionTests.cs) runs the host on the same two
+logins. The [policy deployment proof](../IntegrationTests/Api/RowSecurityTests.Migrations.cs)
+applies both Sales policy sets to ordinarily migrated storage, shows that applying them again
+leaves the same policies, and reverts the outbox policy history.

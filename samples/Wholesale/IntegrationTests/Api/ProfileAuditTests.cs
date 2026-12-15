@@ -146,7 +146,9 @@ public sealed partial class CompositionTests
                 );
 
         var profiles = scope.ServiceProvider.GetRequiredService<ICustomerProfiles>();
-        var before = await profiles.ReadAsync(SalesDemoSeed.AlphaCustomerId, Token);
+        var before = await InSalesTransactionAsync(scope, () =>
+            profiles.ReadAsync(SalesDemoSeed.AlphaCustomerId, Token)
+        );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             profiles.ChangeAsync(
                 new CustomerProfileChange(
@@ -159,7 +161,12 @@ public sealed partial class CompositionTests
                 Token
             )
         );
-        Assert.Equal(before, await profiles.ReadAsync(SalesDemoSeed.AlphaCustomerId, Token));
+        Assert.Equal(
+            before,
+            await InSalesTransactionAsync(scope, () =>
+                profiles.ReadAsync(SalesDemoSeed.AlphaCustomerId, Token)
+            )
+        );
         Assert.Empty(await ReadAuditsAsync(app));
     }
 
@@ -222,14 +229,7 @@ public sealed partial class CompositionTests
         string tenant = "wholesale-alpha"
     )
     {
-        await using var scope = app.Services.CreateAsyncScope();
-        scope
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new TenantId(tenant)));
-        return await scope
-            .ServiceProvider.GetRequiredService<SalesDbContext>()
-            .Set<AuditRecord>()
-            .AsNoTracking()
-            .ToArrayAsync(Token);
+        await using var sales = OwnerSales(app, tenant);
+        return await sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token);
     }
 }
