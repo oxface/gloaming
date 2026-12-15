@@ -8,8 +8,12 @@ states what in-process delivery must preserve.
 
 ## Handoff
 
-The [command publisher](Delivery/ReservationPublishers.cs) delivers Sales outbox messages to
-Inventory's [IStockReservationIntake](../../modules/Inventory/Inventory.Contracts/IStockReservationIntake.cs).
+The [Sales outbox dispatcher](LocalWorkflowComposition.cs) claims only `inventory.reserve-stock`
+and `inventory.release-reservation`. The [command publisher](Delivery/ReservationPublishers.cs)
+delivers those messages to Inventory's
+[IStockReservationIntake](../../modules/Inventory/Inventory.Contracts/IStockReservationIntake.cs).
+`Reservations/Local/RouteSelectionTests` checks that a reservation publishes while an unselected
+row stays unclaimed.
 The reply publisher delivers Inventory outbox messages to Sales'
 [IStockReservationOutcomeIntake](../../modules/Sales/Sales.Contracts/IStockReservationOutcomeIntake.cs).
 Neither publisher opens a receiver's DbContext or tables. These intakes are trusted in-process

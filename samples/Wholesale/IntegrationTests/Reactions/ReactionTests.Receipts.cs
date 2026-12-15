@@ -4,14 +4,106 @@ using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
-// Composes: CommandReceipts, EventReactions, Tenancy and Persistence RLS.
+// Composes: CommandReceipts and EventReactions in one Sales transaction, with Tenancy ownership.
 // Protects: draft submission permissions and stored results.
 public sealed partial class ReactionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentReceiptAttemptsWaitForTheOwnerThenReplayOrRejectChangedInput(
+        bool differentInput
+    )
+    {
+        string connection = await SetupAsync();
+        await using var provider = Provider(connection);
+        Guid operationId = Guid.NewGuid();
+        await using var first = DomainEventComposition.CreateScope(provider);
+        await using var transaction = await Db(first).Database.BeginTransactionAsync(Token);
+        var accepted = Assert.IsType<DraftOrderChangeResult.Changed>(
+            await Commands(first).SubmitAsync(new(First, 1, operationId), Token)
+        );
+        var competing = SubmitReceiptedAsync(
+            provider,
+            new(First, differentInput ? 2 : 1, operationId)
+        );
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        await LocalWorkflowProof.EventuallyAsync(
+            async () =>
+                competing.IsCompleted
+                || await LocalWorkflowProof.CountAsync(
+                    connection,
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+                    deadline.Token
+                ) == 1,
+            deadline.Token
+        );
+        Assert.False(competing.IsCompleted);
+        await Db(first).SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+        if (differentInput)
+            await Assert.ThrowsAsync<CommandReceiptConflictException>(() => competing);
+        else
+            Assert.Equal(
+                JsonSerializer.Serialize(accepted.Proposed),
+                JsonSerializer.Serialize((await competing).Proposed)
+            );
+
+        await AssertStateAsync(provider, First, true, 40, 2);
+        Assert.Equal(1, await ReceiptCountAsync(connection));
+    }
+
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AbruptProcessDeathReleasesTheLockAndRecoversTheCommittedOrRolledBackAttempt(
+        bool committed
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        string connection = await SetupAsync();
+        Guid operationId = Guid.NewGuid();
+        var request = new SubmitDraftOrder(First, 1, operationId);
+        await using (
+            var child = new ChildHost(
+                typeof(ReactionTests).Assembly,
+                new()
+                {
+                    ["WHOLESALE_SCENARIO_CONNECTION"] = connection,
+                    ["WHOLESALE_RECEIPT_OPERATION_ID"] = operationId.ToString("D"),
+                },
+                "--scenario",
+                committed ? "receipt-after-commit" : "receipt-before-commit"
+            )
+        )
+        {
+            await child.WaitForOutputAsync("receipt-cut-ready", token);
+            Assert.Equal(committed ? 1 : 0, await ReceiptCountAsync(connection));
+            await child.KillAsync(token);
+        }
+
+        await using var provider = Provider(connection);
+        Assert.Equal(committed ? 1 : 0, await ReceiptCountAsync(connection));
+        await AssertStateAsync(provider, First, committed, committed ? 40 : 0, committed ? 2 : 1);
+
+        var recovered = await SubmitReceiptedAsync(provider, request);
+        Assert.True(recovered.Proposed.IsSubmitted);
+        Assert.Equal(2, recovered.Proposed.Version);
+        var replay = await SubmitReceiptedAsync(provider, request);
+        Assert.Equal(
+            JsonSerializer.Serialize(recovered.Proposed),
+            JsonSerializer.Serialize(replay.Proposed)
+        );
+        Assert.Equal(1, await ReceiptCountAsync(connection));
+        await AssertStateAsync(provider, First, true, 40, 2);
+    }
+
     [Fact]
     public async Task FailedRequiredReactionDoesNotRetainAnAcceptedCommandResult()
     {

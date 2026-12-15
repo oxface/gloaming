@@ -147,6 +147,46 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal((3L, 5m), await ReadAsync(connection));
     }
 
+    // The command's own budget: three fresh attempts, then exit 1 with `writer-conflict`.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealWritersCauseFreshReplayOrBoundedExhaustion(bool exhaust)
+    {
+        string connection = await SeedAsync();
+        int writes = 0;
+        var barrier = new SaveBarrier
+        {
+            BeforeSave = async () =>
+            {
+                if (exhaust || writes == 0)
+                {
+                    await ReceiveAsync(connection);
+                    writes++;
+                }
+            },
+        };
+        await using var provider = Maintenance(connection, barrier);
+        using var output = new StringWriter();
+        Assert.Equal(exhaust ? 1 : 0, await RunAsync(provider, output));
+        Assert.Equal(exhaust ? "failed" : "completed", Outcome(output));
+        Assert.Equal(exhaust ? 3 : 2, Report(output).GetProperty("attempts").GetInt32());
+        if (exhaust)
+            Assert.Equal("writer-conflict", Report(output).GetProperty("reason").GetString());
+
+        Assert.Equal(exhaust ? 3 : 2, barrier.Contexts.Distinct().Count());
+        Assert.Equal((3L + writes, 5m + writes), await ReadAsync(connection));
+        foreach (var context in barrier.Contexts)
+            Assert.Throws<ObjectDisposedException>(() => context.ChangeTracker.Entries().ToArray());
+
+        if (exhaust)
+        {
+            await using var restarted = Maintenance(connection);
+            Assert.Equal(0, await RunAsync(restarted, new StringWriter()));
+            Assert.Equal((3L + writes, 5m + writes), await ReadAsync(connection));
+        }
+    }
+
     [Theory]
     [InlineData("interrupt")]
     [InlineData("kill")]
@@ -559,6 +599,23 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Disposed = true;
             if (cleanupFails)
                 throw new IOException("Injected initializer cleanup failure.");
+        }
+    }
+
+    private sealed class SaveBarrier : SaveChangesInterceptor
+    {
+        internal required Func<Task> BeforeSave { get; init; }
+        internal List<DbContext> Contexts { get; } = [];
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Contexts.Add(eventData.Context!);
+            await BeforeSave();
+            return result;
         }
     }
 }

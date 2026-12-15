@@ -46,8 +46,9 @@ writers.
 
 ## Executable proofs
 
-`StockRegenerationTests` runs this command against PostgreSQL, including Ctrl+C and hard-kill
-child processes on Linux. Use a reachable Docker-compatible runtime; see
+`StockRegenerationTests` runs this command against PostgreSQL, including the three-attempt
+writer-conflict budget and Ctrl+C and hard-kill child processes on Linux. Use a reachable
+Docker-compatible runtime; see
 [native provider and process tests](../../../../docs/development.md#native-provider-and-process-tests).
 
 ```sh

@@ -15,7 +15,13 @@ internal static class TestEntryPoint
                 );
             var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            if (scenario == "schema-evolution")
+            if (scenario is "receipt-before-commit" or "receipt-after-commit")
+                await Reactions.CommandReceiptProcess.RunAsync(
+                    connection,
+                    scenario == "receipt-after-commit",
+                    deadline.Token
+                );
+            else if (scenario == "schema-evolution")
                 await SchemaEvolutionJourney.RunAsync(
                     connection,
                     fixtures,

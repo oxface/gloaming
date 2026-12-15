@@ -55,9 +55,12 @@ rollback leaves no receipt.
 
 ## Proof ownership
 
-[Draft proofs](../../IntegrationTests/Reactions/ReactionTests.Receipts.cs) cover a failed
-required reaction that retains no result, replay after permission revocation, independent
-Organizations and incompatible result readers. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
+[Draft proofs](../../IntegrationTests/Reactions/ReactionTests.Receipts.cs) cover a concurrent
+submission that waits for the owner and then replays or, with changed input, conflicts. They
+also kill the submitting process after its save, both before and after commit, and check the
+draft, allowance reservation and receipt together on recovery and replay. Other cases cover
+failed required reactions, revoked permissions, independent Organizations and incompatible
+result readers. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
 cover atomic receipt/progress/outbox, concurrent retries, an old retry after a new pause and
 invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecurityTests.cs)
 replays a receipt under PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)

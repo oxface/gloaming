@@ -51,7 +51,10 @@ role with table-wide SELECT. A compromised dispatcher can still publish any read
 change delivery state.
 
 The dispatcher uses a ten-second lease and a one-second retry delay and registers no failure
-policy. See [outbox recovery](../../../../src/Gloaming.Messaging/docs/outbox-recovery.md) for
+policy. It claims only the `inventory.issue-stock`, `inventory.reserve-stock` and
+`inventory.release-reservation` routes ([BrokerHost](BrokerHost.cs)); other Sales outbox rows stay
+unclaimed, which `Reservations/Broker/SalesDispatchTests.Routes.cs` checks. See
+[outbox recovery](../../../../src/Gloaming.Messaging/docs/outbox-recovery.md) for
 failure accounting and [route selection](../../../../src/Gloaming.Messaging/docs/route-selection.md)
 for the route filter.
 
