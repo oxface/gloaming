@@ -9,7 +9,7 @@ npm ci --prefix eng/repository --ignore-scripts
 npm --prefix eng/repository run check
 ```
 
-`check` verifies TypeScript types, tooling formatting, local references, that every
+`check` verifies TypeScript types, tooling formatting, [local Markdown links](#local-references), that every
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection,
 registry publication and announcement, that `Repository integrity` requires the full
@@ -91,112 +91,22 @@ resulting graph.
 
 ## Local references
 
-`npm --prefix eng/repository run references` discovers the repository from the working
-directory. It checks Git-tracked files and non-ignored new files, using their working-tree
-contents without staging anything. Deleted indexed files are absent targets. Ignored build
-output and empty directories cannot satisfy links to retired source.
+`npm --prefix eng/repository run references` checks that the local links in the
+repository's Markdown resolve. It parses each Git-tracked or non-ignored `.md` file with
+the CommonMark parser
+[`mdast-util-from-markdown`](https://github.com/syntax-tree/mdast-util-from-markdown), so
+code and HTML, such as a comment around a link, are not read as links. Each inline link,
+image and reference definition with a local destination must name a relative path inside
+the repository that Git tracks or does not ignore, as the working tree holds it: a deleted
+file, ignored build output or an empty directory fails the check. External URLs and
+fragment-only links are skipped, and heading anchors are not checked. Each broken link is
+reported with its file and line, and the command then exits unsuccessfully.
 
-The supported checks are deliberately bounded:
-
-- Markdown inline links/images and reference definitions: resolve relative file/directory
-  targets, URI encoding and escaped parentheses. Ignore fenced examples, inline code,
-  comments, URI schemes and fragment-only links. Paths stay portable inside the repository.
-  Fences and code spans follow CommonMark's backtick rules: a backtick in a fence's info
-  string does not open a fence, a code span closes only on a backtick run of its exact
-  length, and an escaped backtick does not open one. Lines end at LF, CRLF or CR, not at
-  Unicode line or paragraph separators, and only spaces and tabs may follow a closing fence
-  marker. As GitHub renders links, a destination ends only at a space, tab or line ending;
-  other whitespace and control characters are part of it, except that a vertical tab or
-  form feed before an inline link's destination is skipped. Outside angle brackets, a
-  backslash escapes only ASCII punctuation, as in CommonMark; before any other character,
-  including a space or tab that then ends the destination, it is part of the target. Escapes
-  are removed before percent-decoding, as GitHub links: `%5C` is a literal backslash, and an
-  escaped `#` or `?` still ends the path. A destination in angle brackets ends at the first
-  unescaped `>`, where a backslash escapes any character, as GitHub's renderer reads it.
-  When an unescaped line ending or `<` comes first there is no link, and the text after the
-  `<` is read for links. A destination that
-  continues past an escaped line ending is reported instead of checked, and the text after
-  its `<` is read too, because GitHub ends it where a block such as a heading interrupts
-  the paragraph and strips the next line's indentation. A destination that contains
-  another link opener `](` is reported instead of checked, because GitHub renders the inner
-  link when the outer one is incomplete. A fence marker inside a block-level HTML comment
-  is comment text. A definition destination may start on the next line; a definition
-  without one is reported. A definition label may span lines and hold escaped brackets, as
-  GitHub reads it; an unescaped bracket ends it. GitHub also ends a label at a blank line,
-  but the check reads past one, so such text may be checked although GitHub does not link
-  it.
-  A local destination containing a character reference such as `&amp;` or `&#46;` is
-  reported as unsupported rather than checked, unless a backslash escapes its `&`.
-- Native solution/project/props/targets files: check literal ProjectReference, Project Path,
-  Import Project and Compile/None/Content/EmbeddedResource/AdditionalFiles Include targets,
-  including semicolon lists and linked fixtures. Item element names and a solution's
-  Project element match in any case, as MSBuild reads them; Import and attribute names
-  match only exactly, because MSBuild rejects other casings. Normalize native backslashes.
-  A start tag ends after its quoted attributes, so a quoted `>` does not end it and an
-  element name inside a quoted value is not a tag; a start tag that does not match that
-  form is reported. Attribute values decode the five predefined XML entities; a value with
-  any other `&` is reported as unsupported. Comments, CDATA sections and processing
-  instructions are read from the start of the file, so whichever opens first contains the
-  others' syntax as text, and none of their contents is read as an element. A file with a
-  document type declaration is reported instead of read: an entity value can hold comment
-  syntax, and declarations can change the values MSBuild reads. Lines end at LF, CRLF or CR,
-  as MSBuild numbers them.
-- Symbolic links: read a source only when it is a regular file whose resolved path is inside
-  the repository. Report a linked source without reading it, even when it points to an owned
-  file or to nothing. A target may be a link, but it must resolve inside the repository, and
-  both the referenced path and the file it resolves to must be tracked or non-ignored.
-- Encoding: read each source as UTF-8 and skip a leading UTF-8 byte order mark, as MSBuild
-  and GitHub's renderer do. Report a source that is not valid UTF-8 instead of reading it.
-  MSBuild reads a project file with a UTF-16 or UTF-32 byte order mark, which no UTF-8
-  reading would find references in. Without a byte order mark, MSBuild reads a project file
-  as UTF-8 too, but a Markdown file in another encoding that happens to be valid UTF-8,
-  such as ASCII text in UTF-16, is read as UTF-8 and can yield no references.
-- Report file and line for each missing/nonportable/unowned/unsupported target and the file
-  of each unread source, and exit unsuccessfully. Each diagnostic is one line: control,
-  format and line-separator characters, a leading whitespace character or colon, and the
-  second `#` of each `##[` are written as `\u{hex}` escapes, so a file name or target cannot
-  add lines to a diagnostic or make it a GitHub Actions workflow command. Each line that Git
-  writes to standard error while listing files, such as a warning that an ignore file is
-  unreadable, is reported the same way after `git ls-files:` and fails the check, because the
-  listing decides which paths are owned. Git names paths in these lines unquoted, so a path
-  with a line ending spans two diagnostics.
-
-This is an existence check for the supported syntax, not a Markdown renderer or MSBuild
-interpreter. It does not validate heading anchors, external URLs, HTML links, autolinks,
-indented code blocks or arbitrary nested Markdown constructs. MSBuild properties, item
-expressions, metadata and globs are counted as skipped; conditions and imports are not
-executed. Native restore/build and package README adoption remain separate checks. Historical
-Git links are verified against local objects when introduced, not fetched during each check.
-
-The Markdown pass blanks fences and code spans line by line, then removes HTML comments
-across the whole file; it does not parse inline content left to right as CommonMark does.
-In these accepted cases a link that renders live is not checked, or is checked under the
-wrong target, so a broken link can pass. Review link changes in these forms by reading them:
-
-- A `<!--` hides everything up to the next `-->` in the file, even when the opener is
-  escaped (`\<!--`) or the closer is in a later paragraph.
-- A `-->` inside a code span does not close a comment, although CommonMark closes an inline
-  comment there: in ``text <!-- `-->` [x](missing.md) -->`` the link is live.
-- Comment syntax inside a destination is removed, so `[x](ok.md<!--c-->)` and
-  `[x](ok.md<!-->)` are checked as `ok.md`.
-- Code spans pair only within one line. When a span crosses a line ending, its closing
-  backtick can pair with a later backtick on that line and hide the text between them.
-- A backtick inside a destination pairs with a later backtick and truncates the target:
-  `` [x](miss`ing.md) and `y` `` is checked as `miss`.
-- Reference definitions are recognized only at the start of a line, so a definition inside
-  a block quote (`> [a]: missing.md`) or a list item is not checked.
-
-One Markdown input takes quadratic time: each unclosed `<!--` rescans the rest of the file,
-so 280 KB of them takes about 2 seconds. Current documentation is far smaller. Repeated
-`](` or `](<` openers take linear time: scanning resumes after each destination, at the `<`
-of an angle-bracket destination that has no link or is reported, or at the start of the
-destination's line when the opener skipped a line ending, and the scan of an
-angle-bracket destination stops at the next opener's `<`. Project files are blanked in one
-pass. Line numbers come from one pass over each file.
-
-Regression tests create disposable Git repositories under the system temporary directory and
-exercise both valid consumers and actionable failures, including deletion, untracked docs,
-ignored output, linked fixtures and command exit status. They remove their fixtures on exit.
+The check keeps documentation working; it is not a security boundary, because a pull request
+runs its own copy of this tooling. Project files are left to the .NET build: restore fails on
+a missing solution project, the build fails on a missing `Import`, and the root
+[build properties](../../Directory.Build.props) make MSBuild's warning for a missing
+`ProjectReference` (MSB9008) an error.
 
 ## Commit messages
 
