@@ -26,6 +26,7 @@ type Container = string | { image?: string };
 type Job = {
   needs?: string | string[];
   if?: string;
+  name?: string;
   uses?: string;
   permissions?: Record<string, string>;
   container?: Container;
@@ -416,6 +417,19 @@ test("Repository integrity passes a Release Please PR only after full validation
       ),
     ]),
     cases.map(([name, , runs]) => [name, runs]),
+  );
+  // GitHub reports a skipped job as passing, so a gate that does not run must report under
+  // another name than the required check.
+  const integrity = "Repository integrity";
+  assert.deepEqual(
+    cases.map(([name, github]) => [
+      name,
+      evaluate(ci.jobs.repository!.name!, { github }),
+    ]),
+    cases.map(([name, , runs]) => [
+      name,
+      runs.includes("repository") ? integrity : `${integrity} (deferred)`,
+    ]),
   );
   for (const [name, github, , required] of cases) {
     if (required === undefined) continue;
