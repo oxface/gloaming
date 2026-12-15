@@ -20,7 +20,8 @@ these packages with the Conversations transcript. It configures one module-owned
 and commits checkpoints, history, visible entries and its business-selected head together. Its
 context calls the three manual save validators. The
 [native PostgreSQL tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)
-exercise restoration, branching/isolation, tool protocol, reduction, rollback, database grants,
+exercise restoration, branching/isolation, tool protocol, reduction, rollback, store writes
+without a transaction, database grants,
 tracked-save guards, consumer lock acquisition, sequence-index collisions between unlocked
 appends, multiple pending ports, failure and cancellation. A test-owned context registers the
 same three guards with the [EF save coordinator](../Gloaming.EntityFrameworkCore/README.md)

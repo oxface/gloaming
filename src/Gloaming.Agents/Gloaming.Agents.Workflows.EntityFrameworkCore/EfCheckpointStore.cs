@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
-/// <summary>Native immutable JSON checkpoints in a caller-owned EF transaction and serialized conversation.</summary>
+/// <summary>Native immutable JSON checkpoints saved through the caller's EF context, in its current transaction when it has one, for serialized conversation writes.</summary>
 public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     where TContext : DbContext
 {
@@ -69,11 +69,6 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         AgentCheckpointRules.RequireKey(sessionId, nameof(sessionId));
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
-
-        if (database.Database.CurrentTransaction is null)
-            throw new InvalidOperationException(
-                "Checkpoint writes require the caller's transaction."
-            );
 
         // Admit only documents the retained reader can restore, including when MAF was
         // configured with a larger serializer depth. Preserve the original text and ordering.

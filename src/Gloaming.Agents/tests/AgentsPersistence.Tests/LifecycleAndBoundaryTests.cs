@@ -16,7 +16,7 @@ namespace Gloaming.Agents.Persistence.Tests;
 public sealed partial class PersistenceTests
 {
     [Fact]
-    public async Task Writers_MissingTransaction_RejectBeforeStoringRecords()
+    public async Task Transcript_MissingTransaction_RejectsBeforeStoringEntries()
     {
         await using var database = DemoContext.Open(await DatabaseAsync());
         var payload = JsonSerializer.SerializeToElement("value");
@@ -25,20 +25,28 @@ public sealed partial class PersistenceTests
                 .Transcript(database)
                 .AppendAsync(Guid.NewGuid(), "message", 1, payload, DateTimeOffset.UtcNow, Token)
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await new EfCheckpointStore<DemoContext>(
-                database,
+        Assert.Empty(await database.Set<ConversationEntry>().ToArrayAsync(Token));
+    }
+
+    [Fact]
+    public async Task AgentStores_WithoutTransaction_CommitEachWriteOnADedicatedContext()
+    {
+        var connection = await DatabaseAsync();
+        var payload = JsonSerializer.SerializeToElement(new { state = "checkpointed" });
+        var agent = new ChatClientAgent(new RecordingClient());
+        var session = await agent.CreateSessionAsync(Token);
+        CheckpointInfo checkpoint;
+        await using (var stores = DemoContext.Open(connection))
+        {
+            checkpoint = await new EfCheckpointStore<DemoContext>(
+                stores,
                 "demo",
                 "document",
                 Token
-            ).CreateCheckpointAsync("session", payload)
-        );
-        var agent = new ChatClientAgent(new RecordingClient());
-        var session = await agent.CreateSessionAsync(Token);
-#pragma warning disable MAAI001 // Native successful-invocation hook verifies the storage transaction requirement.
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            ).CreateCheckpointAsync("session", payload);
+#pragma warning disable MAAI001 // Native successful-invocation hook stores one snapshot directly.
             await new EfChatHistoryProvider<DemoContext>(
-                database,
+                stores,
                 "demo",
                 "document",
                 "editor"
@@ -50,9 +58,28 @@ public sealed partial class PersistenceTests
                     [new(ChatRole.Assistant, "response")]
                 ),
                 Token
-            )
-        );
+            );
 #pragma warning restore MAAI001
+            Assert.Null(stores.Database.CurrentTransaction);
+        }
+
+        await using var fresh = DemoContext.Open(connection);
+        var restored = await new EfCheckpointStore<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            Token
+        ).RetrieveCheckpointAsync("session", checkpoint);
+        Assert.Equal(payload.GetRawText(), restored.GetRawText());
+#pragma warning disable MAAI001 // Native loading hook restores the committed snapshot.
+        var messages = await new EfChatHistoryProvider<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            "editor"
+        ).InvokingAsync(new(agent, session, []), Token);
+#pragma warning restore MAAI001
+        Assert.Equal(["request", "response"], messages.Select(x => x.Text));
     }
 
     [Fact]

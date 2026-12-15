@@ -81,7 +81,8 @@ caps. See [ADR 0032](adr/0032-typed-evaluation-execution.md) for the decision.
 checkpoint/history interfaces. The independent
 [Conversations family](../src/Gloaming.Conversations/README.md) retains visible transcripts of
 generic consumer payloads without a MAF dependency. Context snapshots, native checkpoints, visible
-entries and the business-selected head compose in a caller-owned transaction; graph definitions,
+entries and the business-selected head compose in a caller-owned transaction, or the agent stores
+commit each write by themselves on a dedicated context; graph definitions,
 admission, model calls and external-effect recovery remain consumer responsibilities. Existing core
 packages acquire no AI dependencies. See [ADR 0031](adr/0031-native-agent-persistence.md) for the
 decision.
