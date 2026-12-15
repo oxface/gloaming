@@ -207,6 +207,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         await Assert.ThrowsAsync<InvalidOperationException>(() => worker.StartAsync(Token));
     }
 
+    // Both workers take the one options record and apply the same bounds.
     [Theory]
     [InlineData(0, 1, false)]
     [InlineData(-1, 1, false)]
@@ -222,24 +223,30 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         bool admitted
     )
     {
-        var services = new ServiceCollection();
-        var options = new OutboxWorkerOptions(
+        var options = new WorkerPollingOptions(
             TimeSpan.FromMilliseconds(idleMilliseconds),
             TimeSpan.FromMilliseconds(failureMilliseconds)
         );
+        Action<IServiceCollection>[] registrations =
+        [
+            services => services.AddOutboxWorker<OutboxConsumer>(options),
+            services => services.AddInboxWorker<OutboxConsumer>("render", options),
+        ];
 
-        if (!admitted)
+        foreach (var register in registrations)
         {
-            var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
-                services.AddOutboxWorker<OutboxConsumer>(options)
-            );
-            Assert.Equal("options", error.ParamName);
-            Assert.Empty(services);
-            return;
-        }
+            var services = new ServiceCollection();
+            if (!admitted)
+            {
+                var error = Assert.Throws<ArgumentOutOfRangeException>(() => register(services));
+                Assert.Equal("options", error.ParamName);
+                Assert.Empty(services);
+                continue;
+            }
 
-        services.AddOutboxWorker<OutboxConsumer>(options);
-        Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+            register(services);
+            Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+        }
     }
 
     private static ServiceCollection Services(string connection)

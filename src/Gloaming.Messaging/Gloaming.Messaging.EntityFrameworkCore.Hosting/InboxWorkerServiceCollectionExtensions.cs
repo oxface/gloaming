@@ -12,7 +12,7 @@ public static class InboxWorkerServiceCollectionExtensions
     public static IServiceCollection AddInboxWorker<TDbContext>(
         this IServiceCollection services,
         string subscriptionKey,
-        InboxWorkerOptions options
+        WorkerPollingOptions options
     )
         where TDbContext : DbContext
     {

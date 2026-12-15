@@ -13,7 +13,7 @@ public static class OutboxWorkerServiceCollectionExtensions
     /// <typeparam name="TDbContext">The typed context whose dispatcher the worker invokes.</typeparam>
     public static IServiceCollection AddOutboxWorker<TDbContext>(
         this IServiceCollection services,
-        OutboxWorkerOptions options
+        WorkerPollingOptions options
     )
         where TDbContext : DbContext
     {

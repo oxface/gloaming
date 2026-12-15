@@ -140,41 +140,6 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         );
     }
 
-    [Theory]
-    [InlineData(0, 1, false)]
-    [InlineData(-1, 1, false)]
-    [InlineData(int.MaxValue + 1L, 1, false)]
-    [InlineData(1, 0, false)]
-    [InlineData(1, -1, false)]
-    [InlineData(1, int.MaxValue + 1L, false)]
-    [InlineData(1, 1, true)]
-    [InlineData(int.MaxValue, int.MaxValue, true)]
-    public void RegistrationAdmitsOnlyPositiveDelaysWithinTaskDelayBounds(
-        long idleMilliseconds,
-        long failureMilliseconds,
-        bool admitted
-    )
-    {
-        var services = new ServiceCollection();
-        var options = new InboxWorkerOptions(
-            TimeSpan.FromMilliseconds(idleMilliseconds),
-            TimeSpan.FromMilliseconds(failureMilliseconds)
-        );
-
-        if (!admitted)
-        {
-            var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
-                services.AddInboxWorker<InboxConsumer>("render", options)
-            );
-            Assert.Equal("options", error.ParamName);
-            Assert.Empty(services);
-            return;
-        }
-
-        services.AddInboxWorker<InboxConsumer>("render", options);
-        Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
-    }
-
     [Fact]
     public async Task ProcessingRejectsExistingTransactionsAndTrackedInboxMutationIsGuarded()
     {
