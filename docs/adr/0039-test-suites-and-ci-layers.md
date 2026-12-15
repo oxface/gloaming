@@ -23,36 +23,36 @@ A test project's name selects its suite:
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
 | `.PerformanceTests` | Performance | BenchmarkDotNet suites; the Wholesale load test runs as the `performance` target of `Wholesale.SystemTests`. Reports only, no threshold. | Manual nightly run. |
 
-On the release PR and nightly, every library is packed once and the
-[PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the archives from a fresh
-package cache. npm scripts call Nx directly with these name patterns. One repository test
-checks that every test project in the solution is an Nx project with a `test` target in exactly
-one suite.
+On every ready PR and `main` push, and in the release run before publishing, every library is
+packed once and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the
+archives from a fresh package cache. npm scripts call Nx directly with these name patterns.
+One repository test checks that every test project in the solution is an Nx project with a
+`test` target in exactly one suite.
 
 There are five workflows:
 
 - [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and `main` pushes: repository checks
   (formatting, style and analyzers, warnings-as-errors build, tooling checks including action
-  SHA pins and local references, the skill package check and commitlint) and every Fast and
-  Library test. A same-repository Release Please PR (any `release-please--` branch) also runs
-  the full validation. The required `Repository integrity` job passes only when the checks
-  and the tests passed; for any `release-please--` branch, including a fork's, the full
-  validation must have passed as well. Drafts and closed
+  SHA pins and local references, the skill package check and commitlint), every Fast and
+  Library test, and pack plus PackageSmoke in parallel with the tests. A same-repository
+  Release Please PR (any `release-please--` branch) also runs the Wholesale suite. The
+  required `Repository integrity` job passes only when the checks, the tests and the package
+  smoke passed; for any `release-please--` branch, including a fork's, the Wholesale suite
+  must have passed as well. Drafts and closed
   PRs (which still receive `edited`) allocate no runners, and their skipped gate never reports
   under that name, because a skipped job counts as passing for branch protection. GitHub shows
   a skipped job's `name` expression unevaluated; evaluated, it would read
   `Repository integrity (deferred)`.
-- [`full-validation.yml`](../../.github/workflows/full-validation.yml), reusable: the
-  Wholesale suite and pack plus PackageSmoke. An input adds performance
-  suites and uploads their reports.
-- [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual full validation;
+- [`wholesale.yml`](../../.github/workflows/wholesale.yml), reusable: the Wholesale suite. An
+  input adds performance suites and uploads their reports.
+- [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual Wholesale runs;
   a manual run can select performance suites.
 - [`nuget-packages.yml`](../../.github/workflows/nuget-packages.yml), reusable: packs every
   library from one source, requires exactly each `src/Gloaming.<Family>/Gloaming.<Package>`
-  package and its symbols and uploads them as an artifact.
-  Full validation also runs PackageSmoke against that artifact; `release.yml` packs the
+  package and its symbols, uploads them as an artifact and, when asked, runs PackageSmoke
+  against that artifact. `ci.yml` and `release.yml` both ask; `release.yml` packs the
   release tag.
-- [`release.yml`](../../.github/workflows/release.yml), unchanged; see
+- [`release.yml`](../../.github/workflows/release.yml) publishes releases; see
   [publish on release PR merge](0038-publish-on-release-merge.md).
 
 Configuration replaces scripts. Every validated run tests every Fast and Library project, so
@@ -66,15 +66,16 @@ verifiers.
 The path map, scope job and selection modes, including Nx affected selection; the release
 version-only classifier; the fast
 project list; Nx selection proofs, replaced by the suite membership test; performance run
-wrappers and report verifiers; host-smoke and separate system/browser runs; package smoke on
-ordinary PRs; and workflow-shell regression tests other than release tag selection.
+wrappers and report verifiers; host-smoke and separate system/browser runs; and
+workflow-shell regression tests other than release tag selection.
 
 ## Consequences
 
-Every ready PR and `main` push runs every Fast and Library test. That costs a few minutes
-compared with selecting affected tests, and in exchange no run can pass without the Fast and
-Library tests a change reaches. Ordinary PRs do not run Wholesale or package checks.
-Breakage there
+Every ready PR and `main` push runs every Fast and Library test and the package smoke. That
+costs a few minutes compared with selecting affected tests, and in exchange no run can pass
+without the Fast and Library tests a change reaches, and a change that breaks packing or the
+smoke consumer fails its own PR. The pack and smoke run beside the tests, which take longer.
+Ordinary PRs do not run Wholesale. Breakage there
 surfaces on the release PR or nightly; maintainers can dispatch the nightly workflow before
 merging a risky change. A test placed in the wrong suite runs at the wrong time, so suite
 names are reviewed like code. Coverage can grow again by adding projects to a suite rather

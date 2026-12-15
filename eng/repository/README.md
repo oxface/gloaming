@@ -13,7 +13,8 @@ npm --prefix eng/repository run check
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection,
 registry publication and announcement, that the tests job runs every Fast and Library test
-without a comparison base, that `Repository integrity` requires the full validation for
+without a comparison base, that validated runs and releases smoke-test the NuGet archives
+they pack, that `Repository integrity` requires the Wholesale system tests for
 every Release Please PR, that the NuGet pack accepts exactly the shipping
 packages and their symbols, and the pull-request [title check](#commit-messages).
 It also checks that every test project in `Gloaming.slnx` is an Nx project with a `test`

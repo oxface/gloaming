@@ -55,8 +55,8 @@ second container.
 | `.PerformanceTests` | Performance | BenchmarkDotNet suites, plus the Wholesale load test; reports only, no threshold. | `npm run perf` | Manual nightly run. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
-packed archives on the release PR and nightly. Run one project
-with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
+packed archives on every ready PR and `main` push, and before a release publishes. Run one
+project with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
 preview its xUnit cases. Browser discovery also lists the explicit load case, which xUnit
 skips during ordinary test execution.
 
@@ -90,9 +90,9 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
 [Validate pull requests and main](../.github/workflows/ci.yml) runs every Fast and Library
-suite; the [full validation](../.github/workflows/full-validation.yml) on the
-release PR and in [nightly validation](../.github/workflows/nightly.yml) adds the Wholesale
-suite and PackageSmoke. The [development guide](../docs/development.md) documents native
+suite and PackageSmoke; the [Wholesale suite](../.github/workflows/wholesale.yml) runs on the
+release PR and in [nightly validation](../.github/workflows/nightly.yml). The
+[development guide](../docs/development.md) documents native
 local/container prerequisites.
 
 ## Test boundaries

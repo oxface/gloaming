@@ -1,4 +1,4 @@
-name: 'Reusable: Full validation'
+name: 'Reusable: Wholesale system tests'
 
 on:
   workflow_call:
@@ -93,9 +93,3 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
-
-  packages:
-    name: NuGet packages
-    uses: ./.github/workflows/nuget-packages.yml
-    with:
-      verify: true

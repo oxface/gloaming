@@ -48,19 +48,22 @@ name; the [test guide](../tests/README.md#suites) lists them.
 list the selectable projects. Nx builds a selected project's dependencies before its tests.
 
 [Validate pull requests and main](../.github/workflows/ci.yml) runs on ready PRs and pushes
-to `main`. It runs the repository checks and every Fast and Library test. The required
+to `main`. It runs the repository checks, every Fast and Library test, and the NuGet pack
+plus the PackageSmoke consumer against those archives. The required
 `Repository integrity` job passes only when every other job passed. Drafts and closed PRs
 run no jobs, and their skipped gate never reports under the required name, because branch
 protection counts a skipped job under that name as passing. GitHub shows a skipped job's
 `name` expression unevaluated; evaluated, it would read `Repository integrity (deferred)`.
 A same-repository Release Please PR (any `release-please--` branch) also runs the
-[full validation](../.github/workflows/full-validation.yml): the Wholesale system and browser
-suite, and the NuGet pack plus PackageSmoke consumer. For a `release-please--` branch, even
-a fork's, `Repository integrity` fails unless the full validation passed. Merging it
-publishes without running them again; see [release operations](releases.md).
+[Wholesale system and browser suite](../.github/workflows/wholesale.yml). For a
+`release-please--` branch, even a fork's, `Repository integrity` fails unless that suite
+passed. Merging it publishes without waiting for the suites again: the merge's `main` push
+runs this workflow, but the release run does not depend on it. The release run packs the tag
+and runs PackageSmoke on those archives before publishing them. See
+[release operations](releases.md).
 
-[Nightly validation](../.github/workflows/nightly.yml) runs the same full validation on
-`main` every night. To run it on demand, open that workflow in **Actions** and select
+[Nightly validation](../.github/workflows/nightly.yml) runs the Wholesale suite on `main`
+every night. To run it on demand, open that workflow in **Actions** and select
 **Run workflow**. Its `performance` option also runs all performance suites or just Events,
 Messaging or Wholesale, and uploads their reports without a pass/fail threshold.
 
