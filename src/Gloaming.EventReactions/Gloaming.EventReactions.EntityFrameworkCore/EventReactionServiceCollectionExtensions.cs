@@ -4,12 +4,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-/// <summary>Context-typed dependency registration and model selection for local reaction save composition.</summary>
+/// <summary>Context-typed dependency registration and model selection for local reactions run by the save coordinator.</summary>
 public static class EventReactionServiceCollectionExtensions
 {
     private const string CapabilityKey = "event-reactions";
 
-    /// <summary>Marks this native model as requiring explicitly registered local-reaction save composition.</summary>
+    /// <summary>Marks this native model as requiring the event-reactions capability, which AddEventReactions registers with the save coordinator.</summary>
     public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
         model.RequireGloamingCapability(CapabilityKey, nameof(AddEventReactions));
 

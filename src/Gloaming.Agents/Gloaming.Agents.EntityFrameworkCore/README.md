@@ -3,7 +3,7 @@
 `EfChatHistoryProvider<TContext>` implements MAF's native `ChatHistoryProvider` with immutable
 full-message snapshots. It depends on MAF abstractions, EF Core Relational
 ([pinned versions](../../../docs/compatibility.md#dependency-baseline)) and the
-[EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md); workflow execution, Npgsql
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md); workflow execution, Npgsql
 and model-provider clients are not selected by this package.
 
 ## Explicit setup
@@ -12,7 +12,7 @@ and model-provider clients are not selected by this package.
 // The consuming module's OnModelCreating; schema/table stay module-owned.
 modelBuilder.ConfigureAgentHistory("documents");
 
-// Register the guard with the EF save coordinator for this context:
+// Register the guard with the save coordinator for this context:
 services.AddAgentHistoryValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));

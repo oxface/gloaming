@@ -29,9 +29,9 @@ See the [contracts and proof owners](../../src/Gloaming.Agents/README.md).
 
 ## Amendment 2026-12-10: save coordinator registration
 
-Like the other packages with coordinator registrations, each of the three EF packages declares
+Like the other packages with save coordinator registrations, each of the three EF packages declares
 a save capability in its mapping, and `Add…Validation<TContext>(partitionKey)` registers its
-tracked-save guard with the [EF save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md).
+tracked-save guard with the [save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md).
 The save coordinator is their only save integration; they expose no manual validator. Each package
 depends on `Gloaming.EntityFrameworkCore`, which brings no AI, provider or other feature
 dependency.

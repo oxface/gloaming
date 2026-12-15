@@ -6,7 +6,7 @@
 
 The consumer submits immutable Sales drafts and reserves their totals against a separate customer
 allowance in one native Sales transaction. Sales owns DraftSubmitted, domain rules, mapping and
-ReserveCustomerAllowance. Gloaming supplies local dispatch and shared save composition.
+ReserveCustomerAllowance. Gloaming supplies local dispatch and the save coordinator.
 
 The journey opens allowance 100 EUR and drafts 40/70 EUR, submits the first, rejects the second,
 then edits the second to 50 in a fresh operation and submits it. Final reservation is 90 at version 3.

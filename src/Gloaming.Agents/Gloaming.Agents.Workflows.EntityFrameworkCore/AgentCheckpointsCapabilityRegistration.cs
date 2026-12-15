@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
-/// <summary>Registers model-selected tracked-save validation for agent checkpoints.</summary>
+/// <summary>Registers the save guard for agent checkpoints with the save coordinator.</summary>
 public static class AgentCheckpointsCapabilityRegistration
 {
     /// <summary>Registers validation for one context; the scoped context installs ConfigureGloamingCapabilities.</summary>

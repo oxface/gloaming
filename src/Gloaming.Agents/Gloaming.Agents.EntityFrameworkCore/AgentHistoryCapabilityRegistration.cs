@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Agents.EntityFrameworkCore;
 
-/// <summary>Registers model-selected tracked-save validation for agent history.</summary>
+/// <summary>Registers the save guard for agent history with the save coordinator.</summary>
 public static class AgentHistoryCapabilityRegistration
 {
     /// <summary>Registers validation for one context; the scoped context installs ConfigureGloamingCapabilities.</summary>

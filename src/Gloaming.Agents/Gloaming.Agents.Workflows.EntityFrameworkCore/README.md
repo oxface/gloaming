@@ -2,7 +2,7 @@
 
 `EfCheckpointStore<TContext>` implements MAF's native `ICheckpointStore<JsonElement>`. It depends
 on MAF Workflows, EF Relational ([pinned versions](../../../docs/compatibility.md#dependency-baseline))
-and the [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md), with no vendor or Npgsql
+and the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md), with no vendor or Npgsql
 integration. MAF owns checkpoint serialization/restoration; this store retains its opaque JSON
 without rewriting it.
 
@@ -11,7 +11,7 @@ without rewriting it.
 ```csharp
 modelBuilder.ConfigureAgentCheckpoints("documents");
 
-// Register the guard with the EF save coordinator for this context:
+// Register the guard with the save coordinator for this context:
 services.AddAgentCheckpointsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));

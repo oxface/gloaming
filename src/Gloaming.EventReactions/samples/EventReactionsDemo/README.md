@@ -18,7 +18,7 @@ bootstrap service. The allowance ceiling and quote rules are consumer policy.
 The [model](Model/MappedQuote.cs) has no project, package or framework references.
 [MappedQuoteCommands](Consumer/MappedQuoteCommands.cs) uses an explicitly selected operation
 sink; [registration](Consumer/MappedQuotesRegistration.cs) declares the reactions and installs
-native EF capability composition. Saving is the caller's explicit consistency boundary.
+the save coordinator. Saving is the caller's explicit consistency boundary.
 
 The library's [native EF tests](../../tests/EventReactions.Tests/EntityFrameworkCore) own the
 alternate [direct-source context](../../tests/EventReactions.Tests/EntityFrameworkCore/DirectOrders.cs)

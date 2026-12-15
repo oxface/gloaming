@@ -4,7 +4,7 @@ References Messaging, Gloaming.EntityFrameworkCore and native EF Core Relational
 Optional workers live in [Gloaming.Messaging.EntityFrameworkCore.Hosting](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md).
 No Npgsql, broker, Events, EventSourcing, Persistence or Tenancy dependency.
 
-For [shared save composition](../../Gloaming.EntityFrameworkCore/README.md), ConfigureOutbox/ConfigureInbox
+For the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md), ConfigureOutbox/ConfigureInbox
 declare their per-context model requirements. Register AddOutboxValidation<TDbContext>() and/or
 AddInboxValidation<TDbContext>(), then install ConfigureGloamingCapabilities<TDbContext>(provider)
 in scoped native options. Existing validation runs after preparation. Producer/processor/worker

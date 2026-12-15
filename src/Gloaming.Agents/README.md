@@ -9,9 +9,9 @@ dependency.
 
 | Package | Responsibility and dependencies |
 | --- | --- |
-| [Agents.EntityFrameworkCore](Gloaming.Agents.EntityFrameworkCore/README.md) | Native `ChatHistoryProvider`, immutable working-history versions; MAF abstractions, EF Relational and the EF save coordinator, no workflow dependency. |
+| [Agents.EntityFrameworkCore](Gloaming.Agents.EntityFrameworkCore/README.md) | Native `ChatHistoryProvider`, immutable working-history versions; MAF abstractions, EF Relational and the save coordinator, no workflow dependency. |
 | [Agents.Workflows](Gloaming.Agents.Workflows/README.md) | Typed native start/resume helpers and JSON checkpoint-manager construction; MAF Workflows, no EF. |
-| [Agents.Workflows.EntityFrameworkCore](Gloaming.Agents.Workflows.EntityFrameworkCore/README.md) | Native `ICheckpointStore<JsonElement>`; MAF Workflows, EF Relational and the EF save coordinator. |
+| [Agents.Workflows.EntityFrameworkCore](Gloaming.Agents.Workflows.EntityFrameworkCore/README.md) | Native `ICheckpointStore<JsonElement>`; MAF Workflows, EF Relational and the save coordinator. |
 
 ## Composition and proof
 
@@ -24,7 +24,7 @@ exercise restoration, branching/isolation, tool protocol, reduction, checkpoint 
 budgets, rollback, store writes without a transaction, database grants, tracked-save guards,
 consumer lock acquisition, sequence-index collisions between unlocked appends, multiple pending
 ports, failure and cancellation. A test-owned context with the
-[EF save coordinator](../Gloaming.EntityFrameworkCore/README.md) proves each store's appends,
+[save coordinator](../Gloaming.EntityFrameworkCore/README.md) proves each store's appends,
 guard rejections, missing registrations and key bounds.
 
 Consumers own admission, authorship, trusted opaque partition/conversation keys, workflow

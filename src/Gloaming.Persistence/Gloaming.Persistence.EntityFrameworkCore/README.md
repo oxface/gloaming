@@ -4,7 +4,7 @@ An opt-in EF Core Relational utility with no actor-identity, tenancy, Access, pr
 web or hosting dependency. PostgreSQL is the first proven provider; the consumer supplies
 native storage keys, entities, schema, mappings, registration and saves.
 
-## Shared save composition
+## Save coordinator
 
 This package also references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md).
 HasTenantOwnership declares the tenant-ownership model requirement. Register
@@ -231,8 +231,8 @@ Raw SQL, bulk writes, `IgnoreQueryFilters`, foreign tracked entities/identity-ma
 privileged maintenance and arbitrary same-process code remain consumer responsibilities.
 The proofs use native PostgreSQL text/UUID comparison. Custom collations, key comparers
 and storage strategies need their own proofs of consistent identity semantics. The library
-neither opens transactions, saves, commits nor retries. Registration is explicit: select the
-save-coordinator extension above or invoke validation through the native overrides. Native
+neither opens transactions, saves, commits nor retries. Registration is explicit: register the guard
+with the save coordinator as above. Native
 saves/transactions remain visible; no ambient scope, base DbContext or automatic stamping is introduced.
 
 See the [ownership consumer](../samples/PersistenceDemo/README.md) and [family capabilities](../docs/capabilities.md) for executable usage and supported mappings.

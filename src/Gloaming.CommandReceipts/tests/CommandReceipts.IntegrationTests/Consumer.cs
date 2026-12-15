@@ -24,7 +24,7 @@ internal sealed class PublishDatabase(DbContextOptions<PublishDatabase> options)
     }
 }
 
-// The manual alternative to registration: no capability coordinator, both saves validate.
+// The manual alternative to registration: no save coordinator, both saves validate.
 internal sealed class ManualPublishDatabase(string connection) : DbContext
 {
     protected override void OnConfiguring(DbContextOptionsBuilder options) =>

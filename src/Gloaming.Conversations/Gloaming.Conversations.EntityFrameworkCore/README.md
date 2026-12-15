@@ -2,12 +2,12 @@
 
 `EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
 EF context. This .NET 10 EF Relational package has no agent framework or model vendor;
-its one Gloaming dependency is the [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
+its one Gloaming dependency is the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 
 ```csharp
 modelBuilder.ConfigureConversationTranscript("documents");
 
-// Register the guard with the EF save coordinator for this context:
+// Register the guard with the save coordinator for this context:
 services.AddConversationTranscriptValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
