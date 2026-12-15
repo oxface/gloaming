@@ -12,8 +12,9 @@ public static class NativeWorkflowExecution
     /// <summary>Constructs MAF's JSON checkpoint manager over the selected native store.</summary>
     /// <remarks>
     /// <para>
-    /// MAF 1.28.0 writes the checkpoint with its own serializer options: camelCase property names,
-    /// case-insensitive property matching, null values omitted and numbers readable from strings.
+    /// The pinned MAF version writes the checkpoint with its own serializer options: camelCase
+    /// property names, case-insensitive property matching, null values omitted and numbers
+    /// readable from strings.
     /// When <see cref="JsonSerializer.IsReflectionEnabledByDefault"/> is <see langword="true"/>,
     /// those options also resolve consumer messages, request and response payloads and executor
     /// state; the selected options are not consulted for them and do not change stored names.

@@ -117,7 +117,7 @@ public static class JsonAdmission
         }
     }
 
-    // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
+    // Counts the bytes of PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
     // Counting runs before repeated names are rejected, so every occurrence counts. Counting
     // stops once the budget is exceeded, so huge renderings are never materialized. A number
