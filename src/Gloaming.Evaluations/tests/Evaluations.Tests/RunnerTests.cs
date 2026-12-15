@@ -149,46 +149,20 @@ public sealed partial class RunnerTests
         Assert.Equal(4, creates);
     }
 
+    // The gate's rules are proven directly in EvaluationGateTests. These two cases prove that the
+    // runner judges every check's declared metric names, not only those a check returned.
     [Theory]
-    [InlineData("missing")]
-    [InlineData("unknown")]
-    [InlineData("inconclusive")]
-    [InlineData("diagnostic")]
-    [InlineData("null-value")]
-    [InlineData("false-value")]
-    public async Task InvalidRequiredMetric_CannotPass(string condition)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Runner_JudgesEveryDeclaredMetricOfEveryCheck(bool secondCheckReturns)
     {
-        var metric = Boolean("Exact", true);
-        switch (condition)
-        {
-            case "unknown":
-                metric.Interpretation = new(EvaluationRating.Unknown, false);
-                break;
-            case "inconclusive":
-                metric.Interpretation = new(EvaluationRating.Inconclusive, false);
-                break;
-            case "diagnostic":
-                metric.AddDiagnostics(
-                    new EvaluationDiagnostic(
-                        EvaluationDiagnosticSeverity.Error,
-                        "invalid judge result"
-                    )
-                );
-                break;
-            case "null-value":
-                metric.Value = null;
-                break;
-            case "false-value":
-                metric.Value = false;
-                break;
-        }
-
         var suite = Suite() with
         {
             Checks =
             [
-                new("required", "v1", ["Exact"], (_, _, _) =>
-                    condition == "missing" ? Metrics() : Metrics(metric)
+                new("exact", "v1", ["Exact"], (_, _, _) => Metrics(Boolean("Exact", true))),
+                new("label", "v1", ["Label"], (_, _, _) =>
+                    secondCheckReturns ? Metrics(Boolean("Label", true)) : Metrics()
                 ),
             ],
         };
@@ -197,38 +171,12 @@ public sealed partial class RunnerTests
             [Target("target")],
             cancellationToken: Token
         );
-        Assert.Equal(EvaluationStatus.Failed, Assert.Single(report.Attempts).Status);
-        Assert.False(report.Passed);
-    }
-
-    [Theory]
-    [InlineData(null, false)]
-    [InlineData("", true)]
-    [InlineData("accepted", true)]
-    public async Task RequiredStringMetric_NeedsAValueAndPassingInterpretation(
-        string? value,
-        bool passed
-    )
-    {
-        var metric = new StringMetric("Label", value)
-        {
-            Interpretation = new(EvaluationRating.Good, false),
-        };
-        var suite = Suite() with
-        {
-            Checks = [new("label", "v1", ["Label"], (_, _, _) => Metrics(metric))],
-        };
-        var report = await EvaluationRunner.RunAsync(
-            suite,
-            [Target("target")],
-            cancellationToken: Token
-        );
 
         Assert.Equal(
-            passed ? EvaluationStatus.Passed : EvaluationStatus.Failed,
+            secondCheckReturns ? EvaluationStatus.Passed : EvaluationStatus.Failed,
             Assert.Single(report.Attempts).Status
         );
-        Assert.Equal(passed, report.Passed);
+        Assert.Equal(secondCheckReturns, report.Passed);
     }
 
     [Fact]

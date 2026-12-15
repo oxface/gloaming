@@ -7,14 +7,6 @@ namespace Gloaming.ArchitectureTests;
 public sealed class AdoptionDependencyTests
 {
     [Fact]
-    public void CodecExampleDeclaresOnlySerializationWithoutHistoryOrInfrastructure() =>
-        Check(
-            "src/Gloaming.Events/samples/EventCodecDemo/EventCodecDemo.csproj",
-            projects: ["Gloaming.Events.Serialization"],
-            packages: []
-        );
-
-    [Fact]
     public void MessagingModulesDeclareOnlyUsedContractsAndNativeDependencies()
     {
         Check(
@@ -70,16 +62,50 @@ public sealed class AdoptionDependencyTests
     }
 
     [Fact]
-    public void IndependentStorageConsumerDeclaresOnlyStorageAndNativeProviderPackages() =>
+    public void IndependentStorageMappingDeclaresOnlyStorageAndNativeProviderPackages() =>
         Check(
-            "src/Gloaming.EventSourcing/samples/EventStorageDemo/EventStorageDemo.csproj",
-            projects: ["Gloaming.EventSourcing", "Gloaming.EventSourcing.EntityFrameworkCore"],
+            "src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj",
+            projects: ["Gloaming.EventSourcing.EntityFrameworkCore"],
+            packages: ["Npgsql.EntityFrameworkCore.PostgreSQL"]
+        );
+
+    // The family suites are the executable adopters: beyond test infrastructure, the codec suite
+    // uses only Serialization (no History) and the reactions suite only the reactions packages
+    // and a dependency-free model. PackageDependencyTests pins those packages' closures.
+    [Fact]
+    public void CodecSuiteAdoptsOnlySerialization() =>
+        Check(
+            "src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj",
+            projects: ["Gloaming.Events.Serialization"],
+            packages: ["xunit.v3.mtp-v2"]
+        );
+
+    [Fact]
+    public void ReactionsSuiteAdoptsOnlyReactionsAndADependencyFreeModel()
+    {
+        Check(
+            "src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj",
+            projects:
+            [
+                "Gloaming.EventReactions",
+                "Gloaming.EventReactions.EntityFrameworkCore",
+                "ReactionFacts.Proof",
+                "TestSupport.PostgreSql",
+            ],
             packages:
             [
-                "Microsoft.EntityFrameworkCore.Design",
                 "Npgsql.EntityFrameworkCore.PostgreSQL",
+                "Testcontainers.PostgreSql",
+                "xunit.v3.mtp-v2",
             ]
         );
+        // The shared container fixture brings no Gloaming family with it.
+        Assert.Empty(
+            RepositoryProjects
+                .Load("tests/Support/PostgreSql/TestSupport.PostgreSql.csproj")
+                .Projects
+        );
+    }
 
     private static void Check(string project, string[] projects, string[] packages)
     {

@@ -76,10 +76,10 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Tenancy | [Core](../src/Gloaming.Tenancy/tests/Tenancy.Tests/Tenancy.Tests.csproj), [HTTP](../src/Gloaming.Tenancy/tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj) | Tenantless/missing distinction and independent admission/order. |
 | Persistence | [Model/write guards](../src/Gloaming.Persistence/tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj), [GUID/complex-value adopters](../src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj), [RLS](../src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj) | Supported/rejected mappings, inline/nested/optional and JSON values, stored-owner predicates, detached writes, native policy/grants/lifecycle, independent migrations and transactions, and the PersistenceDemo modules keeping their mappings and migrations in their own schemas. |
 | EntityFrameworkCore | [Save coordinator](../src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj) | Context/model selection, scoped execution, prepare/detect/validate ordering, idempotent installation, suppressed/nested saving, cancellation and failed-operation disposal. No feature-family or sample dependency. |
-| CommandReceipts | [Independent provider/deployment adopter](../src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj) | Public receipt API, transaction/immutable-proposal guards, concurrency, rollback/cancellation/uncertain commit, append-only lifetime and explicit removal; real process death and the frozen lock-protocol vector. No Sales or Messaging dependency. |
+| CommandReceipts | [Independent provider adopter](../src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj) | Public receipt API, transaction/immutable-proposal guards, concurrency, rollback/cancellation/uncertain commit, append-only lifetime and explicit removal, and the current V1 lock-protocol vector. No Sales or Messaging dependency. |
 | EventReactions | [Reactions](../src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj), [native EF saving](../src/Gloaming.EventReactions/tests/EventReactions.Tests/EntityFrameworkCore) | Ordered bounded capture, explicit source selection, plain-fact models and real EF save/rollback; Wholesale owns reaction-created ownership/outbox validation. |
 | Events | [Codec](../src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj), [history](../src/Gloaming.Events/tests/EventsHistory.Tests/EventsHistory.Tests.csproj) | Durable names/schema validation, forward decoding, upcasting and range integrity. |
-| EventSourcing | [Aggregate](../src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj), [PostgreSQL](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) | Candidate bookkeeping, append/state atomicity, payload admission, native concurrency, complete-key history/rebuild/regeneration, alternative consumer mappings, and the committed feed: capture, bounded pages, projection output verification, generation cutover and process-death recovery. |
+| EventSourcing | [Aggregate](../src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj), [PostgreSQL](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj), [process death](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) | Candidate bookkeeping, append/state atomicity, payload admission, native concurrency, complete-key history/rebuild/regeneration, alternative consumer mappings, and the committed feed: capture, bounded pages, projection output verification, generation cutover and process-death recovery. |
 | Json | [Admission](../src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj) | Depth, owned copies, argument errors, repeated property names and canonical JSONB size arithmetic at the budget boundary; the inbox provider suite checks the renderings against PostgreSQL. |
 | Auditing | [Envelope/guard/transaction](../src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj) | Explicit trusted attribution, owned JSON, details admission, context/transaction association and native rollback. Business audit selection remains consumer policy. |
 | Messaging delivery | [Core](../src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj), [outbox](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj), [inbox](../src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj), [RabbitMQ](../src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj), [delivery adoption/process](../src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj) | Retained identities, claim/fencing or row-lock/savepoint protocols, accounting, retention, authority, native session recovery, real process-death/shutdown behavior and in-process telemetry. |
@@ -128,11 +128,10 @@ provisioning PostgreSQL connection. The Delivery suite proves the
 ## Opt-in performance baselines
 
 The root `perf` script asks Nx to run every `performance` target serially with fresh
-measurements; `perf:events`, `perf:messaging` and `perf:wholesale` run one.
+measurements; `perf:messaging` and `perf:wholesale` run one.
 
 | Suite | Command | Execution after Nx selects the target |
 | --- | --- | --- |
-| [Event codec](../src/Gloaming.Events/benchmarks/EventsCodec.PerformanceTests/README.md) | `npm run perf:events` | `dotnet run` → BenchmarkDotNet → decode and allocation measurements in an isolated .NET process. |
 | [Messaging PostgreSQL](../src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/README.md) | `npm run perf:messaging` | `dotnet run` → BenchmarkDotNet → disposable PostgreSQL via Testcontainers → inbox and outbox batch drain. |
 | [Wholesale HTTP load](../samples/Wholesale/AppHost/README.md#draft-order-performance) | `npm run perf:wholesale` | `dotnet test` → explicit xUnit performance case → Aspire Testing → Wholesale AppHost → Chromium sign-in and k6 HTTP load. |
 
@@ -149,8 +148,7 @@ export works in headless runs.
 
 | Performance suite | Local reports |
 | --- | --- |
-| Event codec | `event-codec/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
-| Messaging PostgreSQL | `messaging-postgres/results/`: the same BenchmarkDotNet exporters. |
+| Messaging PostgreSQL | `messaging-postgres/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
 | Wholesale HTTP load | `wholesale/`: k6 `measured.html` and `summary.json`, xUnit TRX and Markdown, and AppHost diagnostics. |
 
 CI jobs upload their reports from the run's **Artifacts** section for seven days.

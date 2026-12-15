@@ -84,7 +84,7 @@ engine or new-service bootstrap is supplied.
 `StockRegenerationTests` is part of the existing EventSourcing CI consumer suite. It uses
 PostgreSQL 18.6 Testcontainers, consumer Contracts for reads/writes and native interceptors/SQL
 barriers for faults. Linux child-process cases exercise SIGINT, hard kill and explicit restart.
-The independent [ledger executor proofs](../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/RegenerationTests.cs)
+The independent [ledger executor proofs](../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/RegenerationTests.cs)
 exercise initialization order, narrow classification, the not-found and indeterminate-commit
 outcomes, native completion and cleanup without Inventory, tenancy or codec assumptions. Their
 commit-acknowledgment case injects an exception after a real commit; it is not a network

@@ -21,10 +21,11 @@ demonstrates finite consumer maintenance, native conflicts, cancellation and res
 Library tests:
 
 - [EventSourcing.Tests](tests/EventSourcing.Tests/EventSourcing.Tests.csproj)
-- [EventSourcingPostgres.IntegrationTests](tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) (real PostgreSQL 18.6, standalone direct JSON consumer)
+- [EventSourcingPostgres.Tests](tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj) (real PostgreSQL 18.6, standalone direct JSON consumer)
+- [EventSourcingPostgres.IntegrationTests](tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) (projection recovery after the projecting process is killed)
 
 PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj).
-The provider suite's [storage tests](tests/EventSourcingPostgres.IntegrationTests/Storage) use the raw counter sample's mapping.
+The provider suite's [storage tests](tests/EventSourcingPostgres.Tests/Storage) use the test-owned [CounterStorage](tests/Fixtures/CounterStorage/README.md) mapping.
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;

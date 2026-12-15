@@ -645,28 +645,42 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         );
     }
 
-    [Fact]
-    public async Task StopIsBoundedResumableAndReleasedWorkRemainsIrrevocable()
+    // The locked generation read tracks its row whatever the context's query tracking default,
+    // so planning and stopping save under NoTracking defaults too.
+    [Theory]
+    [InlineData(QueryTrackingBehavior.TrackAll)]
+    [InlineData(QueryTrackingBehavior.NoTracking)]
+    [InlineData(QueryTrackingBehavior.NoTrackingWithIdentityResolution)]
+    public async Task StopIsBoundedResumableAndReleasedWorkRemainsIrrevocable(
+        QueryTrackingBehavior tracking
+    )
     {
         var definition = Interval(MissedOccurrences.CatchUp(3));
         string connection = await SetupAsync(definition);
-        await PlanAsync(connection, definition, Anchor.AddMinutes(15));
-        await WriteAsync(connection, async database =>
-        {
-            Assert.Single(
-                await new PostgresDueIntents<RecurrenceDatabase>(database).ReleaseAsync(
-                    Key.ScopeKey,
-                    Anchor.AddMinutes(5),
-                    1,
-                    Token
-                )
-            );
-            return true;
-        });
-        Assert.Equal(new(1, true), await StopAsync(connection, 1));
-        Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor.AddDays(1)));
-        Assert.Equal(new(1, false), await StopAsync(connection, 1));
-        Assert.Equal(new(0, false), await StopAsync(connection, 1));
+        await PlanAsync(connection, definition, Anchor.AddMinutes(15), tracking: tracking);
+        await WriteAsync(
+            connection,
+            async database =>
+            {
+                Assert.Single(
+                    await new PostgresDueIntents<RecurrenceDatabase>(database).ReleaseAsync(
+                        Key.ScopeKey,
+                        Anchor.AddMinutes(5),
+                        1,
+                        Token
+                    )
+                );
+                return true;
+            },
+            tracking
+        );
+        Assert.Equal(new(1, true), await StopAsync(connection, 1, tracking));
+        Assert.Equal(
+            new(0, 0, false),
+            await PlanAsync(connection, definition, Anchor.AddDays(1), tracking: tracking)
+        );
+        Assert.Equal(new(1, false), await StopAsync(connection, 1, tracking));
+        Assert.Equal(new(0, false), await StopAsync(connection, 1, tracking));
         await using var read = Open(connection);
         Assert.Equal(
             RecurringIntentState.Stopped,
@@ -1115,9 +1129,17 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         );
 
     private static RecurrenceDatabase Open(string connection, params IInterceptor[] interceptors) =>
+        Open(connection, QueryTrackingBehavior.TrackAll, interceptors);
+
+    private static RecurrenceDatabase Open(
+        string connection,
+        QueryTrackingBehavior tracking,
+        params IInterceptor[] interceptors
+    ) =>
         new(
             new DbContextOptionsBuilder<RecurrenceDatabase>()
                 .UseNpgsql(connection)
+                .UseQueryTrackingBehavior(tracking)
                 .AddInterceptors(interceptors)
                 .Options
         );
@@ -1127,34 +1149,46 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         RecurrenceDefinition definition,
         DateTimeOffset observed,
         int budget = 100,
-        Func<RecurringOccurrence, OutgoingMessage>? envelope = null
+        Func<RecurringOccurrence, OutgoingMessage>? envelope = null,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
     ) =>
-        WriteAsync(connection, database =>
-            new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
-                Key,
-                definition,
-                observed,
-                budget,
-                envelope ?? Maintenance,
-                Token
-            )
+        WriteAsync(
+            connection,
+            database =>
+                new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
+                    Key,
+                    definition,
+                    observed,
+                    budget,
+                    envelope ?? Maintenance,
+                    Token
+                ),
+            tracking
         );
 
-    private static Task<RecurrenceStop> StopAsync(string connection, int maximum) =>
-        WriteAsync(connection, database =>
-            new PostgresRecurringIntents<RecurrenceDatabase>(database).StopAsync(
-                Key,
-                maximum,
-                Token
-            )
+    private static Task<RecurrenceStop> StopAsync(
+        string connection,
+        int maximum,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
+    ) =>
+        WriteAsync(
+            connection,
+            database =>
+                new PostgresRecurringIntents<RecurrenceDatabase>(database).StopAsync(
+                    Key,
+                    maximum,
+                    Token
+                ),
+            tracking
         );
 
     private static async Task<T> WriteAsync<T>(
         string connection,
-        Func<RecurrenceDatabase, Task<T>> operation
+        Func<RecurrenceDatabase, Task<T>> operation,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
     )
     {
-        await using var database = Open(connection);
+        await using var database = Open(connection, tracking);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var result = await operation(database);
         await database.SaveChangesAsync(Token);

@@ -87,8 +87,8 @@ for Sales receipt writers. Drain writers that use an incompatible frame before s
 writers with different frames do not serialize the same command. In rolling deployments,
 keep the frame, schema placement, comparison encoding and result readers compatible.
 
-Sales continues to read/write its result V1. The independent receipt suite proves process-death
-recovery; it does not migrate Sales business DTOs. Unknown Sales formats and invalid retained enum fields
+Sales continues to read/write its result V1; the receipt package does not migrate Sales
+business DTOs. Unknown Sales formats and invalid retained enum fields
 fail without signaling or changing an allowance. Neither receipts nor deployment proofs promise
 exactly-once provider effects or reproduce HTTP status/header/body bytes.
 
@@ -102,5 +102,7 @@ invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecu
 replays a receipt under actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
 exercise create replay, rollback, admission, creator scoping, permission checks and 409 mapping.
 
-These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)
-protects the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).
+These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj)
+protects the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
+in process: the lock, explicit rollback and an ambiguous commit. It kills no process; the draft
+proofs above own real process death.
