@@ -187,7 +187,7 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
         Assert.Null(await channel.BasicGetAsync(queue, autoAck: false, cancellation));
     }
 
-    // The fixture is a trusted operator. HTTP credential/authorization proofs live in InboxDemo.Tests.
+    // The fixture is a trusted operator. HTTP credential proofs are in Rendering/FailureRecoveryTests.
     internal async Task RetryRenderingAsync(CancellationToken cancellation)
     {
         await using var read = RenderDbContext.Create(rendering);
