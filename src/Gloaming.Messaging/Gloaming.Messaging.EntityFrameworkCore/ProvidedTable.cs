@@ -4,12 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 
-namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
+namespace Gloaming.Messaging.EntityFrameworkCore;
 
 /// <summary>
-/// Holds a provided table to the mapping its <c>Configure*</c> method declares. Every Messaging
-/// PostgreSQL operation uses this check; a package that provides its own Messaging table calls it
-/// when it constructs its operations.
+/// Holds a provided table to the mapping its <c>Configure*</c> method declares. Every operation
+/// on a provided Messaging table uses this check, whatever the EF provider; a package that
+/// provides its own Messaging table calls it when it constructs its operations.
 /// </summary>
 /// <remarks>
 /// The check applies the <c>Configure*</c> method to an empty model built with the context's
@@ -22,7 +22,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 /// Query filters are not compared: each caller decides whether its record accepts them. No
 /// connection is opened.
 /// </remarks>
-public static class PostgresProvidedTable
+public static class ProvidedTable
 {
     private static readonly ConditionalWeakTable<
         IModel,

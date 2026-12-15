@@ -25,7 +25,7 @@ internal sealed class DueIntentStorage
         PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
         PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
 
-        PostgresProvidedTable.RequireMapping<DueIntentRecord>(
+        ProvidedTable.RequireMapping<DueIntentRecord>(
             database,
             nameof(PostgresDueIntentConfiguration.ConfigurePostgresDueIntents),
             model => model.ConfigurePostgresDueIntents(schema, table)

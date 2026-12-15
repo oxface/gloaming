@@ -19,12 +19,12 @@ internal sealed class ContributionStorage
         string contributionsTable = content.GetTableName()!;
         void Configure(ModelBuilder model) =>
             model.ConfigurePostgresContributions(schema, setsTable, contributionsTable);
-        PostgresProvidedTable.RequireMapping<ContributionSetRecord>(
+        ProvidedTable.RequireMapping<ContributionSetRecord>(
             database,
             nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
             Configure
         );
-        PostgresProvidedTable.RequireMapping<ContributionRecord>(
+        ProvidedTable.RequireMapping<ContributionRecord>(
             database,
             nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
             Configure

@@ -34,7 +34,7 @@ internal sealed class PostgresInboxStorage
         // Unlike the occurrence, contribution and recurrence tables, the inbox accepts consumer
         // query filters, including tenant ownership of its tenant key: its native SQL operations
         // ignore them and dead-letter reads respect them.
-        PostgresProvidedTable.RequireMapping<InboxMessageRecord>(
+        ProvidedTable.RequireMapping<InboxMessageRecord>(
             database,
             nameof(PostgresInboxModelExtensions.ConfigurePostgresInbox),
             model => model.ConfigurePostgresInbox(schema, table),
