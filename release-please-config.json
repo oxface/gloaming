@@ -30,7 +30,6 @@
         "src/Gloaming.Evaluations/samples",
         "src/Gloaming.Evaluations/tests",
         "src/Gloaming.EventReactions/tests",
-        "src/Gloaming.EventSourcing/samples",
         "src/Gloaming.EventSourcing/tests",
         "src/Gloaming.Events/tests",
         "src/Gloaming.Json/tests",

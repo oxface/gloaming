@@ -25,7 +25,7 @@ Library tests:
 - [EventSourcingPostgres.IntegrationTests](tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) (projection recovery after the projecting process is killed)
 
 PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj).
-The provider suite's [storage tests](tests/EventSourcingPostgres.Tests/Storage) use the raw counter sample's mapping.
+The provider suite's [storage tests](tests/EventSourcingPostgres.Tests/Storage) use the test-owned [CounterStorage](tests/Fixtures/CounterStorage/README.md) mapping.
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;
