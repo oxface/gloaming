@@ -1,0 +1,12 @@
+diff --git a/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs b/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs
+index cb87d133..fc52c1bf 100644
+--- a/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs
++++ b/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs
+@@ -70,7 +70,6 @@ public sealed class SqliteInbox<TStore>(StorageTable table, TimeSpan retryDelay)
+     )
+     {
+         var connection = SqliteSql.RequireConnection(transaction);
+-        await SqliteSql.TakeWriteLockAsync(connection, transaction, _table, cancellationToken);
+         IncomingMessage message;
+         await using (
+             var select = SqliteSql.Command(

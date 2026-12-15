@@ -1,0 +1,13 @@
+diff --git a/prototypes/storage-seam/Seam.Postgres/PostgresInbox.cs b/prototypes/storage-seam/Seam.Postgres/PostgresInbox.cs
+index 6b8d6a3b..fec6defa 100644
+--- a/prototypes/storage-seam/Seam.Postgres/PostgresInbox.cs
++++ b/prototypes/storage-seam/Seam.Postgres/PostgresInbox.cs
+@@ -184,7 +184,7 @@ public sealed class PostgresReceipts(StorageTable table)
+     )
+     {
+         var connection = PostgresSql.RequireConnection(transaction);
+-        await using (var @lock = PostgresSql.Command(connection, transaction, "SELECT pg_advisory_xact_lock(@key)"))
++        await using (var @lock = PostgresSql.Command(connection, transaction, "SELECT @key::bigint"))
+         {
+             PostgresSql.Add(@lock, "key", LockKey(key));
+             await @lock.ExecuteNonQueryAsync(cancellationToken);

@@ -1,0 +1,12 @@
+diff --git a/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs b/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs
+index cb87d133..15a09947 100644
+--- a/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs
++++ b/prototypes/storage-seam/Seam.Sqlite/SqliteInbox.cs
+@@ -166,7 +166,6 @@ public sealed class SqliteReceipts(StorageTable table)
+     )
+     {
+         var connection = SqliteSql.RequireConnection(transaction);
+-        await SqliteSql.TakeWriteLockAsync(connection, transaction, _table, cancellationToken);
+         await using var read = SqliteSql.Command(
+             connection,
+             transaction,

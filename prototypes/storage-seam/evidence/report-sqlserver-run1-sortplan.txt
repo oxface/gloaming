@@ -1,0 +1,15 @@
+[sqlserver] EF LINQ OrderBy(DateTimeOffset): translated.
+[sqlserver] Inbox (Dapper handler, caller commits): [FailureRecorded, Processed, NoWork]; failed handler's write rolled back to the savepoint.
+[sqlserver] Inbox (EF handler): transaction begun through EF, SaveChanges inside it, no UseTransaction adoption.
+[sqlserver] Failure accounting: [FailureRecorded, Published, FailureRecorded, FailureRecorded]; poison row dead-lettered after 3 recorded failures.
+[sqlserver] Dapper producer: commit kept 1 order + 1 message; rollback kept neither.
+[sqlserver] Dispatcher on the EF context's GetDbConnection(): Published.
+[sqlserver] Producer enqueue while a 1500 ms inbox handler runs: waited 14 ms. With a 1 s timeout against a 2500 ms handler: succeeded in 13 ms.
+[sqlserver] Duplicate key: SqlException Number=2627; DbException.SqlState=null
+[sqlserver] Lease fence: reclaim after expiry -> Published; late completion -> ClaimLost; publisher called 2x.
+[sqlserver] CreateCommand().CommandTimeout follows the connection string (7 s).
+[sqlserver] Open base BeginTransactionAsync() with no statement (IsolationLevel=ReadCommitted): another writer committed in 11 ms.
+[sqlserver] Enqueue after commit: driver refused with InvalidOperationException: The transaction has no connection.
+[sqlserver] Receipts: 8 concurrent attempts (caller transactions as the test opens them) -> 1 execution, 110 ms.
+[sqlserver] EF producer: enqueue on GetDbTransaction() commits/rolls back with SaveChanges (either order).
+[sqlserver] 4 workers, 200 messages: each published once in 2503 ms; per worker [0, 0, 198, 2]

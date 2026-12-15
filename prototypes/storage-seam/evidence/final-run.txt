@@ -1,0 +1,74 @@
+8458a314 test(messaging): prototype the storage seam on PostgreSQL, SQLite and SQL Server
+=== postgres
+exit=0
+  total: 15
+  failed: 0
+  succeeded: 15
+  duration: 11s 222ms
+containers started:
+f9683de2cd8922c62d3f650f358aa66879c020af1f052b99f989e6ba71907cef docker.io/library/postgres:18.6
+peak memory samples:
+f9683de2cd89 56.46MB / 28.56GB
+[postgresql] EF LINQ OrderBy(DateTimeOffset): translated.
+[postgresql] Lease fence: reclaim after expiry -> Published; late completion -> ClaimLost; publisher called 2x.
+[postgresql] Receipts: 8 concurrent attempts (caller transactions as the test opens them) -> 1 execution, 71 ms.
+[postgresql] Dispatcher on the EF context's GetDbConnection(): Published.
+[postgresql] Dapper producer: commit kept 1 order + 1 message; rollback kept neither.
+[postgresql] CreateCommand().CommandTimeout follows the connection string (7 s).
+[postgresql] Failure accounting: [FailureRecorded, Published, FailureRecorded, FailureRecorded]; poison row dead-lettered after 3 recorded failures.
+[postgresql] EF producer: enqueue on GetDbTransaction() commits/rolls back with SaveChanges (either order).
+[postgresql] Inbox (Dapper handler, caller commits): [FailureRecorded, Processed, NoWork]; failed handler's write rolled back to the savepoint.
+[postgresql] Producer enqueue while a 1500 ms inbox handler runs: waited 0 ms. With a 1 s timeout against a 2500 ms handler: succeeded in 12 ms.
+[postgresql] Inbox (EF handler): transaction begun through EF, SaveChanges inside it, no UseTransaction adoption.
+[postgresql] Open base BeginTransactionAsync() with no statement (IsolationLevel=ReadCommitted): another writer committed in 1 ms.
+[postgresql] Enqueue after commit: driver refused with InvalidOperationException: Transaction is already completed
+[postgresql] 4 workers, 200 messages: each published once in 117 ms; per worker [49, 50, 50, 51]
+[postgresql] Duplicate key: PostgresException SqlState=23505; DbException.SqlState=23505
+=== sqlite
+exit=0
+  total: 15
+  failed: 0
+  succeeded: 15
+  duration: 11s 489ms
+containers started:
+peak memory samples:
+[sqlite] Dispatcher on the EF context's GetDbConnection(): Published.
+[sqlite] Inbox (Dapper handler, caller commits): [FailureRecorded, Processed, NoWork]; failed handler's write rolled back to the savepoint.
+[sqlite] EF producer: enqueue on GetDbTransaction() commits/rolls back with SaveChanges (either order).
+[sqlite] Dapper producer: commit kept 1 order + 1 message; rollback kept neither.
+[sqlite] Open base BeginTransactionAsync() with no statement (IsolationLevel=Serializable): another writer failed after 1052 ms: SqliteException code=5 extended=5.
+[sqlite] Producer enqueue while a 1500 ms inbox handler runs: waited 1655 ms. With a 1 s timeout against a 2500 ms handler: failed after 1051 ms: SqliteException code=5 extended=5.
+[sqlite] Receipts: 8 concurrent attempts (caller transactions as the test opens them) -> 1 execution, 1361 ms.
+[sqlite] Enqueue after commit: driver refused with InvalidOperationException: The transaction has no connection.
+[sqlite] Failure accounting: [FailureRecorded, Published, FailureRecorded, FailureRecorded]; poison row dead-lettered after 3 recorded failures.
+[sqlite] Inbox (EF handler): transaction begun through EF, SaveChanges inside it, no UseTransaction adoption.
+[sqlite] Duplicate key: SqliteException code=19 extended=1555; DbException.SqlState=null
+[sqlite] EF LINQ OrderBy(DateTimeOffset): NotSupportedException: SQLite does not support expressions of type 'DateTimeOffset' in ORDER BY clauses. Convert the values to a supported type, or use LINQ to Objects to order the results on the client side.
+[sqlite] CreateCommand().CommandTimeout follows the connection string (7 s).
+[sqlite] 4 workers, 200 messages: each published once in 1803 ms; per worker [200, 0, 0, 0]
+[sqlite] Lease fence: reclaim after expiry -> Published; late completion -> ClaimLost; publisher called 2x.
+=== sqlserver
+exit=0
+  total: 15
+  failed: 0
+  succeeded: 15
+  duration: 27s 825ms
+containers started:
+50e9df7dbcdca1fe040c680729e07b200b4e7da6f78163c715caa66e81e40fe2 mcr.microsoft.com/mssql/server:2022-latest
+peak memory samples:
+50e9df7dbcdc 858.2MB / 28.56GB
+[sqlserver] EF LINQ OrderBy(DateTimeOffset): translated.
+[sqlserver] Inbox (Dapper handler, caller commits): [FailureRecorded, Processed, NoWork]; failed handler's write rolled back to the savepoint.
+[sqlserver] Inbox (EF handler): transaction begun through EF, SaveChanges inside it, no UseTransaction adoption.
+[sqlserver] Failure accounting: [FailureRecorded, Published, FailureRecorded, FailureRecorded]; poison row dead-lettered after 3 recorded failures.
+[sqlserver] Dapper producer: commit kept 1 order + 1 message; rollback kept neither.
+[sqlserver] Dispatcher on the EF context's GetDbConnection(): Published.
+[sqlserver] Producer enqueue while a 1500 ms inbox handler runs: waited 15 ms. With a 1 s timeout against a 2500 ms handler: succeeded in 18 ms.
+[sqlserver] Duplicate key: SqlException Number=2627; DbException.SqlState=null
+[sqlserver] Lease fence: reclaim after expiry -> Published; late completion -> ClaimLost; publisher called 2x.
+[sqlserver] CreateCommand().CommandTimeout follows the connection string (7 s).
+[sqlserver] Open base BeginTransactionAsync() with no statement (IsolationLevel=ReadCommitted): another writer committed in 10 ms.
+[sqlserver] Enqueue after commit: driver refused with InvalidOperationException: The transaction has no connection.
+[sqlserver] Receipts: 8 concurrent attempts (caller transactions as the test opens them) -> 1 execution, 118 ms.
+[sqlserver] EF producer: enqueue on GetDbTransaction() commits/rolls back with SaveChanges (either order).
+[sqlserver] 4 workers, 200 messages: each published once in 1129 ms; per worker [50, 50, 49, 51]

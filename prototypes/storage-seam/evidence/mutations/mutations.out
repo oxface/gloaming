@@ -1,0 +1,13 @@
+sqlite-receipt-lock -> ReceiptsSerializeConcurrentAttempts: exit=2  total: 1  failed: 1 
+  Xunit.MicrosoftTestingPlatform.XunitException: Microsoft.Data.Sqlite.SqliteException : SQLite Error 5: 'database is locked'.
+sqlite-processor-lock -> HandlerTransactionAndOtherWriters: exit=2  total: 1  failed: 1 
+  Xunit.MicrosoftTestingPlatform.XunitException: Microsoft.Data.Sqlite.SqliteException : SQLite Error 5: 'database is locked'.
+sqlite-completion-fence -> ExpiredLeaseIsReclaimedAndTheLateCompletionIsFenced: exit=2  total: 1  failed: 1 
+  Assert.Equal() Failure: Values differ
+postgres-receipt-lock -> ReceiptsSerializeConcurrentAttempts: exit=2  total: 1  failed: 1 
+  Xunit.MicrosoftTestingPlatform.XunitException: Npgsql.PostgresException : 23505: duplicate key value violates unique constraint "receipts_pkey"
+sqlserver-receipt-lock -> ReceiptsSerializeConcurrentAttempts: exit=2  total: 1  failed: 1 
+  Xunit.MicrosoftTestingPlatform.XunitException: Microsoft.Data.SqlClient.SqlException : Violation of PRIMARY KEY constraint 'PK__receipts__E17BC0A57DA96B48'. Cannot insert duplicate key in object 'seam.receipts'. The duplicate key value is (tenant-1, place-order, e5e464de-c1d2-4e4b-bb6c-d21af8de9391).
+rebuilt Seam.Sqlite.Tests
+rebuilt Seam.Postgres.Tests
+rebuilt Seam.SqlServer.Tests

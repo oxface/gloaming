@@ -1,0 +1,13 @@
+diff --git a/prototypes/storage-seam/Seam.SqlServer/SqlServerStorage.cs b/prototypes/storage-seam/Seam.SqlServer/SqlServerStorage.cs
+index 441287d7..ad2ff3ec 100644
+--- a/prototypes/storage-seam/Seam.SqlServer/SqlServerStorage.cs
++++ b/prototypes/storage-seam/Seam.SqlServer/SqlServerStorage.cs
+@@ -454,7 +454,7 @@ public sealed class SqlServerReceipts(StorageTable table)
+                 transaction,
+                 """
+                 DECLARE @status int;
+-                EXEC @status = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = -1;
++                SET @status = 0; -- mutation: no applock; @resource unused
+                 SELECT @status;
+                 """
+             )

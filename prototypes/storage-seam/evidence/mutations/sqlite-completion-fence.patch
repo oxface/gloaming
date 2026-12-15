@@ -1,0 +1,13 @@
+diff --git a/prototypes/storage-seam/Seam.Sqlite/SqliteOutbox.cs b/prototypes/storage-seam/Seam.Sqlite/SqliteOutbox.cs
+index 0f42e35e..d8194a1a 100644
+--- a/prototypes/storage-seam/Seam.Sqlite/SqliteOutbox.cs
++++ b/prototypes/storage-seam/Seam.Sqlite/SqliteOutbox.cs
+@@ -238,7 +238,7 @@ public sealed class SqliteOutboxDispatcher<TStore>(
+             $"""
+             UPDATE {_table}
+             SET dispatched_at = {SqliteSql.Now}, lease_token = NULL, lease_until = NULL, revision = revision + 1
+-            WHERE message_id = @id AND lease_token = @token AND lease_until > {SqliteSql.Now}
++            WHERE message_id = @id AND @token IS NOT NULL
+             """
+         );
+         SqliteSql.Add(command, "id", id);
