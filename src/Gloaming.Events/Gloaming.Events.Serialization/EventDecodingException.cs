@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Gloaming.Events.Serialization;
 
 /// <summary>A codec failure; the consumer attaches stream context and chooses failure policy.</summary>
@@ -9,7 +7,7 @@ public sealed class EventDecodingException : Exception
         string eventName,
         int schemaVersion,
         EventDecodingFailure failure,
-        JsonException? innerException = null
+        Exception? innerException = null
     )
         : base("The event could not be decoded.", innerException)
     {

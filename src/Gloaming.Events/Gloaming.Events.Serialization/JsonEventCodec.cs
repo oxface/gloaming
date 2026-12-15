@@ -85,7 +85,7 @@ public sealed class JsonEventCodec<TEvent>
                 payload = payload.Clone();
                 foreach (JsonEventUpcaster step in path.Steps)
                 {
-                    payload = step.Upcast(payload);
+                    payload = Upcast(step, payload, eventName, schemaVersion);
                     ValidateUpcastPayload(payload, eventName, schemaVersion);
                     payload = payload.Clone();
                 }
@@ -100,6 +100,37 @@ public sealed class JsonEventCodec<TEvent>
                 );
         }
         catch (JsonException exception)
+        {
+            throw new EventDecodingException(
+                eventName,
+                schemaVersion,
+                EventDecodingFailure.InvalidPayload,
+                exception
+            );
+        }
+    }
+
+    // JsonElement accessors report a stored payload of the wrong shape with these exceptions, so
+    // an upcaster written with GetProperty or GetInt32 classifies bad stored data like the codec.
+    // A disposed element is a programming error and still propagates.
+    private static JsonElement Upcast(
+        JsonEventUpcaster step,
+        JsonElement payload,
+        string eventName,
+        int schemaVersion
+    )
+    {
+        try
+        {
+            return step.Upcast(payload);
+        }
+        catch (Exception exception)
+            when (exception
+                    is KeyNotFoundException
+                        or FormatException
+                        or InvalidOperationException
+                        and not ObjectDisposedException
+            )
         {
             throw new EventDecodingException(
                 eventName,

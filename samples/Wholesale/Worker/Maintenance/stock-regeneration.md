@@ -3,7 +3,7 @@
 This finite maintenance operation repairs one existing Inventory aggregate. It uses
 the provided `AggregateRegenerator` through Inventory's technical `StockPositionMaintenance`
 entry and the current full-prefix rebuilder. The existing `IStockPositionRebuilding` remains
-a caller-saves staging Contract. Ordinary reads and commands
+a Contract that saves inside its caller's transaction, which the caller commits. Ordinary reads and commands
 keep their strict inline-state contract; they do not invoke this command or repair state.
 
 Use an already migrated PostgreSQL database and the corrected deployed reducer/codec. The
@@ -21,20 +21,17 @@ Supply an existing stock-position identity created through the Inventory product
 missing stream or register ordinary command/query services. It selects one Inventory context;
 Wrong Organization/unknown GUID returns not-found.
 
-## Progress and outcomes
+## Outcome
 
-Each flushed stdout line is JSON with `invocation`, `organizationKey`, `stockPositionId`,
-`attempt`, `phase`, nullable `version` and nullable `reason`. Invocation IDs change on restart;
-target identity stays explicit. Output contains exception types, not provider messages or
-connection strings. Redirect stdout to retain an operator log; the application does not
-persist jobs or claim that its output is a transactional completion ledger.
+The command writes one flushed JSON line to stdout when the operation ends, with
+`organizationKey`, `stockPositionId`, `attempts`, `outcome`, nullable `version` and nullable
+`reason`. Output contains exception types, not provider messages or connection strings.
+Redirect stdout to retain an operator log; the application does not persist jobs or claim that
+its output is a transactional completion ledger.
 
-| Phase | Meaning |
+| Outcome | Meaning |
 | --- | --- |
-| `started` | A fresh attempt is opening its operation scope/transaction. |
-| `replayed` | The complete captured prefix has been reconstructed and staged; nothing has committed. `version` identifies that captured head. |
-| `conflict` | A known native stream conflict rolled back/disposed; another attempt will use a fresh scope and replay. |
-| `completed` | Save and commit were acknowledged. `version` is the repaired head at that commit, and can advance again immediately through ordinary writers. |
+| `completed` | Save and commit were acknowledged. `version` is the repaired head at that commit, and can advance again immediately through ordinary writers. `attempts` above 1 means known native stream conflicts were retried with a fresh scope and replay. |
 | `not-found` | No stream exists within the selected Organization filter. |
 | `failed` | A nonretryable pre-commit error, or three conflicting attempts. `reason` distinguishes writer conflict from exception type. |
 | `cancelled` | Cancellation before commit; the attempt's native transaction/context have been disposed. |
@@ -42,21 +39,16 @@ persist jobs or claim that its output is a transactional completion ledger.
 
 Exit status is 0 for completed, 1 for failed, 2 for not-found, 4 for indeterminate, 64 for
 invalid command arguments/missing connection, and 130 for pre-commit cancellation. Command
-syntax failures go to stderr before opening a database. Progress is per attempt/full replay;
-there is no per-event percentage, resumable prefix checkpoint or duration estimate.
-Gloaming returns typed terminal results; the host formats these JSON lines and exit codes.
-Completed can carry a cleanup diagnostic reason while retaining the acknowledged commit.
-The host supplies a synchronous `IProgress<AggregateRegenerationProgress>` reporter. The
-executor emits Report calls in phase order; delivery depends on the reporter. Standard
-`Progress<T>` may deliver asynchronously, even after the operation returns. Its asynchronous
-handler errors are outside that returned outcome, so the CLI uses inline reporting for ordered,
-flushed JSON. The terminal result remains the completion authority.
+syntax failures go to stderr before opening a database. There is no per-attempt or per-event
+progress, resumable prefix checkpoint or duration estimate. Gloaming returns a typed terminal
+result; the host formats this JSON line and exit code from it. Completed can carry a cleanup
+diagnostic reason while retaining the acknowledged commit.
 
 ## Cancellation, restart and writers
 
 Ctrl+C passes cancellation through replay, SQL/save and retry waits. If cancellation arrives
 during commit, the outcome is indeterminate. An acknowledged commit wins over a later signal.
-A hard process kill may leave only `started`/`replayed` in the log; absence of `completed`
+A hard process kill leaves no line in the log; absence of `completed`
 does not establish rollback. PostgreSQL releases an abandoned transaction when its connection
 ends. Rerun the same command after cancellation, process death, correction of a failure, or an
 uncertain acknowledgment. It reconstructs the entire current retained stream again. A repeat
@@ -64,18 +56,19 @@ can change the technical concurrency stamp even when business state was already 
 No event or business effect is emitted by replay; facts/head/recorded times are retained.
 
 At most three attempts run, separated by cancellation-aware constant delays of 100 ms. Gloaming
-owns fresh scopes/native read-committed transactions, replay/save/commit, disposal and recognized
-conflict retry. The host selects the retry values and establishes the already-authorized tenant
-in each scope. A writer advancing between header/state reads is retryable only after a fresh
-header read confirms a new stamp/advanced head covering that state. Persistent ahead state,
-unrelated concurrency and history/schema/SQL constraint failures stop. A provider-specific
-unique violation from competing repairs of missing state also stops; inspect/restart explicitly.
+owns fresh scopes/native read-committed transactions, replay and its save, commit, disposal and
+recognized conflict retry. The host selects the retry values and establishes the already-authorized tenant
+in each scope. Replay reads the header and state in one statement: a writer that commits
+before that read is part of the captured head, and one that commits after it makes the
+attempt's save conflict, which is retried, as is a competing repair that inserts missing state
+first. State ahead of its header, unrelated concurrency and history/schema/SQL constraint
+failures stop; inspect/restart explicitly.
 Cancellation reaches IO/stage boundaries; synchronous evolution runs to its next stage boundary.
 
 Inventory's native scope-factory decorator publishes the selected tenant before returning each
 fresh scope to the executor. It disposes the scope if establishment fails, retaining both
-initialization and cleanup errors when needed. Such failure produces terminal failed progress
-without started and counts one attempt. Context-establishment services on this path are
+initialization and cleanup errors when needed. Such failure produces a `failed` outcome
+that counts one attempt. Context-establishment services on this path are
 synchronous; asynchronous admission completes before selecting the maintenance operation.
 
 Online maintenance uses existing header Version/ConcurrencyStamp concurrency. A writer can
@@ -107,4 +100,4 @@ Use a reachable Docker-compatible runtime; see
 [native provider and process tests](../../../../docs/development.md#native-provider-and-process-tests).
 See the
 [current regeneration contract](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
-for progress, retry and uncertain-commit limits.
+for retry and uncertain-commit limits.

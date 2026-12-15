@@ -18,9 +18,13 @@ core with optional EventSourcedAggregate inheritance to preserve captured versio
 complete candidates/pending facts atomically. Domain operations, Evolve and candidate policy
 stay in owning consumers. Historical initialization creates no pending facts and runs no
 current decision policy. ApplyChanges mutates bookkeeping; Evolve computes whole-batch state.
+The core also holds the storage-neutral `IEventStore<TAggregate>` and
+`IAggregateRebuilder<TAggregate>` contracts and their result records, whose signatures name no
+storage type, so application code that loads, decides and appends depends on the core only.
 
 The native EF segment provides a configured EventStore with direct header/event/required-state
-staging. It assigns GUIDs, contiguous positions and one configured-clock timestamp, owns payload
+staging. It assigns GUIDs, contiguous positions and one configured-clock timestamp per batch,
+which is clamped to the stream's last append time when the writer's clock trails it, owns payload
 lifetime and validates complete mapped keys/native lifecycle. Consumer mappings supply domain
 encoding and reconstruction. [ADR 0006](0006-transactional-main-inline-state.md) requires the
 one registered inline aggregate; ADR 0008 removes prepared handles and pre-read admission.

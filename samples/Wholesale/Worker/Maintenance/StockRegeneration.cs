@@ -35,7 +35,6 @@ public static class StockRegeneration
     {
         ArgumentNullException.ThrowIfNull(output);
 
-        var progress = new JsonRegenerationProgress(output, organizationKey, id);
         var result = await StockPositionMaintenance.RegenerateAsync(
             scopes,
             organizationKey,
@@ -45,73 +44,38 @@ public static class StockRegeneration
                 MaxAttempts = 3,
                 RetryDelay = TimeSpan.FromMilliseconds(100),
             },
-            progress,
             cancellationToken
         );
-        return progress.Complete(result);
-    }
 
-    // Inline reporting preserves ordered, flushed output; UI consumers can choose Progress<T> instead.
-    private sealed class JsonRegenerationProgress(
-        TextWriter output,
-        string organizationKey,
-        Guid id
-    ) : IProgress<AggregateRegenerationProgress>
-    {
-        private readonly Guid invocation = Guid.NewGuid();
-
-        public void Report(AggregateRegenerationProgress report) =>
-            Write(
-                report.Attempt,
-                report.Phase switch
+        var (outcome, exit) = result.Status switch
+        {
+            AggregateRegenerationStatus.Completed => ("completed", 0),
+            AggregateRegenerationStatus.NotFound => ("not-found", 2),
+            AggregateRegenerationStatus.Conflict => ("failed", 1),
+            AggregateRegenerationStatus.Cancelled => ("cancelled", 130),
+            AggregateRegenerationStatus.Failed => ("failed", 1),
+            AggregateRegenerationStatus.Indeterminate => ("indeterminate", 4),
+            _ => throw new InvalidDataException("Unknown regeneration outcome."),
+        };
+        // Presentation deliberately excludes provider messages and payload/connection details.
+        string? reason =
+            result.Status == AggregateRegenerationStatus.Conflict ? "writer-conflict"
+            : result.Error is OperationCanceledException ? "cancellation"
+            : result.Error?.GetType().Name;
+        output.WriteLine(
+            JsonSerializer.Serialize(
+                new
                 {
-                    AggregateRegenerationPhase.Started => "started",
-                    AggregateRegenerationPhase.Replayed => "replayed",
-                    AggregateRegenerationPhase.Retrying => "conflict",
-                    _ => throw new InvalidDataException("Unknown regeneration phase."),
-                },
-                report.CapturedHead,
-                report.Phase == AggregateRegenerationPhase.Retrying ? "writer-conflict" : null
-            );
-
-        internal int Complete(AggregateRegenerationResult result)
-        {
-            var (phase, exit) = result.Status switch
-            {
-                AggregateRegenerationStatus.Completed => ("completed", 0),
-                AggregateRegenerationStatus.NotFound => ("not-found", 2),
-                AggregateRegenerationStatus.Conflict => ("failed", 1),
-                AggregateRegenerationStatus.Cancelled => ("cancelled", 130),
-                AggregateRegenerationStatus.Failed => ("failed", 1),
-                AggregateRegenerationStatus.Indeterminate => ("indeterminate", 4),
-                _ => throw new InvalidDataException("Unknown regeneration outcome."),
-            };
-            // Presentation deliberately excludes provider messages and payload/connection details.
-            string? reason =
-                result.Status == AggregateRegenerationStatus.Conflict ? "writer-conflict"
-                : result.Error is OperationCanceledException ? "cancellation"
-                : result.Error?.GetType().Name;
-            Write(result.Attempts, phase, result.CapturedHead, reason);
-            return exit;
-        }
-
-        private void Write(int attempt, string phase, AggregateRebuildResult? head, string? reason)
-        {
-            output.WriteLine(
-                JsonSerializer.Serialize(
-                    new
-                    {
-                        invocation,
-                        organizationKey,
-                        stockPositionId = id,
-                        attempt,
-                        phase,
-                        version = head?.Version,
-                        reason,
-                    }
-                )
-            );
-            output.Flush();
-        }
+                    organizationKey,
+                    stockPositionId = id,
+                    attempts = result.Attempts,
+                    outcome,
+                    version = result.CapturedHead?.Version,
+                    reason,
+                }
+            )
+        );
+        output.Flush();
+        return exit;
     }
 }

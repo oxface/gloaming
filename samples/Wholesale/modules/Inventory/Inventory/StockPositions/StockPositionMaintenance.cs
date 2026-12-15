@@ -12,7 +12,6 @@ public static class StockPositionMaintenance
         string organizationKey,
         Guid id,
         AggregateRegenerationOptions options,
-        IProgress<AggregateRegenerationProgress>? progress,
         CancellationToken cancellationToken
     )
     {
@@ -21,7 +20,7 @@ public static class StockPositionMaintenance
         var tenant = TenantContext.ForTenant(new TenantId(organizationKey));
         return new AggregateRegenerator<StockPositionAggregate, InventoryDbContext>(
             new OrganizationScopeFactory(scopes, tenant)
-        ).RegenerateAsync(id, options, progress, cancellationToken);
+        ).RegenerateAsync(id, options, cancellationToken);
     }
 
     // Admission is complete before construction. Every fresh native scope receives the same context.

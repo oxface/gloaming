@@ -26,7 +26,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     [InlineData("aggregate-version")]
     [InlineData("null-fact")]
     [InlineData("cancelled")]
-    [InlineData("regression")]
     [InlineData("non-utc")]
     public async Task StoreEncodingFailureCannotTrackAPartialBatch(string fault)
     {
@@ -35,10 +34,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var clock = new CounterClock
         {
-            Now =
-                fault == "regression" ? RecordedAt.AddSeconds(-1)
-                : fault == "non-utc" ? RecordedAt.ToOffset(TimeSpan.FromHours(1))
-                : RecordedAt,
+            Now = fault == "non-utc" ? RecordedAt.ToOffset(TimeSpan.FromHours(1)) : RecordedAt,
         };
         var mapping = new TestRecordAdapter(fault);
         var store = new AmountStore(database, clock, records: mapping);
@@ -59,9 +55,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             await Assert.ThrowsAsync<OperationCanceledException>(append);
         else if (fault == "later-encoder")
             Assert.Same(mapping.Failure, await Assert.ThrowsAsync<InvalidDataException>(append));
-        else if (
-            fault is "empty" or "reused-row" or "aggregate-version" or "regression" or "non-utc"
-        )
+        else if (fault is "empty" or "reused-row" or "aggregate-version" or "non-utc")
             await Assert.ThrowsAsync<InvalidOperationException>(append);
         else
             await Assert.ThrowsAnyAsync<ArgumentException>(append);

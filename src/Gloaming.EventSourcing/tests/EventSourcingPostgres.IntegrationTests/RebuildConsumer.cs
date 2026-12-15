@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
@@ -55,10 +56,13 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
         model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, BalanceRow>("ledger");
     }
 
+    // How many full change scans the explicit guard ran in its last save.
+    internal int GuardDetections { get; private set; }
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         if (!useCoordinator)
-            this.ValidateEventStreamChanges();
+            Guard();
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
@@ -69,10 +73,26 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
     )
     {
         if (!useCoordinator)
-            this.ValidateEventStreamChanges();
+            Guard();
 
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
+
+    private void Guard()
+    {
+        GuardDetections = 0;
+        ChangeTracker.DetectingAllChanges += CountDetection;
+        try
+        {
+            this.ValidateEventStreamChanges();
+        }
+        finally
+        {
+            ChangeTracker.DetectingAllChanges -= CountDetection;
+        }
+    }
+
+    private void CountDetection(object? sender, DetectChangesEventArgs e) => GuardDetections++;
 }
 
 internal sealed record Movement(int Amount);
@@ -233,6 +253,25 @@ internal static class RebuildConsumer
         if (commands is not null)
             options.AddInterceptors(commands);
         return new(options.Options);
+    }
+
+    // Waits until some backend of this test's database waits on a row lock.
+    internal static async Task LockWaitAsync(string connection)
+    {
+        await using var observer = new Npgsql.NpgsqlConnection(connection);
+        await observer.OpenAsync(Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            await using var command = new Npgsql.NpgsqlCommand(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                observer
+            );
+            if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
+                return;
+            await Task.Delay(20, timeout.Token);
+        }
     }
 
     internal static async Task<(string Connection, Guid Id)> SeedAsync(PostgreSqlFixture postgres)

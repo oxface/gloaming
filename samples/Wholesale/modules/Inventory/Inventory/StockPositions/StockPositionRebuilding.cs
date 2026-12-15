@@ -1,4 +1,4 @@
-using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 
 namespace Gloaming.Samples.Wholesale.Inventory.StockPositions;

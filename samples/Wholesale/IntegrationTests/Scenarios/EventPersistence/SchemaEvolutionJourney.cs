@@ -80,7 +80,6 @@ public static class SchemaEvolutionJourney
                 .RebuildAsync(Id, cancellationToken);
             if (result is not StockPositionRebuildResult.Changed)
                 throw new InvalidOperationException("The schema example stream is missing.");
-            await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         await using var read = Scope(provider);

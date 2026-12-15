@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Explicit full replay into one inline aggregate. Native save/commit remain caller-owned.</summary>
+/// <summary>Explicit full replay into one inline aggregate, saved in the caller's transaction; commit remains caller-owned.</summary>
 public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInlineStateRecord>
     : IAggregateRebuilder<TAggregate>
     where TAggregate : class, IEventSourcedAggregate<TEvent>
@@ -56,7 +56,12 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         IReadOnlyList<TEvent> events
     );
 
-    /// <summary>Replays one captured stream and proposes its inline-state repair in the existing transaction; the caller owns save and commit.</summary>
+    /// <summary>Replays one captured stream and saves its inline-state repair in the caller's transaction; the caller commits.</summary>
+    /// <remarks>
+    /// Call in a context that tracks no entities, inside a transaction begun through it. The
+    /// rebuild saves only the stream header and inline state, then stops tracking both. A failed
+    /// rebuild leaves its rows tracked: discard the context and transaction.
+    /// </remarks>
     public async Task<AggregateRebuildResult?> RebuildAsync(
         Guid id,
         CancellationToken cancellationToken = default
@@ -65,37 +70,22 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Any failure from here on latches the lease's maintenance state: discard the context.
-        var maintenance = MaintenanceScope.For(database);
-        try
-        {
-            return await StageAsync(id, maintenance, cancellationToken);
-        }
-        catch
-        {
-            maintenance.Fail();
-            throw;
-        }
-    }
-
-    private async Task<AggregateRebuildResult?> StageAsync(
-        Guid id,
-        MaintenanceScope maintenance,
-        CancellationToken cancellationToken
-    )
-    {
-        var transaction = maintenance.RequireTransaction(database);
-        if (database.ChangeTracker.Entries().Any() || maintenance.HasWrite)
-            throw new InvalidOperationException("Rebuild once in a fresh operation context.");
-
-        var observedStream = await database
-            .Set<TStreamRecord>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(streamRecord => streamRecord.Id == id, cancellationToken);
+        if (database.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Rebuild inside the caller's transaction.");
+        if (database.ChangeTracker.Entries().Any())
+            throw new InvalidOperationException("Rebuild in a context that tracks no entities.");
+        var (observedStream, persistedStateRow) = await reader.FindWithStreamAsync(
+            id,
+            cancellationToken
+        );
         if (observedStream is null)
             return null;
 
         EventStreamValidation.ValidateExistingStream(observedStream, streamType);
+        // One statement read the header and the state row's metadata, so no append committed
+        // between them: ahead state is corruption. Repair never decodes the old body.
+        if (persistedStateRow is not null && persistedStateRow.Version > observedStream.Version)
+            throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
 
         var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
         var replayedEvents = (
@@ -132,40 +122,6 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
                 "Rebuilt aggregate must represent exactly the captured head without pending facts."
             );
 
-        // Observe row metadata only: repairing an unreadable body must not require decoding that body.
-        var persistedStateRow = await reader.FindAsync(observedStream, cancellationToken);
-        if (
-            persistedStateRow is IInlineStateRecord stateRow
-            && stateRow.Version > observedStream.Version
-        )
-        {
-            // Read committed can observe an ordinary append between our header and state reads.
-            var latest = await database
-                .Set<TStreamRecord>()
-                .AsNoTracking()
-                .SingleOrDefaultAsync(streamRecord => streamRecord.Id == id, cancellationToken);
-            if (latest is not null)
-            {
-                EventStreamValidation.ValidateExistingStream(latest, streamType);
-                var key = database.Model.FindEntityType(typeof(TStreamRecord))!.FindPrimaryKey()!;
-                if (
-                    latest.Version > observedStream.Version
-                    && latest.Version >= stateRow.Version
-                    && latest.ConcurrencyStamp != observedStream.ConcurrencyStamp
-                    && latest.CreatedAt.EqualsExact(observedStream.CreatedAt)
-                    && key.Properties.All(property =>
-                        Equals(
-                            property.PropertyInfo!.GetValue(latest),
-                            property.PropertyInfo!.GetValue(observedStream)
-                        )
-                    )
-                )
-                    throw new AggregateCaptureConflict(database, id, transaction);
-            }
-
-            throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
-        }
-
         var candidate = stateMapping.ToRow(rebuiltAggregate);
         writer.PopulateMetadata(
             observedStream,
@@ -175,27 +131,14 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             observedStream.UpdatedAt
         );
         cancellationToken.ThrowIfCancellationRequested();
-        // Replay must end in the same pinned, still active transaction.
-        maintenance.RequireTransaction(database);
 
         // A same-version repair must invalidate writers which observed the old state.
         database.Set<TStreamRecord>().Attach(observedStream);
         observedStream.ConcurrencyStamp = Guid.NewGuid();
         var state = writer.AddOrUpdate(persistedStateRow, candidate);
-        maintenance.Record(database, observedStream, state, transaction);
+        await RebuildSave.SaveAsync(database, observedStream, state, cancellationToken);
+        database.Entry(observedStream).State = EntityState.Detached;
+        database.Entry(state).State = EntityState.Detached;
         return new(observedStream.Version, observedStream.UpdatedAt);
     }
-}
-
-// Only the provided rebuilder can identify a verified stale capture before a native save.
-internal sealed class AggregateCaptureConflict(
-    DbContext database,
-    Guid id,
-    IDbContextTransaction transaction
-) : DbUpdateConcurrencyException("The stream advanced between captured header and state reads.")
-{
-    internal bool Matches(DbContext candidate, Guid target, IDbContextTransaction current) =>
-        ReferenceEquals(database, candidate)
-        && id == target
-        && ReferenceEquals(transaction, current);
 }

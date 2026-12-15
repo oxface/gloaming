@@ -28,7 +28,6 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
             previous = first.ServiceProvider.GetRequiredService<LedgerDatabase>();
             await using var transaction = await previous.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(previous).RebuildAsync(id, Token);
-            await previous.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
 
@@ -162,7 +161,7 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
     [InlineData("endpoint")]
     [InlineData("ahead")]
     [InlineData("candidate")]
-    public async Task CorruptStoredInputsAndCandidateFailureDoNotStageReplacement(string fault)
+    public async Task CorruptStoredInputsAndCandidateFailureDoNotSaveReplacement(string fault)
     {
         var (connection, id) = await SeedAsync(postgres);
         if (fault == "schema")
@@ -209,8 +208,9 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await new LedgerRebuilder(database).RebuildAsync(id, Token);
-            await Assert.ThrowsAsync<DbUpdateException>(() => database.SaveChangesAsync(Token));
+            await Assert.ThrowsAsync<DbUpdateException>(() =>
+                new LedgerRebuilder(database).RebuildAsync(id, Token)
+            );
             await transaction.RollbackAsync(Token);
         }
         await using (var read = Open(connection))
@@ -227,14 +227,12 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(database).RebuildAsync(id, Token);
-            await database.SaveChangesAsync(Token);
             await transaction.RollbackAsync(Token);
         }
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(database).RebuildAsync(id, Token);
-            await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
         await AssertCommittedAsync(connection, id);
@@ -252,9 +250,8 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             int pid = await BackendAsync(database);
-            await new LedgerRebuilder(database).RebuildAsync(id, Token);
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            var saving = database.SaveChangesAsync(cancellation.Token);
+            var saving = new LedgerRebuilder(database).RebuildAsync(id, cancellation.Token);
             await using var observer = new Npgsql.NpgsqlConnection(connection);
             await observer.OpenAsync(Token);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -291,7 +288,6 @@ public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         {
             await using var transaction = await fresh.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(fresh).RebuildAsync(id, Token);
-            await fresh.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
         await AssertCommittedAsync(connection, id);

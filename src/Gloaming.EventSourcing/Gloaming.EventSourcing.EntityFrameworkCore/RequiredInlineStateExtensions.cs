@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Json;
@@ -19,6 +20,8 @@ public static class RequiredInlineStateExtensions
     private const string FamilyAnnotation = "Gloaming:RequiredInlineStateFamily";
     private const string StreamAnnotation = "Gloaming:RequiredInlineStateStream";
     private const string EventsAnnotation = "Gloaming:RequiredInlineStateEvents";
+
+    private static readonly ConditionalWeakTable<IModel, Family[]> ResolvedFamilies = [];
 
     /// <summary>Declares the required stream/event/inline-state save association for one stable stream discriminator.</summary>
     public static ModelBuilder ConfigureRequiredInlineState<TStream, TStoredEvent, TState>(
@@ -95,9 +98,36 @@ public static class RequiredInlineStateExtensions
     {
         string? name = model.FindEntityType(stream)?.Name;
 
-        return Registrations(model)
-            .SingleOrDefault(item => item.Stream == name && item.Family == family);
+        return Families(model)
+            .SingleOrDefault(item =>
+                item.Registration.Stream == name && item.Registration.Family == family
+            )
+            ?.Registration;
     }
+
+    // A finalized model cannot change, so its registrations and their metadata are cached per
+    // model. Concurrent first lookups may each resolve them; every caller gets the cached array.
+    private static Family[] Families(IModel model) => ResolvedFamilies.GetValue(model, Resolve);
+
+    private static Family[] Resolve(IModel model) =>
+        Registrations(model)
+            .Select(registration =>
+            {
+                var stream = model.FindEntityType(registration.Stream)!;
+                var events = model.FindEntityType(registration.Events)!;
+                var state = model.FindEntityType(registration.State)!;
+                var streamKey = stream.FindPrimaryKey()!;
+                return new Family(
+                    registration,
+                    stream,
+                    events,
+                    state,
+                    streamKey,
+                    events.GetForeignKeys().Single(key => key.PrincipalKey == streamKey),
+                    state.GetForeignKeys().Single(key => key.PrincipalKey == streamKey)
+                );
+            })
+            .ToArray();
 
     private static RequiredInlineStateRegistration[] Registrations(IReadOnlyModel model) =>
         model
@@ -111,55 +141,46 @@ public static class RequiredInlineStateExtensions
             ))
             .ToArray();
 
-    /// <summary>Validates tracked writes, reading native values for omitted append timestamps and unchanged maintenance participants; call from both save overrides.</summary>
+    /// <summary>Validates tracked writes without reading the database; call from both save overrides.</summary>
     /// <remarks>Inserted rows of a registered envelope type need a payload that <c>AppendAsync</c> would admit; an inadmissible one throws <see cref="JsonException"/>.</remarks>
     public static void ValidateEventStreamChanges(this DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
 
-        // Change detection fails outside the maintenance latch, as it did before it.
-        database.ChangeTracker.DetectChanges();
-        if (MaintenanceScope.For(database).Validate(database))
+        // Entries() detects changes itself unless automatic detection is off: scan once either way.
+        ChangeTracker tracker = database.ChangeTracker;
+        if (!tracker.AutoDetectChangesEnabled)
+            tracker.DetectChanges();
+
+        EntityEntry[] entries = tracker.Entries().ToArray();
+        if (RebuildSave.Validate(database, entries))
             return;
 
-        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
-        foreach (var entry in ValidateAppends(database, entries))
-            ValidateStoredTimestamp(entry, entry.GetDatabaseValues());
+        ValidateAppends(database, entries);
     }
 
-    internal static async Task ValidateEventStreamChangesAsync(
+    internal static Task ValidateEventStreamChangesAsync(
         DbContext database,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        database.ChangeTracker.DetectChanges();
-        if (await MaintenanceScope.For(database).ValidateAsync(database, cancellationToken))
-            return;
-
-        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
-        foreach (var entry in ValidateAppends(database, entries))
-            ValidateStoredTimestamp(entry, await entry.GetDatabaseValuesAsync(cancellationToken));
+        database.ValidateEventStreamChanges();
+        return Task.CompletedTask;
     }
 
-    private static List<EntityEntry> ValidateAppends(DbContext database, EntityEntry[] entries)
+    private static void ValidateAppends(DbContext database, EntityEntry[] entries)
     {
-        List<EntityEntry> timestampWrites = [];
         HashSet<IEntityType> admittedEnvelopes = [];
-        foreach (var registration in Registrations(database.Model))
+        foreach (var registered in Families(database.Model))
         {
-            string family = registration.Family;
-            var streamModel = database.Model.FindEntityType(registration.Stream)!;
-            var eventModel = database.Model.FindEntityType(registration.Events)!;
-            var stateModel = database.Model.FindEntityType(registration.State)!;
-            var streamKey = streamModel.FindPrimaryKey()!;
-            var eventReference = eventModel
-                .GetForeignKeys()
-                .Single(key => key.PrincipalKey == streamKey);
-            var stateReference = stateModel
-                .GetForeignKeys()
-                .Single(key => key.PrincipalKey == streamKey);
+            string family = registered.Registration.Family;
+            var streamModel = registered.Stream;
+            var eventModel = registered.Events;
+            var stateModel = registered.State;
+            var streamKey = registered.StreamKey;
+            var eventReference = registered.EventReference;
+            var stateReference = registered.StateReference;
             var headers = entries.Where(entry => entry.Metadata == streamModel).ToArray();
             var events = entries
                 .Where(entry =>
@@ -184,46 +205,10 @@ public static class RequiredInlineStateExtensions
                     streamKey,
                     eventReference,
                     stateReference,
-                    family,
-                    timestampWrites
+                    family
                 );
             ValidateStateWrites(headers, states, streamKey, stateReference, family);
         }
-
-        return timestampWrites;
-    }
-
-    private static void ValidateStoredTimestamp(EntityEntry entry, PropertyValues? stored)
-    {
-        // Let native concurrency predicates classify a missing or concurrently advanced row.
-        if (
-            stored is null
-            || !Equals(
-                stored[nameof(IEventStreamRecord.Version)],
-                entry.Property(nameof(IEventStreamRecord.Version)).OriginalValue
-            )
-        )
-            return;
-
-        bool header = entry.Entity is IEventStreamRecord;
-        if (
-            header
-            && !Equals(
-                stored[nameof(IEventStreamRecord.ConcurrencyStamp)],
-                entry.Property(nameof(IEventStreamRecord.ConcurrencyStamp)).OriginalValue
-            )
-        )
-            return;
-
-        string timestamp = header
-            ? nameof(IEventStreamRecord.UpdatedAt)
-            : nameof(IInlineStateRecord.RecordedAt);
-        if (
-            stored[timestamp] is not DateTimeOffset time
-            || entry.Property(timestamp).CurrentValue is not DateTimeOffset proposed
-            || !time.EqualsExact(proposed)
-        )
-            Fail("An omitted append timestamp must already match its proposed stored metadata.");
     }
 
     private static void ValidateInsertedEvents(
@@ -268,8 +253,7 @@ public static class RequiredInlineStateExtensions
         IKey streamKey,
         IForeignKey eventReference,
         IForeignKey stateReference,
-        string family,
-        List<EntityEntry> timestampWrites
+        string family
     )
     {
         var stream = (IEventStreamRecord)header.Entity;
@@ -328,18 +312,11 @@ public static class RequiredInlineStateExtensions
         )
             Fail("Preserve the stream key, creation time and original version token.");
         object?[] key = InlineStateMetadata.Values(header, streamKey.Properties);
-        var state = ValidateRequiredState(header, stream, previous, key, states, stateReference);
+        ValidateRequiredState(header, stream, previous, key, states, stateReference);
         ValidateEventRange(header, stream, previous, key, events, eventReference);
-        if (header.State == EntityState.Modified)
-        {
-            if (!header.Property(nameof(IEventStreamRecord.UpdatedAt)).IsModified)
-                timestampWrites.Add(header);
-            if (!state.Property(nameof(IInlineStateRecord.RecordedAt)).IsModified)
-                timestampWrites.Add(state);
-        }
     }
 
-    private static EntityEntry ValidateRequiredState(
+    private static void ValidateRequiredState(
         EntityEntry header,
         IEventStreamRecord stream,
         long previous,
@@ -367,8 +344,6 @@ public static class RequiredInlineStateExtensions
             )
         )
             Fail("Preserve the observed inline key/version token.");
-
-        return state;
     }
 
     private static void ValidateEventRange(
@@ -439,4 +414,14 @@ public static class RequiredInlineStateExtensions
 
     [DoesNotReturn]
     private static void Fail(string message) => throw new InvalidOperationException(message);
+
+    private sealed record Family(
+        RequiredInlineStateRegistration Registration,
+        IEntityType Stream,
+        IEntityType Events,
+        IEntityType State,
+        IKey StreamKey,
+        IForeignKey EventReference,
+        IForeignKey StateReference
+    );
 }

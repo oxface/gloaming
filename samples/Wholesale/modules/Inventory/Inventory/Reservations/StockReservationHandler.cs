@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.ActorIdentity;
-using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;

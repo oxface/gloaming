@@ -1,4 +1,5 @@
 using Gloaming.Events.History;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -145,7 +146,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     [InlineData("quantity")]
     [InlineData("negative-version")]
     [InlineData("creation-version")]
-    [InlineData("regression")]
     [InlineData("non-utc")]
     public async Task InvalidWriteCannotTrackChanges(string fault)
     {
@@ -170,13 +170,11 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
                     fault == "empty" ? []
                         : fault == "quantity" ? [0]
                         : InitialBatch,
-                    time: fault == "regression" ? Opened
-                        : fault == "non-utc" ? Changed.ToOffset(TimeSpan.FromHours(2))
-                        : Changed
+                    time: fault == "non-utc" ? Changed.ToOffset(TimeSpan.FromHours(2)) : Changed
                 );
         if (fault == "tenantless")
             await Assert.ThrowsAsync<TenantRequiredException>(action);
-        else if (fault is "missing" or "transaction" or "regression" or "non-utc")
+        else if (fault is "missing" or "transaction" or "non-utc")
             await Assert.ThrowsAsync<InvalidOperationException>(action);
         else
             await Assert.ThrowsAnyAsync<ArgumentException>(action);
@@ -243,7 +241,9 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
                 database.SaveChangesAsync(Token)
             );
-            Assert.Equal(fault == "position", IsConflict(failure));
+            // Provider-free classification cannot tell a duplicate event id, which only a writer
+            // bypassing the store produces, from a lost position: both are stream unique violations.
+            Assert.Equal(fault is "position" or "event-identity", IsConflict(failure));
             var postgresFailure = Assert.IsType<PostgresException>(failure.InnerException);
             Assert.Equal(
                 fault is "event-identity" or "position"
@@ -336,6 +336,42 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task ACatalogUniqueViolationInAnAppendSaveIsNotAStreamConflict()
+    {
+        string connection = await SeedAsync();
+        await using var provider = Provider(connection);
+        await using (var seed = Scope(provider, Alpha))
+        {
+            var database = Context(seed);
+            InventoryDemoSeed.Stage(database, 42);
+            await database.SaveChangesAsync(Token);
+        }
+
+        await using (var write = Scope(provider, Alpha))
+        {
+            var database = Context(write);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            Proposed(await AppendAsync(write, 3, WinningBatch));
+            // The same catalog SKU again: an unrelated unique violation in the append's save.
+            InventoryDemoSeed.Stage(database, 1);
+            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
+                database.SaveChangesAsync(Token)
+            );
+            Assert.Equal(
+                PostgresErrorCodes.UniqueViolation,
+                Assert.IsType<PostgresException>(failure.InnerException).SqlState
+            );
+            Assert.Contains(failure.Entries, entry =>
+                entry.Metadata.GetTableName() == "stock_availability"
+            );
+            Assert.False(EventStreamConflicts.IsStreamConflict(failure));
+            await transaction.RollbackAsync(CancellationToken.None);
+        }
+
+        await AssertReadAsync(provider, (3, 5m));
+    }
+
+    [Fact]
     public async Task CatalogConcurrencyIsNotClassifiedAsAnEventAppendConflict()
     {
         string connection = await DatabaseAsync();
@@ -350,7 +386,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
             database.SaveChangesAsync(Token)
         );
-        Assert.False(InventoryAppendFailures.IsVersionConflict(failure));
+        Assert.False(EventStreamConflicts.IsStreamConflict(failure));
     }
 
     private async Task<string> DatabaseAsync()
@@ -421,7 +457,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     private const string Schema = "inventory";
 
     private static bool IsConflict(DbUpdateException failure) =>
-        InventoryAppendFailures.IsVersionConflict(failure);
+        EventStreamConflicts.IsStreamConflict(failure);
 
     private static async Task<StockPositionChangeResult> CreateAsync(
         AsyncServiceScope scope,

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Transactions;
 using Gloaming.EventSourcing.EntityFrameworkCore;
@@ -18,9 +17,7 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NativeExecutorCompletesRepairWithOrderedProgressAndNoConsumerTransaction(
-        bool missing
-    )
+    public async Task NativeExecutorCompletesRepairWithoutAConsumerTransaction(bool missing)
     {
         var (connection, id) = await SeedAsync(postgres);
         await ExecuteAsync(
@@ -29,22 +26,11 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         );
         var native = new SaveObservation();
         await using var provider = Services(connection, native).BuildServiceProvider();
-        var reports = new List<AggregateRegenerationProgress>();
-        var result = await Executor(provider)
-            .RegenerateAsync(
-                id,
-                new(),
-                progress: new Observer(reports.Add),
-                cancellationToken: Token
-            );
+        var result = await Executor(provider).RegenerateAsync(id, new(), cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.Equal(2, result.CapturedHead!.Version);
         Assert.Null(result.Error);
-        Assert.Equal(
-            [AggregateRegenerationPhase.Started, AggregateRegenerationPhase.Replayed],
-            reports.Select(item => item.Phase)
-        );
         Assert.Single(native.Contexts);
         AssertDisposed(native.Contexts);
         await AssertCommittedAsync(connection, id);
@@ -78,19 +64,12 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
             {
                 var state = scope.GetRequiredService<ScopeState>();
                 Assert.False(state.Initialized);
+                // A retry starts only after the failed attempt disposed its scope and context.
+                AssertDisposed(native.Contexts);
                 state.Initialized = true;
                 initializations.Add(state);
             })
-            .RegenerateAsync(
-                id,
-                new() { MaxAttempts = 2 },
-                progress: new Observer(item =>
-                {
-                    if (item.Phase == AggregateRegenerationPhase.Retrying)
-                        AssertDisposed(native.Contexts);
-                }),
-                cancellationToken: Token
-            );
+            .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
         Assert.Equal(2, result.Attempts);
         Assert.Equal(2, initializations.Distinct().Count());
@@ -99,61 +78,26 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         await AssertCommittedAsync(connection, id, 16, 3);
     }
 
-    [Theory]
-    [InlineData("initialize")]
-    [InlineData("started")]
-    [InlineData("replayed")]
-    [InlineData("retrying")]
-    public async Task NativeConcurrencyFromScopeFactoryOrReporterDoesNotBecomeAnAutomaticRetry(
-        string phase
-    )
+    [Fact]
+    public async Task NativeConcurrencyFromTheScopeFactoryDoesNotBecomeAnAutomaticRetry()
     {
         var (connection, id) = await SeedAsync(postgres);
-        var error = new DbUpdateConcurrencyException("Unrelated observer or initializer failure.");
-        var native = new SaveObservation
-        {
-            BeforeSave = phase == "retrying" ? () => MoveAsync(connection, id) : null,
-        };
+        var error = new DbUpdateConcurrencyException("Unrelated initializer failure.");
+        var native = new SaveObservation();
         await using var provider = Services(connection, native).BuildServiceProvider();
-        var result = await Executor(provider, _ =>
-            {
-                if (phase == "initialize")
-                    throw error;
-            })
-            .RegenerateAsync(
-                id,
-                new() { MaxAttempts = 3 },
-                progress: new Observer(item =>
-                {
-                    if (
-                        (phase, item.Phase)
-                        is
-                            ("started", AggregateRegenerationPhase.Started)
-                            or
-                            ("replayed", AggregateRegenerationPhase.Replayed)
-                            or
-                            ("retrying", AggregateRegenerationPhase.Retrying)
-                    )
-                        throw error;
-                }),
-                cancellationToken: Token
-            );
+        var result = await Executor(provider, _ => throw error)
+            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.Same(error, result.Error);
-        AssertDisposed(native.Contexts);
-        await AssertCommittedAsync(
-            connection,
-            id,
-            phase == "retrying" ? 16 : 15,
-            phase == "retrying" ? 3 : 2
-        );
+        Assert.Empty(native.Contexts);
+        await AssertCommittedAsync(connection, id);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RealConcurrencyEntriesFromAnotherContextAreNotMaintenanceConflicts(
+    public async Task RealConcurrencyEntriesFromAnotherContextAreNotRegenerationConflicts(
         bool duringSave
     )
     {
@@ -198,28 +142,6 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
     }
 
     [Fact]
-    public async Task PairingARebuilderWithAnotherNativeContextFailsBeforeSave()
-    {
-        var (connection, id) = await SeedAsync(postgres);
-        var native = new SaveObservation();
-        var services = Services(connection, native);
-        services.AddScoped<IAggregateRebuilder<Ledger>>(_ => new DelegateRebuilder(
-            async (target, token) =>
-            {
-                await using var other = Open(connection);
-                await using var transaction = await other.Database.BeginTransactionAsync(token);
-                return await new LedgerRebuilder(other).RebuildAsync(target, token);
-            }
-        ));
-        await using var provider = services.BuildServiceProvider();
-        var result = await Executor(provider).RegenerateAsync(id, new(), cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.IsType<InvalidOperationException>(result.Error);
-        Assert.Empty(native.Contexts);
-        await AssertCommittedAsync(connection, id);
-    }
-
-    [Fact]
     public async Task CancellationBeforeScopeCreationHasZeroAttempts()
     {
         await using var provider = new ServiceCollection().BuildServiceProvider();
@@ -242,17 +164,15 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         await using var provider = Services(connection, native).BuildServiceProvider();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var retrying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var operation = Executor(provider)
-            .RegenerateAsync(
-                id,
-                new() { MaxAttempts = 3, RetryDelay = TimeSpan.FromMinutes(1) },
-                progress: new Observer(item =>
-                {
-                    if (item.Phase == AggregateRegenerationPhase.Retrying)
-                        retrying.SetResult();
-                }),
-                cancellationToken: cancellation.Token
-            );
+        // The executor disposes a failed attempt's scope before its retry delay begins.
+        var scopes = new SignalledScopes(provider.GetRequiredService<IServiceScopeFactory>(), () =>
+            retrying.TrySetResult()
+        );
+        var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(scopes).RegenerateAsync(
+            id,
+            new() { MaxAttempts = 3, RetryDelay = TimeSpan.FromMinutes(1) },
+            cancellation.Token
+        );
         await retrying.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         await cancellation.CancelAsync();
         var result = await operation.WaitAsync(TimeSpan.FromSeconds(5), Token);
@@ -392,84 +312,19 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         );
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ChangedHeaderMustCoverObservedAheadStateBeforeRetryIsAllowed(
-        bool writerAdvanced
-    )
+    [Fact]
+    public async Task AheadInlineStateIsAFailureThatIsNotRetried()
     {
         var (connection, id) = await SeedAsync(postgres);
-        var reads = new StateReadBarrier
-        {
-            BeforeRead = async () =>
-            {
-                if (writerAdvanced)
-                    await MoveAsync(connection, id);
-                else
-                    await ExecuteAsync(
-                        connection,
-                        "UPDATE ledger.event_streams SET concurrency_stamp = gen_random_uuid()"
-                    );
-
-                // Neither the advanced head (3) nor an unchanged head (2) covers state version 4.
-                await ExecuteAsync(connection, "UPDATE ledger.balances SET \"Version\" = 4");
-            },
-        };
-        await using var provider = Services(connection, reads).BuildServiceProvider();
-        var reports = new List<AggregateRegenerationProgress>();
+        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"Version\" = 4");
+        var native = new SaveObservation();
+        await using var provider = Services(connection, native).BuildServiceProvider();
         var result = await Executor(provider)
-            .RegenerateAsync(
-                id,
-                new() { MaxAttempts = 3 },
-                progress: new Observer(reports.Add),
-                cancellationToken: Token
-            );
+            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.IsType<InvalidDataException>(result.Error);
-        Assert.DoesNotContain(reports, item => item.Phase == AggregateRegenerationPhase.Retrying);
-    }
-
-    [Fact]
-    public async Task AppendBetweenHeaderAndStateReadsRetriesTheStaleCaptureAndCompletes()
-    {
-        var (connection, id) = await SeedAsync(postgres);
-
-        // The committed append advances the head to cover the state this attempt observes.
-        var reads = new StateReadBarrier { BeforeRead = () => MoveAsync(connection, id) };
-        var native = new SaveObservation();
-        await using var provider = Services(connection, reads, native).BuildServiceProvider();
-        var reports = new List<AggregateRegenerationProgress>();
-        var result = await Executor(provider)
-            .RegenerateAsync(
-                id,
-                new() { MaxAttempts = 2 },
-                progress: new Observer(reports.Add),
-                cancellationToken: Token
-            );
-        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
-        Assert.Equal(2, result.Attempts);
-        Assert.Equal(3, result.CapturedHead!.Version);
-        Assert.Null(result.Error);
-        Assert.Equal(
-            [
-                AggregateRegenerationPhase.Started,
-                AggregateRegenerationPhase.Retrying,
-                AggregateRegenerationPhase.Started,
-                AggregateRegenerationPhase.Replayed,
-            ],
-            reports.Select(item => item.Phase)
-        );
-
-        // The stale capture is raised during replay, before the first attempt reaches a save.
-        var retry = reports[1];
-        Assert.Equal(1, retry.Attempt);
-        Assert.Null(retry.CapturedHead);
-        Assert.Empty(Assert.IsAssignableFrom<DbUpdateConcurrencyException>(retry.Error).Entries);
-        Assert.Single(native.Contexts);
-        AssertDisposed(native.Contexts);
-        await AssertCommittedAsync(connection, id, 16, 3);
+        Assert.Empty(native.Contexts);
     }
 
     [Fact]
@@ -478,24 +333,13 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         var (connection, id) = await SeedAsync(postgres);
         var native = new SaveObservation { BeforeSave = () => MoveAsync(connection, id) };
         await using var provider = Services(connection, native).BuildServiceProvider();
-        var reports = new List<AggregateRegenerationProgress>();
         var result = await Executor(provider)
-            .RegenerateAsync(
-                id,
-                new() { MaxAttempts = 2 },
-                progress: new Observer(reports.Add),
-                cancellationToken: Token
-            );
+            .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Conflict, result.Status);
         Assert.Equal(2, result.Attempts);
-        Assert.Equal(3, result.CapturedHead!.Version);
+        // The losing rebuild never returned, so no head was saved.
+        Assert.Null(result.CapturedHead);
         Assert.NotEmpty(Assert.IsType<DbUpdateConcurrencyException>(result.Error).Entries);
-        Assert.Equal(
-            1,
-            Assert
-                .Single(reports, item => item.Phase == AggregateRegenerationPhase.Retrying)
-                .Attempt
-        );
         Assert.Equal(2, native.Contexts.Distinct().Count());
         AssertDisposed(native.Contexts);
 
@@ -504,81 +348,53 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
     }
 
     [Fact]
-    public async Task FailedScopeInitializationDisposesBeforeReturningFailureWithoutStartedProgress()
+    public async Task ALostInsertOfMissingStateIsAConflictThatRetries()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await ExecuteAsync(connection, "TRUNCATE ledger.balances");
+        bool competed = false;
+        var native = new SaveObservation
+        {
+            // Another writer inserts the missing state first, so this attempt loses on its key.
+            BeforeSave = async () =>
+            {
+                if (competed)
+                    return;
+                competed = true;
+                await ExecuteAsync(
+                    connection,
+                    $"INSERT INTO ledger.balances (\"LedgerId\", \"Version\", \"RecordedAt\", \"State\") VALUES ('{id}', 1, now(), '[]')"
+                );
+            },
+        };
+        await using var provider = Services(connection, native).BuildServiceProvider();
+
+        var result = await Executor(provider)
+            .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
+
+        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
+        Assert.Equal(2, result.Attempts);
+        await AssertCommittedAsync(connection, id);
+    }
+
+    [Fact]
+    public async Task FailedScopeInitializationDisposesBeforeReturningFailure()
     {
         var services = new ServiceCollection();
         services.AddScoped<ScopeProbe>();
         await using var provider = services.BuildServiceProvider();
         ScopeProbe? probe = null;
         var error = new InvalidOperationException("Injected scope establishment failure.");
-        var reports = new List<AggregateRegenerationProgress>();
         var result = await Executor(provider, scope =>
             {
                 probe = scope.GetRequiredService<ScopeProbe>();
                 throw error;
             })
-            .RegenerateAsync(
-                Guid.NewGuid(),
-                new() { MaxAttempts = 3 },
-                new Observer(reports.Add),
-                Token
-            );
+            .RegenerateAsync(Guid.NewGuid(), new() { MaxAttempts = 3 }, Token);
         Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.Same(error, result.Error);
-        Assert.Empty(reports);
         Assert.True(Assert.IsType<ScopeProbe>(probe).Disposed);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StandardProgressDeliveryCanFollowCommitAndCannotChangeReturnedOutcome(
-        bool deliveryFails
-    )
-    {
-        var (connection, id) = await SeedAsync(postgres);
-        await using var provider = Services(connection).BuildServiceProvider();
-        var dispatch = new DeferredProgressContext();
-        var received = new List<AggregateRegenerationProgress>();
-        var error = new IOException("Injected asynchronous progress-handler failure.");
-        IProgress<AggregateRegenerationProgress> progress;
-        var previous = SynchronizationContext.Current;
-        try
-        {
-            SynchronizationContext.SetSynchronizationContext(dispatch);
-            progress = new Progress<AggregateRegenerationProgress>(item =>
-            {
-                if (deliveryFails)
-                    throw error;
-
-                received.Add(item);
-            });
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previous);
-        }
-
-        var result = await Executor(provider).RegenerateAsync(id, new(), progress, Token);
-        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
-        Assert.Null(result.Error);
-        Assert.Empty(received);
-        Assert.Equal(2, dispatch.PendingCount);
-        await AssertCommittedAsync(connection, id);
-        if (deliveryFails)
-            Assert.Same(error, Assert.Throws<IOException>(dispatch.Deliver));
-        else
-        {
-            dispatch.Deliver();
-            Assert.Equal(
-                [AggregateRegenerationPhase.Started, AggregateRegenerationPhase.Replayed],
-                received.Select(item => item.Phase)
-            );
-        }
-
-        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
-        Assert.Null(result.Error);
     }
 
     private static ServiceCollection Services(string connection, params IInterceptor[] interceptors)
@@ -621,25 +437,31 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         }
     }
 
-    private sealed class Observer(Action<AggregateRegenerationProgress> report)
-        : IProgress<AggregateRegenerationProgress>
+    private sealed class SignalledScopes(IServiceScopeFactory scopes, Action disposed)
+        : IServiceScopeFactory
     {
-        public void Report(AggregateRegenerationProgress value) => report(value);
-    }
+        public IServiceScope CreateScope() => new Scope(scopes.CreateScope(), disposed);
 
-    private sealed class DeferredProgressContext : SynchronizationContext
-    {
-        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> pending =
-            new();
-        internal int PendingCount => pending.Count;
-
-        public override void Post(SendOrPostCallback callback, object? state) =>
-            pending.Enqueue((callback, state));
-
-        internal void Deliver()
+        private sealed class Scope(IServiceScope inner, Action disposed)
+            : IServiceScope,
+                IAsyncDisposable
         {
-            while (pending.TryDequeue(out var item))
-                item.Callback(item.State);
+            public IServiceProvider ServiceProvider => inner.ServiceProvider;
+
+            public void Dispose()
+            {
+                inner.Dispose();
+                disposed();
+            }
+
+            public async ValueTask DisposeAsync()
+            {
+                if (inner is IAsyncDisposable asynchronous)
+                    await asynchronous.DisposeAsync();
+                else
+                    inner.Dispose();
+                disposed();
+            }
         }
     }
 
@@ -740,30 +562,6 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
             return LoseAcknowledgment
                 ? throw new IOException("Injected acknowledgment loss after the real commit.")
                 : Task.CompletedTask;
-        }
-    }
-
-    private sealed class StateReadBarrier : DbCommandInterceptor
-    {
-        internal Func<Task>? BeforeRead { get; set; }
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (
-                command.CommandText.Contains("FROM ledger.balances AS", StringComparison.Ordinal)
-                && BeforeRead is { } action
-            )
-            {
-                BeforeRead = null;
-                await action();
-            }
-
-            return result;
         }
     }
 }

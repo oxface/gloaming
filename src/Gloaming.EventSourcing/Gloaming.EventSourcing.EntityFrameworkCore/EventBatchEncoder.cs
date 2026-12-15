@@ -52,11 +52,12 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             );
 
         DateTimeOffset recordedAt = clock.GetUtcNow();
-        if (
-            recordedAt.Offset != TimeSpan.Zero
-            || (streamRecord.Version > 0 && recordedAt < streamRecord.UpdatedAt)
-        )
-            throw new InvalidOperationException("Recorded UTC time cannot regress.");
+        if (recordedAt.Offset != TimeSpan.Zero)
+            throw new InvalidOperationException("The append clock must return UTC time.");
+        // A writer whose clock trails the stream's last append records that time instead, so
+        // recorded times never decrease within a stream however the writers' clocks differ.
+        if (streamRecord.Version > 0 && recordedAt < streamRecord.UpdatedAt)
+            recordedAt = streamRecord.UpdatedAt;
 
         // Resolve the actual mapped relationship, including any consumer-owned composite key.
         var streamModel = database.Model.FindEntityType(typeof(TStreamRecord))!;
@@ -114,7 +115,9 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             if (row.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 throw new ArgumentException("Supply a nonnull JSON event payload.");
 
-            row.EventId = Guid.NewGuid();
+            // A version 7 id carries the recorded millisecond; a recorded time before the Unix
+            // epoch throws here, before anything is tracked.
+            row.EventId = Guid.CreateVersion7(recordedAt);
             row.StreamId = streamRecord.Id;
             row.StreamVersion = checked(streamRecord.Version + index + 1);
             row.RecordedAt = recordedAt;

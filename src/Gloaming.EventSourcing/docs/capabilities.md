@@ -4,9 +4,8 @@ The supported model is append-only per-stream events plus one required transacti
 inline command aggregate. Domain evolution and event encoding are consumer mappings. Native EF
 save validation enforces tracked header/event/state participation; the consumer registers it
 with the save coordinator or calls it from both native save overrides, and owns the transaction
-and final save/commit. An append whose
-UTC time precedes the stream's last append is rejected, so every writer of a stream needs a
-synchronized clock; see [writer clocks](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#writer-clocks).
+and final save/commit. An append whose writer clock trails the stream's last append records that
+last time instead; see [append time](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#append-time).
 
 Full replay is a separate explicit maintenance lane. The rebuilder inserts missing state or
 replaces state without decoding an old corrupt body, preserving retained facts/version/times.
@@ -39,21 +38,20 @@ The EF store has no serialization dependency.
 ## Explicit consumer operations
 
 The [stock-position command](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md)
-demonstrates one finite operation with progress, bounded native-conflict retries, cancellation
+demonstrates one finite operation with a terminal outcome, bounded native-conflict retries, cancellation
 and process restart. The optional `AggregateRegenerator<TAggregate,TContext>` owns fresh
-attempt scopes/read-committed transactions, replay/save/commit, cleanup and typed outcomes over
-the provided rebuilder. An independent ledger adopts it without tenancy/codec dependencies.
-Verified changed-header read races and exact maintenance save-concurrency entries permit retry;
-persistent ahead state and unrelated failures remain terminal. Acknowledged commit is retained
+attempt scopes/read-committed transactions, replay and its save, commit, cleanup and typed
+outcomes over the provided rebuilder. An independent ledger adopts it without tenancy/codec
+dependencies. A rebuild save that loses a stream race in the attempt's own context permits
+retry; state ahead of its header and unrelated failures remain terminal. Acknowledged commit is retained
 even if cleanup fails; uncertain commit is not automatically retried. See
 [the package contract](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations).
 The regeneration executor supplies no scheduler, durable job queue, multi-target progress or scaling. Admission,
 retry values, presentation and online/pause policy belong to the consumer. Full replay remains
 in-memory, with cancellation at IO/stage boundaries and uninterrupted synchronous evolution.
 Native scope factories own required context establishment before returning each scope; no
-per-call initialization hook is needed. Optional IProgress receives ordered Report calls,
-while delivery belongs to the reporter. The CLI uses inline reporting; standard Progress<T>
-can deliver after completion, with asynchronous handler errors outside the returned outcome.
+per-call initialization hook is needed. The executor reports no intermediate progress; the
+returned result is the outcome.
 
 ## Unsupported capabilities
 

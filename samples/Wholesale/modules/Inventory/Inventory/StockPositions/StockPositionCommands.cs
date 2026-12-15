@@ -1,4 +1,4 @@
-using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
 
