@@ -1,11 +1,6 @@
 # 0044: JSON admission package
 
-Date: 2026-12-09. Status: Implemented. The `Gloaming.Json` package and the rule against linked
-`Compile` items are in effect on `main`.
-[0049](0049-package-boundaries-without-friend-access.md) withdraws deliberate duplication, and
-the recurrence package's copy of the due-intent transaction check is removed. The
-internal module that [0047](0047-shared-staged-participation.md) added as a third sharing form
-is a public extension API under 0049.
+Date: 2026-12-09. Status: Implemented.
 
 Messages ([0040](0040-canonical-message-payload-budget.md)) and event-store appends
 ([0042](0042-event-payload-admission.md)) apply one admission rule: at most 64 nested
@@ -28,12 +23,14 @@ limits stay fixed. The byte budget is internal; the depth is public as
 depth from it ([0048](0048-envelope-payload-admission.md)).
 The method accepts JSON `null`; each caller keeps its own required-value checks and wording.
 
-`Gloaming.Messaging` and `Gloaming.EventSourcing.EntityFrameworkCore` reference the package.
-`Gloaming.Json` references only the .NET runtime libraries. Architecture tests enforce both.
+`Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
+`Gloaming.Auditing.EntityFrameworkCore` reference the package. `Gloaming.Json` references only
+the .NET runtime libraries. Architecture tests enforce these references.
 
 Library packages do not share source through linked `Compile` items. A mechanism needed by
-more than one package belongs in a focused package with its own public contract and tests,
-or it is duplicated deliberately with the reason recorded.
+more than one package belongs in a focused package with its own public contract and tests, or
+takes another form that [0049](0049-package-boundaries-without-friend-access.md) allows; it is
+not duplicated.
 
 ## Consequences
 
