@@ -31,8 +31,8 @@ accounting, unreadable-envelope recovery, receipt-generation/revision-conditiona
 and schema and grant obligations.
 See [outbox dead letters and operator retry](docs/outbox-recovery.md) for envelope rebuild and
 publication failures, lease fencing, acceptance uncertainty, inspection, supervision and grants.
-See [outbox backlog and worker health](docs/outbox-observability.md) for the callable route
-snapshot, native consumer gauges/readiness and metadata-only authority.
+See [outbox backlog](docs/outbox-observability.md) for the callable route snapshot, its use in
+consumer health checks and gauges, and metadata-only authority.
 See [completed-outbox retention](docs/outbox-retention.md) for an authorized, finite cleanup
 batch, separate maintenance credentials and the sender identity-history boundary.
 See [processed-inbox retention](docs/inbox-retention.md) for finite cleanup, receipt generations

@@ -78,6 +78,6 @@ add scan cost until vacuum. Batch row limits do not bound lock time, WAL, disk r
 vacuum behavior; this capability supplies no capacity benchmark or automatic maintenance
 service.
 
-[Dead-letter retry](outbox-recovery.md), [backlog/health](outbox-observability.md) and
+[Dead-letter retry](outbox-recovery.md), [backlog snapshots](outbox-observability.md) and
 [inbox expiry](inbox-retention.md) retain separate contracts. Payload editing, completed-message
 replay, lease renewal and durable cleanup scheduling/accounting remain outside this capability.
