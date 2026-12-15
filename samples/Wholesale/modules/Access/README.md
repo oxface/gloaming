@@ -38,8 +38,7 @@ caller has an Active membership with the `CanAdministerMemberships` grant in tha
 That grant applies only to this capability. There is no member listing or grant editor.
 
 ```csharp
-services.AddDbContext<AccessDbContext>(options =>
-    AccessDatabase.Configure(options, connection));
+services.AddAccessDatabase(connection);
 services.AddAccessQueries();
 services.AddMembershipAdministration();
 
