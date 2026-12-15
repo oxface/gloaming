@@ -443,6 +443,41 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 $"ALTER ROLE {{role}} SET {LedgerDatabase.Setting} = 'unsafe-default'",
                 $"role {{role}}: setting '{LedgerDatabase.Setting}' has a non-empty baseline."
             },
+            // Row security governs none of these three: TRUNCATE empties every tenant's rows, a
+            // foreign key checks other tenants' keys, and a trigger runs in other sessions.
+            {
+                $"GRANT TRUNCATE ON {Audit} TO {{role}}",
+                $"{Audit}: runtime role {{role}} holds TRUNCATE, which row security does not govern."
+            },
+            {
+                $"GRANT REFERENCES ON {Entries} TO {{role}}",
+                $"{Entries}: runtime role {{role}} holds REFERENCES, which row security does not govern."
+            },
+            {
+                $"GRANT REFERENCES (tenant_key) ON {Audit} TO {{role}}",
+                $"{Audit}: runtime role {{role}} holds REFERENCES, which row security does not govern."
+            },
+            {
+                $"GRANT TRIGGER ON {Audit} TO {{role}}",
+                $"{Audit}: runtime role {{role}} holds TRIGGER, which row security does not govern."
+            },
+            {
+                $"GRANT ALL ON {Entries} TO {{role}}",
+                $"{Entries}: runtime role {{role}} holds TRUNCATE, REFERENCES, TRIGGER, which row security does not govern."
+            },
+            {
+                $"GRANT TRUNCATE ON {Audit} TO PUBLIC",
+                $"{Audit}: runtime role {{role}} holds TRUNCATE, which row security does not govern."
+            },
+            // Membership counts whatever INHERIT and SET it grants, as for privileged roles.
+            {
+                $$"""
+                CREATE ROLE {role}_maintenance NOLOGIN;
+                GRANT TRIGGER ON {{Entries}} TO {role}_maintenance;
+                GRANT {role}_maintenance TO {role} WITH INHERIT FALSE, SET FALSE;
+                """,
+                $"{Entries}: runtime role {{role}} holds TRIGGER, which row security does not govern."
+            },
         };
 
     [Theory]
