@@ -16,14 +16,15 @@ Kafka runtime, serialization standard, worker registry or Gloaming package is in
 Routing, trusted origin, group/bootstrap position, quarantine and replay/retention remain
 consumer policy.
 
-Unaccepted earlier records cannot be skipped by later position commits: the sample receiver
-stops at a failure, including an inadmissible record, without committing its position, and
-the host closes that consumer before receiving again. A restart redelivers such a record only
-from a committed position or under a reset policy that replays retained records; with neither,
-for example under Confluent's default `Latest`, the restarted member starts after it. The
-reset policy stays with the host, and the proofs show both outcomes.
-A failure of the position commit itself has an uncertain outcome, which is safe because intake
-has already committed.
+Within one consumer attempt, the sample receiver stops at a failure, including an inadmissible
+record, without processing later records, and the host closes that consumer before receiving
+again. A failure before the position commit leaves the position where it was; an exception from
+the position commit itself leaves its outcome uncertain, which is safe because intake has
+already committed. Across restarts, a record that was not accepted is redelivered only from a
+usable committed position or under a reset policy that replays retained records. With neither,
+for example under Confluent's default `Latest` with no position or one out of range, the
+restarted member starts after it and the record is skipped. The reset policy stays with the
+host, and the proofs show both outcomes.
 Committed receipts reconcile duplicates after uncertain database/offset outcomes; local inbox
 processing retains its independent atomic effects/completion protocol. Producer idempotence
 does not remove the need for receiving deduplication after fresh-process publication.

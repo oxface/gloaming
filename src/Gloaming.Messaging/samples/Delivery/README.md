@@ -96,11 +96,14 @@ and the [supported capability limits](../../docs/capabilities.md).
 Kafka. The publisher's producer requests acknowledgement from every in-sync replica
 (`Acks.All`) and is idempotent; the publisher returns only when the broker reports the record
 persisted. The receiver commits a record's inbox intake and then its position, one record at a
-time, and stops without committing at a failure or an inadmissible record. The host closes
-that consumer before receiving again, so later records are never acknowledged past it. A
-restarted member receives the failed record again only if the group has a committed position
-or the host's reset policy replays retained records; the proofs use `Earliest`, and under
-Confluent's default `Latest` a group with no committed position skips it. The
+time. At a failure, including an inadmissible record, that consumer attempt stops without
+processing later records, and the host closes the consumer before receiving again. A failure
+before `Commit(record)` leaves the position where it was; an exception from that call leaves
+its outcome uncertain, which is safe because the intake has already committed. Across a
+restart, a failed record is received again only if the group has a usable committed position
+or the host's reset policy replays retained records. The proofs use `Earliest`; under
+Confluent's default `Latest`, a group with no position or one out of range starts after the
+record, so an unaccepted record is skipped. The
 worker roles above still run RabbitMQ; the Kafka pair is exercised by the
 [Kafka proofs](../../tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs). The
 [Kafka recipe](../../../../modular-monolith-patterns/kafka.md) describes the composition, its
