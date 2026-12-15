@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -66,48 +67,19 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 unreadableEnvelope = true;
                 selectedMessageId = locked.MessageId;
                 attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
-                // No delivery exists for the ordinary policy path. Use the same keyed policy
-                // with identity and counts only, while retaining the original lock.
-                try
-                {
-                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
-                    var policy = services.GetKeyedService<IInboxFailurePolicy<TDbContext>>(
-                        subscriptionKey
-                    );
-                    var decision = policy is null
-                        ? new InboxFailureDecision.DeadLetter(
+                // The same retained values fail again on every selection, so stop the row with
+                // a fixed technical code, as the outbox does. Operator retry restarts it.
+                await RecordFailureAsync(
+                    transaction,
+                    savepoint,
+                    subscriptionKey,
+                    locked,
+                    materializationFailure,
+                    () =>
+                        new InboxFailureDecision.DeadLetter(
                             MessagingFailureCodes.MaterializationFailed
                         )
-                        : policy.DecideMaterializationFailure(
-                            new InboxMaterializationFailure(
-                                subscriptionKey,
-                                locked.ProducerKey,
-                                locked.MessageId,
-                                materializationFailure,
-                                checked(locked.FailureCount + 1),
-                                checked(locked.FailuresSinceRedrive + 1)
-                            )
-                        );
-                    await storage.RecordFailureAsync(
-                        transaction,
-                        subscriptionKey,
-                        locked,
-                        decision,
-                        CancellationToken.None
-                    );
-                    await transaction.CommitAsync(CancellationToken.None);
-                }
-                catch (Exception recoveryFailure)
-                {
-                    throw new InboxFailureAccountingException(
-                        subscriptionKey,
-                        locked.ProducerKey,
-                        locked.MessageId,
-                        materializationFailure,
-                        recoveryFailure
-                    );
-                }
-
+                );
                 attempt.Fail(materializationFailure);
                 // Validation messages can describe retained values; log the identity only.
                 if (logger is not null)
@@ -146,51 +118,39 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             }
             catch (Exception processingFailure)
             {
-                try
-                {
-                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
-                    // Failed tracked proposals are discarded with the scope, never saved again.
-                    var policy = services.GetKeyedService<IInboxFailurePolicy<TDbContext>>(
-                        subscriptionKey
-                    );
-                    var decision = policy?.Decide(
-                        new InboxFailure(
-                            subscriptionKey,
-                            delivery,
-                            processingFailure,
-                            checked(locked.FailureCount + 1),
-                            checked(locked.FailuresSinceRedrive + 1)
-                        )
-                    )
-                        ?? (
-                            policy is null
-                                ? new InboxFailureDecision.RetryAfter(
-                                    options.RetryDelay,
-                                    MessagingFailureCodes.ProcessingFailed
-                                )
-                                : throw new InvalidOperationException(
-                                    "An inbox failure policy returned no decision."
-                                )
+                // Failed tracked proposals are discarded with the scope, never saved again.
+                await RecordFailureAsync(
+                    transaction,
+                    savepoint,
+                    subscriptionKey,
+                    locked,
+                    processingFailure,
+                    () =>
+                    {
+                        var policy = services.GetKeyedService<IInboxFailurePolicy<TDbContext>>(
+                            subscriptionKey
                         );
-                    await storage.RecordFailureAsync(
-                        transaction,
-                        subscriptionKey,
-                        locked,
-                        decision,
-                        CancellationToken.None
-                    );
-                    await transaction.CommitAsync(CancellationToken.None);
-                }
-                catch (Exception recoveryFailure)
-                {
-                    throw new InboxFailureAccountingException(
-                        subscriptionKey,
-                        delivery.ProducerKey,
-                        delivery.MessageId,
-                        processingFailure,
-                        recoveryFailure
-                    );
-                }
+                        return policy?.Decide(
+                            new InboxFailure(
+                                subscriptionKey,
+                                delivery,
+                                processingFailure,
+                                checked(locked.FailureCount + 1),
+                                checked(locked.FailuresSinceRedrive + 1)
+                            )
+                        )
+                            ?? (
+                                policy is null
+                                    ? new InboxFailureDecision.RetryAfter(
+                                        options.RetryDelay,
+                                        MessagingFailureCodes.ProcessingFailed
+                                    )
+                                    : throw new InvalidOperationException(
+                                        "An inbox failure policy returned no decision."
+                                    )
+                            );
+                    }
+                );
 
                 // The recorded failure is a durable outcome: a result, not an exception.
                 attempt.Fail(processingFailure);
@@ -222,6 +182,42 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
         finally
         {
             attempt?.Dispose();
+        }
+    }
+
+    // Records the decision under the delivery lock that the savepoint predates, then commits.
+    // Rollback, the decision, the write and the commit ignore the caller's token; any failure
+    // among them leaves accounting unconfirmed and keeps the original failure.
+    private async Task RecordFailureAsync(
+        IDbContextTransaction transaction,
+        string savepoint,
+        string subscriptionKey,
+        PostgresInboxStorage.LockedDelivery locked,
+        Exception failure,
+        Func<InboxFailureDecision> decide
+    )
+    {
+        try
+        {
+            await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+            await storage.RecordFailureAsync(
+                transaction,
+                subscriptionKey,
+                locked,
+                decide(),
+                CancellationToken.None
+            );
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+        catch (Exception accountingFailure)
+        {
+            throw new InboxFailureAccountingException(
+                subscriptionKey,
+                locked.ProducerKey,
+                locked.MessageId,
+                failure,
+                accountingFailure
+            );
         }
     }
 

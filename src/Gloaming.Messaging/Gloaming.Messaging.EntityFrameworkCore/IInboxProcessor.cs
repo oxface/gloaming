@@ -28,6 +28,7 @@ public enum InboxProcessingResult
     Processed = 2,
 
     /// <summary>Processing failed, local effects rolled back, and the failure was recorded under the retained
-    /// lock: the policy's delayed retry or dead letter is committed.</summary>
+    /// lock: the policy's delayed retry or dead letter is committed, or, for an envelope that could not
+    /// be rebuilt, a dead letter with <see cref="MessagingFailureCodes.MaterializationFailed"/>.</summary>
     FailureRecorded = 3,
 }

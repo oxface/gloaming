@@ -34,15 +34,12 @@ positive InboxProcessingOptions.RetryDelay, with technical code `processing-fail
 
 A provider read error is not evidence of a bad envelope and does not enter failure accounting.
 If the retained values were read but cannot be materialized as an IncomingMessage, the processor
-invokes the same keyed policy's `DecideMaterializationFailure(InboxMaterializationFailure)`
-under the original delivery lock after savepoint rollback. The input carries subscription,
-producer, message identity, the original error and proposed counts, but no envelope. A policy
-that does not override this method, or no registered policy, dead-letters immediately with
-`materialization-failed` (`MessagingFailureCodes.MaterializationFailed`). An override selects
-delayed retry or dead-letter using the same
-rules; a retry budget is consumer policy. The handler is never called for this row. After
-committing accounting the processor returns `FailureRecorded`. Later deliveries remain
-eligible; a redrive without repair repeats the same materialization and accounting.
+dead-letters the row with `materialization-failed` (`MessagingFailureCodes.MaterializationFailed`)
+under the original delivery lock, as the outbox does. No failure policy is consulted: the same
+retained values would fail again on every selection. The handler is never called for this row.
+After committing accounting the processor returns `FailureRecorded`. Later deliveries remain
+eligible. Repair the row, then use operator retry; a redrive without repair repeats the same
+materialization and accounting.
 
 ## What commits after a failure
 
