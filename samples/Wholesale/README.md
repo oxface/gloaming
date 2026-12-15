@@ -31,7 +31,8 @@ forward one, so recreate sample databases after an update.
 
 All new draft writes require authentication, active Organization admission and actor-bound
 antiforgery. Creation grants the creating human its native module Edit permission; changes and
-submission use late resource authorization plus the module's own predicates. A failed allowance
+submission load the draft only through the caller's Edit grant, inside the transaction that
+saves them. A failed allowance
 reaction rolls back both draft and allowance. Changing a draft is a proposal until save/commit.
 The sample supplies initial allowances through finite setup; it supplies no allowance
 administration product or general permission engine.
