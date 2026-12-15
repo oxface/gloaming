@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.Json;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
@@ -20,4 +21,8 @@ internal static class WorkflowLedger
         );
         return document.RootElement.Clone();
     }
+
+    // Stores the ledger as JSON text and reads it back with the ledger's depth.
+    internal sealed class Converter()
+        : ValueConverter<JsonElement, string>(value => value.GetRawText(), text => Read(text));
 }
