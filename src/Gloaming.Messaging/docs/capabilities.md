@@ -237,9 +237,10 @@ branch and does not release resources it did not create.
 
 The [Kafka application recipe](../../../modular-monolith-patterns/kafka.md) composes existing
 inbox/outbox interfaces with native Confluent clients for sequential commit-before-offset
-intake. It is an untested example: the repository does not compile or run it. It adds no Kafka
-package or reusable mechanism. Producer trust, source retention, migrations, quarantine,
-replay, host lifecycle and the Kafka composition's own tests remain consumer-owned.
+intake. Its adapters are compiled code in the [Delivery sample](../samples/Delivery/README.md),
+and the Delivery suite runs them against a real broker. It adds no Kafka package or reusable
+mechanism. Producer trust, source retention, migrations, quarantine, replay and host lifecycle
+remain consumer-owned.
 
 ## Unsupported capabilities
 

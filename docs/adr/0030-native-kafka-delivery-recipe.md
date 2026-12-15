@@ -1,39 +1,45 @@
 # 0030: Native Kafka adapters preserve existing delivery authority
 
-Date: 2026-10-25. Status: Implemented. This is application guidance; the 2026-12-08
-amendment removed its executable proof.
+Date: 2026-10-25. Status: Implemented. The adapters and their real-broker proofs are in the
+[Delivery sample](../../src/Gloaming.Messaging/samples/Delivery/README.md); the
+[application recipe](../../modular-monolith-patterns/kafka.md) describes their composition.
 
 ## Decision
 
-Provide a native Kafka application recipe over the existing IMessagePublisher and
-typed PostgreSQL inbox/outbox interfaces. Native producer/consumer ownership stays with the
-application. No Kafka runtime, serialization standard, worker registry or new Gloaming package
-is introduced. Routing, trusted origin, group/bootstrap position, quarantine and replay/retention
-remain consumer policy.
+Applications compose Kafka, like RabbitMQ, through the existing `IMessagePublisher` and typed
+PostgreSQL inbox/outbox interfaces. The Delivery sample carries a compiled adapter pair over
+native Confluent.Kafka, next to its RabbitMQ adapters: a publisher that returns only when the
+broker reports `PersistenceStatus.Persisted`, used with the `Acks.All` idempotent producer its
+factory builds, and a sequential receiver that commits a record's position only after its
+inbox intake committed. Native producer/consumer ownership stays with the application. No
+Kafka runtime, serialization standard, worker registry or Gloaming package is introduced.
+Routing, trusted origin, group/bootstrap position, quarantine and replay/retention remain
+consumer policy.
 
-Sequential intake commits its receiving transaction before committing the consumed record's
-Kafka position. Unaccepted earlier records cannot be skipped by later acknowledgements. Committed
-receipts reconcile duplicates after uncertain database/offset outcomes; local inbox processing
-retains its independent atomic effects/completion protocol. Producer idempotence does not remove
-the need for receiving deduplication after fresh-process publication.
+Unaccepted earlier records cannot be skipped by later position commits: the sample receiver
+stops at a failure, including an inadmissible record, without committing its position, and
+the host closes that consumer before receiving again.
+Committed receipts reconcile duplicates after uncertain database/offset outcomes; local inbox
+processing retains its independent atomic effects/completion protocol. Producer idempotence
+does not remove the need for receiving deduplication after fresh-process publication.
+
+The Delivery suite proves the pair against `apache/kafka` and PostgreSQL containers: outbox
+dispatch through Kafka into the inbox, publication that Kafka does not confirm as persisted, a
+rollback and a crash between committed intake and the position commit, the fail-stop at an
+inadmissible record, and the admission rules. The recipe carries no code of its own; it links
+to the compiled adapters.
 
 ## Consequences
 
 This establishes **no new reusable mechanism**. The existing transport seam has native HTTP,
-RabbitMQ and now Kafka example adapters. A wrapper over the Kafka client would leave the selected
-application obligations exposed; no additional interface is justified by this recipe.
+RabbitMQ and Kafka sample adapters. Whether a `Gloaming.Messaging.Kafka` package is worth
+having is decided after the consumer's adoption shows what is reusable. Confluent's client owns
+most of its own lifecycle, so the reusable part would be the adapters rather than a session
+wrapper like the [RabbitMQ package](0021-optional-rabbitmq-session-lifecycle.md).
 
-The [public guide](../../modular-monolith-patterns/kafka.md) owns the selected composition. It
-does not select production HA, credentials/TLS, a managed vendor, arbitrary partition
-concurrency, automatic poison policy or a shared replay engine. Parallel intake and another
-reusable module require demonstrated coordination/depth and separate review.
-
-## Amendment 2026-12-08: untested example
-
-The recipe was originally backed by an independently packaged Kafka consumer, a Testcontainers
-broker journey and a fault-injecting frame proxy with its own test project. That proof exercised
-application code, not a Gloaming mechanism, and cost more to maintain and run than the
-guarantees it protected. It is removed. The guide now inlines the essential publisher, intake
-loop and inbox mapping as an **untested example**, and says so. The inbox/outbox interfaces it
-composes keep their own PostgreSQL provider tests; the Kafka composition, its recovery behavior
-and its topology are the adopting application's to verify.
+The sample's worker roles still run RabbitMQ; the Kafka adapters are exercised by the proofs,
+not by a sample host. The proofs use one broker, one partition per topic, the classic group
+protocol and local plaintext. They do not select production HA, credentials/TLS, a managed
+vendor, arbitrary partition concurrency, automatic poison policy or a shared replay engine.
+Parallel intake and another reusable module require demonstrated coordination/depth and
+separate review.

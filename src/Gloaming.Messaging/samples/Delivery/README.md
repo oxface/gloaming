@@ -2,7 +2,8 @@
 
 One Exports producer API and one worker executable with separately selected dispatch,
 receive and process roles. Exports and Rendering own separate DbContexts, schemas and
-migration histories. Neither module references the other, a host, RabbitMQ or worker hosting.
+migration histories. Neither module references the other, a host, a broker client or worker
+hosting.
 The producer's dependency graph also excludes the optional Gloaming worker package.
 
 | Code | Consumer responsibility |
@@ -11,7 +12,7 @@ The producer's dependency graph also excludes the optional Gloaming worker packa
 | [Rendering](Rendering/RenderExportHandler.cs) | Validate the incoming command and apply local idempotent business effects. Opt into the existing codec for v1 → v2 decoding. |
 | [Producer](Producer/Program.cs) | HTTP validation, native transaction/save/commit, and response mapping. |
 | [Worker](Worker/Program.cs) | Explicit setup or one runtime role, polling, scopes and native StopHost supervision. |
-| [Transport](Worker/Transport) | Consumer routing, metadata validation, publisher confirmation and acknowledgement after durable intake. |
+| [Transport](Worker/Transport) | Consumer routing, metadata validation, publisher confirmation and acknowledgement after durable intake, for RabbitMQ and for Kafka. |
 | [ServiceDefaults](ServiceDefaults/Extensions.cs) | Editable native telemetry wiring; no AppHost or Gloaming runtime is required. |
 
 ## Run
@@ -88,6 +89,20 @@ instrumentation. See [observability](../../docs/observability.md),
 [worker recovery](../../docs/worker-recovery.md), [schema compatibility](../../docs/schema-compatibility.md)
 and the [supported capability limits](../../docs/capabilities.md).
 
+## Kafka adapters
+
+[`KafkaExportPublisher`](Worker/Transport/KafkaExportPublisher.cs) and
+[`KafkaRenderReceiver`](Worker/Transport/KafkaRenderReceiver.cs) carry the same command over
+Kafka. The publisher's producer requests acknowledgement from every in-sync replica
+(`Acks.All`) and is idempotent; the publisher returns only when the broker reports the record
+persisted. The receiver commits a record's inbox intake and then its position, one record at a
+time, and stops without committing at a failure or an inadmissible record. The host closes
+that consumer before receiving again, so later records are never acknowledged past it. The
+worker roles above still run RabbitMQ; the Kafka pair is exercised by the
+[Kafka proofs](../../tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs). The
+[Kafka recipe](../../../../modular-monolith-patterns/kafka.md) describes the composition, its
+policies and limits.
+
 ## Proof ownership
 
 ```bash
@@ -96,9 +111,10 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 ```
 
 The delivery suite retains transaction/adoption, migration, schema, broker, operational and
-process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers.
-Set `DOCKER_HOST` to the user socket for rootless Podman. Tests use private databases/queues
-and terminate only their own processes.
+process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers; the
+Kafka proofs run in process against PostgreSQL and an `apache/kafka` container.
+Set `DOCKER_HOST` to the user socket for rootless Podman. Tests use private databases, queues
+and topics and terminate only their own processes.
 
 HTTP/operator/maintenance hosts and finite broker journeys are
 [test fixtures](../../tests/Fixtures/README.md), rather than additional advertised applications.

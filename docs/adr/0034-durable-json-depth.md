@@ -17,8 +17,8 @@ migration.
 The committed feed captures native source rows and already limits returned envelope bytes.
 Its parser and JSON-text output comparison allow 65 nested containers, accommodating a
 64-level payload plus whole-row wrapping while keeping depth independent of the byte budget.
-The consumer-owned Kafka recipe permits the same one wire wrapper. Consumer projection and
-payload readers retain their own limits.
+The Delivery sample's Kafka adapters carry the payload as the record value with no wrapper.
+Consumer projection and payload readers retain their own limits.
 
 Provider regressions cover contribution completion, workflow duplicate recovery and deep
 native feed rows. These repairs establish no new public reusable mechanism; the payload depth
