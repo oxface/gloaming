@@ -17,13 +17,11 @@ validation for every Release Please PR, that the NuGet pack accepts exactly the 
 packages and their symbols, and the pull-request [title check](#commit-messages).
 It also checks that every test project in `Gloaming.slnx` is an Nx project with a `test`
 target that matches exactly one suite name pattern; that case needs the root Nx install
-(`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
-the pre-commit snapshot. It checks suite and namespace names, that a Fast suite declares
-each xUnit fixture type once, and that Release Please's
-[changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
-that holds no package. `Repository integrity` includes the check, including for
-documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
-workflow and tooling inputs. The release cases run the workflow's shell with Bash and
+(`npm ci --ignore-scripts`) and is skipped outside CI when it is missing. It checks suite and
+namespace names, that a Fast suite declares each xUnit fixture type once, and that Release
+Please's [changelog exclusions](../../docs/releases.md#changelog-selection) list every family
+directory that holds no package. `Repository integrity` includes the check, including for
+documentation-only PRs. The release cases run the workflow's shell with Bash and
 coreutils against stub `gh`, `dotnet` and `npm` commands; they do not publish, reach a
 registry or execute GitHub's expression engine. The `Repository integrity` case evaluates its
 job conditions with a small stand-in that covers only the syntax those conditions use.
@@ -36,25 +34,17 @@ After installing the repository tooling, install or refresh the Git hooks from t
 npm exec --offline --prefix eng/repository -- lefthook install
 ```
 
-The pre-commit hook runs [`check-staged.ts`](check-staged.ts). It copies the staged index
-into a temporary directory with `git checkout-index` and checks that snapshot, so partially
-staged files are judged by their staged content and unstaged edits are ignored:
+The [pre-commit hook](../../lefthook.yml) runs two quick checks, each only when a staged
+path matches its pattern:
 
-- CSharpier checks the snapshot when a staged path is C#, MSBuild, XML or formatter
-  configuration.
-- `npm --prefix eng/repository run check` runs in the snapshot when a staged path is under
-  `eng/repository` or `.github`, a root manifest, Markdown, a project file or `.gitignore`,
-  or when the commit deletes a file. The snapshot links the installed `node_modules`.
+- CSharpier checks the staged C#, MSBuild, XML and `.config` files.
+- `node eng/repository/check-references.ts`, the [local reference check](#local-references),
+  runs from the repository root when a Markdown file is staged.
 
-The checks run without the hook's `GIT_*` variables. `check-staged.ts` itself writes only
-the temporary directory and removes it afterwards. That directory isolates the snapshot being
-judged; it is not a sandbox. Every staged file that the checks run or load as code runs with
-your account and environment. Examples are the `eng/repository` package scripts, sources and
-tests, the workflow shell that the release cases execute, formatter configuration and
-the dotnet tool manifest that selects CSharpier. Staged tooling can read or change anything
-you can, including the linked `node_modules`, so stage only tooling you would run yourself.
-Commit-message validation runs separately through commitlint. These checks require the
-pinned Node/SDK and restored tools, with no database or broker needed.
+Both read the working tree, so a partially staged file is judged by its working-tree
+contents, and a commit that only deletes files runs neither check. CI runs the exact checks on
+every ready PR. Commit-message validation runs separately through commitlint. These checks
+require the pinned Node/SDK and restored tools, with no database or broker needed.
 
 Native tests, full-solution style/analyzer verification and package adoption run in CI.
 Run relevant checks before review using the
