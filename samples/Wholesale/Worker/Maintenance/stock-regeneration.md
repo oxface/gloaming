@@ -3,7 +3,7 @@
 This finite maintenance operation repairs one existing Inventory aggregate. It uses
 the provided `AggregateRegenerator` through Inventory's technical `StockPositionMaintenance`
 entry and the current full-prefix rebuilder. The existing `IStockPositionRebuilding` remains
-a caller-saves staging Contract. Ordinary reads and commands
+a Contract that saves inside its caller's transaction, which the caller commits. Ordinary reads and commands
 keep their strict inline-state contract; they do not invoke this command or repair state.
 
 Use an already migrated PostgreSQL database and the corrected deployed reducer/codec. The
@@ -56,13 +56,13 @@ can change the technical concurrency stamp even when business state was already 
 No event or business effect is emitted by replay; facts/head/recorded times are retained.
 
 At most three attempts run, separated by cancellation-aware constant delays of 100 ms. Gloaming
-owns fresh scopes/native read-committed transactions, replay/save/commit, disposal and recognized
-conflict retry. The host selects the retry values and establishes the already-authorized tenant
+owns fresh scopes/native read-committed transactions, replay and its save, commit, disposal and
+recognized conflict retry. The host selects the retry values and establishes the already-authorized tenant
 in each scope. Replay reads the header and state in one statement: a writer that commits
 before that read is part of the captured head, and one that commits after it makes the
-attempt's save conflict, which is retried. State ahead of its header, unrelated concurrency
-and history/schema/SQL constraint failures stop. A provider-specific
-unique violation from competing repairs of missing state also stops; inspect/restart explicitly.
+attempt's save conflict, which is retried, as is a competing repair that inserts missing state
+first. State ahead of its header, unrelated concurrency and history/schema/SQL constraint
+failures stop; inspect/restart explicitly.
 Cancellation reaches IO/stage boundaries; synchronous evolution runs to its next stage boundary.
 
 Inventory's native scope-factory decorator publishes the selected tenant before returning each

@@ -30,7 +30,6 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
         {
             await using var transaction = await repair.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(repair).RebuildAsync(id, Token);
-            await repair.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
         var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
@@ -61,7 +60,6 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
         await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '{\"Amount\":99}'");
         await using var repair = Open(connection);
         await using var repairTransaction = await repair.Database.BeginTransactionAsync(Token);
-        await new LedgerRebuilder(repair).RebuildAsync(id, Token);
         await using (var writer = Open(connection))
         {
             await using var transaction = await writer.Database.BeginTransactionAsync(Token);
@@ -70,35 +68,46 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
             aggregate.Move(1);
             await store.AppendAsync(aggregate, Token);
             await writer.SaveChangesAsync(Token);
+            // The uncommitted append holds the header row: the repair reads the old head and
+            // its save waits on that lock until the append commits.
+            var repairing = new LedgerRebuilder(repair).RebuildAsync(id, Token);
+            await LockWaitAsync(connection);
             await transaction.CommitAsync(Token);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => repairing);
         }
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            repair.SaveChangesAsync(Token)
-        );
         await repairTransaction.RollbackAsync(Token);
         await AssertCommittedAsync(connection, id, 100, 3);
         await using var fresh = Open(connection);
         await using var freshTransaction = await fresh.Database.BeginTransactionAsync(Token);
         Assert.Equal(3, (await new LedgerRebuilder(fresh).RebuildAsync(id, Token))!.Version);
-        await fresh.SaveChangesAsync(Token);
         await freshTransaction.CommitAsync(Token);
         await AssertCommittedAsync(connection, id, 16, 3);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CompetingRepairsOrWritersHaveOneNativeWinner(bool rebuilding)
+    [InlineData("append")]
+    [InlineData("repair")]
+    [InlineData("missing")]
+    public async Task CompetingRepairsOrWritersHaveOneNativeWinner(string writes)
     {
         var (connection, id) = await SeedAsync(postgres);
+        bool rebuilding = writes != "append";
+        if (writes == "missing")
+            await ExecuteAsync(connection, "TRUNCATE ledger.balances");
         await using var first = Open(connection);
         await using var second = Open(connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
+        DbUpdateException failure;
         if (rebuilding)
         {
+            // Each rebuild saves; the second reads the first's old head, then waits on its lock.
+            // With the state missing, both insert it and the second can lose on its key.
             await new LedgerRebuilder(first).RebuildAsync(id, Token);
-            await new LedgerRebuilder(second).RebuildAsync(id, Token);
+            var losing = new LedgerRebuilder(second).RebuildAsync(id, Token);
+            await LockWaitAsync(connection);
+            await firstTransaction.CommitAsync(Token);
+            failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() => losing);
         }
         else
         {
@@ -110,12 +119,12 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
             b.Move(2);
             await firstStore.AppendAsync(a, Token);
             await secondStore.AppendAsync(b, Token);
+            await first.SaveChangesAsync(Token);
+            await firstTransaction.CommitAsync(Token);
+            failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
+                second.SaveChangesAsync(Token)
+            );
         }
-        await first.SaveChangesAsync(Token);
-        await firstTransaction.CommitAsync(Token);
-        var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
-            second.SaveChangesAsync(Token)
-        );
         Assert.True(EventStreamConflicts.IsStreamConflict(failure));
         await secondTransaction.RollbackAsync(Token);
         await AssertCommittedAsync(connection, id, rebuilding ? 15 : 16, rebuilding ? 2 : 3);
@@ -281,7 +290,7 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SavedRepairIncludingSecondSaveCanRollbackThenRecoverFresh(bool missing)
+    public async Task RepairRolledBackByTheCallerLeavesServingStateThenRecoversFresh(bool missing)
     {
         var (connection, id) = await SeedAsync(postgres);
         await ExecuteAsync(
@@ -298,7 +307,8 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
             ).ConcurrencyStamp;
             await using var transaction = await repair.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(repair).RebuildAsync(id, Token);
-            Assert.True(await repair.SaveChangesAsync(Token) > 0);
+            // The rebuild saved and stopped tracking its rows; nothing is left to save.
+            Assert.Empty(repair.ChangeTracker.Entries());
             Assert.Equal(0, await repair.SaveChangesAsync(Token));
             await transaction.RollbackAsync(Token);
         }
@@ -321,7 +331,6 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
         await using var fresh = Open(connection);
         await using var freshTransaction = await fresh.Database.BeginTransactionAsync(Token);
         await new LedgerRebuilder(fresh).RebuildAsync(id, Token);
-        await fresh.SaveChangesAsync(Token);
         await freshTransaction.CommitAsync(Token);
         await AssertCommittedAsync(connection, id);
     }

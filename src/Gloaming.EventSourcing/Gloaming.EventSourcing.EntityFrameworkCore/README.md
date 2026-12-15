@@ -36,19 +36,14 @@ model difference in them alone produces an empty migration. Call ValidateEventSt
 **both** native SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before
 calling base.
 It validates complete event/state/header metadata participation before SQL and admits each
-inserted event payload (see [payload admission](#payload-admission)). An append save reads
-nothing from the database: the guard checks tracked values only, and trusts the context's own
-EF original values. Body semantics remain consumer-owned outside the maintenance proposal.
-It does not install itself
+inserted event payload (see [payload admission](#payload-admission)). A save reads nothing from
+the database: the guard checks tracked values only, and trusts the context's own EF original
+values. Body semantics remain consumer-owned. It does not install itself
 or protect raw SQL, bulk updates, external writers or consumers which omit the save guard.
-For maintenance, modified header/state entries must preserve their complete observed original
-values so native column selection cannot omit reconstructed state. Unchanged entries must already
-have their complete reconstructed values stored in the original transaction. Premature acceptance and a saved repair undone by
-savepoint rollback are rejected. Healthy already-stored inline state and valid repeated saves
-remain supported. These native primary-key reads ignore EF query filters; database permissions
-and RLS still apply. The explicit guard performs synchronous reads even in an async save override.
-The registered capability and regeneration executor instead use cancellable async reads on their
-async paths. Native JSON values are compared structurally; UTC timestamp offsets remain exact.
+Inline state changes without appended events only inside a rebuild's own save (see
+[independent maintenance](#independent-maintenance)); that save must hold nothing but the
+rebuild's header and state, which the registered capability checks after `SavingChanges`
+handlers have run and the explicit guard checks before them.
 DbSet properties and context markers are unnecessary; native Set<T>() and Entry(instance) work.
 Use ordinary independent single-table rows with mapped unconverted CLR keys.
 
@@ -201,7 +196,8 @@ their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/
   not an additional persisted read projection. Additional inline views remain deferred.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
   delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)
-  registers maintenance independently and executes replay, save/commit and a subsequent command.
+  registers maintenance independently and executes replay and its save, the commit and a
+  subsequent command.
 - Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/EventSourcingPostgres.IntegrationTests/RebuildConsumer.cs)
   and [executable rebuild tests](../tests/EventSourcingPostgres.IntegrationTests/RebuildTests.cs).
 
@@ -225,45 +221,33 @@ writing. StockPositionRebuilder passes its existing module reader directly to th
 ~~~csharp
 await using var transaction = await database.Database.BeginTransactionAsync(token);
 var result = await rebuilder.RebuildAsync(id, token);
-await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ~~~
 
-Use a fresh context for one terminal rebuild. It returns null for a missing filtered stream.
+`RebuildAsync` saves its own repair inside the caller's transaction, and the caller commits or
+rolls back. It requires a transaction begun through the context ("Rebuild inside the caller's
+transaction.") and a context that tracks no entities ("Rebuild in a context that tracks no
+entities."), because its save writes everything the context tracks. It returns null for a missing
+filtered stream.
 It validates prefix length/order/UTC endpoints and reconstructed identity/version/no pending
-facts, then inserts missing state or copies encoded values into the observed row. It can repair
+facts, then inserts missing state or copies encoded values into the observed row and saves the
+header and state. It can repair
 an unreadable body without decoding it. The header and the state row are read in one
 statement, so no append can commit between them: state ahead of its header is corruption and
 rejects repair with InvalidDataException. Healthy state need not be
 rewritten. Repair preserves facts, event version and recorded times, changing only the header's
-technical stamp. A private exact write association lets the native save guard accept this
-state replacement; it is not a public bypass or maintenance scheduling framework.
-The association is a private instance of the
-[staged-participation API](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
-with the `Pinned` requirement. `RebuildAsync` requires the context's current transaction, whose
-native `DbTransaction` is still active, pins that wrapper for the context lease and requires it
-again before staging. Every save after a staged repair in that lease requires the same pinned,
-still active wrapper. A native transaction committed, rolled back or disposed under EF's wrapper,
-or whose connection was closed, is rejected with the maintenance message before any command; the
-API's [transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
-names what it detects.
-An `Unchanged` tracking state alone is not evidence that the repair participated in saving.
-After `SaveChanges(false)`, accept the successfully saved changes before another save, as native
-EF requires for retaining the original optimistic tokens until acceptance. Do not accept a
-proposal that has not been saved; discard failed contexts and replay from fresh state. Once
-`RebuildAsync` has checked its arguments and cancellation token, any failure latches the context
-lease, as does a rejected or cancelled maintenance save: every later save in that lease fails
-with "Dispose failed event-sourcing maintenance operation state before recovery.", including an
-ordinary append and a save after the fault was removed, and every later `RebuildAsync` in it
-fails with "Dispose failed or replaced event-sourcing maintenance operation state.". A rebuild
-that returns null stages nothing and doesn't latch, but its transaction stays pinned for the
-lease: a later `RebuildAsync` in another transaction of that context fails with "Save
-event-sourcing maintenance proposals in their original native transaction." and latches. Rebuild
-each transaction's streams in its own context.
+technical stamp. The save guard accepts this state replacement only while the rebuild's own save
+runs; it is not a public bypass or maintenance scheduling framework.
+After a successful save the rebuild stops tracking both rows, so the same context can rebuild
+another stream in the same transaction. A failed rebuild, including a lost race at its save,
+leaves its rows tracked: roll back, discard the context and replay from fresh state.
 
 Every append and repair generates a new stamp. A stale writer can decide from pre-repair state,
-but its native header UPDATE loses after repair commits. An append can likewise invalidate an
-already captured rebuild. Two repairs compete through the same token. This is optimistic online
+but its native header UPDATE loses after repair commits. An append can likewise invalidate a
+rebuild that has read the stream but not yet saved; that rebuild then throws the native
+DbUpdateConcurrencyException, which
+[EventStreamConflicts](#classifying-a-lost-race) classifies. Two repairs compete through the same
+token. This is optimistic online
 maintenance: operations can overlap and fail at save; they do not block before loading. Repair
 cannot undo a bad command already committed before capture. Consumers may add operational
 exclusion, retries from fresh loads or maintenance windows as their policy requires.
@@ -272,16 +256,15 @@ exclusion, retries from fresh loads or maintenance windows as their policy requi
 
 `AggregateRegenerator<TAggregate,TContext>` is an optional executor over the provided rebuilder.
 Calling it delegates one complete maintenance operation, including its native transaction,
-save/commit and cleanup. Direct `IAggregateRebuilder<TAggregate>` calls above remain staging
-operations whose caller saves/commits. Ordinary stores and reads never invoke regeneration.
+commit and cleanup. Direct `IAggregateRebuilder<TAggregate>` calls above save in a transaction
+their caller commits. Ordinary stores and reads never invoke regeneration.
 There is no new package, provider dependency, scheduler or hosted service.
 
 Register the native typed context and existing `AddAggregateRebuilder<TAggregate,TRebuilder>()`.
 The executor can be constructed directly or registered using native DI; its only constructor
 dependency is `IServiceScopeFactory`. Each attempt creates a new scope, resolves the selected
-`TContext` and rebuilder and begins a native read-committed transaction. Successful replay must
-have the existing private maintenance association in that exact context/transaction for the
-requested ID; an unrelated rebuilder/context pairing fails before save.
+`TContext` and rebuilder, begins a native read-committed transaction, rebuilds and commits. The
+rebuilder must use that scope's `TContext`; the executor commits only that context's transaction.
 
 ```csharp
 var executor = new AggregateRegenerator<Ledger, LedgerDatabase>(scopes);
@@ -330,11 +313,13 @@ It does not log exception messages; the consumer chooses safe presentation and e
 The executor reports no intermediate progress: the returned result is the only outcome, and a
 host that wants a log line prints it from that result, as the Wholesale CLI does.
 
-Only native save concurrency entries belonging to that attempt's exact maintenance association
-permit retry; replay reads header and state in one statement, so it raises no conflict of its
-own. An InvalidDataException, such as state ahead of its header, an unrelated concurrency
-entry or a SQL constraint is not contention. Two repairs inserting the same missing state may
-produce a provider-specific unique violation before a header conflict; that remains Failed.
+A failed save of the rebuild permits retry only when
+[EventStreamConflicts](#classifying-a-lost-race) classifies it as a lost race and every entry it
+names belongs to that attempt's context; replay reads header and state in one statement, so it
+raises no conflict of its own. An InvalidDataException, such as state ahead of its header, a
+concurrency entry from another context or an unrelated SQL constraint is not contention. Two
+repairs inserting the same missing state lose with a unique violation on the state row, which
+is contention too. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
 
 Replay must be deterministic and free of external effects. Explicit restart replays the full

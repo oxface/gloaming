@@ -128,11 +128,8 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         using var output = new StringWriter();
         Assert.Equal(1, await RunAsync(provider, output));
         Assert.Equal("failed", Outcome(output));
-        // A SQL fault follows a complete replay; a history fault stops before one.
-        Assert.Equal(
-            sqlFault ? JsonValueKind.Number : JsonValueKind.Null,
-            Report(output).GetProperty("version").ValueKind
-        );
+        // Neither a history fault nor a fault in the rebuild's own save reports a saved head.
+        Assert.Equal(JsonValueKind.Null, Report(output).GetProperty("version").ValueKind);
         Assert.DoesNotContain("writer-conflict", output.ToString(), StringComparison.Ordinal);
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(

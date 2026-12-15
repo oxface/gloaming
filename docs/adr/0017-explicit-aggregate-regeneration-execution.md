@@ -2,27 +2,27 @@
 
 Date: 2026-10-17. Status: Implemented. Extends the optional maintenance capability
 in ADR 0008 with explicit native scope-factory integration. Native optimistic
-concurrency and direct rebuilder/store save ownership remain unchanged.
+concurrency and the direct rebuilder's save inside its caller's transaction remain unchanged.
 
 Provide `AggregateRegenerator<TAggregate,TContext>` in the existing EventSourcing EF package.
 An explicit call delegates one complete maintenance operation: fresh scope/context per attempt,
-read-committed native transaction, provided full replay, save/commit, disposal, bounded recognized
-conflict retries and a typed terminal result. Reuse the existing private maintenance association
-to verify context/transaction pairing and exact save-concurrency entries. No new provider,
-scope-factory protocol, hosted service, scheduler, queue, lease or transaction-adoption mechanism.
+read-committed native transaction, provided full replay and its save, commit, disposal, bounded
+recognized conflict retries and a typed terminal result. No new provider, scope-factory
+protocol, hosted service, scheduler, queue, lease or transaction-adoption mechanism.
 
-Keep the provided rebuilder independently usable as a staging operation whose caller owns
-save/commit. Ordinary reads/writes retain strict inline-state behavior. Optional execution has
-an explicit typed context. Its native scope factory must return scopes with any already-authorized
+Keep the provided rebuilder independently usable inside a transaction whose caller commits.
+Ordinary reads/writes retain strict inline-state behavior. Optional execution has
+an explicit typed context, which the provided rebuilder must use; the executor commits only that
+context's transaction. Its native scope factory must return scopes with any already-authorized
 immutable consumer context established before native dependencies resolve. Inventory owns that
 factory decoration and failure cleanup. There is no per-call initialization callback or required
 actor/tenant package or module Contract.
 
 Replay reads the filtered header and its inline state in one statement, so no append can commit
 between them. State ahead of its header is therefore persisted corruption and fails the attempt
-without retry; only exact save-time concurrency entries of the attempt's own maintenance write
-are retried. Arbitrary constraints and unrelated concurrency are not broadly retried.
-Provider-specific insert conflicts can remain terminal failures.
+without retry. Only a failed rebuild save that `EventStreamConflicts` classifies as a lost stream
+race, with every entry in the attempt's own context, is retried: a stale header token or a lost
+insert of missing state. Arbitrary constraints and concurrency in other contexts are not retried.
 
 Report terminal outcomes after cleanup. Acknowledged completion remains known even when cleanup
 fails, with that diagnostic retained. Once commit begins, an acknowledgment failure/cancellation

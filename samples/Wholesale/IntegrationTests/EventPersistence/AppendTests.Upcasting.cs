@@ -69,7 +69,6 @@ public sealed partial class AppendTests
                 (4, FixtureHistories.LastStockChangeAt.AddSeconds(10)),
                 Rebuilt(await RebuildAsync(repair))
             );
-            await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
 
@@ -179,11 +178,10 @@ public sealed partial class AppendTests
         {
             var database = Context(repair);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Rebuilt(await RebuildAsync(repair));
             if (failSave)
-                await Assert.ThrowsAsync<DbUpdateException>(() => database.SaveChangesAsync(Token));
+                await Assert.ThrowsAsync<DbUpdateException>(() => RebuildAsync(repair));
             else
-                await database.SaveChangesAsync(Token);
+                Rebuilt(await RebuildAsync(repair));
             await transaction.RollbackAsync(Token);
         }
 
@@ -265,7 +263,6 @@ public sealed partial class AppendTests
         var database = Context(repair);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Rebuilt(await RebuildAsync(repair));
-        await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
     }
 

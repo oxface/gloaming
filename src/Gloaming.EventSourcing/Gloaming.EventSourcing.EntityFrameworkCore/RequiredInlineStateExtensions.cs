@@ -111,32 +111,27 @@ public static class RequiredInlineStateExtensions
             ))
             .ToArray();
 
-    /// <summary>Validates tracked writes, reading native values only for unchanged maintenance participants; call from both save overrides.</summary>
+    /// <summary>Validates tracked writes without reading the database; call from both save overrides.</summary>
     /// <remarks>Inserted rows of a registered envelope type need a payload that <c>AppendAsync</c> would admit; an inadmissible one throws <see cref="JsonException"/>.</remarks>
     public static void ValidateEventStreamChanges(this DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
 
-        // Change detection fails outside the maintenance latch, as it did before it.
         database.ChangeTracker.DetectChanges();
-        if (MaintenanceScope.For(database).Validate(database))
+        if (RebuildSave.Validate(database))
             return;
 
         ValidateAppends(database, database.ChangeTracker.Entries().ToArray());
     }
 
-    internal static async Task ValidateEventStreamChangesAsync(
+    internal static Task ValidateEventStreamChangesAsync(
         DbContext database,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        database.ChangeTracker.DetectChanges();
-        if (await MaintenanceScope.For(database).ValidateAsync(database, cancellationToken))
-            return;
-
-        ValidateAppends(database, database.ChangeTracker.Entries().ToArray());
+        database.ValidateEventStreamChanges();
+        return Task.CompletedTask;
     }
 
     private static void ValidateAppends(DbContext database, EntityEntry[] entries)

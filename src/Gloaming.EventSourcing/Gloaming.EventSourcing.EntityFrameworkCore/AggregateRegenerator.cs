@@ -86,7 +86,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         AggregateRegenerationResult result;
 
         bool retryable = false;
-        bool saving = false;
         bool committing = false;
 
         try
@@ -122,14 +121,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
             else
             {
-                await MaintenanceScope
-                    .For(database)
-                    .RequireAsync(database, id, transaction, cancellationToken);
-
-                saving = true;
-                await database.SaveChangesAsync(cancellationToken);
-                saving = false;
-
                 cancellationToken.ThrowIfCancellationRequested();
 
                 committing = true;
@@ -140,13 +131,12 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         }
         catch (Exception failure)
         {
+            // The rebuild's own save lost to another writer of the stream.
             retryable =
                 !committing
-                && database is not null
-                && transaction is not null
-                && saving
-                && failure is DbUpdateConcurrencyException concurrency
-                && MaintenanceScope.For(database).IsConflict(database, transaction, concurrency);
+                && failure is DbUpdateException save
+                && EventStreamConflicts.IsStreamConflict(save)
+                && save.Entries.All(entry => ReferenceEquals(entry.Context, database));
 
             var status =
                 committing ? AggregateRegenerationStatus.Indeterminate

@@ -97,7 +97,7 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RealConcurrencyEntriesFromAnotherContextAreNotMaintenanceConflicts(
+    public async Task RealConcurrencyEntriesFromAnotherContextAreNotRegenerationConflicts(
         bool duringSave
     )
     {
@@ -138,28 +138,6 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.NotEmpty(Assert.IsType<DbUpdateConcurrencyException>(result.Error).Entries);
-        await AssertCommittedAsync(connection, id);
-    }
-
-    [Fact]
-    public async Task PairingARebuilderWithAnotherNativeContextFailsBeforeSave()
-    {
-        var (connection, id) = await SeedAsync(postgres);
-        var native = new SaveObservation();
-        var services = Services(connection, native);
-        services.AddScoped<IAggregateRebuilder<Ledger>>(_ => new DelegateRebuilder(
-            async (target, token) =>
-            {
-                await using var other = Open(connection);
-                await using var transaction = await other.Database.BeginTransactionAsync(token);
-                return await new LedgerRebuilder(other).RebuildAsync(target, token);
-            }
-        ));
-        await using var provider = services.BuildServiceProvider();
-        var result = await Executor(provider).RegenerateAsync(id, new(), cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.IsType<InvalidOperationException>(result.Error);
-        Assert.Empty(native.Contexts);
         await AssertCommittedAsync(connection, id);
     }
 
@@ -315,13 +293,44 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
             .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Conflict, result.Status);
         Assert.Equal(2, result.Attempts);
-        Assert.Equal(3, result.CapturedHead!.Version);
+        // The losing rebuild never returned, so no head was saved.
+        Assert.Null(result.CapturedHead);
         Assert.NotEmpty(Assert.IsType<DbUpdateConcurrencyException>(result.Error).Entries);
         Assert.Equal(2, native.Contexts.Distinct().Count());
         AssertDisposed(native.Contexts);
 
         // Only the competing appends committed; neither stale repair did.
         await AssertCommittedAsync(connection, id, 17, 4);
+    }
+
+    [Fact]
+    public async Task ALostInsertOfMissingStateIsAConflictThatRetries()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await ExecuteAsync(connection, "TRUNCATE ledger.balances");
+        bool competed = false;
+        var native = new SaveObservation
+        {
+            // Another writer inserts the missing state first, so this attempt loses on its key.
+            BeforeSave = async () =>
+            {
+                if (competed)
+                    return;
+                competed = true;
+                await ExecuteAsync(
+                    connection,
+                    $"INSERT INTO ledger.balances (\"LedgerId\", \"Version\", \"RecordedAt\", \"State\") VALUES ('{id}', 1, now(), '[]')"
+                );
+            },
+        };
+        await using var provider = Services(connection, native).BuildServiceProvider();
+
+        var result = await Executor(provider)
+            .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
+
+        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
+        Assert.Equal(2, result.Attempts);
+        await AssertCommittedAsync(connection, id);
     }
 
     [Fact]

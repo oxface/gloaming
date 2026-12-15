@@ -235,6 +235,25 @@ internal static class RebuildConsumer
         return new(options.Options);
     }
 
+    // Waits until some backend of this test's database waits on a row lock.
+    internal static async Task LockWaitAsync(string connection)
+    {
+        await using var observer = new Npgsql.NpgsqlConnection(connection);
+        await observer.OpenAsync(Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            await using var command = new Npgsql.NpgsqlCommand(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                observer
+            );
+            if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
+                return;
+            await Task.Delay(20, timeout.Token);
+        }
+    }
+
     internal static async Task<(string Connection, Guid Id)> SeedAsync(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);

@@ -57,7 +57,6 @@ public static class RebuildJourney
                     .RebuildAsync(Id, cancellationToken) as StockPositionRebuildResult.Changed
                 ?? throw new InvalidOperationException("Missing stock stream.")
             ).Version;
-            await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             output.WriteLine($"inventory rebuilt: version={version}");
         }
