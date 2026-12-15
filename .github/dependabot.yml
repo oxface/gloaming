@@ -25,8 +25,10 @@ updates:
       # The .NET release train and the packages built on it move in one PR, majors included.
       # An agent-framework or evaluation release can raise the Microsoft.Extensions major, and
       # EF's servicing releases raise Microsoft.Extensions floors, so a separate PR for either
-      # would not restore. A new train major restores only after the retarget is pushed onto
-      # this PR: TargetFramework, the SDK in global.json and the dependency changes it brings.
+      # would not restore. Dependabot offers only versions with assets for the current
+      # TargetFramework, so a new .NET major never arrives here complete (EF Core and ASP.NET
+      # Core are left out): it is one manual retarget PR with the SDK, TargetFramework, pins and
+      # code fixes together.
       dotnet:
         patterns:
           - Microsoft.Agents.AI
@@ -123,8 +125,8 @@ updates:
       prefix: chore
       include: scope
     # The tests run on the runtime the SDK installs, so an SDK major needs the new
-    # TargetFramework too. It arrives in the retarget pushed onto the nuget `dotnet` group PR
-    # that brings the release-train major. Feature-band and patch updates still arrive here.
+    # TargetFramework too. It arrives in the manual retarget PR that brings the release-train
+    # major. Feature-band and patch updates still arrive here.
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

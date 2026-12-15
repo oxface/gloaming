@@ -73,7 +73,7 @@ public sealed class JsonDocumentRow
 
 public sealed record ContentValue(string Name, List<LevelValue> Levels)
 {
-    // EF 10 cannot constructor-bind complex collections; native materialization uses this path.
+    // EF Core 11 cannot constructor-bind complex collections; native materialization uses this path.
     private ContentValue()
         : this("", []) { }
 }

@@ -1,9 +1,14 @@
 # Package compatibility
 
-Gloaming packages target .NET 11 (`net11.0`) and need EF Core 11 and Npgsql 11. Package
-selection, application composition and migration ownership remain with the consumer. Native
-MAF owns workflow scheduling, request correlation and checkpoint serialization; consumers
-compose their own native graphs.
+Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
+application selects: the `.EntityFrameworkCore` packages need EF Core 11, the `.Postgres`
+packages also Npgsql's EF Core provider 11 (and with it Npgsql 11), the `.AspNetCore` packages
+the ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft Agent
+Framework 1.29 and `Gloaming.Evaluations` Microsoft AI Evaluation 11.1. Packages such as
+`Gloaming.Events.History` depend on no external package. Each package's nuspec lists its
+minimum versions. Package selection, application composition and migration ownership remain
+with the consumer. Native MAF owns workflow scheduling, request correlation and checkpoint
+serialization; consumers compose their own native graphs.
 
 ## Pre-1.0 versions
 
@@ -112,9 +117,11 @@ one. They describe each change but not always the consumer action; these steps c
 reading can miss:
 
 1. If the selected release targets a newer .NET than the application, retarget first: the SDK
-   in `global.json`, every `TargetFramework`, and the .NET release-train packages
-   (Microsoft.Extensions, ASP.NET Core, EF Core, Npgsql and `dotnet-ef`) to that major. EF Core
-   and ASP.NET Core packages restore only on their own target framework. Remove the references
+   in `global.json` and every `TargetFramework`. Then move the release-train packages that the
+   selected Gloaming packages depend on (the requirements at the top of this page) to their
+   new major, together with the application's own Microsoft.Extensions, ASP.NET Core, EF Core,
+   Npgsql and `dotnet-ef` references. EF Core and ASP.NET Core packages restore only on their
+   own target framework or a newer one, so the retarget comes first. Remove the references
    that restore flags with `NU1510`, because the newer shared framework contains them (on .NET
    11, the `Microsoft.Extensions.*.Abstractions`, `Options` and `Primitives` packages).
 2. Move every Gloaming package to the selected version together and regenerate dependency
