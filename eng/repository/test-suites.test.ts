@@ -58,7 +58,7 @@ const projects = (...args: string[]) =>
     ) as string[]
   ).sort();
 
-// The pre-commit snapshot has no root Nx install; CI installs it before this check.
+// A checkout without the root Nx install skips this case; CI installs it before this check.
 test(
   "every solution test project is an Nx test project in exactly one suite",
   { skip: !existsSync(nx) && !process.env.CI && "root Nx is not installed" },
