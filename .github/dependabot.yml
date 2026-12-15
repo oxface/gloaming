@@ -17,8 +17,8 @@ updates:
     commit-message:
       prefix: chore
       include: scope
-    # Formatter upgrades are made deliberately with the reformat in the same PR: a version
-    # bump reformats sources and triggers affected native tests.
+    # Formatter upgrades are made deliberately with the reformat in the same PR, because a
+    # version bump reformats sources.
     ignore:
       - dependency-name: csharpier
       # .NET release-train packages follow the libraries' target framework (net10.0), like the

@@ -37,7 +37,6 @@ name; the [test guide](../tests/README.md#suites) lists them.
 | --- | --- |
 | Build the full solution | `dotnet build Gloaming.slnx --no-restore` |
 | Run the Fast suite (`*.Tests`) | `npm test` |
-| Run Fast and Library tests affected by your changes | `npm run test:affected` |
 | Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
 | Run the Wholesale system and browser suite | `npm run test:wholesale` |
 | Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
@@ -49,19 +48,16 @@ name; the [test guide](../tests/README.md#suites) lists them.
 list the selectable projects. Nx builds a selected project's dependencies before its tests.
 
 [Validate pull requests and main](../.github/workflows/ci.yml) runs on ready PRs and pushes
-to `main`. It runs the repository checks and `nx affected` for the Fast and Library suites:
-a PR compares against its base, a `main` push against the last successful `main` push, and
-without a usable base every Fast and Library test runs. The required `Repository integrity`
-job passes only when every other job passed. Drafts and closed PRs run no jobs, and their
-skipped gate never reports under the required name, because branch protection counts a
-skipped job under that name as passing. GitHub shows a skipped job's `name` expression
-unevaluated; evaluated, it would read `Repository integrity (deferred)`. A same-repository
-Release Please PR (any `release-please--` branch) runs the
-[full validation](../.github/workflows/full-validation.yml) instead of the affected tests:
-all Fast and Library tests, the Wholesale system and browser suite, and the NuGet pack plus
-PackageSmoke consumer. For a `release-please--` branch, even a fork's,
-`Repository integrity` fails unless the full validation passed. Merging it publishes
-without running them again; see [release operations](releases.md).
+to `main`. It runs the repository checks and every Fast and Library test. The required
+`Repository integrity` job passes only when every other job passed. Drafts and closed PRs
+run no jobs, and their skipped gate never reports under the required name, because branch
+protection counts a skipped job under that name as passing. GitHub shows a skipped job's
+`name` expression unevaluated; evaluated, it would read `Repository integrity (deferred)`.
+A same-repository Release Please PR (any `release-please--` branch) also runs the
+[full validation](../.github/workflows/full-validation.yml): the Wholesale system and browser
+suite, and the NuGet pack plus PackageSmoke consumer. For a `release-please--` branch, even
+a fork's, `Repository integrity` fails unless the full validation passed. Merging it
+publishes without running them again; see [release operations](releases.md).
 
 [Nightly validation](../.github/workflows/nightly.yml) runs the same full validation on
 `main` every night. To run it on demand, open that workflow in **Actions** and select
@@ -158,12 +154,6 @@ CSharpier checks all C# from the root, including the PackageSmoke consumer, and
 runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
 CSharpier, so a version bump lands with its reformat in one PR.
 
-Inspect Nx's MSBuild graph and preview what a change selects with the following commands.
-
-~~~bash
-npm run graph
-npm run nx -- show projects --affected -t test --base=origin/main
-~~~
-
-See the [Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection)
-for the test inputs and their limits.
+Inspect Nx's MSBuild graph with `npm run graph`. See the
+[Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection) for how Nx runs
+the suites.

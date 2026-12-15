@@ -7,9 +7,10 @@ and the changelog's breaking changes before upgrading, and retain exact versions
 
 ## From PR to publish
 
-Ordinary PRs run the repository checks and affected tests. The rolling release PR runs the
-full validation once, before merge. Squash-merging a green release PR is the publication
-decision; nothing reruns the suites afterwards and there is no per-release deployment approval.
+Ordinary PRs run the repository checks and every Fast and Library test. The rolling release
+PR also runs the full validation once, before merge. Squash-merging a green release PR is the
+publication decision; nothing reruns the suites afterwards and there is no per-release
+deployment approval.
 [Configure publishing](#configure-publishing) before merging the first release PR.
 
 1. Merge ordinary PRs after their CI passes. On each `main` push,
@@ -22,9 +23,9 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for a
    Release Please PR (any `release-please--` branch), **Repository integrity** requires the
-   repository checks, including the npm skill check, and the
-   [full validation](../.github/workflows/full-validation.yml): every Fast and Library test,
-   the Wholesale system/browser suite and the NuGet package smoke. Wait for it to pass on the
+   repository checks, including the npm skill check, every Fast and Library test and the
+   [full validation](../.github/workflows/full-validation.yml): the Wholesale
+   system/browser suite and the NuGet package smoke. Wait for it to pass on the
    current PR head.
 3. Before squash-merging, confirm the successful run validated the current `main` and the
    current PR head. Inspect the validation checkout's merge commit and compare its first

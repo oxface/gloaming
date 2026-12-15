@@ -84,8 +84,8 @@ dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj
 
 Family-local READMEs list their own suites. See the [development commands](docs/development.md),
 [repository workflow](docs/conventions/repository.md) and [.NET conventions](docs/conventions/dotnet.md).
-Test project names select their suite; CI runs the Fast and Library tests that Nx finds
-affected, and the release PR and nightly run everything.
+Test project names select their suite; CI runs every Fast and Library test, and the release
+PR also runs the Wholesale suite and the package smoke, which nightly runs too.
 
 Start reports and proposals in an issue; see [Contributing](CONTRIBUTING.md).
 
