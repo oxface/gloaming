@@ -131,10 +131,12 @@ run with `CancellationToken.None`: cancelling them cannot undo the publication o
 so requested cancellation or worker shutdown waits for these bounded writes (each statement is
 bounded by the command timeout; the host's shutdown timeout still ends the process). The
 optional worker treats `FailureRecorded` and `ClaimLost` as found work and polls again at once,
-without a second log entry; the recorded retry delay holds back the failed message. Exceptions
-from claiming and publication outside the fence keep FailureDelay and fresh scopes. A zero
-retry delay makes a failed message eligible again at once, so the worker retries it without
-pause while it keeps failing.
+without a second log entry; the recorded retry delay holds back the failed message. A
+publisher failure whose fence is already gone returns `ClaimLost` and does not throw. The
+remaining exceptions mean no durable outcome is known: claim and other storage faults keep
+FailureDelay and fresh scopes, and requested cancellation stops the worker. A zero retry delay
+makes a failed message eligible again at once, so the worker retries it without pause, with
+one Error entry per attempt, while it keeps failing.
 
 Repair the failing dependency and inspect fresh state before restarting dispatch. A retained abandoned claim
 waits for expiry. A dead letter requires separately authorized retry; restarting a worker
