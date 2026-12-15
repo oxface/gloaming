@@ -7,10 +7,64 @@ using NpgsqlTypes;
 
 namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 
-/// <summary>Deployment gate for tenant row security selected in a DbContext model. It changes
-/// nothing in the database.</summary>
+/// <summary>Deployment of tenant row security selected in a DbContext model: apply the policies
+/// with the migration authority, then verify them with the restricted runtime login.</summary>
 public static class TenantRowSecurityInventory
 {
+    /// <summary>Deploys row security for every table the context selects with <c>WithRls</c> or
+    /// <c>WithRlsPolicy</c>, from the context's current model. For each table it drops the
+    /// reserved <c>gloaming_tenant</c> and <c>gloaming_tenant_exempt</c> policies if they exist,
+    /// enables and forces RLS, and creates <c>gloaming_tenant</c> for the policy column, setting
+    /// and column type, and <c>gloaming_tenant_exempt</c> where the model declares exempt roles.
+    /// Running it again leaves the same policies. It does not touch tables the model doesn't
+    /// select, other policies or grants. A context that selects no tables changes nothing; the
+    /// verifier refuses it.
+    /// <para>Run it on a context connected as the migration authority, after the migrations are
+    /// applied and before <see cref="VerifyAsync"/>. It runs in the context's current
+    /// transaction, or otherwise in one transaction of its own through the context's execution
+    /// strategy, so either every selected table gets its policies or none changes. Each
+    /// statement locks its table exclusively until that transaction ends. The tables, policy
+    /// columns and exempt roles must exist.</para></summary>
+    /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
+    /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
+    public static async Task ApplyAsync<TContext>(
+        TContext context,
+        CancellationToken cancellationToken
+    )
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var targets = TenantRowSecurityExtensions.Targets(context.Model);
+        if (targets.Count == 0)
+            return;
+
+        // EF formats raw SQL as a composite format string, and quoted identifiers may contain
+        // braces.
+        string sql = string.Join("\n", targets.Select(TenantRowSecurityExtensions.ApplySql))
+            .Replace("{", "{{", StringComparison.Ordinal)
+            .Replace("}", "}}", StringComparison.Ordinal);
+        var database = context.Database;
+        if (database.CurrentTransaction is not null)
+        {
+            await database.ExecuteSqlRawAsync(sql, cancellationToken);
+            return;
+        }
+
+        await database
+            .CreateExecutionStrategy()
+            .ExecuteAsync(
+                (database, sql),
+                static async (state, token) =>
+                {
+                    await using var transaction = await state.database.BeginTransactionAsync(token);
+                    await state.database.ExecuteSqlRawAsync(state.sql, token);
+                    await transaction.CommitAsync(token);
+                },
+                cancellationToken
+            );
+    }
+
     /// <summary>Connects with the restricted runtime login and certifies every table the context
     /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: an ordinary table outside any
     /// partition or inheritance tree, RLS enabled and forced, exactly the

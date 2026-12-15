@@ -457,6 +457,26 @@ cover the pinned Npgsql version. A migration whose annotation value this version
 understand, such as one with properties a later version adds, fails instead of creating a
 partial policy.
 
+## Apply policies from the model
+
+Instead of writing migration operations, a context connected as the migration authority can
+deploy the policies of every selected table from its model, after the migrations are applied and
+before the [verifier](#verify-the-deployment) runs:
+
+```csharp
+await using var migrations = new NotesContext(ownerOptions, tenancy);
+await migrations.Database.MigrateAsync(cancellationToken);
+await TenantRowSecurityInventory.ApplyAsync(migrations, cancellationToken);
+await TenantRowSecurityInventory.VerifyAsync(migrations, runtimeConnection, cancellationToken);
+```
+
+For each table selected with `WithRls` or `WithRlsPolicy`, `ApplyAsync` drops the reserved
+`gloaming_tenant` and `gloaming_tenant_exempt` policies if they exist, enables and forces RLS, and
+creates the policies again for the model's column, setting, column type and exempt roles. A second
+run leaves the same catalog state. It runs in the context's current transaction, or else in one
+transaction of its own, so a refused statement leaves every table unchanged. The
+[apply proofs](../tests/PersistencePostgres.Tests/ApplyTests.cs) verify what it deploys.
+
 ## Verify the deployment
 
 After migrations are applied, at deployment or startup, run the verifier with the restricted
