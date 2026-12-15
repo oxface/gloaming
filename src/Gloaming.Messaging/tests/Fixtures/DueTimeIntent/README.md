@@ -1,9 +1,9 @@
 # Finite due-time consumers
 
 These test-owned consumers adopt the public finite occurrence protocol, outbox handoff and
-stale-generation rejection. Two small domain models keep
-different relevance rules: probation reminders become obsolete, while review preparation uses
-an approved-closure anchor. Their behavior is fixture policy, not a general workflow engine.
+stale-generation rejection. Personnel holds probation reminders; Growth is a second module with
+its own schema, used to show that scopes and modules do not share selection or effects. Their
+behavior is fixture policy, not a general workflow engine.
 
 ## Protocol and consumer boundaries
 
@@ -48,10 +48,9 @@ new intent; repeating its logical command after a lost commit response does not 
 generation. Ordinary Replace is a new decision on each invocation. Timer occurrence, delivery ID
 and logical command ID have different lifetimes; a timer store must not guess their equality.
 
-[Growth](Growth.cs) receives caller-computed UTC preparation dates. An approved closure, including
-an early partial review, replaces the pending cycle. Cancelling an unfinished review preserves
-the previous approved-closure anchor. Due acceptance creates a preparation indication; it never
-initiates a review. No HR authority, actual review engine or time-zone rules are implemented.
+[Growth](Growth.cs) receives caller-computed UTC preparation dates; a new approved closure
+suppresses the pending occurrence and stages a replacement. Due acceptance creates a preparation
+indication. No HR authority, review engine or time-zone rules are implemented.
 
 Cancellation racing acceptance is serialized at the owning business row. If cancellation commits
 first, the old occurrence is stale. If acceptance commits first, its notification intent remains.
@@ -91,7 +90,6 @@ its own children.
 
 - [Provider/clock/composition](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.cs)
 - [Lock and cancellation races](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Races.cs)
-- [Different review-cycle policy](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Growth.cs)
 - [Actual process recovery and opaque payloads](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs)
 
 Run the outbox suite, which owns these tests:
