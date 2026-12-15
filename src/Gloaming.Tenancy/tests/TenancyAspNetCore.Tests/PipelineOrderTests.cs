@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -94,6 +95,88 @@ public sealed class PipelineOrderTests
         Assert.Contains("UseStatusCodePagesWithReExecute()", exception.Message);
         Assert.Equal(1, observations.EndpointCalls["/missing"]);
         Assert.False(observations.EndpointCalls.ContainsKey("/optional"));
+    }
+
+    public enum ReExecution
+    {
+        StatusCodePages = 1,
+        StatusCodePagesInNewScope = 2,
+        ExceptionHandler = 3,
+        ExceptionHandlerInNewScope = 4,
+    }
+
+    [Theory]
+    [InlineData(ReExecution.StatusCodePages, "/optional")]
+    [InlineData(ReExecution.StatusCodePagesInNewScope, "/optional")]
+    [InlineData(ReExecution.ExceptionHandler, "/optional")]
+    [InlineData(ReExecution.ExceptionHandlerInNewScope, "/optional")]
+    [InlineData(ReExecution.StatusCodePages, "/scope/beta")]
+    [InlineData(ReExecution.ExceptionHandlerInNewScope, "/scope/beta")]
+    public async Task ReExecutionAfterEstablishmentKeepsTheFirstContext(
+        ReExecution reExecution,
+        string target
+    )
+    {
+        var observations = new RequestObservations();
+        await using var app = await StartAsync(observations, ReExecuting(reExecution, target));
+        using var client = app.GetTestClient();
+        string first = FirstPass(reExecution, "/scope-");
+        using var response = await client.GetAsync(
+            first + "/acme",
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(ReExecutedStatus(reExecution), response.StatusCode);
+        Assert.Equal(
+            "tenant-alpha",
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
+        );
+        Assert.Equal((first + "/acme", 1), Single(observations.MappingCalls));
+        Assert.Equal(1, observations.EndpointCalls[first + "/acme"]);
+        Assert.Equal(1, observations.EndpointCalls[target]);
+    }
+
+    [Theory]
+    [InlineData(ReExecution.StatusCodePages)]
+    [InlineData(ReExecution.StatusCodePagesInNewScope)]
+    [InlineData(ReExecution.ExceptionHandler)]
+    [InlineData(ReExecution.ExceptionHandlerInNewScope)]
+    public async Task ReExecutionAfterEstablishmentStillRejectsASecondTenant(
+        ReExecution reExecution
+    )
+    {
+        var observations = new RequestObservations();
+        await using var app = await StartAsync(observations, ReExecuting(reExecution, "/rebind"));
+        using var client = app.GetTestClient();
+        string first = FirstPass(reExecution, "/scope-") + "/acme";
+        using var response = await client.GetAsync(first, TestContext.Current.CancellationToken);
+        Assert.Equal(ReExecutedStatus(reExecution), response.StatusCode);
+        Assert.Equal(
+            "rejected tenant-alpha",
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
+        );
+        Assert.Equal((first, 1), Single(observations.MappingCalls));
+        Assert.Equal(1, observations.EndpointCalls["/rebind"]);
+    }
+
+    [Theory]
+    [InlineData(ReExecution.StatusCodePages)]
+    [InlineData(ReExecution.StatusCodePagesInNewScope)]
+    [InlineData(ReExecution.ExceptionHandler)]
+    [InlineData(ReExecution.ExceptionHandlerInNewScope)]
+    public async Task ReExecutedEndpointRequirementAppliesToTheFirstContext(ReExecution reExecution)
+    {
+        var observations = new RequestObservations();
+        await using var app = await StartAsync(observations, ReExecuting(reExecution, "/scope"));
+        using var client = app.GetTestClient();
+        string first = FirstPass(reExecution, "/optional-");
+        Task request = client.GetAsync(first, TestContext.Current.CancellationToken);
+        if (reExecution is ReExecution.ExceptionHandler or ReExecution.ExceptionHandlerInNewScope)
+            // A failing error path makes the native handler rethrow the original exception.
+            await Assert.ThrowsAsync<InvalidDataException>(() => request);
+        else
+            await Assert.ThrowsAsync<TenantRequiredException>(() => request);
+        Assert.Equal((first, 1), Single(observations.MappingCalls));
+        Assert.Equal((first, 1), Single(observations.EndpointCalls));
     }
 
     [Fact]
@@ -193,6 +276,55 @@ public sealed class PipelineOrderTests
         app.UseRouting();
     }
 
+    // Re-executing middleware registered before routing, as the README recommends.
+    private static Action<WebApplication> ReExecuting(ReExecution reExecution, string target) =>
+        app =>
+        {
+            switch (reExecution)
+            {
+                case ReExecution.StatusCodePages:
+                case ReExecution.StatusCodePagesInNewScope:
+                    app.UseStatusCodePagesWithReExecute(
+                        target,
+                        createScopeForStatusCodePages: reExecution
+                            == ReExecution.StatusCodePagesInNewScope
+                    );
+                    break;
+                default:
+                    app.UseExceptionHandler(
+                        new ExceptionHandlerOptions
+                        {
+                            ExceptionHandlingPath = target,
+                            CreateScopeForErrors =
+                                reExecution == ReExecution.ExceptionHandlerInNewScope,
+                        }
+                    );
+                    break;
+            }
+
+            Ordered(app);
+        };
+
+    // An empty 404 triggers status-code pages; an endpoint exception triggers the handler.
+    private static string FirstPass(ReExecution reExecution, string prefix) =>
+        prefix
+        + (
+            reExecution is ReExecution.StatusCodePages or ReExecution.StatusCodePagesInNewScope
+                ? "missing"
+                : "fault"
+        );
+
+    private static HttpStatusCode ReExecutedStatus(ReExecution reExecution) =>
+        reExecution is ReExecution.StatusCodePages or ReExecution.StatusCodePagesInNewScope
+            ? HttpStatusCode.NotFound
+            : HttpStatusCode.InternalServerError;
+
+    private static (string Path, int Count) Single(ConcurrentDictionary<string, int> calls)
+    {
+        KeyValuePair<string, int> call = Assert.Single(calls);
+        return (call.Key, call.Value);
+    }
+
     private static async Task<WebApplication> StartAsync(
         RequestObservations observations,
         Action<WebApplication> pipeline,
@@ -218,6 +350,11 @@ public sealed class PipelineOrderTests
                 return Results.NotFound();
             })
             .AllowTenantless();
+        app.MapGet("/scope-missing/{workspace?}", Missing);
+        app.MapGet("/scope-fault/{workspace?}", Fault);
+        app.MapGet("/optional-missing/{workspace?}", Missing).AllowTenantless();
+        app.MapGet("/optional-fault/{workspace?}", Fault).AllowTenantless();
+        app.MapGet("/rebind", Rebind).AllowTenantless();
         app.MapGet("/short/default/selected", Read).AllowTenantless();
         app.MapGet("/short/default/{workspace?}", Unpublished).ShortCircuit();
         app.MapGet("/short/required/{workspace?}", Unpublished).RequireTenant().ShortCircuit();
@@ -241,6 +378,38 @@ public sealed class PipelineOrderTests
         {
             Record(context);
             return TestApplication.Snapshot(accessor);
+        }
+
+        IResult Missing(HttpContext context)
+        {
+            Record(context);
+            return Results.NotFound();
+        }
+
+        IResult Fault(HttpContext context)
+        {
+            Record(context);
+            throw new InvalidDataException("Endpoint fault after tenant establishment.");
+        }
+
+        // Endpoint code that tries to publish another tenant in the same request.
+        string Rebind(
+            HttpContext context,
+            ITenantContextInitializer initializer,
+            ITenantContextAccessor accessor
+        )
+        {
+            Record(context);
+            try
+            {
+                initializer.Initialize(TenantContext.ForTenant(new TenantId("tenant-beta")));
+                return "rebound " + TestApplication.Snapshot(accessor);
+            }
+            catch (InvalidOperationException exception)
+                when (exception.Message == "Tenant context has already been initialized.")
+            {
+                return "rejected " + TestApplication.Snapshot(accessor);
+            }
         }
 
         string Unpublished(HttpContext context)
