@@ -36,6 +36,8 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 System.Data.IsolationLevel.ReadCommitted,
                 cancellationToken
             );
+            // One statement locks the delivery and reads its retained envelope as text. Provider
+            // failures are not evidence that the envelope is invalid and are not charged.
             var locked = await storage.LockNextAsync(
                 transaction,
                 subscriptionKey,
@@ -44,22 +46,11 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             if (locked is null)
                 return InboxProcessingResult.NoWork;
 
-            // The delivery lock predates this savepoint, so rollback of local effects retains
-            // exclusion through failure accounting. Never schedule through a later transaction.
-            const string savepoint = "gloaming_inbox_work";
-            await transaction.CreateSavepointAsync(savepoint, cancellationToken);
-            // Provider failures are not evidence that the retained envelope is invalid.
-            var envelope = await storage.ReadLockedAsync(
-                transaction,
-                subscriptionKey,
-                locked,
-                cancellationToken
-            );
             cancellationToken.ThrowIfCancellationRequested();
             IncomingMessage delivery;
             try
             {
-                delivery = envelope.Decode(locked);
+                delivery = locked.Decode();
             }
             catch (Exception materializationFailure)
                 when (materializationFailure is JsonException or ArgumentException)
@@ -71,7 +62,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 // a fixed technical code, as the outbox does. Operator retry restarts it.
                 await RecordFailureAsync(
                     transaction,
-                    savepoint,
+                    savepoint: null,
                     subscriptionKey,
                     locked,
                     materializationFailure,
@@ -88,6 +79,10 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 return InboxProcessingResult.FailureRecorded;
             }
 
+            // The delivery lock predates this savepoint, so rollback of local effects retains
+            // exclusion through failure accounting. Never schedule through a later transaction.
+            const string savepoint = "gloaming_inbox_work";
+            await transaction.CreateSavepointAsync(savepoint, cancellationToken);
             selectedMessageId = delivery.MessageId;
             attempt = MessagingInstrumentation.StartProcess(delivery);
 
@@ -185,12 +180,13 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
         }
     }
 
-    // Records the decision under the delivery lock that the savepoint predates, then commits.
-    // Rollback, the decision, the write and the commit ignore the caller's token; any failure
-    // among them leaves accounting unconfirmed and keeps the original failure.
+    // Records the decision under the delivery lock, after rolling back to the savepoint when
+    // local work ran, then commits. Rollback, the decision, the write and the commit ignore the
+    // caller's token; any failure among them leaves accounting unconfirmed and keeps the
+    // original failure.
     private async Task RecordFailureAsync(
         IDbContextTransaction transaction,
-        string savepoint,
+        string? savepoint,
         string subscriptionKey,
         PostgresInboxStorage.LockedDelivery locked,
         Exception failure,
@@ -199,7 +195,9 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
     {
         try
         {
-            await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+            if (savepoint is not null)
+                await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+
             await storage.RecordFailureAsync(
                 transaction,
                 subscriptionKey,

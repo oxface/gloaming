@@ -7,11 +7,12 @@ construction. Privileged SQL can retain values outside that contract. A determin
 admission failure must not roll back every claim, retry forever by default, or prevent suppression.
 Native provider, storage and commit failures are not evidence of envelope rejection.
 
-- **Inbox:** Take the existing [row-lock and savepoint path](0018-serialized-inbox-failure-recovery.md).
+- **Inbox:** Take the existing [delivery row lock](0018-serialized-inbox-failure-recovery.md).
   A delivery that cannot be reconstructed cannot populate `InboxFailure`, so no failure policy is
-  consulted. Dead-letter the row with `materialization-failed` under the original delivery lock,
-  as the outbox does: the same retained values fail again on every selection, and operator retry
-  restarts the row after repair. Receipt-generation/revision-conditional retry is unchanged.
+  consulted, and no local work has run, so there is nothing to roll back. Dead-letter the row with
+  `materialization-failed` under that lock, as the outbox does: the same retained values fail again
+  on every selection, and operator retry restarts the row after repair.
+  Receipt-generation/revision-conditional retry is unchanged.
 - **Outbox:** Commit the claim before reconstruction. Apply `materialization-failed` dead-letter
   accounting under the same final token/expiry check as a publisher failure
   ([ADR 0019](0019-lease-fenced-outbox-dead-letters.md)). There is no envelope or publisher observation

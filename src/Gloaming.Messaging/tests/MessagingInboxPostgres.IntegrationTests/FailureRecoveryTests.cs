@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -835,9 +836,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
+    // No local work ran before an unreadable row's accounting, so it has no savepoint rollback.
     [Theory]
     [InlineData("sql")]
-    [InlineData("rollback")]
     [InlineData("commit")]
     [InlineData("response")]
     public async Task UnreadableDeliveryAccountingPreservesFailuresAndCommitUncertainty(
@@ -875,9 +876,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             {
                 Decide = _ => throw new InvalidOperationException("policy must not run"),
             },
-            fault == "rollback" ? new RollbackFailure()
-                : fault == "response" ? new LostCommitResponse()
-                : null
+            fault == "response" ? new LostCommitResponse() : null
         );
         var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
             ProcessAsync(provider)
@@ -914,8 +913,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(1012, (int)(await command.ExecuteScalarAsync(Token))!);
     }
 
+    // Cancellation after the statement that locks and reads the delivery, before decoding, must
+    // not charge the unreadable row. That raw statement bypasses EF command interceptors, so
+    // the test observes it through Npgsql's activity.
     [Fact]
-    public async Task CancellationBeforeEnvelopeReadDoesNotRecordFailure()
+    public async Task CancellationAfterSelectionDoesNotRecordFailure()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -923,11 +925,24 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await ReceiveAsync(intake, message);
         await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var services = Services(connection);
-        services.AddDbContext<InboxConsumer>(options =>
-            options.AddInterceptors(new CancelAfterSavepoint(cancellation))
-        );
-        await using var provider = services.BuildServiceProvider();
+        string database = new NpgsqlConnectionStringBuilder(connection).Database!;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (
+                    activity.GetTagItem("db.namespace") as string == database
+                    && activity.GetTagItem("db.query.text") is string text
+                    && text.Contains("FOR UPDATE SKIP LOCKED", StringComparison.Ordinal)
+                )
+                    cancellation.Cancel();
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using var provider = Provider(connection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             ProcessAsync(provider, cancellation.Token)
@@ -936,17 +951,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(0, row.FailureCount);
         Assert.Equal(0, row.Revision);
+        Assert.Null(row.DeadLetteredAt);
         Assert.Null(row.ProcessedAt);
-    }
-
-    private sealed class CancelAfterSavepoint(CancellationTokenSource cancellation)
-        : DbTransactionInterceptor
-    {
-        public override Task CreatedSavepointAsync(
-            DbTransaction transaction,
-            TransactionEventData eventData,
-            CancellationToken cancellationToken = default
-        ) => cancellation.CancelAsync();
     }
 
     private sealed class RollbackFailure : DbTransactionInterceptor
