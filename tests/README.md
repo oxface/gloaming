@@ -114,7 +114,9 @@ Test the configured Gloaming or application behavior when it depends on a framew
 Architecture checks enforce the module and package dependency boundaries. They read each
 shipping package's project file in place and check its compiled references, so a new package
 fails until it has a reviewed row in the
-[package dependency table](Architecture.Tests/PackageDependencyTests.cs).
+[package dependency table](Architecture.Tests/PackageDependencyTests.cs). Its boundary rows
+name the families, optional packages and third-party dependencies that each package's closure
+must exclude, so a change to a project file and its row together still fails a named intent.
 Use executable adoption tests to verify a fixture's behavior.
 
 The [package guide](../eng/release/README.md) packs candidates with the native SDK and the

@@ -83,12 +83,19 @@ public sealed class SampleModuleBoundaryTests
             NoDependency(ReflectionAssembly.Load(contract), forbidden);
     }
 
+    // Module project files are not pinned, so check that the broker stays in the hosts.
     [Fact]
-    public void TechnicalLibrariesDoNotDependOnSampleModuleTypes()
+    public void ModuleImplementationsDoNotUseTheBrokerAdapter()
     {
-        foreach (ReflectionAssembly library in Libraries)
-        foreach (ReflectionAssembly forbidden in Modules.Concat(Contracts))
-            NoDependency(library, forbidden);
+        foreach (ReflectionAssembly module in Modules)
+        foreach (
+            ReflectionAssembly broker in new[]
+            {
+                typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
+                typeof(RabbitMQ.Client.IConnection).Assembly,
+            }
+        )
+            NoDependency(module, broker);
     }
 
     // Access and Sales store state; only Inventory selects event sourcing.
