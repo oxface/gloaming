@@ -99,7 +99,9 @@ In a fresh admitted operation scope, resolve the owning context and begin a nati
 Load the tenant-visible resource, check current resource permission and expected business
 version, then apply the module's accepted change. Stage its explicitly selected `AuditEntry`
 through `IAudit<ModuleDbContext>` in that same transaction. The module chooses the action,
-subject, actor/tenant attribution, clock, ID and versioned safe details.
+subject, actor/tenant attribution, clock, ID and versioned safe details. Keep each details type
+and its schema version together in the module (see the audit contract's
+[payload schema versions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#payload-schema-versions)).
 
 Call native save and commit before returning the accepted Contract result. Audit staging
 neither saves nor commits, and its guard cannot detect a business change that omitted staging.
