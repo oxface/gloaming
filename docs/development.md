@@ -69,8 +69,8 @@ and runs PackageSmoke on those archives before publishing them. See
 
 [Nightly validation](../.github/workflows/nightly.yml) runs the Wholesale suite on `main`
 every night. To run it on demand, open that workflow in **Actions** and select
-**Run workflow**. Its `performance` option also runs all performance suites or just Events
-or Messaging, and uploads their reports without a pass/fail threshold.
+**Run workflow**. Its `performance` option also runs all performance suites or just Messaging,
+and uploads their reports without a pass/fail threshold.
 
 PostgreSQL-backed Fast projects and the Library suite need a container engine; Wholesale
 also needs the browser prerequisites below. The package smoke has its own prerequisites; see

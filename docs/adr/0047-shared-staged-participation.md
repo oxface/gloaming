@@ -133,8 +133,10 @@ Each capability keeps:
 - its comparison overrides, such as structural `jsonb` text in contributions and audit's
   PostgreSQL normalization. Overrides that need relational metadata stay in the relational
   capability package;
-- its exception messages, public registration and manual validators. No public interface
-  changes.
+- its exception messages and its public registration, through which the save coordinator runs
+  its guard. The save coordinator is the capability's only save integration, except for the
+  outbox, inbox and command-receipt validators: they keep public `Validate…Changes` methods
+  until [ADR 0050](0050-messaging-storage-seam.md) removes those capabilities from EF models.
 
 The interface is internal. The sketch shows signatures only; names settle in the pilot review:
 
@@ -205,7 +207,7 @@ internal sealed class ParticipationScope<TProposal>
     internal IReadOnlyList<TProposal> Proposals { get; }
 
     // Checks the lease, latch and requirement; pins the wrapper on first use.
-    internal IDbContextTransaction RequireTransaction(DbContext database);
+    internal IDbContextTransaction RequireTransaction();
 
     internal void Add(TProposal proposal);
 
@@ -214,13 +216,9 @@ internal sealed class ParticipationScope<TProposal>
     // Detects changes; checks the latch, then the lease, pinned wrapper and requirement when
     // proposals exist; runs the capability's tracked rules; then verifies the returned
     // Unchanged participants against stored values. Any failure latches the scope.
-    internal void Verify(
-        DbContext database,
-        Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect
-    );
+    internal void Verify(Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect);
 
     internal Task VerifyAsync(
-        DbContext database,
         Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect,
         CancellationToken cancellationToken
     );
@@ -606,9 +604,8 @@ from the sketch in these ways:
   connection check with `ParticipationTransactions.Current`.
 
 The outbox keeps its row association, its field and exact payload-text checks for added rows and
-its messages. It adds `ValidateOutboxChangesAsync`, which its capability registration and due
-intents' manual async validator use, so async saves read asynchronously; the sync
-`ValidateOutboxChanges` stays valid in either override.
+its messages. It adds `ValidateOutboxChangesAsync`, which its capability registration uses, so
+async saves read asynchronously; sync saves use `ValidateOutboxChanges`.
 
 The stored check runs only while the transaction that enqueued the row is current. Once that
 transaction has ended, the dispatcher may claim the committed row and advance the generated

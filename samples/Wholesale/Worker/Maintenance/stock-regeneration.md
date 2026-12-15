@@ -9,10 +9,14 @@ Ordinary Inventory reads and commands never invoke it.
 
 The local operator supplies the Organization key and stock-position ID. The command trusts that
 selection and its database credentials; establishing the tenant grants no permission. Use an
-already migrated Inventory database; the command never migrates, seeds or creates a stream.
+already migrated Inventory database and the worker's restricted Inventory login, which a worker
+`--role setup` creates ([Wholesale worker](../README.md#logins)). The command refuses any other
+connection string and verifies that the login holds exactly its
+[declared grants](../WorkerLogins.cs) before it reads any history. It never migrates, seeds or
+creates a stream.
 
 ```sh
-export WHOLESALE_DEMO_CONNECTION_STRING='<existing Inventory connection string>'
+export ConnectionStrings__Inventory='Host=localhost;Database=wholesale;Username=wholesale_worker_inventory;Password=***'
 dotnet run --project samples/Wholesale/Worker -- \
   --regenerate-stock wholesale-alpha 8c6e282e-d9ec-455a-8fab-d114c176a7cd
 ```
@@ -33,8 +37,11 @@ completion ledger.
 | `indeterminate` | 4 | The commit acknowledgment failed or was cancelled; the repair may have committed. |
 | `cancelled` | 130 | Cancellation before commit. |
 
-Invalid arguments or a missing `WHOLESALE_DEMO_CONNECTION_STRING` print a message to stderr and
-exit with 64 before opening a database. Ctrl+C requests cancellation. A hard kill writes no line.
+Invalid arguments, a missing `ConnectionStrings__Inventory` or a login the startup check refuses
+(another connection string, a superuser, or grants other than declared) print a message to stderr
+and exit with 64 before any attempt. A login that cannot connect fails as an unhandled provider
+error. Ctrl+C requests cancellation; during the startup login check it exits 130 with one stderr
+line and no stdout. A hard kill writes no line.
 
 ## Host choices
 

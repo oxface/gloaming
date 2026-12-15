@@ -7,7 +7,7 @@ setup modes.
 
 | Registration | Capability | Gloaming library |
 | --- | --- | --- |
-| `AddSalesDatabase` | Sales context, tenant ownership and save validation | [Persistence](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md) |
+| `AddSalesDatabase`, `AddSalesHttpDatabase`, `AddSalesOperatorDatabase` | Sales context, tenant ownership and save validation; the last two add [row security](#row-security) | [Persistence](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md) |
 | `AddCustomerProfiles` | Versioned profile edits with an audit entry | [Auditing](../../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) |
 | `AddDraftOrderQueries`, `AddDraftOrderCommands` | Private drafts and submission with an allowance reaction | [Event reactions](../../../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md), [command receipts](command-receipts.md) |
 | `AddStockIssueRequests`, `AddStockReservationOrders` | Durable stock-issue requests and the compensating reservation workflow with Inventory | [Inbox](../../../../src/Gloaming.Messaging/docs/inbox.md), [workflows](../../../../src/Gloaming.Messaging/docs/workflows.md), [command receipts](command-receipts.md) |
@@ -38,13 +38,19 @@ the save; rolling back leaves the draft unsubmitted.
 draft authorization handler uses it. The query and command entry points still check grants.
 Actor and Organization come from the established operation context, never from arguments.
 
-## Optional row security
+## Row security
 
-`AddSalesDatabase(connection, useRowSecurity: true)` selects PostgreSQL row security for seven
-tables: customer profiles and addresses, drafts, draft lines, draft grants, audit entries and
-command receipts. In this mode every EF command, including queries, needs a transaction that the
-caller began. The [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
-uses it with a restricted runtime role.
+`AddSalesHttpDatabase(connection)` selects PostgreSQL row security for eight tables: customer
+profiles and addresses, drafts, draft lines, draft grants, order allowances, audit entries and
+command receipts. Every EF command, including queries, then needs a transaction that the caller
+began. The [API](../../Api/README.md#restricted-logins-and-sales-row-security) uses it with its
+restricted Sales login. The Worker's one-Organization operator roles call
+`AddSalesOperatorDatabase(connection)`: the same model with `UseRls` in
+`RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also
+carry the Organization. `AddSalesDatabase` without row security remains for trusted hosts that rely
+on EF filters and save validation: the workers' finite setup on the table owner's connection,
+their cross-Organization `run` role on its [restricted login](../../Worker/WorkerLogins.cs), and
+the scenario proofs.
 
 `AddSalesReservationReplyDatabase` selects row security on the workflow and inbox tables
 instead. The [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses it with

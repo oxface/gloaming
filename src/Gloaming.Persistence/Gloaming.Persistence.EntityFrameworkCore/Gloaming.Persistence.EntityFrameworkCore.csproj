@@ -6,5 +6,6 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <InternalsVisibleTo Include="PersistenceEntityFrameworkCore.Tests" />
   </ItemGroup>
 </Project>

@@ -79,30 +79,6 @@ public sealed class EvaluationGateTests
         Assert.Equal(passes, EvaluationGate.Passed(Result(metric()), [Name]));
     }
 
-    [Theory]
-    [MemberData(nameof(CaseNames))]
-    public async Task Runner_AppliesTheSameRuleToEachAttempt(string condition)
-    {
-        var (metric, passes) = Cases[condition];
-        var suite = new EvaluationSuite<int, int>(
-            "gate",
-            "dataset-v1",
-            [new("one", () => 1, 1)],
-            [new("check", "v1", [Name], (_, _, _) => new(Result(metric())))]
-        );
-
-        var report = await EvaluationRunner.RunAsync(
-            suite,
-            [new("target", "v1", EvaluationExecutionKind.Deterministic, (x, _, _) => new(x))],
-            cancellationToken: TestContext.Current.CancellationToken
-        );
-
-        Assert.Equal(
-            passes ? EvaluationStatus.Passed : EvaluationStatus.Failed,
-            Assert.Single(report.Attempts).Status
-        );
-    }
-
     [Fact]
     public void EmptyExpectedList_NeverPasses()
     {

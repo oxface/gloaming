@@ -9,9 +9,9 @@ through [Gloaming.Messaging.RabbitMQ](../../../../src/Gloaming.Messaging/Gloamin
 
 | Role | Purpose |
 | --- | --- |
-| `setup` | Applies the Sales and Inventory migrations and declares the five durable queues. |
+| `setup` | Applies the Sales and Inventory migrations, declares the five durable queues and creates the worker's two logins. |
 | `seed` | Opens a new stock position and receives 5 units, leaving version 2. |
-| `run` | Checks storage and queues, then hosts the outbox, inbox and intake workers and the deadline poller. |
+| `run` | Checks the logins and queues, then hosts the outbox, inbox and intake workers and the deadline poller. |
 | `start`, `read` | Start or read a stock-issue request. |
 | `reserve-order`, `read-order`, `retry-compensation` | Operate the [reservation saga](compensating-reservations.md). |
 | `setup-sales-dispatch`, `dispatch-sales`, `inspect-sales-outbox` | [Restricted Sales outbox dispatch](sales-outbox-dispatch.md). |
@@ -19,18 +19,28 @@ through [Gloaming.Messaging.RabbitMQ](../../../../src/Gloaming.Messaging/Gloamin
 
 ## Run the executable
 
-Use the .NET SDK from `global.json`, PostgreSQL and RabbitMQ. Configure
-`ConnectionStrings__Sales` and `ConnectionStrings__Inventory` for separate databases, and
-`ConnectionStrings__RabbitMq` for `setup` and `run`. `QueuePrefix` names the queues
+Use the .NET SDK from `global.json`, PostgreSQL and RabbitMQ. Configure the worker's two
+restricted logins, `ConnectionStrings__Sales` and `ConnectionStrings__Inventory`, for separate
+databases, and `ConnectionStrings__RabbitMq` for `setup` and `run`. Only `setup` also holds the
+databases' owner connections (`ConnectionStrings__SalesSetup`, `ConnectionStrings__InventorySetup`):
+it creates the two logins with their [declared grants](../WorkerLogins.cs), so the owner needs
+role-creation authority and the logins must not exist yet. Every other workflow role refuses any
+connection string besides the two logins and RabbitMQ, and verifies the logins' grants before any
+business work. `QueuePrefix` names the queues
 `<QueuePrefix>.<route>` and defaults to `wf1`. `setup`, `seed`, `run`, `start`, `read`,
 `reserve-order`, `read-order`, `retry-compensation` and `process-sales-replies` require the
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
 for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
 Workflow operator roles use `Organization`, which must be admitted. It defaults to the first
-admitted Organization except for `process-sales-replies`, which requires it explicitly.
+admitted Organization except for `process-sales-replies`, which requires it explicitly. `start`,
+`read`, `reserve-order`, `read-order` and `retry-compensation` register Sales with
+`AddSalesOperatorDatabase`, so every Sales transaction carries that Organization and they also
+work where the API's HTTP policies or the [reply policies](sales-inbox-rls.md) apply.
 
 ```sh
-dotnet run --project samples/Wholesale/Worker -- --role setup
+ConnectionStrings__SalesSetup='Host=localhost;Database=sales;Username=postgres;Password=***' \
+ConnectionStrings__InventorySetup='Host=localhost;Database=inventory;Username=postgres;Password=***' \
+  dotnet run --project samples/Wholesale/Worker -- --role setup
 dotnet run --project samples/Wholesale/Worker -- --role seed --StockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd
 dotnet run --project samples/Wholesale/Worker -- --role run
 ```

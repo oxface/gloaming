@@ -4,15 +4,15 @@ An opt-in EF Core Relational utility with no actor-identity, tenancy, Access, pr
 web or hosting dependency. PostgreSQL is the first proven provider; the consumer supplies
 native storage keys, entities, schema, mappings, registration and saves.
 
-## Shared save composition
+## Save coordinator
 
 This package also references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md).
 HasTenantOwnership declares the tenant-ownership model requirement. Register
 AddTenantOwnershipValidation<TContext,TKey>(context => context.RequiredTenant) and install
-ConfigureGloamingCapabilities<TContext>(provider) in native scoped context options to run the existing
-validator after all preparation. The required-key property must be accessible to the module's
-registration code. The explicit override recipe below remains an alternative; choose one integration.
-Neither recipe changes filtering, stamping or transaction ownership.
+ConfigureGloamingCapabilities<TContext>(provider) in native scoped context options to run the
+guard after all preparation. The required-key property must be accessible to the module's
+registration code. The save coordinator is the guard's only save integration. It doesn't change
+filtering, stamping or transaction ownership.
 
 ## Explicit model configuration
 
@@ -54,30 +54,27 @@ concurrency token. It returns the native builder. Filter names, entity registrat
 relationships and schema stay
 consumer choices. Ownership is not filled or corrected by the utility.
 
-## Explicit save wiring
+## Save wiring
+
+`HasTenantOwnership` declares the `tenant-ownership` capability on the model, so the context
+needs its registration and the save coordinator from
+[Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md):
 
 ```csharp
-public override int SaveChanges(bool acceptAllChangesOnSuccess)
-{
-    this.ValidateTenantChanges(() => RequiredOrganizationKey);
-    return base.SaveChanges(acceptAllChangesOnSuccess);
-}
-
-public override Task<int> SaveChangesAsync(
-    bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-{
-    this.ValidateTenantChanges(() => RequiredOrganizationKey);
-    return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-}
+services.AddTenantOwnershipValidation<InventoryDbContext, string>(db => db.RequiredOrganizationKey);
+services.AddDbContext<InventoryDbContext>((provider, options) =>
+    options.UseNpgsql(connection).ConfigureGloamingCapabilities<InventoryDbContext>(provider));
 ```
+
+The save coordinator runs the tenant guard on all four public save overloads. A save without the
+registration fails with `Register the 'tenant-ownership' capability for InventoryDbContext with
+services.AddTenantOwnershipValidation.`
 
 Keep the operation key fixed for the DbContext lifetime. Use the same key source for model
 filtering and validation; the library cannot prove that two arbitrary consumer getters
-describe the same operation. These two native
-overrides cover all four public save overloads in the exercised consumer. Explicit validation
-calls are also possible, with the consumer responsible for every supported write path.
+describe the same operation.
 
-The validator detects changes even when automatic detection is disabled. For protected
+The save coordinator detects changes once, even when automatic detection is disabled. For protected
 Added rows the supplied owner must match; for Modified/Deleted rows current and original
 owner must match and ownership cannot change. Comparison uses EF property equality semantics.
 An unchanged owner marked modified by native detached `Update` is permitted. Resolve the
@@ -111,8 +108,7 @@ wrong key types, generated ownership and ignored insert ownership are rejected b
 accepting protected writes.
 
 Each context validates ownership with one key type.
-`AddTenantOwnershipValidation<TContext, TKey>` and `ValidateTenantChanges<TTenant>` resolve one
-operation key, so every `HasTenantOwnership` property in the context must have that CLR type; a
+`AddTenantOwnershipValidation<TContext, TKey>` resolves one operation key, so every `HasTenantOwnership` property in the context must have that CLR type; a
 context can't mix `string` and `Guid` ownership. A save with an added, modified or deleted
 entry whose ownership property has another type fails with
 `TenantOwnershipFailure.InvalidConfiguration`. A second registration for the same context
@@ -235,8 +231,8 @@ Raw SQL, bulk writes, `IgnoreQueryFilters`, foreign tracked entities/identity-ma
 privileged maintenance and arbitrary same-process code remain consumer responsibilities.
 The proofs use native PostgreSQL text/UUID comparison. Custom collations, key comparers
 and storage strategies need their own proofs of consistent identity semantics. The library
-neither opens transactions, saves, commits nor retries. Registration is explicit: select the
-save-coordinator extension above or invoke validation through the native overrides. Native
+neither opens transactions, saves, commits nor retries. Registration is explicit: register the guard
+with the save coordinator as above. Native
 saves/transactions remain visible; no ambient scope, base DbContext or automatic stamping is introduced.
 
 See the [ownership consumer](../samples/PersistenceDemo/README.md) and [family capabilities](../docs/capabilities.md) for executable usage and supported mappings.

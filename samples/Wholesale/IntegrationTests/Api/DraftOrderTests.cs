@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
@@ -8,8 +9,10 @@ using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -53,9 +56,11 @@ public sealed partial class CompositionTests
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
             .Initialize(TenantContext.ForTenant(new(organization.Value)));
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        var draft = await operation
-            .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token);
+        var draft = await InSalesTransactionAsync(operation, () =>
+            operation
+                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
+                .ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token)
+        );
         Assert.Equal(40, draft!.Total);
         Assert.Equal(
             "wholesale-alpha",
@@ -253,12 +258,82 @@ public sealed partial class CompositionTests
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
     }
 
+    [Fact]
+    public async Task DraftMutationsAuthorizeInsideTheirOneSalesTransaction()
+    {
+        var transactions = new TransactionCounter();
+        await using var app = await StartAsync(configureHost: builder =>
+            builder.Services.ConfigureDbContext<SalesDbContext>(options =>
+                options.AddInterceptors(transactions)
+            )
+        );
+        using var client = SecureClient(app);
+        var session = await IssueTokenAsync(app, client);
+        transactions.Started = 0;
+        using (var change = DraftEditRequest(session))
+        using (var response = await client.SendAsync(change, Token))
+            response.EnsureSuccessStatusCode();
+
+        Assert.Equal(1, transactions.Started);
+        transactions.Started = 0;
+        using (var submit = new HttpRequestMessage(HttpMethod.Post, DraftPath() + "/submit"))
+        {
+            submit.Content = JsonContent.Create(new SubmitDraft(2, Guid.NewGuid()));
+            submit.Headers.Add(
+                "Cookie",
+                session.AuthenticationCookie + "; " + session.AntiforgeryCookie
+            );
+            submit.Headers.Add("X-CSRF-TOKEN", session.RequestToken);
+            using var response = await client.SendAsync(submit, Token);
+            // The seed has no order allowance, so the reaction rejects the submission.
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        }
+
+        Assert.Equal(1, transactions.Started);
+        // One edit route remains; it maps every outcome through the shared result.
+        Assert.DoesNotContain(
+            app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            endpoint => endpoint.RoutePattern.RawText!.EndsWith("/line", StringComparison.Ordinal)
+        );
+    }
+
+    private sealed class TransactionCounter : DbTransactionInterceptor
+    {
+        internal int Started;
+
+        public override DbTransaction TransactionStarted(
+            DbConnection connection,
+            TransactionEndEventData eventData,
+            DbTransaction result
+        )
+        {
+            Interlocked.Increment(ref Started);
+            return result;
+        }
+
+        public override ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection,
+            TransactionEndEventData eventData,
+            DbTransaction result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Interlocked.Increment(ref Started);
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private static HttpRequestMessage DraftEditRequest(ProtectedSession session)
     {
-        var request = new HttpRequestMessage(HttpMethod.Put, DraftPath() + "/line")
+        var request = new HttpRequestMessage(HttpMethod.Put, DraftPath() + "/lines")
         {
             Content = JsonContent.Create(
-                new DraftOrderLineEdit(1, DraftOrderAccessDemoSeed.LineId, 2, 25)
+                new DraftLinesEdit(
+                    1,
+                    [],
+                    [new DraftOrderLineEdit(DraftOrderAccessDemoSeed.LineId, 2, 25)],
+                    []
+                )
             ),
         };
         request.Headers.Add(

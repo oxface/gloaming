@@ -12,8 +12,9 @@ A Gloaming package can read a sibling package's internal members when the siblin
 mappings tenant ownership supports ([0041](0041-postgres-tenant-row-security-scope.md)).
 [0047](0047-shared-staged-participation.md) planned a third form of sharing: grants from
 `Gloaming.EntityFrameworkCore` to seven capability packages for an internal staged-participation
-module. [0044](0044-json-admission-package.md) allowed deliberate copies: the recurrence package
-carried a copy of the due-intent transaction check, and the change that holds each provided
+module. [0044](0044-json-admission-package.md) let a package keep its own copy of shared code:
+the recurrence package carried a copy of the due-intent transaction check, and the change that
+holds each provided
 Messaging table to its `Configure` mapping ([#232](https://github.com/oxface/gloaming/pull/232))
 drafted a copy of its model check.
 
@@ -67,6 +68,7 @@ source attributes and grants added by imports. It accepts no other grant.
 | Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security package uses it. |
 | The provided-table model check | `ProvidedTable.RequireMapping<TRecord>` in `Gloaming.Messaging.EntityFrameworkCore`, the provider-neutral package every package with a provided Messaging table references; the PostgreSQL, recurrence and workflow packages call it. It sits there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
 | Staged participation ([0047](0047-shared-staged-participation.md)) | The public extension API for capability authors in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. |
+| The storage-key bound and retained-record save rules of agent history, agent checkpoints and conversation transcripts ([0031](0031-native-agent-persistence.md)) | `PartitionedRecords` in the same namespace, which all three packages reference for their save-coordinator registrations. |
 
 ### Considered options
 

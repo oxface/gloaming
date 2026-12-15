@@ -70,19 +70,40 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         );
     }
 
+    // The locked generation read tracks its row whatever the context's query tracking default,
+    // so additions and timeouts save under NoTracking defaults too.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExactExpectedIdentitiesCompleteOnceAndRetainOpaqueContents(bool timeout)
+    [InlineData(false, QueryTrackingBehavior.TrackAll)]
+    [InlineData(true, QueryTrackingBehavior.TrackAll)]
+    [InlineData(false, QueryTrackingBehavior.NoTracking)]
+    [InlineData(true, QueryTrackingBehavior.NoTracking)]
+    [InlineData(false, QueryTrackingBehavior.NoTrackingWithIdentityResolution)]
+    [InlineData(true, QueryTrackingBehavior.NoTrackingWithIdentityResolution)]
+    public async Task ExactExpectedIdentitiesCompleteOnceAndRetainOpaqueContents(
+        bool timeout,
+        QueryTrackingBehavior tracking
+    )
     {
         string connection = await SetupAsync(timeout);
-        Assert.Equal(ContributionResult.Accepted, await AddAsync(connection, "a", Value(17)));
+        Assert.Equal(
+            ContributionResult.Accepted,
+            await AddAsync(connection, "a", Value(17), tracking)
+        );
         await ExpectedAsync(connection, ContributionSetState.Open, 1, 0, timeout);
-        Assert.Equal(ContributionResult.Completed, await AddAsync(connection, "b", Value(23)));
-        Assert.Equal(ContributionResult.Duplicate, await AddAsync(connection, "a", Value(17)));
-        Assert.Equal(ContributionResult.Duplicate, await AddAsync(connection, "b", Value(23)));
+        Assert.Equal(
+            ContributionResult.Completed,
+            await AddAsync(connection, "b", Value(23), tracking)
+        );
+        Assert.Equal(
+            ContributionResult.Duplicate,
+            await AddAsync(connection, "a", Value(17), tracking)
+        );
+        Assert.Equal(
+            ContributionResult.Duplicate,
+            await AddAsync(connection, "b", Value(23), tracking)
+        );
         await Assert.ThrowsAsync<ContributionConflictException>(() =>
-            AddAsync(connection, "a", Value(18))
+            AddAsync(connection, "a", Value(18), tracking)
         );
         await ExpectedAsync(connection, ContributionSetState.Completed, 2, 1, timeout);
         await using var read = Open(connection);
@@ -188,22 +209,28 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         );
     }
 
-    [Fact]
-    public async Task EligibleTimeoutClosesOnceAndRejectsNewArrivals()
+    [Theory]
+    [InlineData(QueryTrackingBehavior.TrackAll)]
+    [InlineData(QueryTrackingBehavior.NoTracking)]
+    [InlineData(QueryTrackingBehavior.NoTrackingWithIdentityResolution)]
+    public async Task EligibleTimeoutClosesOnceAndRejectsNewArrivals(QueryTrackingBehavior tracking)
     {
         string connection = await SetupAsync();
         Assert.Equal(
             ContributionTimeoutResult.NotDue,
-            await TimeoutAsync(connection, Due.AddTicks(-10))
+            await TimeoutAsync(connection, Due.AddTicks(-10), tracking)
         );
-        Assert.Equal(ContributionTimeoutResult.TimedOut, await TimeoutAsync(connection, Due));
+        Assert.Equal(
+            ContributionTimeoutResult.TimedOut,
+            await TimeoutAsync(connection, Due, tracking)
+        );
         Assert.Equal(
             ContributionTimeoutResult.AlreadyTimedOut,
-            await TimeoutAsync(connection, Due.AddDays(1))
+            await TimeoutAsync(connection, Due.AddDays(1), tracking)
         );
         Assert.Equal(
             ContributionResult.AlreadyTimedOut,
-            await AddAsync(connection, "a", Value(17))
+            await AddAsync(connection, "a", Value(17), tracking)
         );
         await ExpectedAsync(connection, ContributionSetState.TimedOut, 0, 1, true);
         await using var read = Open(connection);
@@ -893,49 +920,72 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static ContributionValue Value(int value) =>
         new("consumer.content", 7, JsonSerializer.SerializeToElement(new { value }));
 
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresContributions<ContributionDatabase>()
+        .BuildServiceProvider();
+
+    // Each context gets its own options, and so its own save coordinator.
     private static ContributionDatabase Open(
         string connection,
+        params IInterceptor[] interceptors
+    ) => Open(connection, QueryTrackingBehavior.TrackAll, interceptors);
+
+    private static ContributionDatabase Open(
+        string connection,
+        QueryTrackingBehavior tracking,
         params IInterceptor[] interceptors
     ) =>
         new(
             new DbContextOptionsBuilder<ContributionDatabase>()
                 .UseNpgsql(connection)
+                .UseQueryTrackingBehavior(tracking)
                 .AddInterceptors(interceptors)
+                .ConfigureGloamingCapabilities<ContributionDatabase>(Capabilities)
                 .Options
         );
 
     private static Task<ContributionResult> AddAsync(
         string connection,
         string contributor,
-        ContributionValue value
+        ContributionValue value,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
     ) =>
-        WriteAsync(connection, database =>
-            new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
-                Key,
-                contributor,
-                value,
-                Token
-            )
+        WriteAsync(
+            connection,
+            database =>
+                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                    Key,
+                    contributor,
+                    value,
+                    Token
+                ),
+            tracking
         );
 
     private static Task<ContributionTimeoutResult> TimeoutAsync(
         string connection,
-        DateTimeOffset observed
+        DateTimeOffset observed,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
     ) =>
-        WriteAsync(connection, database =>
-            new PostgresContributionSets<ContributionDatabase>(database).TimeoutAsync(
-                Key,
-                observed,
-                Token
-            )
+        WriteAsync(
+            connection,
+            database =>
+                new PostgresContributionSets<ContributionDatabase>(database).TimeoutAsync(
+                    Key,
+                    observed,
+                    Token
+                ),
+            tracking
         );
 
     private static async Task<T> WriteAsync<T>(
         string connection,
-        Func<ContributionDatabase, Task<T>> operation
+        Func<ContributionDatabase, Task<T>> operation,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
     )
     {
-        await using var database = Open(connection);
+        await using var database = Open(connection, tracking);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         T result = await operation(database);
         await database.SaveChangesAsync(Token);
@@ -1004,23 +1054,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 .Entity<ConsumerEffect>()
                 .ToTable("consumer_effects", "joining")
                 .HasKey(row => row.Id);
-        }
-
-        public override int SaveChanges(bool acceptAllChangesOnSuccess)
-        {
-            this.ValidateContributionChanges();
-
-            return base.SaveChanges(acceptAllChangesOnSuccess);
-        }
-
-        public override async Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            await this.ValidateContributionChangesAsync(cancellationToken);
-
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
     }
 

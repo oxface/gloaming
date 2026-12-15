@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -30,7 +31,15 @@ public static class Application
             var failures = new RecordedFailureTypes();
             var services = new ServiceCollection();
             services.AddLogging(logging => logging.AddProvider(failures));
-            services.AddDbContext<DeploymentDatabase>(options => options.UseNpgsql(connection));
+            services.AddWorkflowValidation<DeploymentDatabase>();
+            services.AddOutboxValidation<DeploymentDatabase>();
+            services.AddInboxValidation<DeploymentDatabase>();
+            services.AddDbContext<DeploymentDatabase>(
+                (resolved, options) =>
+                    options
+                        .UseNpgsql(connection)
+                        .ConfigureGloamingCapabilities<DeploymentDatabase>(resolved)
+            );
             services.AddPostgresOutbox<DeploymentDatabase>();
             services.AddPostgresInbox<DeploymentDatabase>();
             services.AddPostgresInboxProcessor<DeploymentDatabase>(
@@ -259,18 +268,11 @@ internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> op
         modelBuilder.ConfigurePostgresInbox("exports", "incoming");
     }
 
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        ValidateChanges();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
     public override async Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default
     )
     {
-        ValidateChanges();
         var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         if (Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE") == "true")
         {
@@ -280,13 +282,6 @@ internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> op
         }
 
         return result;
-    }
-
-    private void ValidateChanges()
-    {
-        this.ValidateWorkflowChanges();
-        this.ValidateOutboxChanges();
-        this.ValidateInboxChanges();
     }
 }
 

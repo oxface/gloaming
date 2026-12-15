@@ -155,7 +155,7 @@ The V1 advisory-lock frame is SHA-256 over UTF-8 prefix
 `Gloaming.CommandReceipts/PostgreSQL/v1` followed by one NUL byte, then five strings in order:
 schema, table, scope, operation, lowercase `D` GUID. Each string has a signed 32-bit big-endian
 UTF-8 byte length followed by its bytes. Interpret the first eight digest bytes as a signed
-big-endian Int64. Frozen vector: `deployment`, `logical_actions`, `admitted-tenant`, `publish`,
+big-endian Int64. Current V1 vector: `deployment`, `logical_actions`, `admitted-tenant`, `publish`,
 `1d700000-0000-0000-0000-000000000001` gives `-2187035804754743166`. Writers using different
 frames do not coordinate: drain old writers before deploying a release that changes it.
 
@@ -166,13 +166,12 @@ business DTO/reference, not an HTTP status/header/body replay cache.
 
 ## Executable proofs
 
-The [independent provider/deployment suite](../tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)
+The [independent provider suite](../tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj)
 checks concurrency, save/rollback/uncertain commit, cancellation, append-only guards, scope/key
 isolation and explicit removal ending protection. EF and Npgsql refuse to combine a native
 transaction with an enlisted one, so its enlisted-transaction proof replaces EF's transaction
-manager with one that reports an enlistment beside the real native transaction. A separate
-consumer process proves killed writers before/after commit, replaying committed work, and waits
-on the frozen native lock vector. The [fixture guide](../tests/Fixtures/ReceiptHost/README.md)
-records its exact scope. [Sales](../../../samples/Wholesale/modules/Sales/command-receipts.md)
+manager with one that reports an enlistment beside the real native transaction. It also holds
+the current V1 lock vector through native SQL and checks that an acquisition with that key waits
+for it. [Sales](../../../samples/Wholesale/modules/Sales/command-receipts.md)
 adds actual permission checks, RLS, required reactions and workflow/outbox composition. These
 proofs do not certify a provider matrix, arbitrary custom mappings or production capacity.

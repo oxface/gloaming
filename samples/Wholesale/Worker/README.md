@@ -20,12 +20,35 @@ reservation routes from the Sales outbox. Outbox and inbox workers come from the
 [EF messaging hosting package](../../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md).
 Long-running roles never migrate, seed or create queues; the explicit setup and seed roles do.
 
+## Logins
+
+Every runtime role refuses a superuser or table-owner login. Only the finite `--role setup` of
+either transport holds the Sales and Inventory owners' connections (`ConnectionStrings__SalesSetup`,
+`ConnectionStrings__InventorySetup`). It migrates and creates the worker's two restricted logins
+from [one declaration](WorkerLogins.cs) through the sample's shared
+[login helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs). Every other workflow role, the
+Inventory operations and stock regeneration take only those logins (broker roles may add
+`ConnectionStrings__RabbitMq`). The [credential guard](../ServiceDefaults/HostCredentials.cs)
+refuses any other connection string and the PostgreSQL administrator password, and each login's
+grants are verified before any business work. `dispatch-sales` and `process-sales-replies` keep
+their own logins and setup roles.
+
+The workflow operator roles (`start`, `read`, `retry-compensation`, and the broker's
+`reserve-order` and `read-order`) serve one Organization. They register Sales with
+`AddSalesOperatorDatabase`, which puts that Organization in `app.tenant_key` for every Sales
+transaction and every connection EF opens for a read outside one, so they also work where the
+API's HTTP policies or the [reply policies](Broker/sales-inbox-rls.md) are applied. The
+cross-Organization `run` role sets no tenant, so it can't run on Sales storage with the reply
+policies.
+
 ## Module operations
 
 `--role inventory` runs one Inventory command or read and exits. It is a trusted local operator
 entry point: OS and database access control who can run it and which Organization it selects.
 It establishes that tenant and the `wholesale.operations` system actor, and needs only
-`ConnectionStrings__Inventory` for an already migrated database.
+`ConnectionStrings__Inventory`: the Inventory login that a worker `--role setup` creates after the
+API's finite setup has migrated the modules. A refused login exits nonzero before any business
+work.
 
 ```bash
 dotnet run --project samples/Wholesale/Worker -- --role inventory --Organization wholesale-alpha --Operation open --Input /absolute/path/open-stock.json

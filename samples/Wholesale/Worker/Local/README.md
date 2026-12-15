@@ -41,16 +41,22 @@ sequenceDiagram
 
 ## Run
 
-Use two PostgreSQL databases and configure both connection strings and the
+Use two PostgreSQL databases and configure the
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations). No RabbitMQ
-setting is needed. `setup` applies the module migrations; `run` refuses to start while
-migrations are pending.
+setting is needed. `setup` holds the databases' owner connections (`ConnectionStrings__SalesSetup`,
+`ConnectionStrings__InventorySetup`): it applies the module migrations and creates the two
+restricted logins that `ConnectionStrings__Sales` and `ConnectionStrings__Inventory` name, so the
+owner needs role-creation authority and the logins must not exist yet. Every other role takes only
+the two logins and verifies their [declared grants](../WorkerLogins.cs) before any business work;
+a missing login or table fails there.
 
 ```sh
-export ConnectionStrings__Sales='Host=localhost;Database=local_sales;Username=postgres;Password=***'
-export ConnectionStrings__Inventory='Host=localhost;Database=local_inventory;Username=postgres;Password=***'
 export AdmittedOrganizations__0=wholesale-alpha AdmittedOrganizations__1=wholesale-beta
-dotnet run --project samples/Wholesale/Worker -- --transport local --role setup
+export ConnectionStrings__Sales='Host=localhost;Database=local_sales;Username=wholesale_worker_sales;Password=local'
+export ConnectionStrings__Inventory='Host=localhost;Database=local_inventory;Username=wholesale_worker_inventory;Password=local'
+ConnectionStrings__SalesSetup='Host=localhost;Database=local_sales;Username=postgres;Password=local' \
+ConnectionStrings__InventorySetup='Host=localhost;Database=local_inventory;Username=postgres;Password=local' \
+  dotnet run --project samples/Wholesale/Worker -- --transport local --role setup
 dotnet run --project samples/Wholesale/Worker -- --transport local --role seed --StockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd
 dotnet run --project samples/Wholesale/Worker -- --transport local --role seed --StockId 40e38f42-6f51-416b-bdec-d9e84a5d1575
 dotnet run --project samples/Wholesale/Worker -- --transport local --role start --OrderId 38418f77-e5b9-4b28-bc83-e46e5a47d8e8 --FirstStockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd --SecondStockId 40e38f42-6f51-416b-bdec-d9e84a5d1575 --SecondQuantity 6
@@ -62,8 +68,9 @@ the first line by default and six on the second, so the order reaches Compensate
 both lines reach Reserved. In another terminal with the same environment, use
 `--transport local --role read --OrderId ...`, or `--transport local --role retry-compensation
 --OrderId ... --OperationId ...` after a refused release. Operator roles act in `Organization`,
-which must be admitted and defaults to the first one. `LeaseSeconds` sets the outbox lease and
-defaults to 10.
+which must be admitted and defaults to the first one; every Sales transaction carries it, so they
+also work where the API's HTTP policies or the [reply policies](../Broker/sales-inbox-rls.md)
+apply. `LeaseSeconds` sets the outbox lease and defaults to 10.
 
 The integration suite's local proofs use PostgreSQL only and launch the Worker executable to show
 recovery after process death:

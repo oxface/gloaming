@@ -1,10 +1,11 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Agents.EntityFrameworkCore;
 
-/// <summary>Registers model-selected tracked-save validation for agent history.</summary>
+/// <summary>Registers the save guard for agent history with the save coordinator.</summary>
 public static class AgentHistoryCapabilityRegistration
 {
     /// <summary>Registers validation for one context; the scoped context installs ConfigureGloamingCapabilities.</summary>
@@ -20,9 +21,14 @@ public static class AgentHistoryCapabilityRegistration
         ArgumentNullException.ThrowIfNull(partitionKey);
 
         return services.TryAddGloamingCapability<TContext>(
-            AgentHistoryRules.CapabilityKey,
+            AgentHistoryModelExtensions.CapabilityKey,
             CapabilityPhase.Validate,
-            (_, context) => AgentHistoryRules.ValidateTracked(context, () => partitionKey(context))
+            (_, context) =>
+                PartitionedRecords.ValidateTracked<AgentHistorySnapshot>(
+                    context,
+                    record => record.PartitionKey,
+                    () => partitionKey(context)
+                )
         );
     }
 }

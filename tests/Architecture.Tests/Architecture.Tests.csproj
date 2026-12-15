@@ -45,7 +45,7 @@
     <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Gloaming.EventReactions/samples/EventReactionsDemo/Consumer/EventReactionsDemo.csproj" />
+    <ProjectReference Include="../../src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Producer/Messaging.Producer.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />
     <ProjectReference Include="../../samples/Wholesale/Api/Wholesale.Api.csproj" />

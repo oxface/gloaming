@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AgentPersistenceDemo;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Conversations.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -61,16 +62,65 @@ public sealed partial class PersistenceTests
         Assert.Equal(1L, retained.Sequence);
     }
 
+    [Fact]
+    public async Task CollisionOptions_RunTheSaveGuardsBeforeTheRendezvous()
+    {
+        var connection = await DatabaseAsync();
+        // The same options the collision proofs build, with a rendezvous that admits one save.
+        var options = DemoContext.Options(connection, new AppendRendezvous(parties: 1));
+
+        await using (var foreign = new DemoContext(options))
+        {
+            foreign.Add(
+                new ConversationEntry
+                {
+                    PartitionKey = "foreign",
+                    ConversationKey = "document",
+                    Id = Guid.NewGuid(),
+                    Sequence = 1,
+                    Type = "message",
+                    SchemaVersion = 1,
+                    Payload = "{}",
+                }
+            );
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                foreign.SaveChangesAsync(Token)
+            );
+            Assert.Equal("The record belongs to another partition.", error.Message);
+        }
+
+        // Control: an ordinary append through the same options saves and reads back.
+        await using var database = new DemoContext(options);
+        await using (var transaction = await database.Database.BeginTransactionAsync(Token))
+        {
+            await DemoProgram
+                .Transcript(database)
+                .AppendAsync(
+                    Guid.NewGuid(),
+                    "message",
+                    1,
+                    JsonSerializer.SerializeToElement("kept"),
+                    DateTimeOffset.UtcNow,
+                    Token
+                );
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var fresh = DemoContext.Open(connection);
+        var retained = Assert.Single(
+            await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
+        );
+        Assert.Equal("\"kept\"", retained.Payload);
+    }
+
     private static async Task<TResult> CommitOneOfTwoAppendsAsync<TResult>(
         string connection,
         Func<DemoContext, string, CancellationToken, Task<TResult>> append
     )
     {
         var rendezvous = new AppendRendezvous();
-        var options = new DbContextOptionsBuilder<DemoContext>()
-            .UseNpgsql(connection)
-            .AddInterceptors(rendezvous)
-            .Options;
+        // The runtime options, so both appends pass the save guards before they meet.
+        var options = DemoContext.Options(connection, rendezvous);
         await using var first = new DemoContext(options);
         await using var second = new DemoContext(options);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
@@ -111,7 +161,7 @@ public sealed partial class PersistenceTests
         }
     }
 
-    private sealed class AppendRendezvous : SaveChangesInterceptor
+    private sealed class AppendRendezvous(int parties = 2) : SaveChangesInterceptor
     {
         private readonly TaskCompletionSource ready = new(
             TaskCreationOptions.RunContinuationsAsynchronously
@@ -127,7 +177,7 @@ public sealed partial class PersistenceTests
         )
         {
             // Each store has chosen its sequence from the same committed state; neither has inserted yet.
-            if (Interlocked.Increment(ref arrivals) == 2)
+            if (Interlocked.Increment(ref arrivals) == parties)
                 ready.SetResult();
 
             await ready.Task.WaitAsync(cancellationToken);

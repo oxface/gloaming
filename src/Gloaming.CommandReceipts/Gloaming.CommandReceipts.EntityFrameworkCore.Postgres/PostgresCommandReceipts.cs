@@ -35,7 +35,7 @@ public sealed class PostgresCommandReceipts<TContext>
         var scope = ReceiptScope.For(database);
         try
         {
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             if (!database.Database.IsNpgsql() || !scope.Acquire())
                 throw new InvalidOperationException(
                     "Use PostgreSQL and one acquired command per fresh context scope."

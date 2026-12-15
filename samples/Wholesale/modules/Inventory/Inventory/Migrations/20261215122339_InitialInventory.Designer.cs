@@ -22,11 +22,11 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("inventory")
-                .HasAnnotation("Gloaming:Requires:audit", true)
-                .HasAnnotation("Gloaming:Requires:event-streams", true)
-                .HasAnnotation("Gloaming:Requires:inbox", true)
-                .HasAnnotation("Gloaming:Requires:outbox", true)
-                .HasAnnotation("Gloaming:Requires:tenant-ownership", true)
+                .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
+                .HasAnnotation("Gloaming:Requires:event-streams", "AddEventStreamValidation")
+                .HasAnnotation("Gloaming:Requires:inbox", "AddInboxValidation")
+                .HasAnnotation("Gloaming:Requires:outbox", "AddOutboxValidation")
+                .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipValidation")
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

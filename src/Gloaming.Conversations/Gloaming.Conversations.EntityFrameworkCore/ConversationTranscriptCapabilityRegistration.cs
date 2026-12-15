@@ -1,10 +1,11 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Conversations.EntityFrameworkCore;
 
-/// <summary>Registers model-selected tracked-save validation for the visible transcript.</summary>
+/// <summary>Registers the save guard for the visible transcript with the save coordinator.</summary>
 public static class ConversationTranscriptCapabilityRegistration
 {
     /// <summary>Registers validation for one context; the scoped context installs ConfigureGloamingCapabilities.</summary>
@@ -20,10 +21,14 @@ public static class ConversationTranscriptCapabilityRegistration
         ArgumentNullException.ThrowIfNull(partitionKey);
 
         return services.TryAddGloamingCapability<TContext>(
-            ConversationTranscriptRules.CapabilityKey,
+            ConversationTranscriptModelExtensions.CapabilityKey,
             CapabilityPhase.Validate,
             (_, context) =>
-                ConversationTranscriptRules.ValidateTracked(context, () => partitionKey(context))
+                PartitionedRecords.ValidateTracked<ConversationEntry>(
+                    context,
+                    record => record.PartitionKey,
+                    () => partitionKey(context)
+                )
         );
     }
 }

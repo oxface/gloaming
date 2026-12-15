@@ -10,63 +10,49 @@ var postgres = builder
 if (builder.Configuration.GetValue("LocalDevelopment:UseDataVolume", true))
     postgres.WithDataVolume();
 var database = postgres.AddDatabase("wholesale", "wholesale");
-bool useRowSecurity = builder.Configuration.GetValue("LocalDevelopment:UseSalesRowSecurity", false);
-IResourceBuilder<IResourceWithConnectionString> access = database;
-IResourceBuilder<IResourceWithConnectionString>? sales = null;
-IResourceBuilder<ParameterResource>? accessPassword = null;
-IResourceBuilder<ParameterResource>? salesPassword = null;
-if (useRowSecurity)
-{
-    accessPassword = builder.AddParameter("access-runtime-password", secret: true);
-    salesPassword = builder.AddParameter("sales-runtime-password", secret: true);
-    var endpoint = postgres.Resource.PrimaryEndpoint;
-    access = builder.AddConnectionString(
-        "access-runtime",
-        ReferenceExpression.Create(
-            $"Host={endpoint.Property(EndpointProperty.Host)};Port={endpoint.Property(EndpointProperty.Port)};Database=wholesale;Username=wholesale_access"
-        )
-    );
-    sales = builder.AddConnectionString(
-        "sales-runtime",
-        ReferenceExpression.Create(
-            $"Host={endpoint.Property(EndpointProperty.Host)};Port={endpoint.Property(EndpointProperty.Port)};Database=wholesale;Username=wholesale_sales"
-        )
-    );
-}
 
+// The API runs only on two restricted logins. Their passwords are separate secret parameters;
+// the API escapes them with Npgsql's builder. Only the finite setup holds the owner credential.
+var accessPassword = builder.AddParameter("access-runtime-password", secret: true);
+var salesPassword = builder.AddParameter("sales-runtime-password", secret: true);
+var endpoint = postgres.Resource.PrimaryEndpoint;
+var access = builder.AddConnectionString(
+    "access-runtime",
+    ReferenceExpression.Create(
+        $"Host={endpoint.Property(EndpointProperty.Host)};Port={endpoint.Property(EndpointProperty.Port)};Database=wholesale;Username=wholesale_access"
+    )
+);
+var sales = builder.AddConnectionString(
+    "sales-runtime",
+    ReferenceExpression.Create(
+        $"Host={endpoint.Property(EndpointProperty.Host)};Port={endpoint.Property(EndpointProperty.Port)};Database=wholesale;Username=wholesale_sales"
+    )
+);
+
+// Startup verifies both logins and the Sales policies, so the API starts after setup has run.
 var api = builder
     .AddProject("api", "../Api/Wholesale.Api.csproj", launchProfileName: null)
     .WithReference(access, connectionName: "Access")
+    .WithReference(sales, connectionName: "Sales")
+    .WithEnvironment("RuntimePasswords__Access", accessPassword)
+    .WithEnvironment("RuntimePasswords__Sales", salesPassword)
     .WithHttpEndpoint(name: "http")
     .WithHttpsEndpoint(name: "https")
     .WithHttpHealthCheck("/health/ready")
-    .WaitFor(database);
+    .WaitFor(database)
+    .WithExplicitStart();
 
 // Optional finite command, not a startup dependency or seed reconciliation worker.
 var setup = builder
     .AddProject("demo-setup", "../Api/Wholesale.Api.csproj", launchProfileName: null)
+    .WithReference(database, connectionName: "Setup")
     .WithReference(access, connectionName: "Access")
-    .WithArgs(useRowSecurity ? "--initialize-rls-demo" : "--initialize-demo")
+    .WithReference(sales, connectionName: "Sales")
+    .WithEnvironment("RuntimePasswords__Access", accessPassword)
+    .WithEnvironment("RuntimePasswords__Sales", salesPassword)
+    .WithArgs("--initialize-demo")
     .WaitFor(database)
     .WithExplicitStart();
-
-if (useRowSecurity)
-{
-    // Passwords remain separate secret parameters. The consumer uses Npgsql's builder to escape
-    // them; no admin connection or provisioning password reaches the API.
-    api.WithReference(sales!, connectionName: "Sales")
-        .WithEnvironment("RuntimePasswords__Access", accessPassword!)
-        .WithEnvironment("RuntimePasswords__Sales", salesPassword!)
-        .WithEnvironment("ConnectionStrings__Setup", "")
-        .WithEnvironment("ConnectionStrings__SalesMigrations", "")
-        .WithEnvironment("Parameters__postgres-password", "")
-        .WithExplicitStart();
-    setup
-        .WithReference(database, connectionName: "Setup")
-        .WithReference(sales!, connectionName: "Sales")
-        .WithEnvironment("RuntimePasswords__Access", accessPassword!)
-        .WithEnvironment("RuntimePasswords__Sales", salesPassword!);
-}
 
 if (builder.Configuration.GetValue("LocalDevelopment:UseLocalIdentityProvider", false))
 {

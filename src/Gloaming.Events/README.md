@@ -12,7 +12,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 
 [Current capabilities, consumer obligations and deferred context](docs/capabilities.md)
 explain composition. Follow the selected package's README for explicit setup and errors.
-The [executable consumer](samples/EventCodecDemo/README.md) demonstrates adoption.
+Wholesale's [Inventory module](../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCodec.cs) demonstrates adoption.
 
 Library tests:
 
@@ -22,6 +22,3 @@ Library tests:
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;
 [development commands](../../docs/development.md) cover native/container setup.
-
-Run the [event codec benchmarks](benchmarks/EventsCodec.PerformanceTests/README.md) in
-Release to measure decode time and allocations for current and retained schemas.

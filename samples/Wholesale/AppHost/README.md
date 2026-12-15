@@ -1,9 +1,9 @@
 # Wholesale local runtime
 
 This Aspire AppHost runs PostgreSQL 18.6 with a `wholesale` database, the [API](../Api/README.md)
-and a `demo-setup` resource that runs the API's finite setup only when started explicitly. It
-needs the Aspire CLI version pinned by the AppHost SDK, .NET from root `global.json`, a
-Docker-compatible engine and an HTTPS development certificate. For Podman set
+and a `demo-setup` resource that runs the API's finite setup. Both start only when started
+explicitly. It needs the Aspire CLI version pinned by the AppHost SDK, .NET from root
+`global.json`, a Docker-compatible engine and an HTTPS development certificate. For Podman set
 `ASPIRE_CONTAINER_RUNTIME=podman` and `DOCKER_HOST` to its socket. Root `aspire.config.json`
 selects this AppHost, so run the commands below from the repository root. The AppHost
 references the API by project path, so build the solution before using `--no-build`.
@@ -25,22 +25,36 @@ Set these with `dotnet user-secrets` on the AppHost project or another configura
 | `Parameters:oidc-authority`, `Parameters:oidc-client-id` | External OIDC authority and client, passed to the API. Required unless `UseLocalIdentityProvider=true`. Any HTTPS authority serves the public endpoints; a real login also needs an identity link (see the [API guide](../Api/README.md)). |
 | `LocalDevelopment:UseDataVolume` | Default true: a named data volume. False uses ephemeral storage. |
 | `LocalDevelopment:UseLocalIdentityProvider` | Default false. True adds a local Keycloak on `LocalDevelopment:KeycloakPort` (default 58081). |
-| `LocalDevelopment:UseSalesRowSecurity` | Default false. True selects the [Sales RLS graph](#optional-sales-rls-graph). |
+| `Parameters:access-runtime-password`, `Parameters:sales-runtime-password` | Required passwords of the API's two restricted logins. Keep them stable with retained storage. |
+
+Only `demo-setup` receives the PostgreSQL administrator's connection, as `ConnectionStrings:Setup`;
+the API receives only its two restricted logins.
 
 ## Start and initialize
 
+The API runs only on two [restricted logins](../Api/README.md#restricted-logins-and-sales-row-security):
+`wholesale_access` for Access and Inventory, and `wholesale_sales` for Sales under its row
+security policies. On a fresh database, start the graph, run `demo-setup` once, then start the API:
+
 ```bash
 aspire start --no-build
-aspire wait api --status up
-aspire describe
+aspire wait wholesale
 aspire resource demo-setup start
 aspire wait demo-setup --status down
 aspire describe demo-setup
+aspire resource api start
+aspire wait api --status up
+aspire describe
 ```
 
-`describe` lists the API and dashboard addresses and the `demo-setup` exit code, which must be 0.
-Starting the graph does not migrate or seed. Run `demo-setup` once, on a fresh database only;
-the public `/organizations/north-supply/catalog` then returns 42 available units. Readiness
+`describe` lists the `demo-setup` exit code, which must be 0, and the API and dashboard addresses.
+Starting the graph neither migrates, seeds nor starts the API. `demo-setup` runs the API's
+`--initialize-demo` as the administrator: it migrates and seeds, applies the Sales policies and
+creates both logins. It never alters an existing role, so keep the passwords unchanged. Rerunning
+it on seeded rows fails; after a failure start from a fresh volume, because login names are
+server-wide. On retained storage start only the API, which refuses a database whose logins or
+policies differ from the declared ones. The public `/organizations/north-supply/catalog` then
+returns 42 available units. Readiness
 (`/health/ready`) checks connectivity and required tables, not seed completion. `aspire stop`
 stops the graph; the named volume remains. [ServiceDefaults](../ServiceDefaults/README.md) sends
 API telemetry to the dashboard, and `aspire otel traces api` (or `spans`, `logs`) reads it.
@@ -67,23 +81,4 @@ export DOTNET_DEV_CERTS_NSSDB_PATHS="$nss_db"
 export SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:${SSL_CERT_DIR:-/etc/ssl/certs}"
 dotnet dev-certs https --trust
 dotnet dev-certs https --check --trust
-```
-
-## Optional Sales RLS graph
-
-With `UseSalesRowSecurity=true`, supply `Parameters:access-runtime-password` and
-`Parameters:sales-runtime-password`. The API connects as `wholesale_access` and `wholesale_sales`
-in the [Sales HTTP row security](../Api/README.md#optional-sales-http-row-security) composition.
-`demo-setup` runs `--initialize-rls-demo`, which creates both logins, migrates, seeds and
-installs the policies through a separate `Setup` connection. It never alters existing roles, so
-keep the passwords unchanged. The API needs an explicit start: after `demo-setup` exits with
-code 0 on a fresh database, or alone on retained storage.
-
-```bash
-aspire start --no-build
-aspire wait wholesale
-aspire resource demo-setup start
-aspire wait demo-setup --status down
-aspire describe demo-setup
-aspire resource api start
 ```

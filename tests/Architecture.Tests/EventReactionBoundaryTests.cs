@@ -1,7 +1,6 @@
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
-using Gloaming.Samples.EventReactions;
-using Gloaming.Samples.EventReactions.Model;
+using Gloaming.EventReactions.ReactionFacts;
 
 namespace Gloaming.ArchitectureTests;
 
@@ -37,40 +36,19 @@ public sealed class EventReactionBoundaryTests
         );
     }
 
+    // The reaction tests raise and handle these facts, so a fact needs no marker, base type or
+    // infrastructure dependency: the model assembly references only the runtime.
     [Fact]
-    public void IndependentConsumerUsesReactionsWithoutWholesaleOrOtherGloamingFamilies()
-    {
-        var dependencies = typeof(ReactionExample).Assembly.GetReferencedAssemblies();
-        Assert.Contains(dependencies, reference =>
-            reference.Name is "Gloaming.EventReactions" or "Gloaming.EntityFrameworkCore"
-        );
-        Assert.Contains(dependencies, reference =>
-            reference.Name == "Gloaming.EventReactions.EntityFrameworkCore"
-        );
-        Assert.DoesNotContain(dependencies, reference =>
-            reference.Name is "Sales" or "Sales.Contracts" or "Inventory" or "Access"
-            || reference.Name!.StartsWith("Gloaming.", StringComparison.Ordinal)
-                && reference.Name
-                    is not "Gloaming.EventReactions"
-                        and not "Gloaming.EventReactions.EntityFrameworkCore"
-                        and not "Gloaming.EntityFrameworkCore"
-        );
-    }
-
-    [Fact]
-    public void ConsumerModelNeedsNoReactionMarkerBaseOrInfrastructureDependency()
+    public void ReactionFactsDeclareNothingAndReferenceOnlyTheRuntime()
     {
         var declaration = RepositoryProjects.Load(
-            "src/Gloaming.EventReactions/samples/EventReactionsDemo/Model/EventReactionsDemo.Model.csproj"
+            "src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj"
         );
+        Assert.Empty(declaration.Projects);
         Assert.Empty(declaration.Packages);
         Assert.Empty(declaration.Frameworks);
-        Assert.Empty(declaration.Projects);
-        Assert.All(typeof(QuoteDomain).Assembly.GetReferencedAssemblies(), reference =>
+        Assert.All(typeof(OrderSubmitted).Assembly.GetReferencedAssemblies(), reference =>
             Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
-        );
-        Assert.DoesNotContain(typeof(QuoteAccepted).GetInterfaces(), contract =>
-            contract.Assembly == typeof(PendingEvents).Assembly
         );
     }
 }

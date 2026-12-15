@@ -11,9 +11,27 @@ public sealed class RegistrationTests
 
     private sealed class SecondModule { }
 
-    private sealed class FirstContext : DbContext { }
+    private sealed class FirstContext(DbContextOptions<FirstContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigureEventReactions();
+    }
 
-    private sealed class SecondContext : DbContext { }
+    private sealed class SecondContext(DbContextOptions<SecondContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ConfigureEventReactions();
+    }
+
+    // Its model omits ConfigureEventReactions, so no save would dispatch its events.
+    private sealed class UnconfiguredContext(DbContextOptions<UnconfiguredContext> options)
+        : DbContext(options);
+
+    private static void AddContext<TContext>(IServiceCollection services)
+        where TContext : DbContext =>
+        services.AddDbContext<TContext>(options =>
+            options.UseNpgsql("Host=unused;Database=unused;Username=unused")
+        );
 
     private sealed record RaisedFact;
 
@@ -23,6 +41,7 @@ public sealed class RegistrationTests
     public void AdditionalRegistrationForOneContextIsRejectedBeforeChangingServices(bool sameTag)
     {
         var services = new ServiceCollection();
+        AddContext<FirstContext>(services);
         services.AddScoped<List<string>>();
         services.AddEventReactions<FirstContext, FirstModule>(events =>
             events.AddReaction<RaisedFact, Recorder>(provider =>
@@ -101,6 +120,8 @@ public sealed class RegistrationTests
     public async Task RegisteredSinksAndHandlerInstancesAreModuleQualifiedAndOperationScoped()
     {
         var services = new ServiceCollection();
+        AddContext<FirstContext>(services);
+        AddContext<SecondContext>(services);
         services.AddScoped<List<string>>();
         int resolutions = 0;
         services.AddEventReactions<FirstContext, FirstModule>(events =>
@@ -152,6 +173,61 @@ public sealed class RegistrationTests
                 .PendingCount
         );
         Assert.Empty(fresh.ServiceProvider.GetRequiredService<List<string>>());
+    }
+
+    [Fact]
+    public void ARaiseForAContextWhoseModelOmitsEventReactionsFails()
+    {
+        var services = new ServiceCollection();
+        AddContext<UnconfiguredContext>(services);
+        services.AddScoped<List<string>>();
+        services.AddEventReactions<UnconfiguredContext, FirstModule>(events =>
+            events.AddReaction<RaisedFact, Recorder>(provider =>
+                new("first", provider.GetRequiredService<List<string>>())
+            )
+        );
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+        using var operation = provider.CreateScope();
+        var sink = operation.ServiceProvider.GetRequiredService<IEventSink<FirstModule>>();
+
+        Assert.Equal(
+            "Call ConfigureEventReactions in UnconfiguredContext's model; without it no save dispatches the events raised for FirstModule.",
+            Assert.Throws<InvalidOperationException>(() => sink.Raise(new RaisedFact())).Message
+        );
+        Assert.Equal(
+            0,
+            operation
+                .ServiceProvider.GetRequiredService<EventReactionDispatcher<FirstModule>>()
+                .PendingCount
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARepeatedReactionIsRejectedAtRegistration(bool factory)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<List<string>>();
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            services.AddEventReactions<FirstContext, FirstModule>(events =>
+            {
+                events.AddReaction<RaisedFact, Recorder>(provider =>
+                    new("first", provider.GetRequiredService<List<string>>())
+                );
+                if (factory)
+                    events.AddReaction<RaisedFact, Recorder>(provider =>
+                        new("again", provider.GetRequiredService<List<string>>())
+                    );
+                else
+                    events.AddReaction<RaisedFact, Recorder>();
+            })
+        );
+
+        Assert.Equal("Recorder already reacts to RaisedFact in this registration.", error.Message);
     }
 
     private sealed class Recorder(string name, List<string> trace)

@@ -2,9 +2,9 @@
 
 This is the single HTTP host of the [Wholesale product](../README.md). It composes native
 cookie/OIDC authentication with the Access, Inventory and Sales modules through their
-Contracts. For local orchestration use the [AppHost](../AppHost/README.md); the commands
-below run the host on its own. [ServiceDefaults](../ServiceDefaults/README.md) adds telemetry
-and the liveness check.
+Contracts, and runs only on [two restricted logins](#restricted-logins-and-sales-row-security).
+For local orchestration use the [AppHost](../AppHost/README.md); the commands below run the host
+on its own. [ServiceDefaults](../ServiceDefaults/README.md) adds telemetry and the liveness check.
 
 | Part | Gloaming capability shown |
 | --- | --- |
@@ -14,7 +14,7 @@ and the liveness check.
 | Accepted profile edits stage an audit entry | [Transactional audit](../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) |
 | Draft creation and submission accept an `operationId` | [Sales command receipts](../modules/Sales/command-receipts.md) |
 | Submission reserves the customer allowance before commit | [Event reactions](../../../src/Gloaming.EventReactions/README.md) |
-| [Optional Sales HTTP row security](#optional-sales-http-row-security) | [PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md) |
+| [Sales row security](#restricted-logins-and-sales-row-security) on the Sales login | [PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md) |
 
 ## Configure and initialize
 
@@ -22,25 +22,29 @@ Use normal .NET configuration and secret providers; environment variables use `_
 
 | Key | Meaning |
 | --- | --- |
-| `ConnectionStrings:Access` | Access and Inventory connection; also Sales when `ConnectionStrings:Sales` is absent. `--initialize-demo` and `--initialize-access` migrate and seed through it. |
-| `ConnectionStrings:Sales` | Optional restricted Sales connection. Selects [Sales HTTP row security](#optional-sales-http-row-security). |
-| `ConnectionStrings:SalesMigrations` | Sales table owner, read only by `--initialize-sales-rls`. |
-| `ConnectionStrings:Setup` | Provisioning authority, read only by `--initialize-rls-demo`. |
+| `ConnectionStrings:Access` | Restricted Access login; it also reads the Inventory catalog. |
+| `ConnectionStrings:Sales` | Restricted Sales login, under the Sales HTTP row security policies. |
+| `ConnectionStrings:Setup` | A login with CREATEROLE that owns the module schemas (the AppHost uses the PostgreSQL administrator), read only by `--initialize-demo`. The HTTP host refuses to start with it. |
 | `RuntimePasswords:Access`, `RuntimePasswords:Sales` | Optional passwords added to the matching connection string through Npgsql. |
 | `Oidc:Authority`, `Oidc:ClientId`, `Oidc:ClientSecret` | OIDC authority and authorization-code client, required for every HTTP start; the client secret is optional. |
 | `DemoIdentity:Issuer`, `DemoIdentity:AlphaSubject`, `DemoIdentity:BetaSubject` | Optional finite-setup identity links. Supply all three, with an HTTPS issuer and distinct subjects. |
 
-Point `ConnectionStrings__Access` at a fresh, disposable database and run the finite setup:
+Point `ConnectionStrings__Setup` at a fresh, disposable database, give `ConnectionStrings__Access`
+and `ConnectionStrings__Sales` the names and passwords of the two logins to create, and run the
+finite setup. Login names are server-wide, so pick names no other database on that server uses:
 
 ```bash
 dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-demo
 ```
 
 This mode needs no OIDC configuration. It applies the Access, Inventory and Sales migrations,
-seeds demonstration rows and exits without starting HTTP. `--initialize-access` migrates and
-seeds Access only. Normal HTTP startup neither migrates nor seeds. Running setup again against
-seeded rows fails. To apply migrations only, run `dotnet ef database update` on each module
-project with `ConnectionStrings__Access` set; Sales also needs `--context SalesDbContext`.
+seeds demonstration rows, then applies the Sales HTTP policies and
+[creates and verifies the two logins](#restricted-logins-and-sales-row-security). It exits
+without starting HTTP. Normal HTTP startup neither migrates nor seeds, and refuses an
+unprovisioned database. Running setup again against seeded rows fails, and a login without a name
+or password fails before any migration. To apply migrations only, run `dotnet ef database update`
+on each module project with `ConnectionStrings__Setup` set; Sales also needs
+`--context SalesDbContext`.
 
 The seed creates `application-alpha`, a member of `wholesale-alpha` (`north-supply`) and
 `wholesale-beta` (`south-supply`), and `application-beta`, a member of Beta only. Without
@@ -50,7 +54,8 @@ pair to an application user; requests never create users or link accounts by ema
 
 ## Run HTTP
 
-Configure OIDC, HTTPS and the provider's `/signin-oidc` callback, then run:
+Configure OIDC, HTTPS and the provider's `/signin-oidc` callback. Remove
+`ConnectionStrings__Setup`, because the HTTP host refuses to start with it, then run:
 
 ```bash
 dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --urls https://localhost:7443
@@ -133,8 +138,7 @@ totals 40 and is editable by `application-alpha`; South's totals 70 and is edita
 | `GET ?minimumTotal=30&limit=1` | Permitted drafts only, in counts and pages. Also `customerNameContains`, `currency`, `offset`. |
 | `GET /{draftId}` | Late `IAuthorizationService` Read check, then the module's read. Missing and inaccessible both return 404. |
 | `POST /` | Create a draft. Body: `operationId`, `customerId`, `currency`, `totalLimit`, `lines` (each `id`, `sku`, `quantity`, `unitPrice`). |
-| `PUT /{draftId}/lines` | Batch edit: `expectedVersion`, `add` (lines), `change` (line edits), `remove` (line IDs). |
-| `PUT /{draftId}/line` | Single line edit, for example `{"expectedVersion":1,"lineId":"a2000000-0000-0000-0000-000000000002","quantity":2,"unitPrice":25}`. |
+| `PUT /{draftId}/lines` | Batch edit: `expectedVersion`, `add` (lines), `change` (line edits), `remove` (line IDs), for example `{"expectedVersion":1,"add":[],"change":[{"lineId":"a2000000-0000-0000-0000-000000000002","quantity":2,"unitPrice":25}],"remove":[]}`. The module loads the draft only through the caller's Edit grant, so missing and inaccessible both return 404. |
 | `POST /{draftId}/submit` | Submit with `expectedVersion` and an optional `operationId`. |
 
 Sales assigns the draft `id` and code; a create body with `id`, `code` or another unknown member
@@ -149,43 +153,44 @@ currency without an allowance returns a 409 problem titled "No order allowance e
 draft currency." Both roll back. Grants, queries and limits are described in the
 [Sales guide](../modules/Sales/README.md).
 
-## Optional Sales HTTP row security
+## Restricted logins and Sales row security
 
-Supplying `ConnectionStrings:Sales` registers Sales with
-[PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-over a restricted login. This composition omits draft create and submit; profile reads and
-edits, draft reads and line edits remain. Access and Inventory keep using
-`ConnectionStrings:Access`, which must also be a restricted login in this mode.
+The HTTP host runs only on the Access and Sales logins. Neither is a superuser, has BYPASSRLS,
+CREATEROLE, CREATEDB or REPLICATION, or belongs to another role; neither owns a table, a schema
+or the database, or holds `CREATE` on the database or its schemas. Both keep `PUBLIC`'s
+`TEMPORARY`, which the deployment verifier's probe needs. Sales is registered with
+[PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
+which supplies the admitted tenant before the first protected statement; its eight tables below
+each have a tenant-equality policy.
 
-| Sales table | Runtime privileges |
+| Login and table | Runtime privileges |
 | --- | --- |
-| `customer_profiles`, `customer_addresses`, `draft_orders`, `draft_order_lines` | SELECT, INSERT, UPDATE, DELETE |
-| `draft_order_grants`, `command_receipts` | SELECT |
-| `audit_entries` | SELECT, INSERT |
-| Other Sales tables | None |
+| Sales: `customer_profiles`, `customer_addresses`, `draft_orders`, `draft_order_lines` | SELECT, INSERT, UPDATE, DELETE |
+| Sales: `draft_order_grants`, `audit_entries`, `command_receipts` | SELECT, INSERT |
+| Sales: `customer_order_allowances` | SELECT, UPDATE |
+| Sales: other tables, including inbox, outbox and workflows | None; the workers use their own logins |
+| Access: `external_identities`, `organizations`, `memberships`, `audit_entries` | SELECT; UPDATE on `organizations (id)` and `memberships (status, revision)`; INSERT on `audit_entries` |
+| Access: `inventory.stock_availability` | SELECT; no row security |
 
-The [AppHost RLS graph](../AppHost/README.md#optional-sales-rls-graph) provisions this mode
-with `--initialize-rls-demo`. To set it up by hand on a fresh database, use a table-owner login
-and two runtime logins that have no role memberships, no CREATE on schema `sales`, and no
-superuser, BYPASSRLS, CREATEROLE or CREATEDB:
+`--initialize-demo` migrates and seeds as the table owner, applies the Sales HTTP policies with
+[`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify),
+then [creates both logins](ApiLogins.cs) and grants their privileges in one transaction through
+the sample's one [provisioning helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs). A
+failed grant leaves the policies applied and no login. An existing role is never altered, and
+passwords are not rotated. The ordinary Sales migrations stay policy-free.
 
-1. Run `--initialize-demo` with `ConnectionStrings:Access` set to the owner connection.
-2. As the owner, grant the Access login the privileges in [RlsDemoSetup](RlsDemoSetup.cs),
-   replacing `wholesale_access` with your Access login.
-3. Set `ConnectionStrings:Access`, `ConnectionStrings:Sales` and `ConnectionStrings:SalesMigrations`
-   to the Access, Sales and owner logins, then run the API with `--initialize-sales-rls`.
-4. Remove `SalesMigrations` from the configuration and start HTTP normally.
-
-[SalesHttpRowSecurity](SalesHttpRowSecurity.cs) applies the Sales policies and grants. At
-startup it runs the library's
+Every HTTP start refuses any connection string other than `Access` and `Sales`, and the database
+administrator's password. It then runs the library's
 [deployment verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-and checks both logins' privileges; a failed check stops startup. In this mode startup also
-refuses nonempty `Setup`, `SalesMigrations` or `Parameters:postgres-password` values. Row
-security enforces tenant equality only; Sales grants still decide which drafts a member sees.
+with the Sales login and checks that each login holds exactly its declared privileges; a failed
+check stops startup. Row security enforces tenant equality only; Sales grants still decide which
+drafts a member sees. Direct module callers begin their own Sales transaction around reads,
+resource checks and writes.
 
 ## Proofs
 
 [Integration tests](../IntegrationTests/Api) run this host with TestServer on PostgreSQL
-Testcontainers, without an OIDC provider. The [runtime](../SystemTests/RuntimeTests.cs) tests run
-it under the AppHost with inert OIDC settings; the [browser](../SystemTests/BrowserTests.cs)
-tests add the local Keycloak. See [development commands](../../../docs/development.md).
+Testcontainers, on the two restricted logins and without an OIDC provider. The
+[runtime](../SystemTests/RuntimeTests.cs) tests run it under the AppHost with inert OIDC
+settings; the [browser](../SystemTests/BrowserTests.cs) tests add the local Keycloak. See
+[development commands](../../../docs/development.md).

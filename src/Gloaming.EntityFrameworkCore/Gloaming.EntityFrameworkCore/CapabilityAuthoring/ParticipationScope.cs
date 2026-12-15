@@ -19,18 +19,20 @@ public sealed class ParticipationScope<TProposal>
     private readonly List<TProposal> proposals = [];
     private readonly string name;
     private readonly ParticipationTransaction requirement;
+    private readonly DbContext database;
     private IDbContextTransaction? transaction;
     private bool failed;
 
     internal ParticipationScope(
         string name,
         ParticipationTransaction requirement,
-        DbContextId lease
+        DbContext database
     )
     {
         this.name = name;
         this.requirement = requirement;
-        Lease = lease;
+        this.database = database;
+        Lease = database.ContextId;
         Proposals = new ReadOnlyCollection<TProposal>(proposals);
     }
 
@@ -43,16 +45,13 @@ public sealed class ParticipationScope<TProposal>
     /// Checks the latch, the lease and the transaction requirement, and pins the current transaction
     /// wrapper on first use. Later calls require the same wrapper.
     /// </summary>
-    /// <param name="database">The context whose lease owns this state.</param>
     /// <returns>The pinned transaction.</returns>
     /// <exception cref="InvalidOperationException">
-    /// The state failed, belongs to another lease, or the current transaction doesn't meet the
-    /// requirement or isn't the pinned one. The state is then failed.
+    /// The state failed, its context is now in another lease, or the current transaction doesn't
+    /// meet the requirement or isn't the pinned one. The state is then failed.
     /// </exception>
-    public IDbContextTransaction RequireTransaction(DbContext database)
+    public IDbContextTransaction RequireTransaction()
     {
-        ArgumentNullException.ThrowIfNull(database);
-
         try
         {
             if (failed || Lease != database.ContextId)
@@ -92,7 +91,6 @@ public sealed class ParticipationScope<TProposal>
     /// <summary>
     /// Verifies a save with native synchronous reads.
     /// </summary>
-    /// <param name="database">The saving context.</param>
     /// <param name="inspect">
     /// The capability's tracked rules. It receives the proposals, throws
     /// <see cref="InvalidOperationException"/> for a write no proposal explains or a proposal whose
@@ -107,17 +105,13 @@ public sealed class ParticipationScope<TProposal>
     /// latches the state.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The save is rejected.</exception>
-    public void Verify(
-        DbContext database,
-        Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect
-    )
+    public void Verify(Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect)
     {
-        ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(inspect);
 
         try
         {
-            StoredParticipants.Read(name, Inspect(database, inspect));
+            StoredParticipants.Read(name, Inspect(inspect));
         }
         catch
         {
@@ -129,26 +123,23 @@ public sealed class ParticipationScope<TProposal>
     /// <summary>
     /// Verifies a save as <see cref="Verify"/> does, with cancellable native asynchronous reads.
     /// </summary>
-    /// <param name="database">The saving context.</param>
     /// <param name="inspect">The capability's tracked rules, as for <see cref="Verify"/>.</param>
     /// <param name="cancellationToken">Cancels the stored reads; cancellation also latches the state.</param>
     /// <returns>A task that completes when the save is accepted.</returns>
     /// <exception cref="InvalidOperationException">The save is rejected.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public async Task VerifyAsync(
-        DbContext database,
         Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect,
         CancellationToken cancellationToken = default
     )
     {
-        ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(inspect);
 
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            await StoredParticipants.ReadAsync(name, Inspect(database, inspect), cancellationToken);
+            await StoredParticipants.ReadAsync(name, Inspect(inspect), cancellationToken);
         }
         catch
         {
@@ -158,7 +149,6 @@ public sealed class ParticipationScope<TProposal>
     }
 
     private List<StoredParticipant> Inspect(
-        DbContext database,
         Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect
     )
     {
@@ -169,7 +159,7 @@ public sealed class ParticipationScope<TProposal>
             );
 
         if (proposals.Count != 0 || Lease != database.ContextId)
-            RequireTransaction(database);
+            RequireTransaction();
 
         List<StoredParticipant> unchanged =
         [
@@ -193,7 +183,7 @@ public sealed class ParticipationScope<TProposal>
 
         // Stored values are read in the transaction the requirement accepts, even without proposals.
         if (unchanged.Count != 0 && proposals.Count == 0)
-            RequireTransaction(database);
+            RequireTransaction();
 
         return unchanged;
     }

@@ -27,7 +27,7 @@ internal sealed class ReceiptScope
 
     internal bool Retained => scope.Proposals.Count != 0;
 
-    internal void RequireTransaction(DbContext database) => scope.RequireTransaction(database);
+    internal void RequireTransaction() => scope.RequireTransaction();
 
     internal void Fail() => scope.Fail();
 
@@ -38,10 +38,10 @@ internal sealed class ReceiptScope
         scope.Add(new(row, database.Entry(row).CurrentValues.Clone()));
 
     internal void Validate(DbContext database) =>
-        scope.Verify(database, proposals => Tracked(database, proposals));
+        scope.Verify(proposals => Tracked(database, proposals));
 
     internal Task ValidateAsync(DbContext database, CancellationToken cancellationToken) =>
-        scope.VerifyAsync(database, proposals => Tracked(database, proposals), cancellationToken);
+        scope.VerifyAsync(proposals => Tracked(database, proposals), cancellationToken);
 
     private static List<StoredParticipant> Tracked(
         DbContext database,

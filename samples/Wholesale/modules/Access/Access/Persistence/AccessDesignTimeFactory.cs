@@ -10,7 +10,7 @@ public sealed class AccessDesignTimeFactory : IDesignTimeDbContextFactory<Access
         var options = new DbContextOptionsBuilder<AccessDbContext>();
         AccessDatabase.Configure(
             options,
-            Environment.GetEnvironmentVariable("ConnectionStrings__Access")
+            Environment.GetEnvironmentVariable("ConnectionStrings__Setup")
                 ?? "Host=localhost;Database=not_opened;Username=not_used;Password=not_used"
         );
         return new AccessDbContext(options.Options);

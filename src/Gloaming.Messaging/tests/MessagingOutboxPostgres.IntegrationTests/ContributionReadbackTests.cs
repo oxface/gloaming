@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
@@ -361,8 +363,19 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
     }
 
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresContributions<ReadbackDatabase>()
+        .BuildServiceProvider();
+
+    // Each context gets its own options, and so its own save coordinator.
     private static ReadbackDatabase Open(string connection) =>
-        new(new DbContextOptionsBuilder<ReadbackDatabase>().UseNpgsql(connection).Options);
+        new(
+            new DbContextOptionsBuilder<ReadbackDatabase>()
+                .UseNpgsql(connection)
+                .ConfigureGloamingCapabilities<ReadbackDatabase>(Capabilities)
+                .Options
+        );
 
     private sealed class ReadbackDatabase(DbContextOptions<ReadbackDatabase> options)
         : DbContext(options)
@@ -372,16 +385,6 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
             model.ConfigurePostgresOutbox("readback", "outbox");
             model.ConfigurePostgresDueIntents("readback");
             model.ConfigurePostgresContributions("readback");
-        }
-
-        public override async Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            await this.ValidateContributionChangesAsync(cancellationToken);
-
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
     }
 }

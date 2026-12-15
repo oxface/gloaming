@@ -80,7 +80,8 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         string sales = await postgres.CreateDatabaseAsync(token);
         string inventory = await postgres.CreateDatabaseAsync(token);
         var services = new ServiceCollection();
-        services.AddWorkflowDemo(sales, inventory, Admitted);
+        services.AddSalesDatabase(sales);
+        services.AddWorkflowDemo(inventory, Admitted);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
         );

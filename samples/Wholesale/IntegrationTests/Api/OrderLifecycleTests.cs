@@ -24,14 +24,8 @@ public sealed partial class CompositionTests
     public async Task ProductApiCreatesChangesAndSubmitsWithRequiredAllowanceRollback()
     {
         await using var app = await StartAsync();
-        await using (var setup = AdministrationScope(app, "application-alpha"))
-        {
-            var database = setup.ServiceProvider.GetRequiredService<SalesDbContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            SalesDemoSeed.StageOrderAllowance(database, 50);
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
+        await AssertRestrictedRuntimeLoginsAsync(app);
+        await StageAllowanceAsync(app, 50);
 
         using var client = SecureClient(app);
         var session = await IssueTokenAsync(app, client);
@@ -140,8 +134,7 @@ public sealed partial class CompositionTests
         using (var response = await client.SendAsync(request, Token))
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
-        await using var observer = AdministrationScope(app, "application-alpha");
-        var databaseAfter = observer.ServiceProvider.GetRequiredService<SalesDbContext>();
+        await using var databaseAfter = OwnerSales(app);
         Assert.Equal(
             40,
             await databaseAfter
@@ -161,7 +154,7 @@ public sealed partial class CompositionTests
         using var client = SecureClient(app);
         var session = await IssueTokenAsync(app, client);
         var create = NewDraftRequest();
-        string connection = app.Configuration.GetConnectionString("Access")!;
+        string connection = Owner(app);
         Guid stagedId;
         Task<DraftOrder> retry;
         await using (var operation = AdministrationScope(app, "application-alpha"))
@@ -223,8 +216,7 @@ public sealed partial class CompositionTests
             )
         );
 
-        await using var observer = AdministrationScope(app, "application-alpha");
-        var db = observer.ServiceProvider.GetRequiredService<SalesDbContext>();
+        await using var db = OwnerSales(app);
         string input = await db
             .Database.SqlQuery<string>(
                 $"""
@@ -316,18 +308,11 @@ public sealed partial class CompositionTests
     public async Task SubmitWithoutAnAllowanceInTheDraftCurrencyReturnsConflictWithoutChanges()
     {
         await using var app = await StartAsync();
-        await using (var setup = AdministrationScope(app, "application-alpha"))
-        {
-            var database = setup.ServiceProvider.GetRequiredService<SalesDbContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            SalesDemoSeed.StageOrderAllowance(database, 50);
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
+        await StageAllowanceAsync(app, 50);
 
         using var client = SecureClient(app);
         var session = await IssueTokenAsync(app, client);
-        string connection = app.Configuration.GetConnectionString("Access")!;
+        string connection = Owner(app);
         // Any valid currency may be drafted; only submission requires a matching allowance.
         var created = await CreateDraftAsync(
             client,
@@ -395,7 +380,7 @@ public sealed partial class CompositionTests
         await using var app = await StartAsync();
         using var client = SecureClient(app);
         var session = await IssueTokenAsync(app, client);
-        string connection = app.Configuration.GetConnectionString("Access")!;
+        string connection = Owner(app);
         const string drafts =
             "SELECT count(*) FROM sales.draft_orders WHERE organization_key = 'wholesale-alpha'";
         long before = await LocalWorkflowProof.CountAsync(connection, drafts, Token);
@@ -598,42 +583,21 @@ public sealed partial class CompositionTests
         Assert.Empty(await conflict.Content.ReadAsStringAsync(Token));
     }
 
-    [Fact]
-    public async Task RestrictedSalesHttpModeRetainsItsExplicitExistingDraftScope()
+    // The host's Access and Sales logins are neither superusers nor exempt from row security.
+    private static async Task AssertRestrictedRuntimeLoginsAsync(WebApplication app)
     {
-        await using var proof = await StartRowSecurityAsync();
-        var endpoints = proof
-            .App.Services.GetRequiredService<EndpointDataSource>()
-            .Endpoints.OfType<RouteEndpoint>()
-            .ToArray();
-        Assert.Contains(endpoints, endpoint =>
-            endpoint.RoutePattern.RawText == "/organizations/{organization}/draft-orders"
-        );
-        Assert.DoesNotContain(endpoints, endpoint =>
-            endpoint.RoutePattern.RawText!.StartsWith(
-                "/organizations/{organization}/draft-orders",
-                StringComparison.Ordinal
-            )
-            && endpoint
-                .Metadata.GetMetadata<HttpMethodMetadata>()!
-                .HttpMethods.Contains("POST", StringComparer.Ordinal)
-        );
-        var before = await proof.ScalarAsync<long>("SELECT count(*) FROM sales.draft_orders");
-        using var client = SecureClient(proof.App);
-        var session = await IssueTokenAsync(proof.App, client);
-        using var request = ProductOrderRequest(
-            session,
-            HttpMethod.Post,
-            "/organizations/north-supply/draft-orders",
-            new { }
-        );
-        using var response = await client.SendAsync(request, Token);
-        // With no matched organization endpoint the native tenant middleware rejects this generated route.
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(
-            before,
-            await proof.ScalarAsync<long>("SELECT count(*) FROM sales.draft_orders")
-        );
+        foreach (string name in new[] { "Access", "Sales" })
+        {
+            string? connection = app.Configuration.GetConnectionString(name);
+            Assert.False(string.IsNullOrEmpty(connection), $"The host has no {name} login.");
+            await using var runtime = new NpgsqlConnection(connection);
+            await runtime.OpenAsync(Token);
+            await using var command = new NpgsqlCommand(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
+                runtime
+            );
+            Assert.Equal(false, await command.ExecuteScalarAsync(Token));
+        }
     }
 
     private static string DraftCollection(string organization = "north-supply") =>

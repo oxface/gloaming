@@ -30,11 +30,13 @@ QueuePrefix=wf1 \
   dotnet run --project samples/Wholesale/Worker -- --role dispatch-sales
 ```
 
-Startup fails if `Parameters__postgres-password` or a `ConnectionStrings__` key named
-`SalesDispatchSetup`, `SalesReplies`, `SalesRepliesSetup`, `Sales`, `Inventory`, `Access`,
-`Setup` or `SalesMigrations` is set. The check covers only those keys. Startup then verifies the
-login and the outbox policies, and passively checks that all five workflow queues exist. It
-creates no tables, queues or roles.
+The worker accepts only `ConnectionStrings__SalesDispatch` and `ConnectionStrings__RabbitMq`.
+Startup fails on any other nonempty connection string, including the setup one, and on
+`Parameters__postgres-password`, through the [credential guard](../../ServiceDefaults/HostCredentials.cs)
+every restricted Wholesale host shares; other secret names are not detected. Startup then
+verifies the login with the sample's one
+[login check](../../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs) and the outbox policies, and
+passively checks that all five workflow queues exist. It creates no tables, queues or roles.
 
 ## Database grants
 

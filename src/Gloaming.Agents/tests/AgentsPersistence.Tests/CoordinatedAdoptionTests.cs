@@ -12,8 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Agents.Persistence.Tests;
 
-// A test-owned consumer that adopts all three stores through the EF save coordinator.
-// The sample's DemoContext is the coordinator-free consumer that calls the manual validators.
+// A test-owned consumer that adopts all three stores through the save coordinator, registered
+// in the test's own service collection; the sample's DemoContext registers them the same way.
 public sealed partial class PersistenceTests
 {
     private static readonly string[] Records = ["history", "checkpoint", "entry"];
@@ -117,13 +117,17 @@ public sealed partial class PersistenceTests
     }
 
     [Theory]
-    [InlineData("agent-history")]
-    [InlineData("agent-checkpoints")]
-    [InlineData("conversation-transcript")]
-    public async Task Coordinated_OmittedRegistration_RejectsBothSavePaths(string omitted)
+    [InlineData("agent-history", "AddAgentHistoryValidation")]
+    [InlineData("agent-checkpoints", "AddAgentCheckpointsValidation")]
+    [InlineData("conversation-transcript", "AddConversationTranscriptValidation")]
+    public async Task Coordinated_OmittedRegistration_RejectsBothSavePaths(
+        string omitted,
+        string registration
+    )
     {
         await using var services = await CoordinatedServicesAsync(omitted);
-        string expected = $"Register the '{omitted}' capability for {nameof(CoordinatedContext)}.";
+        string expected =
+            $"Register the '{omitted}' capability for {nameof(CoordinatedContext)} with services.{registration}.";
         foreach (bool synchronous in new[] { false, true })
         {
             // A failed save latches its context, so each save path gets a fresh scope.
@@ -300,10 +304,6 @@ public sealed partial class PersistenceTests
             "demo",
             key
         ));
-        AssertKey("partitionKey", key => database.ValidateAgentHistoryChanges(key));
-        AssertKey("partitionKey", key => database.ValidateAgentCheckpointsChanges(key));
-        AssertKey("partitionKey", key => database.ValidateConversationTranscriptChanges(key));
-
         var store = new EfCheckpointStore<DemoContext>(
             database,
             "demo",

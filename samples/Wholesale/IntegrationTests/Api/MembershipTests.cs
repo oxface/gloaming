@@ -112,10 +112,12 @@ public sealed partial class CompositionTests
 
         await using (var inspect = AdministrationScope(app))
         {
-            var sales = inspect.ServiceProvider.GetRequiredService<SalesDbContext>();
-            var persisted = await inspect
-                .ServiceProvider.GetRequiredService<Gloaming.Samples.Wholesale.Sales.Contracts.ICustomerProfiles>()
-                .ReadAsync(profile.CustomerId, Token);
+            await using var sales = OwnerSales(app);
+            var persisted = await InSalesTransactionAsync(inspect, () =>
+                inspect
+                    .ServiceProvider.GetRequiredService<Gloaming.Samples.Wholesale.Sales.Contracts.ICustomerProfiles>()
+                    .ReadAsync(profile.CustomerId, Token)
+            );
             Assert.Equal(profile, persisted);
             Assert.Empty(await sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token));
             // Profile edits now write only profile/address/audit; neither tenant publishes directory state.

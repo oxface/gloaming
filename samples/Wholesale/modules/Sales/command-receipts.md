@@ -33,16 +33,18 @@ dotnet run --project samples/Wholesale/Worker -- \
 Reuse an operation ID only to retry the same action; a new operator decision needs a new ID. A
 reused ID with different input fails with `CommandReceiptConflictException`. Results are stored
 as format 1 JSON of the Contract result type; any other format fails without repeating business
-work. Sales keeps receipts for the module's lifetime.
+work. Sales keeps receipts for the module's lifetime. Operator retries also work where the HTTP
+policies protect `sales.command_receipts`, because the operator roles carry the Organization in
+`app.tenant_key` (`AddSalesOperatorDatabase`).
 
 ## Composition and authorization
 
-`AddSalesDatabase` registers receipt save validation. The Sales model maps receipts to
-`sales.command_receipts`, names the scope column `organization_key` and applies Sales tenant
-ownership to it. The [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
-grants its runtime role SELECT only on that table. In-process callers in that composition can
-replay their Organization's results but cannot record new ones; its HTTP host maps no create
-or submit route.
+`AddSalesDatabase`, `AddSalesHttpDatabase` and `AddSalesOperatorDatabase` register receipt save
+validation with the save coordinator. The Sales model maps receipts to `sales.command_receipts`,
+names the scope column `organization_key` and applies Sales tenant ownership to it. The API's
+[Sales login](../../Api/README.md#restricted-logins-and-sales-row-security) holds SELECT and
+INSERT on that table under a tenant policy, so it records and replays only its Organization's
+results and can't replace or delete them.
 
 Submission checks the current Edit grant before acquiring the receipt, so an inaccessible draft
 returns NotFound even when a retained result exists. Creation checks the current Edit grant on
@@ -66,5 +68,6 @@ invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecu
 replays a receipt under PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
 exercise create replay, rollback, admission, creator scoping, permission checks and the 409
 response for a reused operation ID with different input. The library's
-[integration suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)
-covers the receipt protocol itself.
+[independent suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj)
+covers the receipt protocol in process: the lock, explicit rollback and an ambiguous commit. It
+kills no process; the draft proofs above own real process death.

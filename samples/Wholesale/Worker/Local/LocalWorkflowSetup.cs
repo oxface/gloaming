@@ -7,7 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Worker.Local;
 
-// Privileged finite setup, separate from ordinary worker startup and public module handoff.
+// Finite setup's migrations, run with the owners' connections, and the demonstration seed, which
+// runs on the worker's restricted Inventory login like every other operator command.
 public static class LocalWorkflowSetup
 {
     public static async Task MigrateAsync(IServiceProvider services, CancellationToken token)
@@ -19,20 +20,6 @@ public static class LocalWorkflowSetup
         await scope
             .ServiceProvider.GetRequiredService<InventoryDbContext>()
             .Database.MigrateAsync(token);
-    }
-
-    public static async Task RequireStorageAsync(IServiceProvider services, CancellationToken token)
-    {
-        await using var scope = services.CreateAsyncScope();
-        var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        if (
-            (await sales.Database.GetPendingMigrationsAsync(token)).Any()
-            || (await inventory.Database.GetPendingMigrationsAsync(token)).Any()
-        )
-            throw new InvalidOperationException(
-                "Run --role setup before starting local reservation workers."
-            );
     }
 
     public static async Task SeedAsync(

@@ -1,17 +1,13 @@
 using Gloaming.EntityFrameworkCore;
 using Gloaming.EventReactions.EntityFrameworkCore;
+using Gloaming.EventReactions.ReactionFacts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.Tests;
 
-// A small native EF consumer: tracked roots raise facts and required reactions edit other rows.
-public sealed record OrderSubmitted(Guid Id, decimal Amount);
-
-public sealed record AllowanceAllocated(Guid Id, decimal Amount);
-
-public sealed record OrderDeleted(Guid Id, decimal Amount);
-
+// A small native EF consumer: tracked roots raise the dependency-free ReactionFacts and required
+// reactions edit other rows.
 public sealed class AllowanceExceededException(decimal ceiling, decimal requested)
     : Exception("The accepted orders would exceed this consumer's allowance.")
 {

@@ -64,7 +64,7 @@ services.AddDbContext<NotesContext>((provider, options) =>
 ```
 
 `UseRls` installs one scoped interceptor implementing EF's transaction, connection and command
-interfaces. It also installs the existing shared save coordinator, so a separate
+interfaces. It also installs the save coordinator, so a separate
 `ConfigureGloamingCapabilities` call is unnecessary here. Registration and installation are
 idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
 [connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Its
@@ -676,6 +676,6 @@ dotnet test --project src/Gloaming.Persistence/tests/PersistencePostgres.Tests/P
 ```
 
 Use the [development guide](../../../docs/development.md) for containers.
-[Optional Sales HTTP composition](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
-adopts this capability for its finite table set with restricted credentials. It does not
-install RLS by default in every application host.
+The [Wholesale Sales HTTP composition](../../../samples/Wholesale/Api/README.md#restricted-logins-and-sales-row-security)
+adopts this capability for its finite table set with restricted credentials. Applications
+select it per host; the package installs nothing by default.

@@ -128,9 +128,7 @@ public sealed partial class CompositionTests
                     }
                 )
         );
-        await using var blocker = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var blocker = new NpgsqlConnection(Owner(app));
         await blocker.OpenAsync(Token);
         await using var transaction = await blocker.BeginTransactionAsync(Token);
         await using (
@@ -154,9 +152,7 @@ public sealed partial class CompositionTests
         {
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             // Use autocommit reads: pg_stat_activity is cached within the lock transaction.
-            await using var observer = new NpgsqlConnection(
-                app.Configuration.GetConnectionString("Access")
-            );
+            await using var observer = new NpgsqlConnection(Owner(app));
             await observer.OpenAsync(deadline.Token);
             await using var command = new NpgsqlCommand(
                 """
@@ -187,56 +183,63 @@ public sealed partial class CompositionTests
     }
 
     [Fact]
-    public async Task OrdinaryHttpStartupDoesNotMigrateOrSeedAnEmptyDatabase()
+    public async Task OrdinaryHttpStartupRefusesAnUnprovisionedDatabaseWithoutMigratingIt()
     {
-        await using var app = await StartAsync(initialize: false);
-        await using var scope = app.Services.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
-        Assert.Empty(await database.Database.GetAppliedMigrationsAsync(Token));
-        var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        Assert.Empty(await inventory.Database.GetAppliedMigrationsAsync(Token));
-        var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        Assert.Empty(await sales.Database.GetAppliedMigrationsAsync(Token));
-        using var client = app.GetTestClient();
-        using var healthy = await client.GetAsync("/health", Token);
-        healthy.EnsureSuccessStatusCode();
-        using var unavailable = await client.GetAsync("/organizations/north-supply/catalog", Token);
-        Assert.Equal(HttpStatusCode.InternalServerError, unavailable.StatusCode);
-        Assert.Empty(await database.Database.GetAppliedMigrationsAsync(Token));
-        Assert.Empty(await inventory.Database.GetAppliedMigrationsAsync(Token));
-        Assert.Empty(await sales.Database.GetAppliedMigrationsAsync(Token));
+        var logins = await NewLoginsAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            StartAsync(logins: logins, initialize: false, provision: false)
+        );
+        await using var connection = new NpgsqlConnection(logins.Owner);
+        await connection.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('access', 'inventory', 'sales'))
+                AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (@access, @sales))
+            """,
+            connection
+        );
+        command.Parameters.AddWithValue(
+            "access",
+            new NpgsqlConnectionStringBuilder(logins.Access).Username!
+        );
+        command.Parameters.AddWithValue(
+            "sales",
+            new NpgsqlConnectionStringBuilder(logins.Sales).Username!
+        );
+        Assert.Equal(true, await command.ExecuteScalarAsync(Token));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FiniteSetupNeedsNoOidcAndItsRowsAreUsedByHttpHost(bool fullDemo)
+    [Fact]
+    public async Task FiniteSetupNeedsNoOidcAndItsRowsAreUsedByHttpHost()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        var logins = await NewLoginsAsync();
         await using var process = new ChildHost(
             typeof(DemoComposition).Assembly,
             new()
             {
-                ["ConnectionStrings__Access"] = connection,
+                ["ConnectionStrings__Setup"] = logins.Owner,
+                ["ConnectionStrings__Access"] = logins.Access,
+                ["ConnectionStrings__Sales"] = logins.Sales,
                 ["Oidc__Authority"] = "",
                 ["Oidc__ClientId"] = "",
                 ["Oidc__ClientSecret"] = "",
             },
-            fullDemo ? "--initialize-demo" : "--initialize-access"
+            "--initialize-demo"
         );
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         Assert.True(await process.WaitForExitAsync(timeout.Token) == 0, process.StandardError);
         Assert.Contains(
-            fullDemo
-                ? "Wholesale demo initialized; HTTP host was not started."
-                : "Access demo initialized; HTTP host was not started.",
+            "Wholesale demo initialized; HTTP host was not started.",
             process.StandardOutput
         );
 
-        await using var app = await StartAsync(connectionString: connection, initialize: false);
-        await using var scope = app.Services.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
+        await using var app = await StartAsync(logins: logins, initialize: false, provision: false);
+        await AssertRestrictedRuntimeLoginsAsync(app);
+        // Only the owner reads migration history; the runtime logins hold no grant on it.
+        var owner = new DbContextOptionsBuilder<AccessDbContext>();
+        AccessDatabase.Configure(owner, logins.Owner);
+        await using var database = new AccessDbContext(owner.Options);
         Assert.Equal(
             database.Database.GetMigrations(),
             await database.Database.GetAppliedMigrationsAsync(Token)
@@ -252,27 +255,6 @@ public sealed partial class CompositionTests
         Assert.Equal(
             new TenantIdentityResponse(ActorKind.Human, "application-alpha", "wholesale-alpha"),
             await admitted.Content.ReadFromJsonAsync<TenantIdentityResponse>(Token)
-        );
-        var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        var sales = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        if (!fullDemo)
-        {
-            Assert.Empty(await sales.Database.GetAppliedMigrationsAsync(Token));
-            Assert.Empty(await inventory.Database.GetAppliedMigrationsAsync(Token));
-            using var unavailable = await client.GetAsync(
-                "/organizations/south-supply/catalog",
-                Token
-            );
-            Assert.Equal(HttpStatusCode.InternalServerError, unavailable.StatusCode);
-            return;
-        }
-        Assert.Equal(
-            inventory.Database.GetMigrations(),
-            await inventory.Database.GetAppliedMigrationsAsync(Token)
-        );
-        Assert.Equal(
-            sales.Database.GetMigrations(),
-            await sales.Database.GetAppliedMigrationsAsync(Token)
         );
         using var profileRequest = Request(
             app,

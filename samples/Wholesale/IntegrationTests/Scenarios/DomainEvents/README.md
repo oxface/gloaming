@@ -2,8 +2,9 @@
 
 This scenario submits Sales drafts against a customer allowance. Submitting a draft raises
 `DraftSubmitted`, and the Sales `ReserveCustomerAllowance` reaction reserves the total during
-the same save. [Gloaming.EventReactions](../../../../../src/Gloaming.EventReactions/README.md)
-describes the dispatch mechanism.
+the same save. Gloaming supplies the local dispatch
+([Gloaming.EventReactions](../../../../../src/Gloaming.EventReactions/README.md)) and the save
+coordinator that runs it.
 
 [`DomainEventComposition`](DomainEventComposition.cs) registers scoped tenant and actor
 accessors, the Sales and Inventory databases, `AddInventoryQueries`, `AddCustomerProfiles`,

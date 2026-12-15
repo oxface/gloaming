@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Workflows;
@@ -178,36 +179,6 @@ public sealed class WorkflowDatabase(DbContextOptions<WorkflowDatabase> options)
         modelBuilder.ConfigurePostgresOutbox("operations", "outgoing");
         modelBuilder.ConfigurePostgresInbox("operations", "incoming");
     }
-
-    // Off when the save coordinator runs the registered validation instead.
-    internal bool ManualValidation { get; set; } = true;
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        if (ManualValidation)
-        {
-            this.ValidateWorkflowChanges();
-            this.ValidateOutboxChanges();
-            this.ValidateInboxChanges();
-        }
-
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        if (ManualValidation)
-        {
-            this.ValidateWorkflowChanges();
-            this.ValidateOutboxChanges();
-            this.ValidateInboxChanges();
-        }
-
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
 }
 
 internal sealed class WorkspaceReplies(IWorkflow<SetupWorkspace, WorkspaceState> workflow)
@@ -224,6 +195,14 @@ internal sealed class WorkspaceReplies(IWorkflow<SetupWorkspace, WorkspaceState>
 internal static class WorkflowProof
 {
     internal const string FailedState = "Dispose failed workflow operation state before recovery.";
+
+    internal const string Discarded =
+        "Discard a failed capability operation; nested saving is unsupported.";
+
+    // The guards resolve no scoped service, so one provider serves every context. The workflow
+    // guard is registered first, so it judges a save before the outbox and inbox guards.
+    private static readonly ServiceProvider Capabilities = Validation(new ServiceCollection())
+        .BuildServiceProvider();
 
     internal const string Requirement =
         "Use the original active native transaction, with no ambient or enlisted transaction, for workflow operations.";
@@ -246,8 +225,20 @@ internal static class WorkflowProof
         );
     }
 
+    // Each context gets its own options, and so its own save coordinator.
     internal static WorkflowDatabase Context(string connection) =>
-        new(new DbContextOptionsBuilder<WorkflowDatabase>().UseNpgsql(connection).Options);
+        new(
+            new DbContextOptionsBuilder<WorkflowDatabase>()
+                .UseNpgsql(connection)
+                .ConfigureGloamingCapabilities<WorkflowDatabase>(Capabilities)
+                .Options
+        );
+
+    internal static IServiceCollection Validation(IServiceCollection services) =>
+        services
+            .AddWorkflowValidation<WorkflowDatabase>()
+            .AddOutboxValidation<WorkflowDatabase>()
+            .AddInboxValidation<WorkflowDatabase>();
 
     internal static IWorkflow<SetupWorkspace, WorkspaceState> Runner(
         WorkflowDatabase db,
@@ -271,7 +262,13 @@ internal static class WorkflowProof
     internal static ServiceProvider Provider(string connection, WorkspaceMethods methods)
     {
         var services = new ServiceCollection();
-        services.AddDbContext<WorkflowDatabase>(options => options.UseNpgsql(connection));
+        Validation(services);
+        services.AddDbContext<WorkflowDatabase>(
+            (resolved, options) =>
+                options
+                    .UseNpgsql(connection)
+                    .ConfigureGloamingCapabilities<WorkflowDatabase>(resolved)
+        );
         services.AddPostgresOutbox<WorkflowDatabase>();
         services.AddPostgresInbox<WorkflowDatabase>();
         services.AddPostgresInboxProcessor<WorkflowDatabase>(new(TimeSpan.FromMilliseconds(1)));

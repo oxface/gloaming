@@ -27,8 +27,8 @@ in that same transaction. Matching tracked values alone cannot distinguish compl
 from premature acceptance or savepoint rollback. JSON comparison remains semantic; generated
 request delivery fields are excluded. Repeated saves require native SELECT access to all mapped
 process/request columns. Native key lookup ignores EF filters while database permissions/RLS
-remain effective. Explicit validation stays synchronous; registered async validation awaits
-the native reads with cancellation. No new public lifecycle hook, schema or execution protocol
+remain effective. The save coordinator runs the validation: sync saves read synchronously and
+async saves await the native reads with cancellation. No new public lifecycle hook, schema or execution protocol
 is introduced.
 
 ## Consequences

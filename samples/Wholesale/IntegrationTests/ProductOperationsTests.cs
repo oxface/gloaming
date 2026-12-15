@@ -17,17 +17,10 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
         );
-        deadline.CancelAfter(TimeSpan.FromSeconds(90));
+        deadline.CancelAfter(TimeSpan.FromSeconds(180));
         var token = deadline.Token;
         var connection = await postgres.CreateDatabaseAsync(token);
-        await using (
-            var setup = new ChildHost(
-                typeof(DemoComposition).Assembly,
-                new() { ["ConnectionStrings__Access"] = connection },
-                "--initialize-demo"
-            )
-        )
-            Assert.True(await setup.WaitForExitAsync(token) == 0, setup.Output);
+        string inventory = await SetUpAsync(connection, token);
 
         const string role = "inventory";
         var id = Guid.NewGuid();
@@ -99,7 +92,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         Dictionary<string, string> EnvironmentFor() =>
             new()
             {
-                ["ConnectionStrings__Inventory"] = connection,
+                ["ConnectionStrings__Inventory"] = inventory,
                 ["Organization"] = "wholesale-alpha",
             };
 
@@ -132,5 +125,125 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
                 File.Delete(path);
             }
         }
+    }
+
+    [Theory]
+    [InlineData("open")]
+    [InlineData("read")]
+    public async Task InventoryOperationsRefuseTheSetupLoginBeforeBusinessWork(string operation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        deadline.CancelAfter(TimeSpan.FromSeconds(180));
+        var token = deadline.Token;
+        var connection = await postgres.CreateDatabaseAsync(token);
+        _ = await SetUpAsync(connection, token);
+
+        var id = Guid.NewGuid();
+        string path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(
+                path,
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        id,
+                        stockItemId = Guid.NewGuid(),
+                        stockingLocationId = Guid.NewGuid(),
+                        baseUnitCode = "EA",
+                    }
+                ),
+                token
+            );
+            long before = await StreamsAsync();
+            // The database owner, which is the container's superuser.
+            await using var child = new ChildHost(
+                typeof(BusinessOperations).Assembly,
+                new()
+                {
+                    ["ConnectionStrings__Inventory"] = connection,
+                    ["Organization"] = "wholesale-alpha",
+                    ["Operation"] = operation,
+                    ["Input"] = path,
+                    ["Id"] = id.ToString("D"),
+                },
+                "--role",
+                "inventory"
+            );
+            int exit = await child.WaitForExitAsync(token);
+            Assert.True(exit is not 0 and not 2, child.Output);
+            Assert.Contains(
+                "login is not restricted to its declared privileges",
+                child.Output,
+                StringComparison.Ordinal
+            );
+            Assert.Contains("superuser", child.Output, StringComparison.Ordinal);
+            Assert.Equal(before, await StreamsAsync());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+
+        async Task<long> StreamsAsync()
+        {
+            await using var database = new NpgsqlConnection(connection);
+            await database.OpenAsync(token);
+            await using var count = new NpgsqlCommand(
+                "SELECT count(*) FROM inventory.event_streams",
+                database
+            );
+            return (long)(await count.ExecuteScalarAsync(token))!;
+        }
+    }
+
+    // The canonical product setup: the API's finite setup migrates every module and creates its
+    // two logins; the worker's finite local setup then creates the worker's logins. Returns the
+    // Inventory login the operator commands run on.
+    private static async Task<string> SetUpAsync(string connection, CancellationToken token)
+    {
+        await using (
+            var api = new ChildHost(
+                typeof(DemoComposition).Assembly,
+                new()
+                {
+                    ["ConnectionStrings__Setup"] = connection,
+                    ["ConnectionStrings__Access"] = TestLogins.New(
+                        connection,
+                        "operations_access_"
+                    ),
+                    ["ConnectionStrings__Sales"] = TestLogins.New(connection, "operations_sales_"),
+                },
+                "--initialize-demo"
+            )
+        )
+            Assert.True(await api.WaitForExitAsync(token) == 0, api.Output);
+
+        string inventory = TestLogins.New(connection, "operations_inventory_");
+        await using (
+            var worker = new ChildHost(
+                typeof(BusinessOperations).Assembly,
+                DemoOrganizations.Admit(
+                    new()
+                    {
+                        ["Transport"] = "local",
+                        ["ConnectionStrings__SalesSetup"] = connection,
+                        ["ConnectionStrings__InventorySetup"] = connection,
+                        ["ConnectionStrings__Sales"] = TestLogins.New(
+                            connection,
+                            "operations_workflow_"
+                        ),
+                        ["ConnectionStrings__Inventory"] = inventory,
+                    }
+                ),
+                "--role",
+                "setup"
+            )
+        )
+            Assert.True(await worker.WaitForExitAsync(token) == 0, worker.Output);
+
+        return inventory;
     }
 }

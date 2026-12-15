@@ -20,10 +20,8 @@ services.AddPostgresContributions<WorkDatabase>();
 options.ConfigureGloamingCapabilities<WorkDatabase>(serviceProvider);
 ```
 
-Shared save composition comes from `Gloaming.EntityFrameworkCore`. Alternatively, manually call
-`ValidateContributionChanges()` before native synchronous saves and await
-`ValidateContributionChangesAsync(token)` before asynchronous saves. Both include finite/outbox
-guards. Cover both native `SaveChanges(bool)` overload paths. The constructor inspects the native
+The save coordinator comes from `Gloaming.EntityFrameworkCore`. The registration also adds the
+finite-intent and outbox guards, and the save coordinator runs them on both native save paths. The constructor inspects the native
 model without opening a connection. Missing/changed mappings fail before operation I/O.
 
 Consumer migrations deploy `contribution_sets` and `contributions` before writers start. Schema
@@ -137,9 +135,8 @@ false saves followed by native AcceptAllChanges support repeated validation. Nat
 cancellation, conflict or validation failure requires disposal and fresh recovery. The guards use
 the shared [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
 Their stored reads select every mapped column, including outgoing outbox payloads, so a role that
-saves again in the same transaction needs `SELECT` on those columns. With the manual validators, a
-pooled context starts each lease with fresh state; pooling stays unsupported with
-`ConfigureGloamingCapabilities`.
+saves again in the same transaction needs `SELECT` on those columns. A pooled context starts
+each lease with fresh state.
 
 Add and timeout rebuild the generation's retained definition, including its terminal templates,
 under the lock. A definition that direct SQL left outside these rules fails both operations with

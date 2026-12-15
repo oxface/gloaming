@@ -3,7 +3,7 @@
 The optional `process-sales-replies` role processes reservation outcomes already retained in the
 Sales inbox. It runs the Gloaming inbox worker with a restricted PostgreSQL login under
 row-level security (RLS). It opens no RabbitMQ connection: broker intake in the `run` role
-retains the replies, and `run` keeps its own unrestricted processor for them.
+retains the replies, and `run` keeps its own processor for them, without row security.
 
 Each process serves one admitted Organization; start one or more processes per Organization.
 [SalesReplyProcessing](SalesReplyProcessing.cs) gives every scope that tenant and the
@@ -40,10 +40,16 @@ Organization=wholesale-alpha \
 
 `Organization` is required and must exactly match an
 [admitted Organization](../../modules/Access/README.md#admitted-organizations); otherwise startup
-fails before opening a database connection. Startup also fails if any of these is set:
-`Parameters__postgres-password` or a `ConnectionStrings__` key named `SalesRepliesSetup`,
-`SalesDispatchSetup`, `SalesDispatch`, `Sales`, `Inventory`, `Access`, `Setup`, `SalesMigrations`
-or `RabbitMq`. The check covers only those keys.
+fails before opening a database connection. Startup also fails on any other nonempty connection
+string, including the setup and broker ones, and on `Parameters__postgres-password`, through the
+[credential guard](../../ServiceDefaults/HostCredentials.cs) every restricted Wholesale host
+shares. Other secret names are not detected.
+
+The combined `run` role runs on the worker's restricted Sales login without `.UseRls()`, because it
+serves every admitted Organization. Once the reply policies are applied it sees no Sales workflow
+or inbox rows and its workflow and outbox writes fail, so run it only against Sales storage
+without them. The Sales operator roles keep working: `AddSalesOperatorDatabase` sets
+`app.tenant_key` on every transaction and on each connection EF opens for a read outside one.
 
 ## Grants and policies
 
@@ -57,6 +63,8 @@ The outbox column grants let EF read generated insert values and let the outbox 
 saved row by `message_id`. The login has no outbox payload SELECT, delivery UPDATE, DELETE or
 access to other relations. At startup, [SalesReplyDatabase](SalesReplyDatabase.cs) runs the
 library's [deployed-policy verifier](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-for the workflow and inbox tables and rejects any restrictive policy on them. It then checks the
-login's exact grants and the three outbox policies, including the exact read expression. RLS
-does not authenticate tenants: a credential holder can set `app.tenant_key` directly.
+for the workflow and inbox tables and rejects any restrictive policy on them. The sample's one
+[login check](../../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs) then compares the login's
+grants with the declared ones, and the host checks the three outbox policies, including the exact
+read expression. RLS does not authenticate tenants: a credential holder can set `app.tenant_key`
+directly.

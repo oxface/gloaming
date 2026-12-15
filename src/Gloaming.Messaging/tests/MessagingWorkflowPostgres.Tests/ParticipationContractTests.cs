@@ -1,36 +1,34 @@
 using System.Transactions;
-using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
 namespace Gloaming.Messaging.WorkflowPostgres.Tests;
 
 // The transaction requirement, pin, latch and stored-read contracts workflows take from the
-// shared staged-participation API (ADR 0047, step 4). Cases run with the explicit guard, which
-// verifies synchronously, and with the coordinator registration, whose async saves verify with
-// async reads.
+// shared staged-participation API (ADR 0047, step 4), through the save coordinator. The test
+// context registers the workflow guard before the outbox and inbox guards, so the workflow
+// guard judges a save first.
 public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
 {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AFailedOperationRejectsLaterOperationsAndSavesInTheSameTransaction(
-        bool coordinated
+        bool asynchronous
     )
     {
         string connection = await Database(fixture);
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
-        await using (var lease = new Lease(connection, coordinated))
+        await using (var db = Context(connection))
         {
-            await using var tx = await lease.Db.Database.BeginTransactionAsync(Token);
-            var runner = Runner(lease.Db, methods);
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            var runner = Runner(db, methods);
             await runner.StartAsync(key, new("workspace"), Token);
 
             // A second turn for the same instance fails before it stages anything.
@@ -46,16 +44,20 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
                     )
                 ).Message
             );
-            Assert.Equal(FailedState, await lease.RejectedSave());
+            Assert.Equal(FailedState, await RejectedSave(db, asynchronous));
             await tx.RollbackAsync(Token);
         }
 
         await AssertNothingStored(connection);
     }
 
-    // Only the explicit guard: the coordinator also faults its own operation after a rejection.
-    [Fact]
-    public async Task ARejectedSaveRejectsEveryLaterSaveInTheLease()
+    // The save coordinator faults its own operation after a rejected save, so a later save fails
+    // there before the workflow guard runs again; the scope latch behind it is proven in
+    // EntityFrameworkCore.Tests.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARejectedSaveRejectsEveryLaterSaveInTheLease(bool asynchronous)
     {
         string connection = await Database(fixture);
         var methods = new WorkspaceMethods();
@@ -71,13 +73,12 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
             route.CurrentValue = "other";
             Assert.Equal(
                 "The outgoing workflow request was changed.",
-                await RejectedSave(db, asynchronous: false)
+                await RejectedSave(db, asynchronous)
             );
 
             // Restoring the proposal doesn't recover the lease.
             route.CurrentValue = original;
-            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: false));
-            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
+            Assert.Equal(Discarded, await RejectedSave(db, asynchronous));
             await tx.RollbackAsync(Token);
         }
 
@@ -120,18 +121,18 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ASaveRechecksTheAmbientTransactionRule(bool coordinated)
+    public async Task ASaveRechecksTheAmbientTransactionRule(bool asynchronous)
     {
         string connection = await Database(fixture);
-        await using (var lease = new Lease(connection, coordinated))
+        await using (var db = Context(connection))
         {
-            await using var tx = await lease.Db.Database.BeginTransactionAsync(Token);
-            await Runner(lease.Db, new WorkspaceMethods())
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            await Runner(db, new WorkspaceMethods())
                 .StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
 
             // Npgsql would also refuse to enlist the open connection, but only after the guard.
             using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-                Assert.Equal(Requirement, await lease.RejectedSave());
+                Assert.Equal(Requirement, await RejectedSave(db, asynchronous));
 
             await tx.RollbackAsync(Token);
         }
@@ -142,29 +143,26 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TheStoredCheckComparesGeneratedRequestColumns(bool coordinated)
+    public async Task TheStoredCheckComparesGeneratedRequestColumns(bool asynchronous)
     {
         string connection = await Database(fixture);
-        await using (var lease = new Lease(connection, coordinated))
+        await using (var db = Context(connection))
         {
-            await using var tx = await lease.Db.Database.BeginTransactionAsync(Token);
-            await Runner(lease.Db, new WorkspaceMethods())
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            await Runner(db, new WorkspaceMethods())
                 .StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
-            await lease.Db.SaveChangesAsync(Token);
+            await db.SaveChangesAsync(Token);
 
             // Only a write outside the workflow can change a generated column after the save.
-            await lease.Db.Database.ExecuteSqlRawAsync(
+            await db.Database.ExecuteSqlRawAsync(
                 "UPDATE operations.outgoing SET available_at = available_at + interval '1 minute'",
                 Token
             );
             // The request row is also an enqueued outbox row, so both guards' stored reads reject
-            // the change. The coordinator runs the outbox guard first; the explicit validators run
-            // the workflow guard first.
+            // the change; the workflow guard runs first.
             Assert.Equal(
-                coordinated
-                    ? "An unchanged outbox participant must already match stored values in the original transaction."
-                    : "An unchanged workflow participant must already match stored values in the original transaction.",
-                await lease.RejectedSave()
+                "An unchanged workflow participant must already match stored values in the original transaction.",
+                await RejectedSave(db, asynchronous)
             );
             await tx.RollbackAsync(Token);
         }
@@ -173,9 +171,9 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     }
 
     // EF's wrapper stays current when its native transaction ends underneath it. The requirement
-    // rejects that transaction at staging and at save, and latches. The explicit validators run
-    // the workflow guard first. Where the outbox guard runs first, as in a coordinated save that
-    // registers it first, it rejects the same transaction with its own message.
+    // rejects that transaction at staging and at save. A staging failure latches the scope, which
+    // the next save reports; a rejected save faults the save coordinator, which rejects the next
+    // save before any guard runs.
     [Theory]
     [MemberData(nameof(NativeEndings))]
     public async Task ANativelyEndedTransactionIsRejectedAndLatches(string ending, string step)
@@ -212,7 +210,10 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
                     ).Message
                     : await RejectedSave(db, asynchronous: step == "save-async")
             );
-            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
+            Assert.Equal(
+                step == "stage" ? FailedState : Discarded,
+                await RejectedSave(db, asynchronous: true)
+            );
         }
 
         await AssertNothingStored(connection);
@@ -233,56 +234,5 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
         await using var observer = Context(connection);
         Assert.Equal(0, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
         Assert.Equal(0, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
-    }
-
-    // One context lease with explicit validators, or with the coordinator's registrations.
-    private sealed class Lease : IAsyncDisposable
-    {
-        private readonly ServiceProvider? provider;
-        private readonly AsyncServiceScope scope;
-        private readonly bool coordinated;
-
-        internal Lease(string connection, bool coordinated)
-        {
-            this.coordinated = coordinated;
-            if (!coordinated)
-            {
-                Db = Context(connection);
-                return;
-            }
-
-            var services = new ServiceCollection();
-            services.AddOutboxValidation<WorkflowDatabase>();
-            services.AddInboxValidation<WorkflowDatabase>();
-            services.AddWorkflowValidation<WorkflowDatabase>();
-            services.AddDbContext<WorkflowDatabase>(
-                (resolved, options) =>
-                {
-                    options.UseNpgsql(connection);
-                    options.ConfigureGloamingCapabilities<WorkflowDatabase>(resolved);
-                }
-            );
-            provider = services.BuildServiceProvider();
-            scope = provider.CreateAsyncScope();
-            Db = scope.ServiceProvider.GetRequiredService<WorkflowDatabase>();
-            Db.ManualValidation = false;
-        }
-
-        internal WorkflowDatabase Db { get; }
-
-        // A coordinated save is async, so the registration verifies with async reads.
-        internal Task<string> RejectedSave() => WorkflowProof.RejectedSave(Db, coordinated);
-
-        public async ValueTask DisposeAsync()
-        {
-            if (provider is null)
-            {
-                await Db.DisposeAsync();
-                return;
-            }
-
-            await scope.DisposeAsync();
-            await provider.DisposeAsync();
-        }
     }
 }

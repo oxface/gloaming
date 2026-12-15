@@ -5,11 +5,10 @@ Gloaming.Json payload admission, Gloaming.EntityFrameworkCore, EF Core Relationa
 abstractions. It does not reference a database provider, tenancy, business Contracts or an
 event codec. PostgreSQL is the verified runtime; other relational providers are not certified.
 
-For [shared save composition](../../Gloaming.EntityFrameworkCore/README.md), required-inline-state
-configuration declares the event-streams requirement. Register AddEventStreamValidation<TContext>()
-and install ConfigureGloamingCapabilities<TContext>(provider) in native scoped options. The
-validator then runs after preparation. Explicit overrides described below remain an alternative;
-do not install both recipes for the same validation.
+Required-inline-state configuration declares the event-streams requirement for the
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md). Register
+AddEventStreamValidation<TContext>() and install ConfigureGloamingCapabilities<TContext>(provider)
+in native scoped options. The guard then runs after preparation.
 
 ## Model and save boundary
 
@@ -32,10 +31,11 @@ map a separate row type for each stream family. The registration is three string
 the inline-state entity type: Gloaming:RequiredInlineStateFamily holds streamType, and
 Gloaming:RequiredInlineStateStream and Gloaming:RequiredInlineStateEvents hold the stream and event
 entity type names. Migration snapshots and designers include them; they change no schema, so a
-model difference in them alone produces an empty migration. Call ValidateEventStreamChanges() in
-**both** native SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before
-calling base.
-It validates complete event/state/header metadata participation before SQL and admits each
+model difference in them alone produces an empty migration. The registration declares the
+`event-streams` save capability: register it with `services.AddEventStreamValidation<TContext>()`
+and install the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md) with
+`ConfigureGloamingCapabilities<TContext>`, which runs the guard on both native save paths.
+The guard validates complete event/state/header metadata participation before SQL and admits each
 inserted event payload (see [payload admission](#payload-admission)). A save reads nothing from
 the database: the guard checks tracked values only, and trusts the context's own EF original
 values. Body semantics remain consumer-owned. It does not install itself
@@ -43,7 +43,7 @@ or protect raw SQL, bulk updates, external writers or consumers which omit the s
 Inline state changes without appended events only inside a rebuild's own save (see
 [independent maintenance](#independent-maintenance)); that save must hold nothing but the
 rebuild's header and state, which the registered capability checks after `SavingChanges`
-handlers have run and the explicit guard checks before them.
+handlers have run.
 DbSet properties and context markers are unnecessary; native Set<T>() and Entry(instance) work.
 Use ordinary independent single-table rows with mapped unconverted CLR keys.
 
@@ -206,8 +206,8 @@ their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/
   delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)
   registers maintenance independently and executes replay and its save, the commit and a
   subsequent command.
-- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/EventSourcingPostgres.IntegrationTests/RebuildConsumer.cs)
-  and [executable rebuild tests](../tests/EventSourcingPostgres.IntegrationTests/RebuildTests.cs).
+- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/EventSourcingPostgres.Tests/RebuildConsumer.cs)
+  and [executable rebuild tests](../tests/EventSourcingPostgres.Tests/RebuildTests.cs).
 
 Run the canonical [Wholesale product](../../../samples/Wholesale/README.md) through its API and
 [Worker module operations](../../../samples/Wholesale/Worker/README.md#module-operations). The retained
@@ -286,7 +286,7 @@ var result = await executor.RegenerateAsync(
     token);
 ```
 
-The [independent direct-JSON ledger proofs](../tests/EventSourcingPostgres.IntegrationTests/RegenerationTests.cs)
+The [independent direct-JSON ledger proofs](../tests/EventSourcingPostgres.Tests/RegenerationTests.cs)
 exercise this public executor without Wholesale, tenancy or serialization packages. The
 [stock-position adoption](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs)
 supplies a consumer-owned native scope-factory decorator that publishes its already-authorized
@@ -395,5 +395,5 @@ SQL, rollback and fresh recovery.
 
 See [capabilities and supported limits](../docs/capabilities.md),
 [aggregate core](../Gloaming.EventSourcing/README.md),
-[standalone adoption](../samples/EventStorageDemo/README.md) and
+[test-owned counter mapping](../tests/Fixtures/CounterStorage/README.md) and
 [tenant-owned composition](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/README.md).

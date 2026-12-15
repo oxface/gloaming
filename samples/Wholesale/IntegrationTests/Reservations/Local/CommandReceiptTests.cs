@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Workflows;
@@ -117,10 +118,127 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
         await AssertCountsAsync(proof, receipts: 1, requests: 4);
     }
 
-    private static async Task<StockReservationOrder> PauseAsync(LocalWorkflowProof proof)
+    // The real reservation-order operator commands of each transport (start, retry and read) and
+    // the broker's stock-issue start and read, on the worker's restricted Sales login, over
+    // worker-only Sales storage and over storage where the HTTP or reply policies are applied.
+    [Theory]
+    [InlineData("local", "none")]
+    [InlineData("local", "http")]
+    [InlineData("local", "reply")]
+    [InlineData("broker", "none")]
+    [InlineData("broker", "http")]
+    [InlineData("broker", "reply")]
+    public async Task OperatorCommandsRunOnTheWorkerLoginUnderEachSalesPolicySet(
+        string transport,
+        string policies
+    )
+    {
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
+        if (policies == "http")
+            await SalesRowSecurityPolicies.ApplyHttpAsync(proof.Sales, Token);
+        else if (policies == "reply")
+            await SalesRowSecurityPolicies.ApplyReplyAsync(proof.Sales, Token);
+
+        bool local = transport == "local";
+        var order = await PauseAsync(proof, async request =>
+        {
+            await OperatorAsync(
+                proof,
+                transport,
+                local ? "start" : "reserve-order",
+                "--OrderId",
+                request.OrderId.ToString("D"),
+                "--FirstStockId",
+                request.First.StockPositionId.ToString("D"),
+                "--FirstVersion",
+                "2",
+                "--FirstQuantity",
+                "2",
+                "--SecondStockId",
+                request.Second.StockPositionId.ToString("D"),
+                "--SecondVersion",
+                "2",
+                "--SecondQuantity",
+                "2"
+            );
+            return await proof.ReadAsync(request.OrderId, Token);
+        });
+        Assert.Equal(StockReservationOrderStatus.NeedsAttention, order.Status);
+
+        await OperatorAsync(
+            proof,
+            transport,
+            "retry-compensation",
+            "--OrderId",
+            order.OrderId.ToString("D"),
+            "--OperationId",
+            Guid.NewGuid().ToString("D")
+        );
+        Assert.Equal(
+            StockReservationOrderStatus.Releasing,
+            (await proof.ReadAsync(order.OrderId, Token)).Status
+        );
+        await AssertCountsAsync(proof, receipts: 1, requests: 4);
+        Assert.Contains(
+            $"\"OrderId\":\"{order.OrderId:D}\"",
+            await OperatorAsync(
+                proof,
+                transport,
+                local ? "read" : "read-order",
+                "--OrderId",
+                order.OrderId.ToString("D")
+            ),
+            StringComparison.Ordinal
+        );
+        if (local)
+            return;
+
+        // The broker's stock-issue request commands share the operator registration.
+        Guid requestId = Guid.NewGuid();
+        await OperatorAsync(
+            proof,
+            transport,
+            "start",
+            "--RequestId",
+            requestId.ToString("D"),
+            "--StockId",
+            Guid.NewGuid().ToString("D"),
+            "--ReplyDeadline",
+            DateTimeOffset.UtcNow.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture)
+        );
+        Assert.Contains(
+            requestId.ToString("D"),
+            await OperatorAsync(proof, transport, "read", "--RequestId", requestId.ToString("D")),
+            StringComparison.Ordinal
+        );
+        await AssertCountsAsync(proof, receipts: 1, requests: 5);
+    }
+
+    private static async Task<string> OperatorAsync(
+        LocalWorkflowProof proof,
+        string transport,
+        string role,
+        params string[] arguments
+    )
+    {
+        var environment = proof.Environment;
+        environment["Transport"] = transport;
+        await using var child = new ChildHost(
+            typeof(Gloaming.Samples.Wholesale.Worker.WorkerLogins).Assembly,
+            environment,
+            ["--role", role, .. arguments]
+        );
+        Assert.True(await child.WaitForExitAsync(Token) == 0, child.Output);
+        return child.StandardOutput;
+    }
+
+    private static async Task<StockReservationOrder> PauseAsync(
+        LocalWorkflowProof proof,
+        Func<StartStockReservationOrder, Task<StockReservationOrder>>? start = null
+    )
     {
         var request = LocalWorkflowProof.Request(Guid.NewGuid(), Guid.NewGuid());
-        var order = await proof.StartAsync(request, Token);
+        var order = await (start ?? (started => proof.StartAsync(started, Token)))(request);
         // Deliberately admitted business outcomes, rather than a second Inventory/broker proof.
         await ReplyAsync(
             proof,

@@ -24,8 +24,16 @@ dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-
 
 `--initialize-demo` applies the Access, Sales and Inventory migrations and seeds users,
 Organizations, catalog stock, customers, a private draft per Organization and an EUR 1000
-allowance per customer. It is not repeatable. The API's HTTP startup never migrates or seeds.
-The [API guide](Api/README.md) lists the configuration and the seeded data.
+allowance per customer, then creates the API's two restricted logins. It is not repeatable. The
+API's HTTP startup never migrates or seeds. The [API guide](Api/README.md) lists the configuration
+and the seeded data.
+
+The API runs only on [those logins](Api/README.md#restricted-logins-and-sales-row-security), and
+every Sales profile and draft operation runs under PostgreSQL row security. The Worker runs on
+its own logins, which its finite `--role setup` creates; see the [Worker guide](Worker/README.md).
+Every Wholesale login is created and verified by the
+[same helper](modules/Sales/Sales/RowSecurity/RuntimeLogin.cs), and every Wholesale runtime path
+refuses a superuser or table-owner login.
 
 ## Packaging and proofs
 
