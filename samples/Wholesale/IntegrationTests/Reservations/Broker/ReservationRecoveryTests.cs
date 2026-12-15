@@ -12,6 +12,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing.
+// Protects: reservation and compensation idempotency.
 public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>

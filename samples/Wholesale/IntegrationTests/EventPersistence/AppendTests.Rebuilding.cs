@@ -7,6 +7,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: EventSourcing rebuild, Events serialization and Tenancy.
+// Protects: the Inventory rebuild command.
 public sealed partial class AppendTests
 {
     [Fact]

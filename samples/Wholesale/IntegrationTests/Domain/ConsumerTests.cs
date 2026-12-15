@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Domain;
 
+// Protects: Sales profile decisions and their persistence.
 public sealed class ConsumerTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

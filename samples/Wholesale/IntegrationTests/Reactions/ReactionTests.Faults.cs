@@ -9,6 +9,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
+// Composes: EventReactions with the EntityFrameworkCore save coordinator and Tenancy.
+// Protects: allowance concurrency and failure classification.
 public sealed partial class ReactionTests
 {
     [Fact]

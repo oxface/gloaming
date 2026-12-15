@@ -99,7 +99,7 @@ local/container prerequisites.
 | Level | Failure it should catch | Examples |
 | --- | --- | --- |
 | Unit and library contract | A rule, public return value or retained payload changes. | [Actor establishment](../src/Gloaming.ActorIdentity/tests/ActorIdentity.Tests/AccessorTests.cs), [event history](../src/Gloaming.Events/tests/EventsHistory.Tests/HistoryTests.cs). |
-| Application | A consuming module makes the wrong business decision or enforces the wrong authority. | [Wholesale scenarios](../samples/Wholesale/IntegrationTests/README.md). |
+| Application | Families fail when composed in one application, or a consuming module makes the wrong business decision or enforces the wrong authority. | [Wholesale tests](../samples/Wholesale/IntegrationTests/README.md), each naming the families it composes or the sample policy it protects. |
 | Provider integration | Native mappings, transaction boundaries, credentials or delivery behavior break. | [Inbox processing](../src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/ProcessingTests.cs), [reaction saving](../src/Gloaming.EventReactions/tests/EventReactions.Tests/EntityFrameworkCore/SaveTests.cs). |
 | System/runtime | The host cannot establish the intended graph, provision it, expose health or recover across a process boundary. | [Wholesale runtime](../samples/Wholesale/SystemTests/RuntimeTests.cs), [Sales runtime roles and policies](../samples/Wholesale/SystemTests/RowSecurityRuntimeTests.cs). |
 | Browser end to end | The real provider, origin, cookies, admission or protected action fail together. | [Wholesale Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |

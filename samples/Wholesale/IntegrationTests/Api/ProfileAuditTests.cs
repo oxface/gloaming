@@ -13,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity, Tenancy and Auditing.
+// Protects: the accepted profile-change audit.
 public sealed partial class CompositionTests
 {
     [Fact]

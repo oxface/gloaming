@@ -10,6 +10,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: EventSourcing with the Messaging inbox and outbox in one transaction.
+// Protects: stock reservation receipts.
 public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>

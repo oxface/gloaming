@@ -14,6 +14,8 @@ using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: the Messaging inbox and outbox, RabbitMQ, EventSourcing, Tenancy and ActorIdentity.
+// Protects: stock-issue requests, replies and deadlines.
 public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>

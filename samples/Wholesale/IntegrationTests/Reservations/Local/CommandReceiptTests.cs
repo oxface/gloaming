@@ -13,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 
+// Composes: CommandReceipts with Messaging workflows and the outbox.
+// Protects: reservation signal retries.
 public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {

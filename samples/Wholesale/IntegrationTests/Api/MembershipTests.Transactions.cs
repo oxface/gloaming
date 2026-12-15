@@ -15,6 +15,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity, Tenancy and Auditing in one transaction.
+// Protects: membership administration under concurrency and faults.
 public sealed partial class CompositionTests
 {
     [Theory]

@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 
+// Composes: EventSourcing stock reads with a Messaging local reservation worker.
+// Protects: one snapshot per stock observation.
 public sealed class StockObservationTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {

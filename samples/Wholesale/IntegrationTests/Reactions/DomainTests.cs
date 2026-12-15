@@ -5,6 +5,7 @@ using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
+// Protects: draft submission facts and allowance ceilings.
 public sealed class DomainTests
 {
     [Fact]

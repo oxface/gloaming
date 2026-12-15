@@ -16,6 +16,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity, Tenancy, CommandReceipts and EventReactions.
+// Protects: the draft lifecycle and allowance reservation.
 public sealed partial class CompositionTests
 {
     [Fact]

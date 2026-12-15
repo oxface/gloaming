@@ -15,6 +15,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity and Tenancy.
+// Protects: private draft permissions and antiforgery.
 public sealed partial class CompositionTests
 {
     private static string DraftPath(string organization = "north-supply") =>

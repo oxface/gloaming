@@ -4,6 +4,7 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging outbox inspection under Persistence RLS.
 public sealed partial class SalesDispatchTests
 {
     [Fact(Timeout = 60_000)]

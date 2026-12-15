@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: EventSourcing and Tenancy.
+// Protects: stock-issue eligibility.
 public sealed partial class AppendTests
 {
     [Fact]

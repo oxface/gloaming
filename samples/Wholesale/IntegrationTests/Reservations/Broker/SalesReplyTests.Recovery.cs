@@ -9,6 +9,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging workflows, inbox, outbox and RabbitMQ under Persistence RLS across
+// processes.
 public sealed partial class SalesReplyTests
 {
     [Fact(Timeout = 90_000)]

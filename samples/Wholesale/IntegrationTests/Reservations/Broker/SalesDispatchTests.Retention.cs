@@ -5,6 +5,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging outbox retention with the restricted dispatch login.
 public sealed partial class SalesDispatchTests
 {
     [Fact]

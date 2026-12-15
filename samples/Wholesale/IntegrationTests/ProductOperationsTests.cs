@@ -6,6 +6,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
 
+// Composes: EventSourcing and Messaging in the product commands.
+// Protects: product setup and Worker operations.
 public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {

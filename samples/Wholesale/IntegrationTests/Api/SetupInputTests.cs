@@ -4,6 +4,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Protects: finite setup input and runtime credential checks.
 public sealed partial class CompositionTests
 {
     [Theory]

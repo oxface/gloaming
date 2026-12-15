@@ -11,6 +11,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: EventSourcing history reads, Events serialization and history, and Tenancy.
+// Protects: Inventory as-of reads.
 public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     private const string Alpha = "wholesale-alpha";

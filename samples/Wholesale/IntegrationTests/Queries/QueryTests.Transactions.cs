@@ -8,6 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
 
+// Composes: Tenancy.
+// Protects: caller-owned query snapshots.
 public sealed partial class QueryTests
 {
     [Theory]

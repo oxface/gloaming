@@ -16,6 +16,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: Persistence RLS, Tenancy, ActorIdentity, Auditing and CommandReceipts.
+// Protects: the restricted Sales HTTP login.
 public sealed partial class CompositionTests
 {
     [Fact]

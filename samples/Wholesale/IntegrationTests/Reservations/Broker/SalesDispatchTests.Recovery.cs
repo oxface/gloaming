@@ -11,6 +11,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging outbox failure accounting under Persistence RLS.
 public sealed partial class SalesDispatchTests
 {
     [Fact]

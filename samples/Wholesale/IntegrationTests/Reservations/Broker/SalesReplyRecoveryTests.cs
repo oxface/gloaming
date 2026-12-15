@@ -7,6 +7,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging inbox failure accounting under Persistence RLS.
 public sealed partial class SalesReplyTests
 {
     [Fact(Timeout = 60_000)]

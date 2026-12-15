@@ -8,6 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
+// Composes: CommandReceipts, EventReactions, Tenancy and Persistence RLS.
+// Protects: draft submission permissions and stored results.
 public sealed partial class ReactionTests
 {
     [Fact]

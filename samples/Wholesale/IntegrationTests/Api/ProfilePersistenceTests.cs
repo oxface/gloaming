@@ -13,6 +13,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: Tenancy and the EntityFrameworkCore save coordinator.
+// Protects: Sales profile schema rules.
 public sealed partial class CompositionTests
 {
     [Fact]

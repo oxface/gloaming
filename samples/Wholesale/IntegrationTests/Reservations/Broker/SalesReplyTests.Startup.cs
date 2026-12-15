@@ -4,6 +4,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Persistence RLS verification and Messaging grants.
+// Protects: the reply host's credentials and Organization admission.
 public sealed partial class SalesReplyTests
 {
     // The library certifies the selected tenant policies and the login; the host checks its own
