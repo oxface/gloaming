@@ -54,7 +54,7 @@ See the [package contract](../../src/Gloaming.CommandReceipts/Gloaming.CommandRe
 
 Before 1.0, the record shape and V1 lock frame are the current protocol, not a commitment that
 later releases read receipts stored by an earlier Gloaming version or coordinate with its writers.
-A release that changes either states the change in its migration notes; consumers migrate or
-drain. The literal retained V1 row test was removed. The frozen lock-vector and killed-process
-tests remain as proofs of the current protocol. See
+A release that changes either states the change in the changelog's breaking changes; consumers
+migrate or drain. The literal retained V1 row test was removed. The frozen lock-vector and
+killed-process tests remain as proofs of the current protocol. See
 [0037](0037-pre-1.0-distribution.md#amendment-2026-12-08-no-pre-10-retained-data-compatibility).

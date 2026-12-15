@@ -3,7 +3,7 @@
 Gloaming publishes its .NET libraries together on NuGet. The optional
 `@oxface/modular-monolith-patterns` package has its own version on npm. Each component
 has its own changelog, tag and GitHub Release. Read [compatibility](compatibility.md)
-and migration notes before upgrading, and retain exact versions and locks.
+and the changelog's breaking changes before upgrading, and retain exact versions and locks.
 
 ## From PR to publish
 
