@@ -1,4 +1,6 @@
 using System.Data;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -11,6 +13,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispatcher<TDbContext>
     where TDbContext : DbContext
 {
+    // The longest delay CancellationTokenSource.CancelAfter accepts.
+    private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     private readonly TDbContext database;
     private readonly IMessagePublisher publisher;
     private readonly OutboxDispatchOptions options;
@@ -55,6 +60,9 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
     {
         cancellationToken.ThrowIfCancellationRequested();
         storage.RequireIndependentOperation();
+        // The lease starts on the database clock during the claim, so a local clock started
+        // before the claim never outlasts it.
+        long claimStarted = Stopwatch.GetTimestamp();
         var retained = await ClaimAsync(cancellationToken);
         if (retained is null)
             return OutboxDispatchResult.NoWork;
@@ -71,18 +79,32 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         }
 
         using var attempt = MessagingInstrumentation.StartDispatch(claim.Message);
+        using var deadline = PublicationDeadline(claimStarted, cancellationToken);
         try
         {
+            Exception? publicationFailure = null;
             try
             {
-                await publisher.PublishAsync(claim.Message, cancellationToken);
+                await publisher.PublishAsync(claim.Message, deadline.Token);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // Acceptance can be ambiguous. Retain the claim for expiry rather than rewriting it.
                 throw;
             }
-            catch (Exception publicationFailure)
+            catch (OperationCanceledException timeout) when (deadline.IsCancellationRequested)
+            {
+                publicationFailure = new TimeoutException(
+                    "Publication did not finish within three quarters of the outbox lease.",
+                    timeout
+                );
+            }
+            catch (Exception failure)
+            {
+                publicationFailure = failure;
+            }
+
+            if (publicationFailure is not null)
             {
                 try
                 {
@@ -98,7 +120,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
                     );
                 }
 
-                throw;
+                ExceptionDispatchInfo.Throw(publicationFailure);
             }
 
             bool completed;
@@ -143,6 +165,23 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         Guid messageId,
         Exception? failure
     );
+
+    // Publication may use three quarters of the lease. The rest keeps the failure record inside
+    // the lease that fences it, so a slow publisher is charged instead of republished forever.
+    private CancellationTokenSource PublicationDeadline(
+        long claimStarted,
+        CancellationToken cancellationToken
+    )
+    {
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var budget = options.LeaseDuration * 0.75 - Stopwatch.GetElapsedTime(claimStarted);
+        if (budget <= TimeSpan.Zero)
+            deadline.Cancel();
+        else if (budget <= TimerLimit)
+            deadline.CancelAfter(budget);
+
+        return deadline;
+    }
 
     internal static void ValidateOptions(OutboxDispatchOptions options)
     {

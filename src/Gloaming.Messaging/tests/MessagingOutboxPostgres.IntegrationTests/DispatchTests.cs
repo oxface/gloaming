@@ -296,6 +296,55 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task PublisherSlowerThanTheLeaseIsCancelledChargedAndNoLongerBlocksItsRoute()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var slow = await EnqueueAsync(connection);
+        var later = await EnqueueAsync(connection);
+        OutboxFailure? charged = null;
+        var policy = new OutboxRecoveryProof.Policy(failure =>
+        {
+            charged = failure;
+            return new OutboxFailureDecision.RetryAfter(TimeSpan.FromMinutes(5), "slow");
+        });
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = (message, token) =>
+                message.MessageId == slow.MessageId
+                    ? Task.Delay(Timeout.InfiniteTimeSpan, token)
+                    : Task.CompletedTask,
+        };
+        await using var context = Context(connection);
+        var dispatcher = RegisteredDispatcher.Create(
+            context,
+            publisher,
+            new(TimeSpan.FromSeconds(2), TimeSpan.Zero),
+            policy
+        );
+
+        var timedOut = await Assert.ThrowsAnyAsync<Exception>(() =>
+            dispatcher.DispatchNextAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+
+        Assert.NotNull(charged);
+        Assert.Same(charged.Exception, timedOut);
+        Assert.IsType<TimeoutException>(timedOut);
+        Assert.IsAssignableFrom<OperationCanceledException>(timedOut.InnerException);
+        Assert.Equal(slow.MessageId, charged.Message.MessageId);
+        Assert.Equal(1, charged.FailureCount);
+        var row = await OutboxRecoveryProof.ReadAsync(connection, slow.MessageId);
+        Assert.Equal(1, row.FailureCount);
+        Assert.Equal("slow", row.LastFailureCode);
+        Assert.Null(row.LeaseToken);
+        Assert.Null(row.DispatchedAt);
+        Assert.Equal(OutboxDispatchResult.Published, await dispatcher.DispatchNextAsync(Token));
+        Assert.Equal(
+            [slow.MessageId, later.MessageId],
+            publisher.Messages.Select(message => message.MessageId)
+        );
+    }
+
+    [Fact]
     public async Task PublicationAndDeferFailuresAreBothRetained()
     {
         string connection = await DatabaseAsync(postgres);

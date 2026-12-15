@@ -12,7 +12,10 @@ publication-failure budget. An unrestricted retry write could overwrite a succes
 ## Decision
 
 Record publisher-exception observations only while the message's current token and
-database-clock lease remain valid. Acquire a row lock in a new short ReadCommitted
+database-clock lease remain valid. Bound publication by the lease: the dispatcher cancels the
+publisher's token after three quarters of the lease and records that publication as a failure,
+so a publisher slower than the lease is charged and retried by policy instead of being
+republished on every expiry ahead of later work. Acquire a row lock in a new short ReadCommitted
 transaction, read counts, invoke consumer policy, and recheck the fence at the final UPDATE.
 Completion likewise locks before its final expiry check. Never hold a database transaction
 across publication. Completion errors never invoke publication-failure policy.

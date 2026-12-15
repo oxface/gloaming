@@ -58,7 +58,9 @@ a universal Gloaming transaction scope. Multiple DbContexts require explicit nat
 connection/transaction setup to coordinate; the outbox supports one owning producer context.
 
 Dispatch commits a lease before transport work and fences completion/retry with its token
-and expiry. Expiry may allow a successor to publish while the old publisher is still running;
+and expiry. It cancels the publisher's token after three quarters of the lease and charges
+that publication as a failure. A publisher that ignores cancellation can outlast the lease, and
+expiry may then allow a successor to publish while the old publisher is still running;
 fencing protects database completion, not external exactly-once effects. Best-effort ordering
 does not imply FIFO or a global backlog-empty assertion. Recovery tests use real PostgreSQL;
 they do not certify arbitrary providers. Consumer process proofs described below cover the
