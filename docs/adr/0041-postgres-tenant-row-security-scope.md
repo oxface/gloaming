@@ -385,6 +385,11 @@ Rejected alternatives:
 - Deploy policies, and provision the restricted runtime login, migration authority, exempt
   roles, the lane login and grants. Run `VerifyAsync` with the runtime login after migrations
   are applied, at deployment or startup.
+- Forcing row security keeps an owning login under the policy if verification is skipped. It
+  also covers the owner itself, so data migrations after the policies exist need a role that
+  bypasses row security (superuser or `BYPASSRLS`), a migration role declared exempt, or the
+  tenant setting per tenant. Run by the owner without one, `UPDATE` and `DELETE` affect no rows
+  and still succeed, and an `INSERT` that writes a row fails.
 - When a uuid table shares the setting, admit one spelling per tenant, for example
   `Guid.ToString("D")`, and write exactly that value to every text column under that setting,
   including Gloaming audit `tenant_key` and agent or conversation `PartitionKey`. Gloaming
