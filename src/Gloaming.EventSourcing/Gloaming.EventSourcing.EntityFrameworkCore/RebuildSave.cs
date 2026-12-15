@@ -29,12 +29,11 @@ internal static class RebuildSave
     }
 
     // Returns whether this save is a rebuild's own save, which replaces append validation.
-    internal static bool Validate(DbContext database)
+    internal static bool Validate(DbContext database, EntityEntry[] entries)
     {
         if (!Saving.TryGetValue(database, out var write))
             return false;
 
-        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
         if (
             entries.Length != 2
             || !entries.Any(entry => ReferenceEquals(entry.Entity, write.Header))

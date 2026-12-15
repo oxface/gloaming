@@ -87,6 +87,48 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         await AssertCommittedAsync(connection, id, 20, 3);
     }
 
+    // The guard scans the tracker once per save, whether or not EF detects changes on its own.
+    // With automatic detection off, that one scan is what makes a property edit visible.
+    [Theory]
+    [InlineData("append", true)]
+    [InlineData("append", false)]
+    [InlineData("rebuild", true)]
+    [InlineData("rebuild", false)]
+    public async Task TheGuardDetectsChangesOncePerSave(string save, bool autoDetect)
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        if (save == "rebuild")
+            await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '[]'");
+        await using var database = Open(connection);
+        database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+
+        if (save == "append")
+        {
+            var store = new LedgerStore(database);
+            var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+            ledger.Move(5);
+            await store.AppendAsync(ledger, Token);
+            await database.SaveChangesAsync(Token);
+        }
+        else
+        {
+            await new LedgerRebuilder(database).RebuildAsync(id, Token);
+        }
+        Assert.Equal(1, database.GuardDetections);
+
+        database.ChangeTracker.Clear();
+        (await database.Set<BalanceRow>().SingleAsync(Token)).State =
+            System.Text.Json.JsonSerializer.SerializeToElement(new Balance(99));
+        var error = Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
+        Assert.Equal(
+            "Aggregate state cannot change independently of its registered append.",
+            error.Message
+        );
+        Assert.Equal(1, database.GuardDetections);
+        await transaction.RollbackAsync(Token);
+    }
+
     private sealed class SaveReads : DbCommandInterceptor
     {
         internal bool Observe { get; set; }

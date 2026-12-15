@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
@@ -55,10 +56,13 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
         model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, BalanceRow>("ledger");
     }
 
+    // How many full change scans the explicit guard ran in its last save.
+    internal int GuardDetections { get; private set; }
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         if (!useCoordinator)
-            this.ValidateEventStreamChanges();
+            Guard();
 
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
@@ -69,10 +73,26 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
     )
     {
         if (!useCoordinator)
-            this.ValidateEventStreamChanges();
+            Guard();
 
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
+
+    private void Guard()
+    {
+        GuardDetections = 0;
+        ChangeTracker.DetectingAllChanges += CountDetection;
+        try
+        {
+            this.ValidateEventStreamChanges();
+        }
+        finally
+        {
+            ChangeTracker.DetectingAllChanges -= CountDetection;
+        }
+    }
+
+    private void CountDetection(object? sender, DetectChangesEventArgs e) => GuardDetections++;
 }
 
 internal sealed record Movement(int Amount);

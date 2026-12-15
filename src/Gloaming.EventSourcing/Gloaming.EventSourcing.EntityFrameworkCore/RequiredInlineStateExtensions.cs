@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Json;
@@ -19,6 +20,8 @@ public static class RequiredInlineStateExtensions
     private const string FamilyAnnotation = "Gloaming:RequiredInlineStateFamily";
     private const string StreamAnnotation = "Gloaming:RequiredInlineStateStream";
     private const string EventsAnnotation = "Gloaming:RequiredInlineStateEvents";
+
+    private static readonly ConditionalWeakTable<IModel, Family[]> ResolvedFamilies = [];
 
     /// <summary>Declares the required stream/event/inline-state save association for one stable stream discriminator.</summary>
     public static ModelBuilder ConfigureRequiredInlineState<TStream, TStoredEvent, TState>(
@@ -95,9 +98,35 @@ public static class RequiredInlineStateExtensions
     {
         string? name = model.FindEntityType(stream)?.Name;
 
-        return Registrations(model)
-            .SingleOrDefault(item => item.Stream == name && item.Family == family);
+        return Families(model)
+            .SingleOrDefault(item =>
+                item.Registration.Stream == name && item.Registration.Family == family
+            )
+            ?.Registration;
     }
+
+    // A finalized model cannot change, so its registrations and their metadata resolve once.
+    private static Family[] Families(IModel model) => ResolvedFamilies.GetValue(model, Resolve);
+
+    private static Family[] Resolve(IModel model) =>
+        Registrations(model)
+            .Select(registration =>
+            {
+                var stream = model.FindEntityType(registration.Stream)!;
+                var events = model.FindEntityType(registration.Events)!;
+                var state = model.FindEntityType(registration.State)!;
+                var streamKey = stream.FindPrimaryKey()!;
+                return new Family(
+                    registration,
+                    stream,
+                    events,
+                    state,
+                    streamKey,
+                    events.GetForeignKeys().Single(key => key.PrincipalKey == streamKey),
+                    state.GetForeignKeys().Single(key => key.PrincipalKey == streamKey)
+                );
+            })
+            .ToArray();
 
     private static RequiredInlineStateRegistration[] Registrations(IReadOnlyModel model) =>
         model
@@ -117,11 +146,15 @@ public static class RequiredInlineStateExtensions
     {
         ArgumentNullException.ThrowIfNull(database);
 
-        database.ChangeTracker.DetectChanges();
-        if (RebuildSave.Validate(database))
+        // Entries() detects changes itself unless automatic detection is off: scan once either way.
+        ChangeTracker tracker = database.ChangeTracker;
+        if (!tracker.AutoDetectChangesEnabled)
+            tracker.DetectChanges();
+        EntityEntry[] entries = tracker.Entries().ToArray();
+        if (RebuildSave.Validate(database, entries))
             return;
 
-        ValidateAppends(database, database.ChangeTracker.Entries().ToArray());
+        ValidateAppends(database, entries);
     }
 
     internal static Task ValidateEventStreamChangesAsync(
@@ -137,19 +170,15 @@ public static class RequiredInlineStateExtensions
     private static void ValidateAppends(DbContext database, EntityEntry[] entries)
     {
         HashSet<IEntityType> admittedEnvelopes = [];
-        foreach (var registration in Registrations(database.Model))
+        foreach (var registered in Families(database.Model))
         {
-            string family = registration.Family;
-            var streamModel = database.Model.FindEntityType(registration.Stream)!;
-            var eventModel = database.Model.FindEntityType(registration.Events)!;
-            var stateModel = database.Model.FindEntityType(registration.State)!;
-            var streamKey = streamModel.FindPrimaryKey()!;
-            var eventReference = eventModel
-                .GetForeignKeys()
-                .Single(key => key.PrincipalKey == streamKey);
-            var stateReference = stateModel
-                .GetForeignKeys()
-                .Single(key => key.PrincipalKey == streamKey);
+            string family = registered.Registration.Family;
+            var streamModel = registered.Stream;
+            var eventModel = registered.Events;
+            var stateModel = registered.State;
+            var streamKey = registered.StreamKey;
+            var eventReference = registered.EventReference;
+            var stateReference = registered.StateReference;
             var headers = entries.Where(entry => entry.Metadata == streamModel).ToArray();
             var events = entries
                 .Where(entry =>
@@ -383,4 +412,14 @@ public static class RequiredInlineStateExtensions
 
     [DoesNotReturn]
     private static void Fail(string message) => throw new InvalidOperationException(message);
+
+    private sealed record Family(
+        RequiredInlineStateRegistration Registration,
+        IEntityType Stream,
+        IEntityType Events,
+        IEntityType State,
+        IKey StreamKey,
+        IForeignKey EventReference,
+        IForeignKey StateReference
+    );
 }
