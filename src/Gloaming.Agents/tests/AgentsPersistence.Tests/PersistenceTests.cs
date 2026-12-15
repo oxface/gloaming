@@ -480,6 +480,71 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         }
     }
 
+    public static TheoryData<string> TranscriptArgumentCases =>
+        [
+            "empty-id",
+            "blank-type",
+            "long-type",
+            "zero-schema-version",
+            "undefined-payload",
+            "negative-cursor",
+            "zero-max-count",
+            "large-max-count",
+        ];
+
+    [Theory]
+    [MemberData(nameof(TranscriptArgumentCases))]
+    public async Task Transcript_InvalidArgument_ThrowsItsArgumentExceptionBeforeStaging(
+        string name
+    )
+    {
+        await using var database = DemoContext.Open(await DatabaseAsync());
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var transcript = DemoProgram.Transcript(database);
+        Task Append(
+            Guid? id = null,
+            string type = "message",
+            int schemaVersion = 1,
+            JsonElement? payload = null
+        ) =>
+            transcript.AppendAsync(
+                id ?? Guid.NewGuid(),
+                type,
+                schemaVersion,
+                payload ?? JsonSerializer.SerializeToElement("value"),
+                DateTimeOffset.UtcNow,
+                Token
+            );
+
+        (Type Expected, string? Parameter, Func<Task> Call) invalid = name switch
+        {
+            "empty-id" => (typeof(ArgumentException), "id", () => Append(id: Guid.Empty)),
+            "blank-type" => (typeof(ArgumentException), "type", () => Append(type: " ")),
+            "long-type" => (typeof(ArgumentException), null, () => Append(type: new('t', 101))),
+            "zero-schema-version" => (typeof(ArgumentOutOfRangeException), "schemaVersion", () =>
+                Append(schemaVersion: 0)
+            ),
+            "undefined-payload" => (typeof(ArgumentException), null, () =>
+                Append(payload: default(JsonElement))
+            ),
+            "negative-cursor" => (typeof(ArgumentOutOfRangeException), "afterSequence", () =>
+                transcript.ReadAsync(-1, cancellationToken: Token)
+            ),
+            "zero-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadAsync(maxCount: 0, cancellationToken: Token)
+            ),
+            "large-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadAsync(maxCount: 1001, cancellationToken: Token)
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
+
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(invalid.Call);
+        Assert.Equal(invalid.Expected, thrown.GetType());
+        Assert.Equal(invalid.Parameter, ((ArgumentException)thrown).ParamName);
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
     [Fact]
     public async Task ConsumerLock_RejectsSecondAcquisitionUntilCommit_ThenAppendsInSequence()
     {
