@@ -17,8 +17,11 @@ cleanup is awaited rather than abandoning running state to satisfy a wall-clock 
 
 Versioned typed ledgers retain dataset/implementation/check provenance, evidence kind and
 paired numeric deltas without inventing chat conversations, statistical significance or a
-business acceptance policy. Consumer adapters may project real chat evidence into native
-Microsoft reports. Domain cases, rubrics, provider setup, thresholds, data disclosure and
-external-effect isolation stay consumer-owned. This adds no production workflow host,
+business acceptance policy. A ledger records only the type of the exception that stopped an
+attempt, so exception messages and stacks never reach the report; an optional caller-supplied
+failure observer receives the exception itself for the developer's own diagnostics. Consumer
+adapters may project real chat evidence into native Microsoft reports. Domain cases, rubrics,
+provider setup, thresholds, data disclosure and external-effect isolation stay consumer-owned.
+This adds no production workflow host,
 scheduler, automatic retry, experiment database or distributed process recovery.
 See the [local contract and proof owners](../../src/Gloaming.Evaluations/README.md).

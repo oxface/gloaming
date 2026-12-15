@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Gloaming.Evaluations;
 
 /// <summary>Explicit bounded matrix selection. No provider clients, retries or application thresholds are selected.</summary>
@@ -32,4 +34,27 @@ public sealed class EvaluationRunOptions
 
     /// <summary>Optional selected target for paired status comparisons and numeric candidate-minus-baseline deltas.</summary>
     public string? BaselineTargetId { get; init; }
+
+    /// <summary>
+    /// Optional observer of the exception that stopped an attempt, whatever status the attempt
+    /// then records. The report keeps only the exception's type name; the observer receives the
+    /// exception itself, so the caller can record its details where it chooses. It is called
+    /// once per stopped attempt, concurrently when <see cref="MaxConcurrency"/> is above 1. An
+    /// exception from the observer fails the run after the attempts already running finish. The
+    /// report's copy of these options keeps the observer but does not serialize it.
+    /// </summary>
+    [JsonIgnore]
+    public Action<EvaluationFailure>? FailureObserver { get; init; }
 }
+
+/// <summary>The exception that stopped one attempt, for <see cref="EvaluationRunOptions.FailureObserver"/>.</summary>
+/// <param name="CaseId">The attempt's case ID.</param>
+/// <param name="TargetId">The attempt's target ID.</param>
+/// <param name="Repetition">The attempt's one-based repetition number.</param>
+/// <param name="Exception">The exception the attempt's callback or check threw.</param>
+public sealed record EvaluationFailure(
+    string CaseId,
+    string TargetId,
+    int Repetition,
+    Exception Exception
+);
