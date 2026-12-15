@@ -303,13 +303,10 @@ public sealed partial class PersistenceTests
         await using (var database = DemoContext.Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var client = new RecordingClient
-            {
-                BeforeResponse = _ =>
-                    throw new InvalidOperationException("deterministic-provider-failure"),
-            };
+            var failure = new InvalidOperationException("deterministic-provider-failure");
+            var client = new RecordingClient { BeforeResponse = _ => throw failure };
             var observed = new List<WorkflowEvent>();
-            await Assert.ThrowsAnyAsync<Exception>(() =>
+            var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
                 NativeWorkflowExecution.StartAsync(
                     DemoWorkflow.Build(database, client),
                     new DraftInput("failure"),
@@ -318,7 +315,20 @@ public sealed partial class PersistenceTests
                     Token
                 )
             );
-            Assert.Contains(observed, x => x is WorkflowErrorEvent or ExecutorFailedEvent);
+            Assert.Same(failure, thrown.GetBaseException());
+            Assert.Same(
+                observed
+                    .Select(x =>
+                        x switch
+                        {
+                            ExecutorFailedEvent failed => failed.Data as Exception,
+                            WorkflowErrorEvent error => error.Exception,
+                            _ => null,
+                        }
+                    )
+                    .First(x => x is not null),
+                thrown
+            );
             await transaction.RollbackAsync(Token);
         }
 
