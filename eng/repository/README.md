@@ -21,10 +21,11 @@ target that matches exactly one suite name pattern; that case needs the root Nx 
 namespace names, that a Fast suite declares each xUnit fixture type once, and that Release
 Please's [changelog exclusions](../../docs/releases.md#changelog-selection) list every family
 directory that holds no package. `Repository integrity` includes the check, including for
-documentation-only PRs. The release cases run the workflow's shell with Bash and
-coreutils against stub `gh`, `dotnet` and `npm` commands; they do not publish, reach a
-registry or execute GitHub's expression engine. The `Repository integrity` case evaluates its
-job conditions with a small stand-in that covers only the syntax those conditions use.
+documentation-only PRs. The release cases run [`release.sh`](../release/release.sh) and the
+inline shell of the NuGet pack and publishing steps with Bash and coreutils against stub `gh`,
+`dotnet` and `npm` commands; they do not publish, reach a registry or execute GitHub's
+expression engine. The `Repository integrity` case evaluates its job conditions with a small
+stand-in that covers only the syntax those conditions use.
 
 ## Local commit checks
 
