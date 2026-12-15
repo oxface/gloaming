@@ -148,6 +148,7 @@ public sealed class KafkaRenderReceiver(
                 continue;
             if (value is not null || header.GetValueBytes() is not { } bytes)
                 throw new InvalidDataException($"The {key} header must appear once with a value.");
+
             try
             {
                 value = Strict.GetString(bytes);

@@ -67,16 +67,30 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
                 ).RunAsync(stop.Token),
             Token
         );
-        await using (var observer = RenderDbContext.Create(receiver))
+        try
         {
+            await using var observer = RenderDbContext.Create(receiver);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            while (!await observer.Set<InboxMessageRecord>().AnyAsync(timeout.Token))
+            while (
+                !loop.IsCompleted
+                && !await observer.Set<InboxMessageRecord>().AnyAsync(timeout.Token)
+            )
                 await Task.Delay(50, timeout.Token);
         }
+        finally
+        {
+            // Stop the loop on every exit and wait until its Consume returns, so the consumer is
+            // never closed or disposed while the loop still uses it.
+            await stop.CancelAsync();
+            await loop.ConfigureAwait(
+                ConfigureAwaitOptions.SuppressThrowing
+                    | ConfigureAwaitOptions.ContinueOnCapturedContext
+            );
+        }
 
-        // Cancellation reaches the loop only at its next Consume, after the position commit.
-        await stop.CancelAsync();
+        // Cancellation reaches the loop only at its next Consume, after the position commit. A
+        // loop that ended with its own error fails here with that error.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => loop);
         Assert.Equal(new Offset(1), Committed(consumer, topic));
         consumer.Close();
@@ -433,6 +447,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         {
             if (!afterCommit)
                 throw new IOException("intake transaction failed before commit");
+
             return ValueTask.FromResult(result);
         }
 
