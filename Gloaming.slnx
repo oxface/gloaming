@@ -85,7 +85,6 @@
     <Project Path="src/Gloaming.Tenancy/tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/Fixtures/">
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/Wakeups/Wakeups.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Contributions/Contributions.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/DueTimeIntent/DueTimeIntent.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Recurrence/Recurrence.Proof.csproj" />
