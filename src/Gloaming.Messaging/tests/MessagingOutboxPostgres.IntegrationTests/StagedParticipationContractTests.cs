@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
@@ -6,6 +7,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
@@ -167,8 +169,12 @@ public sealed class StagedParticipationContractTests(PostgreSqlFixture postgres)
                     .Message
                 : await RejectedAsync(database, step == "save-async")
         );
+        // A staging failure latches the capability's scope, which the next save reports; a rejected
+        // save faults the save coordinator, which rejects the next save before any guard runs.
         Assert.Equal(
-            $"Dispose failed {capability} operation state before recovery.",
+            step == "stage"
+                ? $"Dispose failed {capability} operation state before recovery."
+                : "Discard a failed capability operation; nested saving is unsupported.",
             await RejectedAsync(database, asynchronous: true)
         );
         Assert.Equal(0, await CountAsync(connection, capability));
@@ -258,8 +264,19 @@ public sealed class StagedParticipationContractTests(PostgreSqlFixture postgres)
     private static OutgoingMessage Message(Guid id) =>
         new(id, "participation", "participation.due", 1, JsonSerializer.SerializeToElement(id));
 
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresContributions<ParticipationDatabase>()
+        .AddPostgresRecurrence<ParticipationDatabase>()
+        .BuildServiceProvider();
+
+    // Each call builds new options, and so a new save coordinator. The pool keeps one set, which
+    // serves because no pooled lease fails a save.
     private static DbContextOptions<ParticipationDatabase> Options(string connection) =>
-        new DbContextOptionsBuilder<ParticipationDatabase>().UseNpgsql(connection).Options;
+        new DbContextOptionsBuilder<ParticipationDatabase>()
+            .UseNpgsql(connection)
+            .ConfigureGloamingCapabilities<ParticipationDatabase>(Capabilities)
+            .Options;
 
     private static Task<int> SaveAsync(ParticipationDatabase database, bool asynchronous) =>
         asynchronous ? database.SaveChangesAsync(Token) : Task.FromResult(database.SaveChanges());
@@ -274,8 +291,7 @@ public sealed class StagedParticipationContractTests(PostgreSqlFixture postgres)
             )
         ).Message;
 
-    // Pooling reuses one instance across leases; the manual validators keep this context free
-    // of scoped save-coordinator state.
+    // Pooling reuses one instance across leases.
     public sealed class ParticipationDatabase(DbContextOptions<ParticipationDatabase> options)
         : DbContext(options)
     {
@@ -285,25 +301,6 @@ public sealed class StagedParticipationContractTests(PostgreSqlFixture postgres)
             modelBuilder.ConfigurePostgresDueIntents("participation");
             modelBuilder.ConfigurePostgresContributions("participation");
             modelBuilder.ConfigurePostgresRecurrence("participation");
-        }
-
-        public override int SaveChanges(bool acceptAllChangesOnSuccess)
-        {
-            this.ValidateContributionChanges();
-            this.ValidateRecurrenceChanges();
-
-            return base.SaveChanges(acceptAllChangesOnSuccess);
-        }
-
-        public override async Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            await this.ValidateContributionChangesAsync(cancellationToken);
-            await this.ValidateRecurrenceChangesAsync(cancellationToken);
-
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
     }
 }

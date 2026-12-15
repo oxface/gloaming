@@ -43,45 +43,25 @@ internal sealed class DueIntentScope
         );
     }
 
-    internal void Validate(DbContext database, bool includeOutbox = true)
+    // The outbox guard has its own registration, which AddPostgresDueIntents adds.
+    internal void Validate(DbContext database)
     {
-        Prepare(database, includeOutbox);
+        Prepare(database);
         scope.Verify(proposals => Tracked(database, proposals));
     }
 
-    internal async Task ValidateAsync(
-        DbContext database,
-        CancellationToken token,
-        bool includeOutbox = true
-    )
+    internal async Task ValidateAsync(DbContext database, CancellationToken token)
     {
-        await PrepareAsync(database, includeOutbox, token);
+        Prepare(database);
         await scope.VerifyAsync(proposals => Tracked(database, proposals), token);
     }
 
-    // Model and outbox checks run before the participation checks, and their failures latch too.
-    private void Prepare(DbContext database, bool includeOutbox)
+    // The model check runs before the participation checks, and its failure latches too.
+    private void Prepare(DbContext database)
     {
         try
         {
             _ = new DueIntentStorage(database);
-            if (includeOutbox)
-                database.ValidateOutboxChanges();
-        }
-        catch
-        {
-            scope.Fail();
-            throw;
-        }
-    }
-
-    private async Task PrepareAsync(DbContext database, bool includeOutbox, CancellationToken token)
-    {
-        try
-        {
-            _ = new DueIntentStorage(database);
-            if (includeOutbox)
-                await database.ValidateOutboxChangesAsync(token);
         }
         catch
         {

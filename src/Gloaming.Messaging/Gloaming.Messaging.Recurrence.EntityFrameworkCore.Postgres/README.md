@@ -24,9 +24,8 @@ services.AddPostgresRecurrence<MaintenanceDatabase>();
 options.ConfigureGloamingCapabilities<MaintenanceDatabase>(serviceProvider);
 ```
 
-Manual integration calls `ValidateRecurrenceChanges()` before native synchronous saves and
-awaits `ValidateRecurrenceChangesAsync(token)` before native asynchronous saves. These include
-finite-intent/outbox validation. Guard both `SaveChanges(bool)` overload paths. Consumer-owned
+The registration also adds the finite-intent and outbox guards, and the save coordinator runs
+them on both native save paths. Consumer-owned
 migrations deploy the fixed model before writers start; never migrate automatically at runtime.
 
 Each generation has the complete ordinal `(ScopeKey, ScheduleId, GenerationId)` key, exact text
@@ -167,8 +166,7 @@ The save guard uses the shared
 [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
 an `Unchanged` generation must match its stored values in the original transaction, and the read
 selects every mapped column, so a role that saves again in the same transaction needs `SELECT` on
-them. With the manual validators, a pooled context starts each lease with fresh state; pooling
-stays unsupported with `ConfigureGloamingCapabilities`.
+them. Context pooling is unsupported: the save coordinator holds one operation's state.
 A lost commit response may already mean success: inspect retained generation/progress/finite IDs
 in fresh state. Do not replay an old proposal or blindly reuse its context. Business registration
 uncertainty needs its own logical action receipt if the caller cannot recover its original key.

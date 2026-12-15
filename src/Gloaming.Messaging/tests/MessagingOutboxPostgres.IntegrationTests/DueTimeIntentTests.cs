@@ -377,16 +377,10 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
     private static PersonnelDatabase PersonnelContext(
         string connection,
         params IInterceptor[] interceptors
-    ) =>
-        new(
-            new DbContextOptionsBuilder<PersonnelDatabase>()
-                .UseNpgsql(connection)
-                .AddInterceptors(interceptors)
-                .Options
-        );
+    ) => new(NativeDatabase.Options<PersonnelDatabase>(connection, interceptors));
 
     private static GrowthDatabase GrowthContext(string connection) =>
-        new(new DbContextOptionsBuilder<GrowthDatabase>().UseNpgsql(connection).Options);
+        new(NativeDatabase.Options<GrowthDatabase>(connection));
 
     private static async Task<T> WriteAsync<T>(
         string connection,

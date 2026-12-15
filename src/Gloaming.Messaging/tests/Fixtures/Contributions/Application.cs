@@ -13,9 +13,7 @@ public static class Application
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = deadline.Token;
         var key = new ContributionSetKey(args[1], Guid.Parse(args[2]), Guid.Parse(args[3]));
-        await using var database = new ImportDatabase(
-            new DbContextOptionsBuilder<ImportDatabase>().UseNpgsql(connection).Options
-        );
+        await using var database = ImportDatabase.Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         if (args[0] == "timeout")
             Console.WriteLine(

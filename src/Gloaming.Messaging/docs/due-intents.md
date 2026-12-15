@@ -29,7 +29,7 @@ does the table owner unless the table forces row security. Constructing the oper
 metadata, including this rule, without opening a database connection; save validation applies
 the same checks.
 
-Install the model-selected save integration in native scoped context options:
+Install the save coordinator in native scoped context options:
 
 ```csharp
 services.AddPostgresDueIntents<PersonnelDatabase>();
@@ -39,11 +39,7 @@ services.AddDbContext<PersonnelDatabase>((provider, options) =>
 ```
 
 This registers due-intent and outbox validation, with native asynchronous reads in async saves.
-Alternatively call `this.ValidateDueIntentChanges()` before synchronous base saves and
-`await this.ValidateDueIntentChangesAsync(cancellationToken)` before asynchronous base saves.
-The direct validator also validates the outbox. These two native overrides cover both ordinary
-and false-acceptance save overloads. A sync validator used in an async override performs sync I/O.
-No integration opens transactions or commits. Raw/bulk SQL and deliberately omitted save wiring
+The save coordinator runs both on every native save overload. It opens transactions or commits. Raw/bulk SQL and deliberately omitted save wiring
 remain outside the tracked-write contract.
 
 ## Occurrence, delivery and scope
@@ -140,9 +136,8 @@ saves, including SaveChanges(false) followed by AcceptAllChanges, remain support
 returned delivery IDs are proposals until native commit. The guard uses the shared
 [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
 Its stored reads select every mapped column, including the released outbox row's payload, so a
-role that saves again in the same transaction needs `SELECT` on those columns. With the manual
-validators, a pooled context starts each lease with fresh state; pooling stays unsupported with
-`ConfigureGloamingCapabilities`.
+role that saves again in the same transaction needs `SELECT` on those columns. Context pooling
+is unsupported: the save coordinator holds one operation's state.
 
 The receiver still checks current source state, generation, due time and recipient/relevance
 under its own concurrency protocol. Not-yet-due is distinct from stale work and may require

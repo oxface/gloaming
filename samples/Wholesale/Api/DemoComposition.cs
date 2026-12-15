@@ -30,9 +30,7 @@ public static class DemoComposition
             ?? throw new InvalidOperationException(
                 "Configure ConnectionStrings:Access for the HTTP sample."
             );
-        services.AddDbContext<AccessDbContext>(options =>
-            AccessDatabase.Configure(options, connection)
-        );
+        services.AddAccessDatabase(connection);
         services.AddAccessQueries();
         services.AddMembershipAdministration();
         services.AddHttpActorContext<ApplicationActorResolver>();

@@ -1,8 +1,15 @@
 # Gloaming.EntityFrameworkCore
 
-Opt-in, model-selected integration for existing Gloaming save capabilities, and a
+The save coordinator, through which Gloaming's save capabilities guard a context's saves, and a
 staged-participation API for capability authors. Dependencies are EF Core and DI Abstractions;
 this package depends on no feature family or provider.
+
+The save coordinator is the one place where Gloaming takes part in the consumer's `SaveChanges`.
+The consumer installs it per context, as a native EF interceptor, with
+`ConfigureGloamingCapabilities`. It discovers nothing: it runs only the capabilities the context's
+model declares, through the registrations the consumer added for that context. It fails closed:
+a save of a model that declares a capability with no registration throws before anything runs,
+and names the registration to add. A capability's save guard has no other public entry point.
 
 The independent [coordinator contract suite](tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj) uses
 only this library, native EF/Npgsql and DI, with no database connection or sample dependency:
@@ -36,6 +43,22 @@ ConfigureGloamingCapabilities currently installs one native SaveChanges intercep
 future configuration beyond interception. Repeated installation is idempotent. Call it from scoped
 AddDbContext configuration with that operation's provider. Context pooling, singleton options and
 sharing options across operation scopes are unsupported: the interceptor holds scoped execution state.
+A context built without `AddDbContext` installs the save coordinator on options of its own, for
+example from `OnConfiguring`, with a provider that holds its registrations:
+
+```csharp
+public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
+{
+    // The guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddEventStreamValidation<LedgerContext>()
+        .BuildServiceProvider();
+
+    // OnConfiguring builds options for this instance, so each context gets its own coordinator.
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.ConfigureGloamingCapabilities<LedgerContext>(Capabilities);
+}
+```
 
 ## Execution and extension
 
@@ -59,9 +82,7 @@ The save coordinator reads the model's declarations once per model and caches th
 refuse work its context's model doesn't select.
 
 Messaging's due-intent, recurrence and contribution registration helpers select their dependencies
-as separate bindings. Each selected protocol validates once per save rather than recursively
-executing complete manual validators. The manual validators still include their dependency checks;
-choose one save integration for a context.
+as separate bindings. Each selected protocol validates once per save.
 
 This is a two-phase save coordinator. Validators inspect completed candidates and should not introduce
 new domain decisions. External context overrides/events/interceptors retain their native order.
@@ -103,7 +124,7 @@ internal sealed class ReservationParticipation
         }
     }
 
-    // Register this as the capability's Validate binding, or call it from a manual validator.
+    // Registered as the capability's Validate binding with TryAddGloamingCapability.
     internal static Task VerifyAsync(DbContext database, CancellationToken cancellationToken) =>
         Participation.For(database).VerifyAsync(proposals =>
         {

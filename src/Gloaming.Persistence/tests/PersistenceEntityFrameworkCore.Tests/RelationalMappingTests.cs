@@ -20,7 +20,7 @@ public sealed class RelationalMappingTests
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         row.Review.Notes.Summary = "foreign nested change";
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges(() => "alpha")
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
         Assert.Equal(EntityState.Modified, context.Entry(row).State);
@@ -41,7 +41,7 @@ public sealed class RelationalMappingTests
         using var context = new AlteredContext(Options(), change);
         context.Add(new RelationalDocumentRow { Id = Guid.NewGuid(), Tenant = "alpha" });
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges(() => "alpha")
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }

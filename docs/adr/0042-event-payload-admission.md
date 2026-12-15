@@ -19,8 +19,8 @@ generation. Feed rows are append-only, so the library offered no recovery.
 throws `JsonException` while the batch is encoded, before the stream header, any event row or
 inline state is tracked. The limit is the same internal constant, not an option.
 
-The required-inline-state save guard applies the same payload rule at save. It runs from
-`ValidateEventStreamChanges` and from the registered `event-streams` capability, and it checks
+The required-inline-state save guard applies the same payload rule at save. It runs from the
+registered `event-streams` capability, and it checks
 every inserted row whose envelope type `ConfigureRequiredInlineState` registers, including rows
 staged directly through EF and rows whose payload changed after `AppendAsync`. A JSON `null`
 or undefined payload throws `InvalidOperationException`; an inadmissible payload throws

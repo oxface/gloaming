@@ -50,22 +50,4 @@ public static class AgentCheckpointsModelExtensions
         row.Property(x => x.Payload).IsRequired();
         return row;
     }
-
-    /// <summary>Rejects retained-record mutation and foreign-partition inserts in every native save path.</summary>
-    /// <remarks>
-    /// Call from both native SaveChanges overrides of a context that does not register
-    /// <see cref="AgentCheckpointsCapabilityRegistration.AddAgentCheckpointsValidation{TContext}" />.
-    /// </remarks>
-    public static void ValidateAgentCheckpointsChanges(this DbContext database, string partitionKey)
-    {
-        ArgumentNullException.ThrowIfNull(database);
-        PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
-
-        database.ChangeTracker.DetectChanges();
-        PartitionedRecords.ValidateTracked<AgentCheckpoint>(
-            database,
-            record => record.PartitionKey,
-            () => partitionKey
-        );
-    }
 }

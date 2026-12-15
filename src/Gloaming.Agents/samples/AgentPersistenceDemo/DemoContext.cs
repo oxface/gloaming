@@ -1,17 +1,33 @@
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AgentPersistenceDemo;
 
 public sealed class DemoContext(DbContextOptions<DemoContext> options, string partition = "demo")
     : DbContext(options)
 {
+    // The three save guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddAgentHistoryValidation<DemoContext>(database => database.Partition)
+        .AddAgentCheckpointsValidation<DemoContext>(database => database.Partition)
+        .AddConversationTranscriptValidation<DemoContext>(database => database.Partition)
+        .BuildServiceProvider();
+
     public string Partition { get; } = partition;
 
+    // Each context gets its own options, and so its own save coordinator.
     public static DemoContext Open(string connection, string partition = "demo") =>
-        new(new DbContextOptionsBuilder<DemoContext>().UseNpgsql(connection).Options, partition);
+        new(
+            new DbContextOptionsBuilder<DemoContext>()
+                .UseNpgsql(connection)
+                .ConfigureGloamingCapabilities<DemoContext>(Capabilities)
+                .Options,
+            partition
+        );
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -22,28 +38,6 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
         head.ToTable("document_heads", "documents");
         head.HasKey(x => x.Id);
         head.Property(x => x.Version).IsConcurrencyToken();
-    }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        Guard();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        Guard();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
-
-    private void Guard()
-    {
-        this.ValidateAgentHistoryChanges(Partition);
-        this.ValidateAgentCheckpointsChanges(Partition);
-        this.ValidateConversationTranscriptChanges(Partition);
     }
 }
 

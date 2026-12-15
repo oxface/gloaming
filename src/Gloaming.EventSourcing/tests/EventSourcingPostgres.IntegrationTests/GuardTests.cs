@@ -46,8 +46,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
     [Theory]
     [InlineData("sync")]
     [InlineData("async")]
-    [InlineData("registered")]
-    public async Task AnAppendSaveReadsNothingBeforeItsWrites(string guard)
+    public async Task AnAppendSaveReadsNothingBeforeItsWrites(string save)
     {
         var (connection, id) = await SeedAsync(postgres);
         var reads = new SaveReads();
@@ -55,16 +54,11 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         services.AddEventStreamValidation<LedgerDatabase>();
         services.AddDbContext<LedgerDatabase>(
             (dependencies, options) =>
-            {
-                options.UseNpgsql(connection).AddInterceptors(reads);
-                if (guard == "registered")
-                    options.ConfigureGloamingCapabilities<LedgerDatabase>(dependencies);
-            }
+                options
+                    .UseNpgsql(connection)
+                    .AddInterceptors(reads)
+                    .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
         );
-        services.AddScoped(dependencies => new LedgerDatabase(
-            dependencies.GetRequiredService<DbContextOptions<LedgerDatabase>>(),
-            useCoordinator: guard == "registered"
-        ));
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LedgerDatabase>();
@@ -76,7 +70,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         ledger.Move(5);
         await store.AppendAsync(ledger, Token);
         reads.Observe = true;
-        if (guard == "sync")
+        if (save == "sync")
             database.SaveChanges();
         else
             await database.SaveChangesAsync(Token);
@@ -87,8 +81,9 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         await AssertCommittedAsync(connection, id, 20, 3);
     }
 
-    // The guard scans the tracker once per save, whether or not EF detects changes on its own.
-    // With automatic detection off, that one scan is what makes a property edit visible.
+    // The save coordinator scans the tracker once per save and its guards add no scan. With
+    // automatic detection off, that one scan is what makes a property edit visible; with it on, EF
+    // scans once more after the save coordinator.
     [Theory]
     [InlineData("append", true)]
     [InlineData("append", false)]
@@ -117,7 +112,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
             await new LedgerRebuilder(database).RebuildAsync(id, Token);
         }
 
-        Assert.Equal(1, database.GuardDetections);
+        Assert.Equal(autoDetect ? 2 : 1, database.SaveDetections);
 
         database.ChangeTracker.Clear();
         (await database.Set<BalanceRow>().SingleAsync(Token)).State =
@@ -127,7 +122,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
             "Aggregate state cannot change independently of its registered append.",
             error.Message
         );
-        Assert.Equal(1, database.GuardDetections);
+        Assert.Equal(1, database.SaveDetections);
         await transaction.RollbackAsync(Token);
     }
 

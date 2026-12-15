@@ -15,7 +15,7 @@ public sealed class StringOwnershipTests
         var row = new NoteRow { Id = Guid.NewGuid(), Organization = null! };
         context.Add(row);
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges(() => Alpha)
         );
         Assert.Equal(TenantOwnershipFailure.MissingOwner, failure.Reason);
         Assert.Null(row.Organization);
@@ -38,7 +38,7 @@ public sealed class StringOwnershipTests
                 .FindProperty(nameof(CustomerRow.Organization))!
                 .IsKey()
         );
-        context.ValidateTenantChanges(() => Alpha);
+        context.ValidateDetectedTenantChanges(() => Alpha);
         Assert.Equal(EntityState.Modified, context.Entry(row).State);
     }
 

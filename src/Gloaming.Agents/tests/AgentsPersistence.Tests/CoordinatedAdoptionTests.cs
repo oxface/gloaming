@@ -12,8 +12,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Agents.Persistence.Tests;
 
-// A test-owned consumer that adopts all three stores through the EF save coordinator.
-// The sample's DemoContext is the coordinator-free consumer that calls the manual validators.
+// A test-owned consumer that adopts all three stores through the save coordinator, registered
+// in the test's own service collection; the sample's DemoContext registers them the same way.
 public sealed partial class PersistenceTests
 {
     private static readonly string[] Records = ["history", "checkpoint", "entry"];
@@ -304,10 +304,6 @@ public sealed partial class PersistenceTests
             "demo",
             key
         ));
-        AssertKey("partitionKey", key => database.ValidateAgentHistoryChanges(key));
-        AssertKey("partitionKey", key => database.ValidateAgentCheckpointsChanges(key));
-        AssertKey("partitionKey", key => database.ValidateConversationTranscriptChanges(key));
-
         var store = new EfCheckpointStore<DemoContext>(
             database,
             "demo",

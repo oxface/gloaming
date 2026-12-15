@@ -1115,12 +1115,7 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         );
 
     private static RecurrenceDatabase Open(string connection, params IInterceptor[] interceptors) =>
-        new(
-            new DbContextOptionsBuilder<RecurrenceDatabase>()
-                .UseNpgsql(connection)
-                .AddInterceptors(interceptors)
-                .Options
-        );
+        RecurrenceDatabase.Open(connection, interceptors);
 
     private static Task<RecurrencePlan> PlanAsync(
         string connection,

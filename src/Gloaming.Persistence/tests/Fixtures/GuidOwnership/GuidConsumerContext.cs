@@ -1,5 +1,7 @@
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GuidOwnershipConsumer;
 
@@ -38,19 +40,17 @@ public class GuidConsumerContext(DbContextOptions options, Guid? workspace) : Db
         lookup.Property(row => row.Id).ValueGeneratedNever();
     }
 
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateTenantChanges(() => RequiredWorkspace);
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
+    // The save coordinator runs the tenant guard on every save. The guard resolves no scoped
+    // service, so one provider serves every context; each context installs its own coordinator.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddTenantOwnershipValidation<GuidConsumerContext, Guid>(context =>
+            context.RequiredWorkspace
+        )
+        .BuildServiceProvider();
 
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-        this.ValidateTenantChanges(() => RequiredWorkspace);
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        optionsBuilder.ConfigureGloamingCapabilities<GuidConsumerContext>(Capabilities);
     }
 }
 

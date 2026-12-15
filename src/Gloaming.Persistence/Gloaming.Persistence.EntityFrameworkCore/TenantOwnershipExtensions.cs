@@ -200,20 +200,16 @@ public static class TenantOwnershipExtensions
         );
     }
 
-    /// <summary>
-    /// Checks registered model shapes, detects changes and validates tenant-owned tracked writes
-    /// before the caller saves. It does not fill values, query stored ownership, save, commit or retry.
-    /// </summary>
-    public static void ValidateTenantChanges<TTenant>(
+    // The registered capability's guard. It checks registered model shapes and validates the
+    // detected tenant-owned writes; it does not fill values, query stored ownership, save, commit
+    // or retry.
+    internal static void ValidateTenantChanges<TTenant>(
         this DbContext context,
         Func<TTenant> requireTenant
     )
         where TTenant : notnull
     {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(requireTenant);
         TenantOwnershipMetadata.ValidateModelShape(context.Model);
-        context.ChangeTracker.DetectChanges();
         bool resolved = false;
         TTenant tenant = default!;
         foreach (EntityEntry entry in context.ChangeTracker.Entries())

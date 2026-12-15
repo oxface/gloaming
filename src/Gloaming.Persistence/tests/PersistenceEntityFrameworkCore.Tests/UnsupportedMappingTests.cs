@@ -21,7 +21,7 @@ public sealed class UnsupportedMappingTests
         Assert.Single(entity.GetComplexProperties());
         Assert.True(entity.FindProperty(nameof(RootRow.Owner))!.IsConcurrencyToken);
         context.Add(new RootRow { Id = Guid.NewGuid() });
-        context.ValidateTenantChanges(() => Guid.Empty);
+        context.ValidateDetectedTenantChanges(() => Guid.Empty);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class UnsupportedMappingTests
         var entity = Assert.Single(context.Model.GetEntityTypes());
         Assert.Equal(2, entity.GetComplexProperties().Count());
         context.Add(new MixedRow { Id = Guid.NewGuid() });
-        context.ValidateTenantChanges(() => Guid.Empty);
+        context.ValidateDetectedTenantChanges(() => Guid.Empty);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class UnsupportedMappingTests
         row.Defaults[0] = row.Defaults[0] with { Label = "Foreign edit" };
         row.Defaults.Add(new("advanced", "Advanced"));
         var error = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges(() => "alpha")
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, error.Reason);
     }
@@ -88,7 +88,7 @@ public sealed class UnsupportedMappingTests
     {
         using var context = new LateComplexContext(Options());
         context.Add(new RootRow { Id = Guid.NewGuid() });
-        context.ValidateTenantChanges(() => Guid.Empty);
+        context.ValidateDetectedTenantChanges(() => Guid.Empty);
     }
 
     private static void AssertRejected(DbContext context)

@@ -69,7 +69,7 @@ public sealed class MappingBoundaryTests
             else
                 row.Label = "foreign derived edit";
 
-            context.ValidateTenantChanges(() => "alpha");
+            context.ValidateDetectedTenantChanges(() => "alpha");
         });
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }

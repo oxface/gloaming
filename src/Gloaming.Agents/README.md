@@ -18,14 +18,14 @@ dependency.
 The [independent document-editor consumer](samples/AgentPersistenceDemo/README.md) composes
 these packages with the Conversations transcript. It configures one module-owned context/schema
 and commits checkpoints, history, visible entries and its business-selected head together. Its
-context calls the three manual save validators. The
+context registers the three save guards with the save coordinator. The
 [native PostgreSQL tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)
 exercise restoration, branching/isolation, tool protocol, reduction, checkpoint and history byte
 budgets, rollback, store writes without a transaction, database grants, tracked-save guards,
 consumer lock acquisition, sequence-index collisions between unlocked appends, multiple pending
-ports, failure and cancellation. A test-owned context registers the
-same three guards with the [EF save coordinator](../Gloaming.EntityFrameworkCore/README.md)
-and proves each store's appends, guard rejections, missing registrations and key bounds there.
+ports, failure and cancellation. A test-owned context with the
+[EF save coordinator](../Gloaming.EntityFrameworkCore/README.md) proves each store's appends,
+guard rejections, missing registrations and key bounds.
 
 Consumers own admission, authorship, trusted opaque partition/conversation keys, workflow
 definitions/versions, selected heads, model configuration, quotas, schema/migrations and grants.

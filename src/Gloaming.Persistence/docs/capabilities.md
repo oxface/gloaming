@@ -5,8 +5,8 @@ This family guide and package-local contracts describe supported ownership mappi
 ## Supported composition
 
 HasTenantOwnership configures a consumer-populated ownership property and context-bound equality
-filter. ValidateTenantChanges detects missing/foreign ownership and changes to ownership before
-protected saves. Native ownership concurrency predicates also reject detached targeting of a foreign
+filter. Its save guard, registered with AddTenantOwnershipValidation and run by the save
+coordinator, rejects missing/foreign ownership and changes to ownership before protected saves. Native ownership concurrency predicates also reject detached targeting of a foreign
 stored row. The supported configuration covers ordinary unshared single-table entities with native
 string/GUID ownership keys, including native EF scalar, nested and optional complex values in
 ordinary owner-table columns, alongside JSON complex values/collections; PostgreSQL is the

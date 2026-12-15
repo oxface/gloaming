@@ -48,25 +48,4 @@ public static class ConversationTranscriptModelExtensions
         row.Property(x => x.Payload).IsRequired();
         return row;
     }
-
-    /// <summary>Rejects retained-record mutation and foreign-partition inserts in every native save path.</summary>
-    /// <remarks>
-    /// Call from both native SaveChanges overrides of a context that does not register
-    /// <see cref="ConversationTranscriptCapabilityRegistration.AddConversationTranscriptValidation{TContext}" />.
-    /// </remarks>
-    public static void ValidateConversationTranscriptChanges(
-        this DbContext database,
-        string partitionKey
-    )
-    {
-        ArgumentNullException.ThrowIfNull(database);
-        PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
-
-        database.ChangeTracker.DetectChanges();
-        PartitionedRecords.ValidateTracked<ConversationEntry>(
-            database,
-            record => record.PartitionKey,
-            () => partitionKey
-        );
-    }
 }

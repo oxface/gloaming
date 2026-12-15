@@ -24,7 +24,7 @@ public enum CapabilityPhase
 /// <remarks>
 /// The save coordinator is the one place where Gloaming takes part in the consumer's
 /// <c>SaveChanges</c>. It runs only on a context whose options call
-/// <see cref="ConfigureGloamingCapabilities{TContext}"/>, discovers nothing and fails closed: a
+/// <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>, discovers nothing and fails closed: a
 /// save of a model that declares a capability with no registration for that context throws
 /// before any capability runs. It never begins, commits or rolls back a transaction.
 /// </remarks>
@@ -151,6 +151,22 @@ public static class CapabilityConfiguration
         )
             options.AddInterceptors(new CapabilityInterceptor<TContext>(provider));
 
+        return options;
+    }
+
+    /// <summary>Installs the save coordinator for the context these typed options build.</summary>
+    /// <remarks>
+    /// As <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>,
+    /// for options built outside <c>AddDbContext</c>. Each context needs its own options: the
+    /// coordinator holds the state of one context's operation.
+    /// </remarks>
+    public static DbContextOptionsBuilder<TContext> ConfigureGloamingCapabilities<TContext>(
+        this DbContextOptionsBuilder<TContext> options,
+        IServiceProvider provider
+    )
+        where TContext : DbContext
+    {
+        ((DbContextOptionsBuilder)options).ConfigureGloamingCapabilities<TContext>(provider);
         return options;
     }
 

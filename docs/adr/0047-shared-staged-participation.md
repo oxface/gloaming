@@ -133,8 +133,8 @@ Each capability keeps:
 - its comparison overrides, such as structural `jsonb` text in contributions and audit's
   PostgreSQL normalization. Overrides that need relational metadata stay in the relational
   capability package;
-- its exception messages, public registration and manual validators. No public interface
-  changes.
+- its exception messages and its public registration, through which the save coordinator, the
+  capability's only save integration, runs its guard.
 
 The interface is internal. The sketch shows signatures only; names settle in the pilot review:
 

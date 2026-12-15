@@ -1,10 +1,12 @@
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
@@ -32,11 +34,6 @@ internal sealed class BalanceRow : IInlineStateRecord
 
 internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
 {
-    private readonly bool useCoordinator;
-
-    internal LedgerDatabase(DbContextOptions<LedgerDatabase> options, bool useCoordinator)
-        : this(options) => this.useCoordinator = useCoordinator;
-
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.ConfigureEventSourcingStorage<LedgerStream, StoredEventRecord>(
@@ -56,35 +53,17 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
         model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, BalanceRow>("ledger");
     }
 
-    // How many full change scans the explicit guard ran in its last save.
-    internal int GuardDetections { get; private set; }
+    // How many full change scans the last save ran: the save coordinator's one, plus EF's own
+    // pass when automatic detection is on.
+    internal int SaveDetections { get; private set; }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        if (!useCoordinator)
-            Guard();
-
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        if (!useCoordinator)
-            Guard();
-
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
-
-    private void Guard()
-    {
-        GuardDetections = 0;
+        SaveDetections = 0;
         ChangeTracker.DetectingAllChanges += CountDetection;
         try
         {
-            this.ValidateEventStreamChanges();
+            return base.SaveChanges(acceptAllChangesOnSuccess);
         }
         finally
         {
@@ -92,7 +71,24 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
         }
     }
 
-    private void CountDetection(object? sender, DetectChangesEventArgs e) => GuardDetections++;
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default
+    )
+    {
+        SaveDetections = 0;
+        ChangeTracker.DetectingAllChanges += CountDetection;
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        finally
+        {
+            ChangeTracker.DetectingAllChanges -= CountDetection;
+        }
+    }
+
+    private void CountDetection(object? sender, DetectChangesEventArgs e) => SaveDetections++;
 }
 
 internal sealed record Movement(int Amount);
@@ -247,9 +243,17 @@ internal static class RebuildConsumer
 {
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    // The event-stream guard resolves no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddEventStreamValidation<LedgerDatabase>()
+        .BuildServiceProvider();
+
+    // Each context gets its own options, and so its own save coordinator.
     internal static LedgerDatabase Open(string connection, DbCommandInterceptor? commands = null)
     {
-        var options = new DbContextOptionsBuilder<LedgerDatabase>().UseNpgsql(connection);
+        var options = new DbContextOptionsBuilder<LedgerDatabase>()
+            .UseNpgsql(connection)
+            .ConfigureGloamingCapabilities<LedgerDatabase>(Capabilities);
         if (commands is not null)
             options.AddInterceptors(commands);
         return new(options.Options);

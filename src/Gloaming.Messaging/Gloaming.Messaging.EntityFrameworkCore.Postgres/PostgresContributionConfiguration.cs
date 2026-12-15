@@ -134,25 +134,4 @@ public static class PostgresContributionConfiguration
             (_, database, token) => ContributionScope.For(database).ValidateAsync(database, token)
         );
     }
-
-    /// <summary>Manual synchronous contribution/finite/outbox validation, including native stored evidence reads for unchanged proposals.</summary>
-    public static void ValidateContributionChanges(this DbContext database)
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
-        database.ValidateDueIntentChanges();
-        ContributionScope.For(database).Validate(database);
-    }
-
-    /// <summary>Manual asynchronous contribution/finite/outbox validation with cancellable native stored evidence reads.</summary>
-    public static async Task ValidateContributionChangesAsync(
-        this DbContext database,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
-        await database.ValidateDueIntentChangesAsync(cancellationToken);
-        await ContributionScope.For(database).ValidateAsync(database, cancellationToken);
-    }
 }

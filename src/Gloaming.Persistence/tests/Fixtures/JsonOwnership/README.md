@@ -6,7 +6,7 @@ constructors for complex-containing records, `List<T>` declarations, optional ne
 two nested complex collections, a root collection and explicit nullable string-enum conversion.
 Collection initializers are empty; row creation explicitly supplies initial defaults.
 
-Both native saves invoke `ValidateTenantChanges`. The
+Its save coordinator runs the registered tenant guard on every save. The
 [provider tests](../../Persistence.Tests/JsonOwnershipTests.cs) exercise replacement and in-place
 JSON-only edits after reload, owner/key mutations, foreign tracked writes, forged detached IDs,
 filter composition, deletes and rollback. The [model tests](../../PersistenceEntityFrameworkCore.Tests/UnsupportedMappingTests.cs)

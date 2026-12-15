@@ -250,8 +250,8 @@ commit. Membership status and authority are not cached in the cookie or actor/te
 identity, invoke Access admission when required, and initialize their tenant before business
 work. Context establishment itself grants no permission. Separate
 [module projects](../modules/README.md) own implementation and Contracts; HTTP bridges remain
-in the host. Inventory explicitly registers `HasTenantOwnership` and calls
-`ValidateTenantChanges` in native saves, with no filter bypass.
+in the host. Inventory explicitly maps `HasTenantOwnership` and registers its guard with the save
+coordinator, with no filter bypass.
 
 [DemoComposition](DemoComposition.cs) keeps routing, native authentication/authorization,
 actor completion, tenant admission and endpoint work in the reviewed order. The consumer's

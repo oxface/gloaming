@@ -119,8 +119,8 @@ reading can miss:
    Gloaming-provided table, then add and review the migrations. Column renames and length bounds
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
    renamed column.
-4. Compare each context's save overrides or capability registrations, runtime grants and
-   transaction lifetimes with the owning package README. Guards can start reading stored rows.
+4. Compare each context's capability registrations, runtime grants and transaction lifetimes
+   with the owning package README. Guards can start reading stored rows.
    The
    [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
    and the
@@ -129,6 +129,42 @@ reading can miss:
    transaction that staged it is current, so a later save in another transaction, or none,
    neither reads nor rejects it.
 5. Run the application's integration tests on the new version before deploying.
+
+### Save capabilities run through the save coordinator
+
+Since 0.4.0 a save capability's guard runs only through the
+[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md); the public `Validate…Changes`
+methods that a context's save overrides called are gone. For each context, remove those calls,
+register every capability its model declares and install the save coordinator on its options:
+
+```csharp
+services.AddTenantOwnershipValidation<HiringDbContext, Guid>(db => db.RequiredOrganization);
+services.AddAuditValidation<HiringDbContext>();
+services.AddDbContext<HiringDbContext>((provider, options) =>
+    options.UseNpgsql(connection).ConfigureGloamingCapabilities<HiringDbContext>(provider));
+```
+
+A context's declared capabilities are the `Gloaming:Requires:` annotations in its model
+snapshot, plus any its current model adds; a save that misses one fails with
+`Register the '<key>' capability for <context> with services.<registration>.` A context built by
+`AddDbContextFactory` installs the coordinator the same way; the coordinator keeps each context's
+operation apart. Umbrine's ten contexts need:
+
+| Context | Registrations |
+| --- | --- |
+| `AccessDbContext` | `AddAuditValidation`, `AddOutboxValidation` |
+| `OrganizationAvailabilityDbContext` | `AddAuditValidation` |
+| `OrganizationOperationsDbContext` | `AddAuditValidation` |
+| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddAgentCheckpointsValidation`, `AddAgentHistoryValidation` and `AddConversationTranscriptValidation`, each with `db => db.RequiredOrganizationKey` |
+| `HiringDbContext` | the same five registrations as `GrowthDbContext` |
+| `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` |
+| `PersonnelDbContext` | `AddTenantOwnershipValidation<PersonnelDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` |
+| `ProjectsDbContext` | `AddTenantOwnershipValidation<ProjectsDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` |
+| `TimeReportingDbContext` | `AddTenantOwnershipValidation<TimeReportingDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` |
+| `InferenceUsageDbContext` | `AddAuditValidation`, in each composition that registers the context |
+
+Each registration's type argument is its context. A context's own checks stay in its save
+overrides, which now run before the Gloaming guards rather than between them.
 
 Preserve original fixtures and verify native readers and provider behavior after dependency
 updates, even when the Gloaming implementation is unchanged. Regenerate fixtures only for a
