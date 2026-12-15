@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 
-namespace Gloaming.Samples.EventStorageDemo;
+namespace Gloaming.EventSourcing.CounterStorage;
 
 public sealed class EventStreamRecord : IEventStreamRecord
 {

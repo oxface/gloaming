@@ -1,7 +1,7 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Samples.EventStorageDemo;
+namespace Gloaming.EventSourcing.CounterStorage;
 
 public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     : DbContext(options)

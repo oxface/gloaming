@@ -1,4 +1,5 @@
 using Gloaming.EventReactions.EntityFrameworkCore;
+using Gloaming.EventReactions.ReactionFacts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;

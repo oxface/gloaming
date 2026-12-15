@@ -1,6 +1,6 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
 
-namespace Gloaming.Samples.EventStorageDemo;
+namespace Gloaming.EventSourcing.CounterStorage;
 
 // No codec or tenant service is required: the shared reader owns only native prefix loading.
 internal sealed class CounterHistoryReader(StorageDbContext database)

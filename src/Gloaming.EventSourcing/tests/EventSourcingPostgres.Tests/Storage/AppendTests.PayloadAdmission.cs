@@ -1,7 +1,7 @@
 using System.Text.Json;
+using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
-using Gloaming.Samples.EventStorageDemo;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
