@@ -20,6 +20,7 @@ internal static class CounterEvolution
                 ),
                 _ => throw new InvalidDataException("The counter fact sequence is invalid."),
             };
+
         return value ?? throw new InvalidDataException("The counter has not started.");
     }
 }
