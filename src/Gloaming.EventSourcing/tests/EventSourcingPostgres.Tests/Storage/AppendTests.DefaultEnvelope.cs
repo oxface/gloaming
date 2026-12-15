@@ -10,11 +10,11 @@ namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 public sealed partial class AppendTests
 {
     [Fact]
-    public async Task DefaultEnvelopeWorksThroughProvidedStoreAndExistingMigratedConsumerTables()
+    public async Task DefaultEnvelopeWorksThroughProvidedStoreAndExistingConsumerTables()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var migration = Database(connection))
-            await migration.Database.MigrateAsync(Token);
+        await using (var setup = Database(connection))
+            await setup.Database.EnsureCreatedAsync(Token);
         var options = new DbContextOptionsBuilder<DefaultEnvelopeContext>()
             .UseNpgsql(connection)
             .Options;
@@ -32,7 +32,7 @@ public sealed partial class AppendTests
             await write.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
-        // The retained consumer mapping/migrations can read the same rows written by the library envelope.
+        // The consumer mapping and its tables can read the same rows written by the library envelope.
         await using var read = Database(connection);
         var header = await read.Streams.AsNoTracking().SingleAsync(row => row.Id == id, Token);
         Assert.Equal(

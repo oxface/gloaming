@@ -349,7 +349,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var database = Database(connection);
-        await database.Database.MigrateAsync(Token);
+        await database.Database.EnsureCreatedAsync(Token);
         DemoData.Stage(database);
         await database.SaveChangesAsync(Token);
         return connection;

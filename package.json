@@ -12,7 +12,6 @@
     "test:integration": "nx run-many -t test --projects=\"*.IntegrationTests\"",
     "test:wholesale": "nx run-many -t test --projects=\"*.SystemTests\"",
     "perf": "nx run-many -t performance --parallel=1",
-    "perf:events": "nx run EventsCodec.PerformanceTests:performance",
     "perf:messaging": "nx run MessagingPostgres.PerformanceTests:performance",
     "perf:wholesale": "nx run Wholesale.SystemTests:performance",
     "verify": "npm test && npm --prefix eng/repository run check",

@@ -10,11 +10,7 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
     public DbSet<StoredEventRecord> Events => Set<StoredEventRecord>();
 
     public static DbContextOptions<StorageDbContext> Options(string connection) =>
-        new DbContextOptionsBuilder<StorageDbContext>()
-            .UseNpgsql(connection, postgres =>
-                postgres.MigrationsHistoryTable("__EFMigrationsHistory", "journal")
-            )
-            .Options;
+        new DbContextOptionsBuilder<StorageDbContext>().UseNpgsql(connection).Options;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
