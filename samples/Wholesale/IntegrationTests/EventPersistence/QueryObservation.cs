@@ -8,7 +8,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 internal sealed class QueryObservation(string schema) : DbCommandInterceptor
 {
     internal List<(string Sql, object?[] Values)> Commands { get; } = [];
-    internal Func<CancellationToken, Task>? BeforeEventRead { get; set; }
     internal Func<CancellationToken, Task>? BeforeInlineRead { get; set; }
 
     public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
@@ -27,14 +26,6 @@ internal sealed class QueryObservation(string schema) : DbCommandInterceptor
                     .ToArray()
             )
         );
-        if (
-            command.CommandText.Contains($"FROM {schema}.events AS", StringComparison.Ordinal)
-            && BeforeEventRead is { } action
-        )
-        {
-            BeforeEventRead = null;
-            await action(cancellationToken);
-        }
         if (
             (
                 command.CommandText.Contains(

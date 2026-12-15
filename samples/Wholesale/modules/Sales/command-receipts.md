@@ -94,13 +94,14 @@ exactly-once provider effects or reproduce HTTP status/header/body bytes.
 
 ## Proof ownership
 
-[Draft proofs](../../IntegrationTests/Reactions/ReactionTests.Receipts.cs) cover concurrency,
-conflict, rollback/save failure, cancellation, real process death, uncertain commit, permission
-revocation, tenancy and the populated migration. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
+[Draft proofs](../../IntegrationTests/Reactions/ReactionTests.Receipts.cs) cover a failed
+required reaction that retains no result, replay after permission revocation, independent
+Organizations and incompatible result readers. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
 cover atomic receipt/progress/outbox, concurrent retries, an old retry after a new pause and
 invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecurityTests.cs)
 replays a receipt under actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
 exercise create replay, rollback, admission, creator scoping, permission checks and 409 mapping.
 
 These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)
-protects the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).
+protects the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md),
+including concurrent attempts, rollback, cancellation, process death and uncertain commit.

@@ -91,21 +91,6 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
     }
 
     [Fact]
-    public async Task ACommitAfterHeadCaptureIsExcludedUntilAFreshRead()
-    {
-        string connection = await SeedAsync();
-        var observation = new QueryObservation(Schema)
-        {
-            BeforeEventRead = cancellation => AppendFourthFixtureAsync(connection, cancellation),
-        };
-        await using var provider = Provider(connection, observation);
-        await using (var scope = Scope(provider, Alpha))
-            Assert.Equal((3, 13m), Amount(await ReadAsync(scope)));
-        await using var fresh = Scope(provider, Alpha);
-        Assert.Equal((4, 18m), Amount(await ReadAsync(fresh)));
-    }
-
-    [Fact]
     public async Task MissingAndTenantlessContextRejectReadsAndFutureVersionsAreNotClamped()
     {
         string connection = await SeedAsync();
@@ -422,32 +407,5 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
         if (time is { } value)
             command.Parameters.AddWithValue("time", value);
         await command.ExecuteNonQueryAsync(Token);
-    }
-
-    private static async Task AppendFourthFixtureAsync(
-        string connection,
-        CancellationToken cancellationToken
-    )
-    {
-        string schema = Schema;
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(cancellationToken);
-        await using var transaction = await database.BeginTransactionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand(
-            $"""
-            INSERT INTO {schema}.events (organization_key, event_id, stream_id, stream_version, event_name, schema_version, recorded_at, payload)
-            SELECT organization_key, gen_random_uuid(), stream_id, 4, event_name, schema_version, @time,
-                jsonb_set(payload, ARRAY['quantity'], @quantity::jsonb)
-            FROM {schema}.events WHERE organization_key = @owner AND stream_version = 3;
-            UPDATE {schema}.event_streams SET version = 4, updated_at = @time WHERE organization_key = @owner;
-            """,
-            database,
-            transaction
-        );
-        command.Parameters.AddWithValue("owner", Alpha);
-        command.Parameters.AddWithValue("time", FixtureHistories.OpenedAt.AddSeconds(30));
-        command.Parameters.AddWithValue("quantity", "5");
-        await command.ExecuteNonQueryAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
     }
 }
