@@ -120,7 +120,9 @@ once per model and without opening a connection. These must match:
 - the table, schema and key;
 - each property's column name, store type, length, precision, scale, Unicode and fixed-length
   facets, collation, default, computed SQL, value generation, save behavior, nullability and
-  concurrency token, with no value converter;
+  concurrency token, and the value converter's type and provider CLR type (its delegates are not
+  compared, so a `Configure*` method that needs a particular conversion declares a converter type
+  of its own, as `ConfigureWorkflows` does for the operation ledger);
 - the foreign keys, exactly;
 - each declared index's uniqueness, filter and columns, and each declared check constraint's
   SQL.

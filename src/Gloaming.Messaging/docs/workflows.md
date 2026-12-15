@@ -213,8 +213,10 @@ workflow table to what `ConfigureWorkflows` maps, with the shared
 [provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check),
 once per model and without opening a connection. The check takes the JSON column type from the
 `InitialInput` column, so the state and ledger columns must use the same type. It accepts
-tenant ownership of `TenantKey`. Any other change to the table, such as a different column type
-or a ledger mapped without its text conversion, throws `InvalidOperationException`.
+tenant ownership of `TenantKey`. Any change beyond the additions that check accepts (indexes,
+check constraints, annotations and tenant ownership), such as a different column type or a
+ledger mapped without the converter `ConfigureWorkflows` declares, throws
+`InvalidOperationException`.
 
 The technical JSON operation ledger accommodates the envelope's full 64-level payload depth
 plus its own wrappers. Its native column representation is unchanged; the mapping uses JSON

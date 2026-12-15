@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
@@ -14,6 +15,7 @@ public sealed class MappingTests
 
     [Theory]
     [InlineData("operations-conversion")]
+    [InlineData("replacement-conversion")]
     [InlineData("operations-column-type")]
     [InlineData("state-column-type")]
     [InlineData("continuation-length")]
@@ -86,6 +88,14 @@ public sealed class MappingTests
             {
                 case "operations-conversion":
                     row.Property(value => value.Operations).HasConversion((ValueConverter?)null);
+                    break;
+                case "replacement-conversion":
+                    // Same stored text, but the native reader stops at 64 levels (ADR 0034).
+                    row.Property(value => value.Operations)
+                        .HasConversion(
+                            value => value.GetRawText(),
+                            text => JsonElement.Parse(text, default)
+                        );
                     break;
                 case "operations-column-type":
                     row.Property(value => value.Operations).HasColumnType("json");
