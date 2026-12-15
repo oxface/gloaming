@@ -34,9 +34,8 @@ definition/progress, positive bigint Revision concurrency token and integer Stat
 is `recurring_intents`. Keep the
 [provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables),
 with no query filters on it, the occurrences or the outbox. Schema and table names are quoted PostgreSQL
-identifiers: each must be nonblank, contain no NUL, `{` or `}` character and have at most 63
-UTF-8 bytes, because PostgreSQL truncates a longer identifier and the operations' native SQL
-reads a brace as a format item. `ConfigurePostgresRecurrence` rejects any other
+identifiers: each must be nonblank, contain no NUL character and have at most 63 UTF-8 bytes,
+because PostgreSQL truncates a longer identifier. `ConfigurePostgresRecurrence` rejects any other
 name with an `ArgumentException` for that parameter.
 Scope is at most 256 .NET characters and independent of optional envelope tenancy.
 The module worker needs schema USAGE and SELECT/INSERT/UPDATE on recurrence and finite tables,
