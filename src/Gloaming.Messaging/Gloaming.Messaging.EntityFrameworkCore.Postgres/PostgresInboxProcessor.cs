@@ -117,6 +117,8 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             try
             {
                 await handler.HandleAsync(delivery, cancellationToken);
+                // Rollback under cancellation must not depend on EF or Npgsql observing the token.
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(transaction, database.Database.CurrentTransaction))
                     throw new InvalidOperationException(
                         "Inbox handlers must retain the processor's native transaction."

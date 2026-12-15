@@ -118,7 +118,9 @@ IInboxHandler<TDbContext>.HandleAsync receives the retained envelope. The consum
 admits/establishes any tenant context before business queries and stages bounded local effects
 on its owning injected context. It may enqueue a reply through IOutbox<TDbContext> in the same
 transaction. Normal return permits processor save and completion; a handled business refusal
-may therefore count as Processed. Handler exceptions fail the attempt.
+may therefore count as Processed. Handler exceptions fail the attempt. A normal return after the
+processing token is cancelled rolls back before the processor saves and records no failure, so
+the delivery stays claimable.
 
 Handlers must retain the processor's transaction and must not commit, roll back, replace it or
 perform external effects in it. Enqueue external work instead. The processor checks transaction
