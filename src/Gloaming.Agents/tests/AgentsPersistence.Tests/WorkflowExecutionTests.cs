@@ -3,21 +3,25 @@ using Microsoft.Agents.AI.Workflows;
 
 namespace Gloaming.Agents.Persistence.Tests;
 
+// Every entry point applies the same turn rule. "resume" answers a pending request whose
+// response reaches the executor under test; an inert instance of the same executor type
+// takes its place in the preceding start, so the restored graph matches the checkpoint.
 public sealed class WorkflowExecutionTests
 {
-    [Fact]
-    public async Task CheckpointFreeTurn_TimeoutSignalsNativeCancellationBeforeExecutorReturns()
+    public static TheoryData<string> Entries => ["checkpoint-free", "start", "resume"];
+
+    public static TheoryData<string, bool> EntriesAndFlags =>
+        new MatrixTheoryData<string, bool>(["checkpoint-free", "start", "resume"], [false, true]);
+
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_TimeoutSignalsNativeCancellationBeforeExecutorReturns(string entry)
     {
         var token = TestContext.Current.CancellationToken;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         var executor = new HeldExecutor();
-        var graph = new WorkflowBuilder(executor).Build();
         var bound = TimeSpan.FromSeconds(10);
-        var turn = NativeWorkflowExecution.StartWithoutCheckpointsAsync(
-            graph,
-            "input",
-            cancellationToken: deadline.Token
-        );
+        var turn = Turn(entry, executor, () => new HeldExecutor(), null, deadline.Token);
 
         Exception? completion;
         try
@@ -36,17 +40,18 @@ public sealed class WorkflowExecutionTests
         Assert.IsAssignableFrom<OperationCanceledException>(completion);
     }
 
-    [Fact]
-    public async Task CheckpointFreeTurn_PropagatesNativeExecutorException()
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_PropagatesNativeExecutorException(string entry)
     {
         var failure = new InvalidOperationException("native executor failure");
-        var graph = new WorkflowBuilder(new LifecycleExecutor(failure)).Build();
         var observed = new List<WorkflowEvent>();
 
         var thrown = await Record.ExceptionAsync(() =>
-            NativeWorkflowExecution.StartWithoutCheckpointsAsync(
-                graph,
-                "input",
+            Turn(
+                entry,
+                new LifecycleExecutor(failure),
+                () => new LifecycleExecutor(null),
                 observed.Add,
                 TestContext.Current.CancellationToken
             )
@@ -58,9 +63,9 @@ public sealed class WorkflowExecutionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CheckpointFreeTurn_PreservesExecutionFailureWhenRequestingCancellation(
+    [MemberData(nameof(EntriesAndFlags))]
+    public async Task Turn_PreservesExecutionFailureWhenRequestingCancellation(
+        string entry,
         bool throwOnCancel
     )
     {
@@ -70,9 +75,10 @@ public sealed class WorkflowExecutionTests
         var observed = new TaskCompletionSource<Exception>(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        var turn = NativeWorkflowExecution.StartWithoutCheckpointsAsync(
-            new WorkflowBuilder(executor).Build(),
-            "input",
+        var turn = Turn(
+            entry,
+            executor,
+            () => new FailingCancellationExecutor(false),
             item =>
             {
                 if (item is ExecutorFailedEvent { Data: Exception failure })
@@ -101,40 +107,23 @@ public sealed class WorkflowExecutionTests
         Assert.Same(original, completion);
     }
 
-    [Fact]
-    public async Task CheckpointFreeTurn_ExecutionFailureSurvivesDisposalFailure()
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_ExecutionFailureSurvivesDisposalFailure(string entry)
     {
         var failure = new InvalidOperationException("native executor failure");
         var executor = new LifecycleExecutor(
             failure,
             new InvalidOperationException("cleanup failure")
         );
-        var graph = new WorkflowBuilder(executor).Build();
 
         var thrown = await Record.ExceptionAsync(() =>
-            NativeWorkflowExecution.StartWithoutCheckpointsAsync(
-                graph,
-                "input",
-                cancellationToken: TestContext.Current.CancellationToken
-            )
-        );
-
-        Assert.True(executor.Disposed);
-        Assert.Same(failure, thrown);
-    }
-
-    [Fact]
-    public async Task CheckpointFreeTurn_ReportsDisposalFailureAfterSuccessfulDrain()
-    {
-        var failure = new InvalidOperationException("cleanup failure");
-        var executor = new LifecycleExecutor(null, failure);
-        var graph = new WorkflowBuilder(executor).Build();
-
-        var thrown = await Record.ExceptionAsync(() =>
-            NativeWorkflowExecution.StartWithoutCheckpointsAsync(
-                graph,
-                "input",
-                cancellationToken: TestContext.Current.CancellationToken
+            Turn(
+                entry,
+                executor,
+                () => new LifecycleExecutor(null),
+                null,
+                TestContext.Current.CancellationToken
             )
         );
 
@@ -143,9 +132,30 @@ public sealed class WorkflowExecutionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CheckpointFreeTurn_ObservesCancellationThroughDisposal(
+    [MemberData(nameof(Entries))]
+    public async Task Turn_ReportsDisposalFailureAfterSuccessfulDrain(string entry)
+    {
+        var failure = new InvalidOperationException("cleanup failure");
+        var executor = new LifecycleExecutor(null, failure);
+
+        var thrown = await Record.ExceptionAsync(() =>
+            Turn(
+                entry,
+                executor,
+                () => new LifecycleExecutor(null),
+                null,
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.True(executor.Disposed);
+        Assert.Same(failure, thrown);
+    }
+
+    [Theory]
+    [MemberData(nameof(EntriesAndFlags))]
+    public async Task Turn_ObservesCancellationThroughDisposal(
+        string entry,
         bool cancelDuringDisposal
     )
     {
@@ -153,10 +163,12 @@ public sealed class WorkflowExecutionTests
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(token);
         var bound = TimeSpan.FromSeconds(10);
         var executor = new HeldDisposalExecutor();
-        var turn = NativeWorkflowExecution.StartWithoutCheckpointsAsync(
-            new WorkflowBuilder(executor).Build(),
-            "input",
-            cancellationToken: caller.Token
+        var turn = Turn(
+            entry,
+            executor,
+            () => new HeldDisposalExecutor(hold: false),
+            null,
+            caller.Token
         );
 
         Exception? completion;
@@ -189,7 +201,78 @@ public sealed class WorkflowExecutionTests
         }
     }
 
-    private sealed class HeldDisposalExecutor()
+    private static async Task<IReadOnlyList<WorkflowEvent>> Turn<TExecutor>(
+        string entry,
+        TExecutor executor,
+        Func<TExecutor> inert,
+        Action<WorkflowEvent>? observe,
+        CancellationToken cancellationToken
+    )
+        where TExecutor : Executor<string>
+    {
+        switch (entry)
+        {
+            case "checkpoint-free":
+                return await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
+                    new WorkflowBuilder(executor).Build(),
+                    "input",
+                    observe,
+                    cancellationToken
+                );
+            case "start":
+                return await NativeWorkflowExecution.StartAsync(
+                    new WorkflowBuilder(executor).Build(),
+                    "input",
+                    CheckpointManager.CreateInMemory(),
+                    observe,
+                    cancellationToken
+                );
+            case "resume":
+                var checkpoints = CheckpointManager.CreateInMemory();
+                var waiting = await NativeWorkflowExecution.StartAsync(
+                    Pending(inert()),
+                    "input",
+                    checkpoints,
+                    cancellationToken: TestContext.Current.CancellationToken
+                );
+                var request = waiting.OfType<RequestInfoEvent>().Single().Request;
+                var head = waiting
+                    .OfType<SuperStepCompletedEvent>()
+                    .Last()
+                    .CompletionInfo?.Checkpoint
+                    ?? throw new InvalidOperationException("No checkpoint completed.");
+                return await NativeWorkflowExecution.ResumeAsync<string, string>(
+                    Pending(executor),
+                    head,
+                    checkpoints,
+                    request.RequestId,
+                    "input",
+                    observe,
+                    cancellationToken
+                );
+            default:
+                throw new ArgumentOutOfRangeException(nameof(entry));
+        }
+    }
+
+    private static Workflow Pending(Executor<string> next)
+    {
+        var ask = new Ask();
+        var port = RequestPort.Create<string, string>("answer");
+        return new WorkflowBuilder(ask).AddEdge(ask, port).AddEdge(port, next).Build();
+    }
+
+    [SendsMessage(typeof(string))]
+    private sealed class Ask() : Executor<string>("ask")
+    {
+        public override ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        ) => context.SendMessageAsync(input, cancellationToken: cancellationToken);
+    }
+
+    private sealed class HeldDisposalExecutor(bool hold = true)
         : Executor<string>("held-disposal"),
             IAsyncDisposable
     {
@@ -206,6 +289,9 @@ public sealed class WorkflowExecutionTests
 
         public async ValueTask DisposeAsync()
         {
+            if (!hold)
+                return;
+
             DisposalEntered.TrySetResult();
             await ReleaseDisposal.Task;
         }
