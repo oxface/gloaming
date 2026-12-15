@@ -9,7 +9,7 @@ public static class PostgresOutboxModelExtensions
     internal const string Annotation = "Gloaming:OutboxProvider";
     internal const string Provider = "Postgres";
 
-    /// <summary>Registers the outbox with JSONB, database-clock defaults, constraints and a pending-row index.</summary>
+    /// <summary>Registers the outbox with JSONB, database-clock defaults, constraints and its pending, dead-letter and retention indexes.</summary>
     /// <remarks>Call during OnModelCreating and apply the consumer-owned native migration separately.</remarks>
     public static EntityTypeBuilder<OutboxMessageRecord> ConfigurePostgresOutbox(
         this ModelBuilder model,
@@ -37,6 +37,14 @@ public static class PostgresOutboxModelExtensions
                 item.MessageId,
             })
             .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NOT NULL");
+        // Retention deletes one route's oldest completed rows, so the batch can stop at its limit.
+        row.HasIndex(item => new
+            {
+                item.RouteKey,
+                item.DispatchedAt,
+                item.MessageId,
+            })
+            .HasFilter("dispatched_at IS NOT NULL");
         row.ToTable(table, schema, mapping =>
         {
             mapping.HasCheckConstraint("ck_outbox_schema", "schema_version > 0");

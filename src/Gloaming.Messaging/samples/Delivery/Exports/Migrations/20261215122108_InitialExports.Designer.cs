@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gloaming.Samples.Messaging.Exports.Migrations
 {
     [DbContext(typeof(ExportDbContext))]
-    [Migration("20261215015148_InitialExports")]
+    [Migration("20261215122108_InitialExports")]
     partial class InitialExports
     {
         /// <inheritdoc />
@@ -137,7 +137,6 @@ namespace Gloaming.Samples.Messaging.Exports.Migrations
                     .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NOT NULL");
 
                 b.HasIndex("RouteKey", "DispatchedAt", "MessageId")
-                    .HasDatabaseName("ix_exports_outbox_completed_retention")
                     .HasFilter("dispatched_at IS NOT NULL");
 
                 b.ToTable("outgoing_work", "exports", t =>
