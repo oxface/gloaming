@@ -20,8 +20,8 @@ Reading availability does not reserve stock or establish that a draft can be ful
 Run the [owning Wholesale integration suite](../../README.md). The normal journey uses a
 fresh disposable PostgreSQL database and fixture identities, not real authentication or
 tenant admission. Sales grants the creating human Edit, which includes Read; another
-identity gets no implicit access. The separate [tenant isolation proof](TenantIsolation/README.md)
-uses restricted runtime credentials and native RLS. Neither fixture is a deployment initializer.
+identity gets no implicit access. The fixture is not a deployment initializer; the
+[HTTP RLS proofs](../../Api/RowSecurityTests.cs) cover restricted runtime credentials and native RLS.
 
 ## Concrete consumer pattern
 

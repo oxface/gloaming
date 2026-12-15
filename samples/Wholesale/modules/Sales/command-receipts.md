@@ -73,10 +73,11 @@ old actions before removing evidence if re-execution is forbidden. Storage and p
 content are consumer operational choices; a retained reference can replace a full DTO when its
 meaning remains retrievable.
 
-The restricted [CQRS fixture](../../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
-installs native receipt tenant policies and SELECT/INSERT-only runtime rights. Foreign writes
-and runtime replacement/deletion fail. The narrower HTTP RLS profile receives no receipt
-privileges. Native policies, grants and credential-holder trust remain consumer configuration.
+The [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
+installs a native receipt tenant policy and grants the runtime SELECT only. A replay reads the
+admitted Organization's retained result; other Organizations' receipts stay hidden, and the
+runtime can't replace or delete results. Native policies, grants and credential-holder trust
+remain consumer configuration.
 
 `UseLibraryCommandReceipts` preserves rows in `sales.command_receipts` and applies deterministic
 `C` collation to `organization_key` and `operation`. It does not infer or backfill outcomes.
@@ -99,8 +100,8 @@ exactly-once provider effects or reproduce HTTP status/header/body bytes.
 conflict, rollback/save failure, cancellation, real process death, uncertain commit, permission
 revocation, tenancy and the populated migration. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
 cover atomic receipt/progress/outbox, concurrent retries, an old retry after a new pause and
-invalid retained states. The [restricted-role proof](../../IntegrationTests/Queries/TenantIsolationTests.Receipts.cs)
-uses actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
+invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecurityTests.cs)
+replays a receipt under actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
 exercise create replay, rollback, admission, creator scoping, permission checks and 409 mapping.
 
 These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)

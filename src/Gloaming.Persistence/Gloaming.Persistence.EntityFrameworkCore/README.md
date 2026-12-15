@@ -287,10 +287,8 @@ foreach (IReadOnlyEntityType entity in model.GetEntityTypes())
 The ownership filter name and the context member are internal annotations, not provider
 metadata. A provider builds its own predicate from the property and its own tenant setting.
 
-The [Sales isolation fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
-demonstrates restricted policies and native setup with the explicit utility below. RLS does not
-enforce within-tenant permissions or contain a credential holder who can forge the custom tenant
-setting.
+RLS does not enforce within-tenant permissions or contain a credential holder who can forge the
+custom tenant setting.
 
 For PostgreSQL tenant setup, choose per context between the independent
 [Tenancy/PostgreSQL context utility](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)

@@ -84,14 +84,11 @@ the database setting, but still need actual policies and business-specific proto
 
 A custom setting is mutable trusted input: a credential holder can forge another tenant.
 RLS equality neither authenticates membership nor authorizes resources within a tenant.
-It does not validate aggregates or retract data already in memory. See the
-[Sales isolation fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
-for executable enforcement and bypass boundaries.
+It does not validate aggregates or retract data already in memory.
 
 ## Executable consumers and proofs
 
 - [Independent PostgreSQL tests](../tests/TenancyPostgres.Tests/ContextTests.cs): alternate schema/discriminator/setting, restricted login, opaque keys, pool reuse, cancellation and server failure.
-- [Sales fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md): explicit transaction-local setup with policies, raw/bulk writes, savepoints and reconnect behavior.
 
 ```bash
 dotnet test --project src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj

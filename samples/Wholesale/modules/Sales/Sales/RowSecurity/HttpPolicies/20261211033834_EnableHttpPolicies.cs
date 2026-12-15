@@ -49,11 +49,18 @@ public partial class EnableHttpPolicies : Migration
             settingName: "app.tenant_key",
             schema: "sales"
         );
+        migrationBuilder.EnableTenantRowSecurity(
+            table: "command_receipts",
+            tenantColumn: "organization_key",
+            settingName: "app.tenant_key",
+            schema: "sales"
+        );
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DisableTenantRowSecurity(table: "command_receipts", schema: "sales");
         migrationBuilder.DisableTenantRowSecurity(table: "audit_entries", schema: "sales");
         migrationBuilder.DisableTenantRowSecurity(table: "draft_order_grants", schema: "sales");
         migrationBuilder.DisableTenantRowSecurity(table: "draft_order_lines", schema: "sales");

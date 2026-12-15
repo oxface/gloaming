@@ -16,7 +16,7 @@ policy migrations before starting it.
 This context does not install `.UseRls()` or a synthetic tenantless business scope. The dispatch login
 has no BYPASSRLS, ownership or access to the RLS-protected Sales business tables. Business
 operations still establish their own immutable actor/tenant context and own their commits.
-The separate [HTTP composition](../../Api/README.md) covers six business tables;
+The separate [HTTP composition](../../Api/README.md) covers seven business tables;
 this dispatch role does not extend those policies to all workflow business state.
 
 ## Setup and run

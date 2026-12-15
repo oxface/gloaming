@@ -717,6 +717,5 @@ dotnet test --project src/Gloaming.Persistence/tests/PersistencePostgres.Tests/P
 
 Use the [development guide](../../../docs/development.md) for containers.
 [Optional Sales HTTP composition](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
-adopts this capability for its finite table set with restricted credentials.
-The [CQRS isolation fixture](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
-owns separate explicit setup. Neither example installs RLS by default in every application host.
+adopts this capability for its finite table set with restricted credentials. It does not
+install RLS by default in every application host.

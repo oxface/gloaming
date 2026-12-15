@@ -76,6 +76,7 @@ public sealed class RowSecurityRuntimeTests
             Assert.Equal<string>(
                 [
                     "audit_entries",
+                    "command_receipts",
                     "customer_addresses",
                     "customer_profiles",
                     "draft_order_grants",
