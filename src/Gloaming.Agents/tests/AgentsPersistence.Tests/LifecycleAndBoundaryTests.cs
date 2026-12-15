@@ -42,7 +42,7 @@ public sealed partial class PersistenceTests
                 stores,
                 "demo",
                 "document",
-                Token
+                cancellationToken: Token
             ).CreateCheckpointAsync("session", payload);
 #pragma warning disable MAAI001 // Native successful-invocation hook stores one snapshot directly.
             await new EfChatHistoryProvider<DemoContext>(
@@ -68,7 +68,7 @@ public sealed partial class PersistenceTests
             fresh,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).RetrieveCheckpointAsync("session", checkpoint);
         Assert.Equal(payload.GetRawText(), restored.GetRawText());
 #pragma warning disable MAAI001 // Native loading hook restores the committed snapshot.
@@ -183,7 +183,7 @@ public sealed partial class PersistenceTests
                     database,
                     "demo",
                     "document",
-                    Token
+                    cancellationToken: Token
                 ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("value"));
                 await DemoProgram
                     .Transcript(database)

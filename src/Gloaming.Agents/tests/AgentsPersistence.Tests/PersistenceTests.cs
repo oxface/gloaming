@@ -259,7 +259,12 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var connection = await DatabaseAsync();
         await using var database = DemoContext.Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var store = new EfCheckpointStore<DemoContext>(database, "demo", "document", Token);
+        var store = new EfCheckpointStore<DemoContext>(
+            database,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         using var value = JsonDocument.Parse(
             new string('[', 65) + new string(']', 65),
             new JsonDocumentOptions { MaxDepth = 128 }
@@ -286,7 +291,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                 database,
                 "demo",
                 "document",
-                Token
+                cancellationToken: Token
             ).CreateCheckpointAsync("session", value.RootElement);
             await transaction.CommitAsync(Token);
         }
@@ -296,7 +301,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             fresh,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).RetrieveCheckpointAsync("session", key);
         Assert.Equal(value.RootElement.GetRawText(), restored.GetRawText());
     }
@@ -306,7 +311,12 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     {
         var connection = await DatabaseAsync();
         await using var database = DemoContext.Open(connection);
-        var store = new EfCheckpointStore<DemoContext>(database, "demo", "document", Token);
+        var store = new EfCheckpointStore<DemoContext>(
+            database,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         using var value = JsonDocument.Parse(
             "{\"z\":1,\"nested\":{\"$type\":\"opaque\",\"a\":2},\"a\":3}"
         );
@@ -316,7 +326,12 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var third = await store.CreateCheckpointAsync("session", value.RootElement, first);
         await transaction.CommitAsync(Token);
         await using var fresh = DemoContext.Open(connection);
-        var reader = new EfCheckpointStore<DemoContext>(fresh, "demo", "document", Token);
+        var reader = new EfCheckpointStore<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         Assert.Equal(
             new[] { first.CheckpointId, second.CheckpointId, third.CheckpointId },
             (await reader.RetrieveIndexAsync("session")).Select(x => x.CheckpointId)
@@ -338,7 +353,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                 fresh,
                 scope.Item1,
                 scope.Item2,
-                Token
+                cancellationToken: Token
             );
             Assert.Empty(await foreign.RetrieveIndexAsync("session"));
             await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
@@ -564,7 +579,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             first,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("first"));
         await DemoProgram
             .Transcript(first)
@@ -582,7 +597,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             second,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("second"), one);
         await DemoProgram
             .Transcript(second)
@@ -603,7 +618,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                     fresh,
                     "demo",
                     "document",
-                    Token
+                    cancellationToken: Token
                 ).RetrieveIndexAsync("session")
             ).Select(x => x.CheckpointId)
         );
