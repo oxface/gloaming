@@ -480,6 +480,85 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             },
         };
 
+    // A query that names a partition or an inheritance relative applies only that relation's own
+    // policies, and default privileges often grant DML on every new table. Each shape below lets
+    // the runtime login read rows of the selected table without its policy, or would once a
+    // partition is added, so the verifier refuses any selected table in such a tree.
+    [Theory]
+    [InlineData("partitioned")]
+    [InlineData("partitioned without partitions")]
+    [InlineData("partition")]
+    [InlineData("inheritance parent")]
+    [InlineData("inheritance child")]
+    public async Task RejectsPartitionedAndInheritanceTablesWhoseRelativesExposeRows(string shape)
+    {
+        const string Policy =
+            "tenant_key COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '')";
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        string? relative = shape switch
+        {
+            "partitioned" => "workspace.ledger_audit_rows",
+            "partitioned without partitions" => null,
+            "inheritance child" => "workspace.ledger_audit_archive",
+            _ => "workspace.ledger_audit_all",
+        };
+        string partitioned = $"""
+            ALTER TABLE {Audit} RENAME TO ledger_audit_old;
+            CREATE TABLE {Audit} (LIKE workspace.ledger_audit_old) PARTITION BY LIST (action);
+            ALTER TABLE {Audit} ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+            CREATE POLICY gloaming_tenant ON {Audit} FOR ALL TO PUBLIC
+                USING ({Policy}) WITH CHECK ({Policy});
+            GRANT SELECT, INSERT, UPDATE, DELETE ON {Audit} TO {proof.Role};
+            """;
+        await proof.AdminSqlAsync(
+            shape switch
+            {
+                "partitioned without partitions" => partitioned,
+                "partitioned" => $"""
+                {partitioned}
+                CREATE TABLE {relative} PARTITION OF {Audit} DEFAULT;
+                INSERT INTO {Audit} SELECT * FROM workspace.ledger_audit_old;
+                """,
+                "partition" => $"""
+                CREATE TABLE {relative} (LIKE {Audit}) PARTITION BY LIST (action);
+                ALTER TABLE {relative} ATTACH PARTITION {Audit} DEFAULT;
+                """,
+                "inheritance parent" => $"""
+                CREATE TABLE {relative} (LIKE {Audit});
+                ALTER TABLE {Audit} INHERIT {relative};
+                """,
+                _ => $"""
+                CREATE TABLE {relative} () INHERITS ({Audit});
+                INSERT INTO {relative} SELECT * FROM ONLY {Audit};
+                """,
+            } + (relative is null ? "" : $"\nGRANT SELECT ON {relative} TO {proof.Role};"),
+            Token
+        );
+
+        // No tenant setting: under the policy the runtime login would see no rows.
+        if (relative is not null)
+        {
+            await using var runtime = new NpgsqlConnection(proof.Runtime);
+            await runtime.OpenAsync(Token);
+            await using var exposed = new NpgsqlCommand(
+                $"SELECT count(*) FROM {relative}",
+                runtime
+            );
+            Assert.Equal(4L, await exposed.ExecuteScalarAsync(Token));
+        }
+
+        await using var model = Ledger(proof);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.Contains(
+            $"{Audit}: partitioned tables, partitions and inheritance parents or children are unsupported for tenant row security.",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(Entries, failure.Message, StringComparison.Ordinal);
+    }
+
     [Theory]
     [MemberData(nameof(Faults))]
     public async Task FailsNamingTheTableOrRoleAndTheViolatedRule(string fault, string expected)

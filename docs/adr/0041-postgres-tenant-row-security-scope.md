@@ -220,6 +220,10 @@ reads without setup instead of returning no rows.
 checks the deployment with the restricted runtime login. In a read-only transaction, for every
 table selected or declared policy-only it checks:
 
+- that it is an ordinary table outside any partition or inheritance tree. A query that names
+  a partition, or an inheritance parent or child, applies only that relation's own policies,
+  so partitioned and inheritance tables are unsupported rather than checked relation by
+  relation;
 - `relrowsecurity` and `relforcerowsecurity`;
 - exactly the expected `gloaming_tenant` policy for the column, setting and type;
 - no other permissive policy except a [lane's](#tenantless-lanes-with-exempt-role-policies)
