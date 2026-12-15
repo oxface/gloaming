@@ -395,5 +395,5 @@ SQL, rollback and fresh recovery.
 
 See [capabilities and supported limits](../docs/capabilities.md),
 [aggregate core](../Gloaming.EventSourcing/README.md),
-[standalone adoption](../samples/EventStorageDemo/README.md) and
+[test-owned counter mapping](../tests/Fixtures/CounterStorage/README.md) and
 [tenant-owned composition](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/README.md).

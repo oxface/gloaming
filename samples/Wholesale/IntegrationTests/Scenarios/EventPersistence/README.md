@@ -2,9 +2,9 @@
 
 This directory owns test setup and finite child-process journeys for
 [Wholesale integration tests](../../README.md). The public product uses the
-[Worker](../../../Worker/README.md) and its native Inventory commands. The focused
-[EventStorageDemo](../../../../../src/Gloaming.EventSourcing/samples/EventStorageDemo/README.md)
-shows independent Gloaming adoption without Wholesale.
+[Worker](../../../Worker/README.md) and its native Inventory commands. The test-owned
+[counter mapping](../../../../../src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/README.md)
+uses the same storage without Wholesale.
 
 ## Explicit composition and history
 

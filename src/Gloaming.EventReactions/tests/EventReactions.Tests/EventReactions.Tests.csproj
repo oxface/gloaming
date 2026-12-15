@@ -6,6 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EventReactions/Gloaming.EventReactions.csproj" />
     <ProjectReference Include="../../Gloaming.EventReactions.EntityFrameworkCore/Gloaming.EventReactions.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit.v3.mtp-v2" />

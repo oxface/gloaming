@@ -1,5 +1,6 @@
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
+using Gloaming.EventReactions.ReactionFacts;
 
 namespace Gloaming.ArchitectureTests;
 
@@ -32,6 +33,22 @@ public sealed class EventReactionBoundaryTests
                         ),
                     reference.Name
                 )
+        );
+    }
+
+    // The reaction tests raise and handle these facts, so a fact needs no marker, base type or
+    // infrastructure dependency: the model assembly references only the runtime.
+    [Fact]
+    public void ReactionFactsDeclareNothingAndReferenceOnlyTheRuntime()
+    {
+        var declaration = RepositoryProjects.Load(
+            "src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj"
+        );
+        Assert.Empty(declaration.Projects);
+        Assert.Empty(declaration.Packages);
+        Assert.Empty(declaration.Frameworks);
+        Assert.All(typeof(OrderSubmitted).Assembly.GetReferencedAssemblies(), reference =>
+            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
         );
     }
 }

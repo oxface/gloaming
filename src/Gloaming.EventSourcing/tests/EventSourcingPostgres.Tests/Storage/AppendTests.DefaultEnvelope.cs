@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.EventSourcing;
+using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Samples.EventStorageDemo;
 using Microsoft.EntityFrameworkCore;
 using DefaultEnvelope = Gloaming.EventSourcing.EntityFrameworkCore.StoredEventRecord;
 

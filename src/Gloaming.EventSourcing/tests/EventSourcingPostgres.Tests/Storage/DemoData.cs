@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Gloaming.Samples.EventStorageDemo;
+using Gloaming.EventSourcing.CounterStorage;
 
 namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 

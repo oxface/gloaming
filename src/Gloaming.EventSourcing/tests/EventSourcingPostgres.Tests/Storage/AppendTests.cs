@@ -1,11 +1,11 @@
 using System.Text.Json;
 using Gloaming.EventSourcing;
+using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Samples.EventStorageDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using StoredEventRecord = Gloaming.Samples.EventStorageDemo.StoredEventRecord;
+using StoredEventRecord = Gloaming.EventSourcing.CounterStorage.StoredEventRecord;
 
 namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 
@@ -366,7 +366,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         Guid identity = id ?? DemoData.CounterId;
         Assert.Equal(
             new CounterState(identity, version, value, RecordedAt),
-            await new CounterCommands(read, new CounterClock()).ReadAsync(identity, Token)
+            await new CounterReader(read).ReadAsync(identity, Token)
         );
         Assert.Equal(
             version,
