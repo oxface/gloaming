@@ -21,8 +21,9 @@ Native provider, storage and commit failures are not evidence of envelope reject
 - **Due intents:** Keep the caller-owned [locked handoff](0024-finite-due-intent-handoff.md). A bounded
   scan skips unreleasable candidates with a warning and leaves them Pending; an all-invalid selection
   fails with the first occurrence identity. Suppress by complete key without an envelope admission
-  check. When JSONB cannot materialize into the tracked record, use a conditional state-only write
-  in the same transaction. Never automatically cancel an occurrence on failed release.
+  check. The record maps the payload as jsonb text, which the provider never parses, so it reads
+  every retained occurrence and suppression stages it like any other. Never automatically cancel an
+  occurrence on failed release.
 
 Contribution sets and recurring intents are outside this recovery. Each of their operations acts
 on one generation the caller selects, and no intake, publication or release loop passes over

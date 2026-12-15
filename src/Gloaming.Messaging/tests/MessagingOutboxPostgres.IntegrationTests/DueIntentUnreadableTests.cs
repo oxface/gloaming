@@ -158,7 +158,9 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
                     Token
                 )
             );
-            Assert.Equal(0, await database.SaveChangesAsync(Token));
+            // Suppression stages the loaded row like any other, even when release cannot
+            // rebuild its envelope.
+            Assert.Equal(1, await database.SaveChangesAsync(Token));
             await transaction.RollbackToSavepointAsync("before_suppression", Token);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 database.SaveChangesAsync(Token)
@@ -229,6 +231,8 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             Token
         );
         await database.SaveChangesAsync(Token);
+        // A repeated save reads the stored row back, including a payload the reader rejects.
+        Assert.Equal(0, await database.SaveChangesAsync(Token));
         await transaction.CommitAsync(Token);
         return result;
     }

@@ -114,11 +114,12 @@ complete key or repair it. If the scan limit is reached with no valid work, supp
 necessary before that call can reach healthy work farther back. No automatic cancellation occurs.
 
 Suppress takes the same row lock and returns a proposal until the caller commits. It checks
-identity and lifecycle, not envelope validity. If the provider cannot decode the JSONB value,
-suppression updates just the lifecycle by key in the caller's transaction, without materializing
-the occurrence or waiting for `SaveChanges`. The save guard reads the lifecycle by key to
-confirm that cancellation still exists, including after a savepoint rollback. Commit is still
-required; roll back the caller's transaction if the surrounding operation fails.
+identity and lifecycle, not envelope validity, so it also cancels an occurrence that release
+cannot rebuild. The payload is mapped as jsonb text, which the provider never parses, so no
+retained payload stops it from reading the row. After the
+cancellation is saved, a later save in the same context reads the stored row and fails if a
+savepoint rollback undid it. Commit is still required; roll back the caller's transaction if
+the surrounding operation fails.
 
 | Result | Meaning |
 | --- | --- |
@@ -130,7 +131,8 @@ required; roll back the caller's transaction if the surrounding operation fails.
 Release stages Pending to Released and the exact retained envelope in the owning outbox.
 Required validation observes both participants even when detached or prematurely accepted.
 An Unchanged participant must already match native stored values in the original transaction;
-native key reads detect premature AcceptAllChanges and rollback to a savepoint. Genuine repeated
+the occurrence payload is compared as JSON, because PostgreSQL normalizes jsonb text on storage.
+Native key reads detect premature AcceptAllChanges and rollback to a savepoint. Genuine repeated
 saves, including SaveChanges(false) followed by AcceptAllChanges, remain supported. Values and
 returned delivery IDs are proposals until native commit. The guard uses the shared
 [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).

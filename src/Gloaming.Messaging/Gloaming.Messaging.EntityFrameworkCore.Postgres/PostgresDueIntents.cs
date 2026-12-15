@@ -50,7 +50,7 @@ public sealed partial class PostgresDueIntents<TContext>
     /// <summary>Locks one stored occurrence and stages Pending to Cancelled. Results are proposals until commit; released work cannot be recalled.</summary>
     /// <remarks>
     /// Use each complete key once per fresh operation context. A matching tracked occurrence, including an unsaved Stage, is rejected.
-    /// Suppression never rebuilds the retained envelope. A payload the provider cannot read is cancelled by a native write in the same transaction.
+    /// Suppression never rebuilds the retained envelope, so it also cancels an occurrence that release cannot rebuild.
     /// </remarks>
     public async Task<DueIntentSuppression> SuppressAsync(
         DueIntentKey key,
@@ -64,16 +64,7 @@ public sealed partial class PostgresDueIntents<TContext>
             scope.RequireTransaction(database);
             RequireUntracked(key);
 
-            DueIntentRecord[] rows;
-            try
-            {
-                rows = await Locked(key).ToArrayAsync(cancellationToken);
-            }
-            catch (Exception error) when (DueIntentStorage.Unreadable(error))
-            {
-                return await SuppressUnreadableAsync(key, cancellationToken);
-            }
-
+            var rows = await Locked(key).ToArrayAsync(cancellationToken);
             if (rows.Length == 0)
                 return DueIntentSuppression.Missing;
 
@@ -108,49 +99,6 @@ public sealed partial class PostgresDueIntents<TContext>
                 )
             );
 
-    private async Task<DueIntentSuppression> SuppressUnreadableAsync(
-        DueIntentKey key,
-        CancellationToken cancellationToken
-    )
-    {
-        // No tracked row can exist, so stage nothing. The conditional native write commits or
-        // rolls back with the caller's transaction.
-        var states = await Locked(key).Select(row => row.State).ToArrayAsync(cancellationToken);
-        if (states.Length == 0)
-            return DueIntentSuppression.Missing;
-
-        switch (states[0])
-        {
-            case DueIntentState.Released:
-                return DueIntentSuppression.AlreadyReleased;
-            case DueIntentState.Cancelled:
-                return DueIntentSuppression.AlreadyCancelled;
-            case DueIntentState.Pending:
-                break;
-            default:
-                throw new InvalidDataException("The retained occurrence state is invalid.");
-        }
-
-        int changed = await database.Database.ExecuteSqlAsync(
-            FormattableStringFactory.Create(
-                $"UPDATE {storage.Table} SET state = {{3}} WHERE scope_key = {{0}} AND schedule_id = {{1}} AND occurrence_id = {{2}} AND state = {{4}}",
-                key.ScopeKey,
-                key.ScheduleId,
-                key.OccurrenceId,
-                (int)DueIntentState.Cancelled,
-                (int)DueIntentState.Pending
-            ),
-            cancellationToken
-        );
-        if (changed != 1)
-            throw new InvalidOperationException(
-                "The locked pending occurrence left its lifecycle before suppression."
-            );
-
-        scope.RecordNativeCancellation(key);
-        return DueIntentSuppression.Suppressed;
-    }
-
     /// <summary>Locks eligible occurrences and stages at most 1..100 original envelopes in the same outbox. The caller saves and commits both.</summary>
     /// <remarks>
     /// Cutoff is explicit UTC at microsecond precision. SKIP LOCKED gives no FIFO, fairness or empty-backlog guarantee. No publisher executes here.
@@ -174,8 +122,7 @@ public sealed partial class PostgresDueIntents<TContext>
             DueIntentStorage.RequireInstant(cutoff);
             scope.RequireTransaction(database);
             if (
-                scope.HasNativeCancellationIn(scopeKey)
-                || database
+                database
                     .ChangeTracker.Entries<DueIntentRecord>()
                     .Any(entry => entry.Entity.ScopeKey == scopeKey)
             )
@@ -185,8 +132,8 @@ public sealed partial class PostgresDueIntents<TContext>
 
             var outbox = new EfOutbox<TContext>(database);
             List<Guid> released = [];
-            Candidate? cursor = null;
-            Candidate? invalid = null;
+            DueIntentRecord? cursor = null;
+            DueIntentRecord? invalid = null;
             ILogger? logger = null;
             // Keep the caller's transaction bounded even if privileged writes corrupted many rows.
             int remaining = 100;
@@ -200,17 +147,17 @@ public sealed partial class PostgresDueIntents<TContext>
                     limit,
                     cancellationToken
                 );
-                remaining -= batch.Count;
-                foreach (var candidate in batch)
+                remaining -= batch.Length;
+                foreach (var row in batch)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (candidate.Row is not { } row || Rebuild(row) is not { } envelope)
+                    if (Rebuild(row) is not { } envelope)
                     {
-                        invalid ??= candidate;
+                        invalid ??= row;
                         logger ??= database
                             .GetService<ILoggerFactory>()
                             .CreateLogger<PostgresDueIntents<TContext>>();
-                        InvalidOccurrence(logger, candidate.ScheduleId, candidate.OccurrenceId);
+                        InvalidOccurrence(logger, row.ScheduleId, row.OccurrenceId);
                         continue;
                     }
 
@@ -226,7 +173,7 @@ public sealed partial class PostgresDueIntents<TContext>
 
                 // Released rows remain Pending in storage until save, so continue after the
                 // last locked identity rather than selecting this batch again.
-                if (batch.Count < limit)
+                if (batch.Length < limit)
                     break;
 
                 cursor = batch[^1];
@@ -270,10 +217,12 @@ public sealed partial class PostgresDueIntents<TContext>
         }
     }
 
-    private async Task<List<Candidate>> LockEligibleAsync(
+    // Every column is read as stored text or a scalar, so the provider cannot fail on retained
+    // payload content; envelope rules run later, in Rebuild.
+    private Task<DueIntentRecord[]> LockEligibleAsync(
         string scopeKey,
         DateTimeOffset cutoff,
-        Candidate? after,
+        DueIntentRecord? after,
         int limit,
         CancellationToken cancellationToken
     )
@@ -285,80 +234,16 @@ public sealed partial class PostgresDueIntents<TContext>
         object[] arguments = after is null
             ? [scopeKey, cutoff, limit]
             : [scopeKey, cutoff, limit, after.DueAt, after.ScheduleId, after.OccurrenceId];
-        var keys = await database
+        return database
             .Set<DueIntentRecord>()
             .FromSql(FormattableStringFactory.Create(sql, arguments))
-            .Select(row => new
-            {
-                row.DueAt,
-                row.ScheduleId,
-                row.OccurrenceId,
-                row.MessageId,
-            })
             .ToArrayAsync(cancellationToken);
-        if (keys.Length == 0)
-            return [];
-
-        // Select the locked identities once. Repeating the selection after a decode error
-        // could lock a different batch if another writer commits under ReadCommitted.
-        Guid[] messageIds = keys.Select(key => key.MessageId).ToArray();
-        var locked = database
-            .Set<DueIntentRecord>()
-            .Where(row => row.ScopeKey == scopeKey && messageIds.Contains(row.MessageId));
-        List<Candidate> candidates = new(keys.Length);
-        try
-        {
-            var rows = await locked.ToDictionaryAsync(row => row.MessageId, cancellationToken);
-            foreach (var key in keys)
-                candidates.Add(
-                    new(key.DueAt, key.ScheduleId, key.OccurrenceId, rows[key.MessageId])
-                );
-        }
-        catch (Exception error) when (DueIntentStorage.Unreadable(error))
-        {
-            // Provider decoding can fail before a row reaches envelope validation. Isolate
-            // that row by reading the already locked identities one at a time.
-            foreach (var key in keys)
-            {
-                DueIntentRecord? row;
-                try
-                {
-                    row = await locked.SingleAsync(
-                        row => row.MessageId == key.MessageId,
-                        cancellationToken
-                    );
-                }
-                catch (Exception rowError) when (DueIntentStorage.Unreadable(rowError))
-                {
-                    row = null;
-                }
-
-                candidates.Add(new(key.DueAt, key.ScheduleId, key.OccurrenceId, row));
-            }
-        }
-
-        // PostgreSQL uuid order matches Guid comparison, so this restores the SQL order.
-        candidates.Sort(
-            (left, right) =>
-                left.DueAt != right.DueAt ? left.DueAt.CompareTo(right.DueAt)
-                : left.ScheduleId != right.ScheduleId ? left.ScheduleId.CompareTo(right.ScheduleId)
-                : left.OccurrenceId.CompareTo(right.OccurrenceId)
-        );
-        return candidates;
     }
-
-    private sealed record Candidate(
-        DateTimeOffset DueAt,
-        Guid ScheduleId,
-        Guid OccurrenceId,
-        DueIntentRecord? Row
-    );
 
     private void RequireUntracked(DueIntentKey key)
     {
         if (
-            scope.HasNativeCancellation(key)
-            || database
+            database
                 .ChangeTracker.Entries<DueIntentRecord>()
                 .Any(entry =>
                     entry.Entity.ScopeKey == key.ScopeKey
