@@ -1,6 +1,7 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-14. Status: Proposed.
+Date: 2026-12-15. Status: Accepted. Nothing is in effect on `main` yet; the
+[downstream cards](#downstream-cards) implement it.
 
 ## Context
 
