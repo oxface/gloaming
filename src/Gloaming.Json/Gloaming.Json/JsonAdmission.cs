@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Text.Unicode;
 
@@ -76,21 +75,21 @@ public static class JsonAdmission
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("Supply a defined JSON value.", nameof(value));
 
+        // The value's bytes in its source document; admission copies them once, when admitted.
+        ReadOnlySpan<byte> utf8 = JsonMarshal.GetRawUtf8Value(value);
         // The parser that produced the value does not validate UTF-8 inside strings or names.
-        if (!Utf8.IsValid(JsonMarshal.GetRawUtf8Value(value)))
+        if (!Utf8.IsValid(utf8))
             throw new JsonException($"The {subject} contains invalid UTF-8.");
 
-        byte[] utf8 = Encoding.UTF8.GetBytes(value.GetRawText());
-        // Match the retained readers' default 64-container depth even when the producer
-        // parsed or serialized its document with a larger limit.
-        using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = Depth });
         if (CanonicalLength(utf8, subject) > MaximumBytes)
             throw new JsonException(
                 $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
             );
 
-        RequireUniqueProperties(document.RootElement, subject);
-        return document.RootElement.Clone();
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
+        var admitted = JsonElement.ParseValue(ref reader);
+        RequireUniqueProperties(admitted, subject);
+        return admitted;
     }
 
     // The native AllowDuplicateProperties parser option names the repeated property in its
@@ -126,6 +125,8 @@ public static class JsonAdmission
 
     // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
+    // The reader also enforces standard JSON and the retained readers' default 64-container
+    // depth, even when the producer parsed or serialized its document with a larger limit.
     // Counting runs before repeated names are rejected, so every occurrence counts. Counting
     // stops once the budget is exceeded, so huge renderings are never materialized. A number
     // or string that jsonb cannot store throws when the count reaches it.

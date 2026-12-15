@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace Gloaming.Json.Tests;
@@ -35,6 +36,36 @@ public sealed class AdmissionTests
 
         Assert.Equal(json, admitted.GetRawText());
         Assert.Equal(2.5m, admitted.GetProperty("quantity").GetDecimal());
+    }
+
+    [Fact]
+    public void AdmissionCopiesTheValueOnce()
+    {
+        const int Size = 512 * 1024;
+        byte[] json = Encoding.UTF8.GetBytes("{\"a\":\"" + new string('x', Size) + "\"}");
+        using var document = JsonDocument.Parse(json);
+        _ = JsonAdmission.Admit(document.RootElement, "value");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var admitted = JsonAdmission.Admit(document.RootElement, "value");
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(Size, admitted.GetProperty("a").GetString()!.Length);
+        Assert.InRange(allocated, json.Length, 2L * json.Length - 1);
+    }
+
+    [Fact]
+    public void OversizedValueIsRejectedWithoutACopy()
+    {
+        byte[] json = Encoding.UTF8.GetBytes("\"" + new string('x', 2 * 1024 * 1024) + "\"");
+        using var document = JsonDocument.Parse(json);
+        Assert.Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(allocated, 0, json.Length / 16);
     }
 
     [Fact]
