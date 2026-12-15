@@ -60,8 +60,10 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 The [NuGet changelog](../CHANGELOG.md) describes changes relevant to package consumers.
 The root component in [Release Please's config](../release-please-config.json) excludes
 GitHub automation, repository checks, application patterns, and standalone sample, test, and
-benchmark directories. Add new standalone sample, test, and benchmark directories alongside
-libraries to the exclusion list. The npm component has its own selection.
+benchmark directories. The repository checks fail until every tracked directory in a
+`src/Gloaming.<Family>/` folder, other than its `Gloaming.*` package projects and `docs`, is on
+the exclusion list, and until every listed path exists. The npm component has its own
+selection.
 
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
