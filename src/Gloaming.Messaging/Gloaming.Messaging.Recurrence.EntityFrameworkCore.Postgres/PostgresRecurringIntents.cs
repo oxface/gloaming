@@ -69,7 +69,7 @@ public sealed class PostgresRecurringIntents<TContext>
             var row = await LockAsync(key, cancellationToken);
             if (!string.Equals(row.Definition, definition.Descriptor, StringComparison.Ordinal))
                 throw new InvalidOperationException(
-                    "The retained recurrence definition, evaluator, runtime or rule version differs. Stop it and explicitly select a new generation."
+                    "The retained recurrence definition, evaluator or rule version differs. Stop it and explicitly select a new generation."
                 );
 
             var cursor = row.Cursor();
