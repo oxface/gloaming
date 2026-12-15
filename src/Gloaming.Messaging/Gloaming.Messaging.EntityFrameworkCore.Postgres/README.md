@@ -208,8 +208,9 @@ relational table, column and constraint metadata, which needs EF Core Relational
 ## Identifiers
 
 `ConfigurePostgresDueIntents` and `ConfigurePostgresContributions` use their schema and table
-names as quoted PostgreSQL identifiers. Each name must be nonblank, contain no NUL character and
-have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier. The mapping
+names as quoted PostgreSQL identifiers. Each name must be nonblank, contain no NUL, `{` or `}`
+character and have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and
+the operations' native SQL reads a brace as a format item. The mapping
 rejects any other name with an `ArgumentException` for that parameter.
 
 ## Payload budget

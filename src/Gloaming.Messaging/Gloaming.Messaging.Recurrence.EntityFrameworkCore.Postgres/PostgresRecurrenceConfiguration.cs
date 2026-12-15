@@ -95,17 +95,19 @@ public static class PostgresRecurrenceConfiguration
         await RecurrenceScope.For(database).ValidateAsync(database, cancellationToken);
     }
 
+    // Operations splice the delimited table name into an EF format string, where a brace would
+    // be read as a format item.
     internal static void Identifier(string name, string paramName)
     {
         ArgumentNullException.ThrowIfNull(name, paramName);
 
         if (
             string.IsNullOrWhiteSpace(name)
-            || name.Contains('\0', StringComparison.Ordinal)
+            || name.AsSpan().IndexOfAny('\0', '{', '}') >= 0
             || Encoding.UTF8.GetByteCount(name) > 63
         )
             throw new ArgumentException(
-                "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.",
+                "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL, '{' or '}' character.",
                 paramName
             );
     }
