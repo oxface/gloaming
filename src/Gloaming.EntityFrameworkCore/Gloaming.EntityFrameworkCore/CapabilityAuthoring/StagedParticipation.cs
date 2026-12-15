@@ -55,7 +55,7 @@ public sealed class StagedParticipation<TProposal>
         if (scopes.TryGetValue(database, out var scope) && scope.Lease == lease)
             return scope;
 
-        scope = new(name, requirement, lease);
+        scope = new(name, requirement, database);
         scopes.AddOrUpdate(database, scope);
         return scope;
     }

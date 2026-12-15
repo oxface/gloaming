@@ -21,7 +21,10 @@ public static class InboxModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(
+            Capability,
+            nameof(InboxCapabilityRegistration.AddInboxValidation)
+        );
         var row = model.Entity<InboxMessageRecord>();
         row.ToTable(table, schema);
         row.HasAnnotation(Annotation, true);

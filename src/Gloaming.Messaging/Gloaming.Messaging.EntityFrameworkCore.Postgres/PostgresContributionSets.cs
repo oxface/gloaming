@@ -33,7 +33,7 @@ public sealed class PostgresContributionSets<TContext>
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(definition);
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             Untracked(key);
 
             var row = ContributionSetRecord.Create(key, definition);
@@ -218,7 +218,7 @@ public sealed class PostgresContributionSets<TContext>
     {
         ArgumentNullException.ThrowIfNull(key);
         token.ThrowIfCancellationRequested();
-        scope.RequireTransaction(database);
+        scope.RequireTransaction();
         Untracked(key);
 
         string sql =

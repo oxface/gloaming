@@ -32,7 +32,7 @@ public sealed class StagedParticipationTests
         var earlier = participation.For(first);
         var lease = first.ContextId;
         Transactions(first).CurrentTransaction = Transaction();
-        earlier.RequireTransaction(first);
+        earlier.RequireTransaction();
         earlier.Add("earlier");
         first.Dispose();
 
@@ -42,16 +42,14 @@ public sealed class StagedParticipationTests
         Transactions(second).CurrentTransaction = Transaction();
         Assert.Equal(
             "Dispose failed or replaced probe operation state.",
-            Assert
-                .Throws<InvalidOperationException>(() => earlier.RequireTransaction(second))
-                .Message
+            Assert.Throws<InvalidOperationException>(() => earlier.RequireTransaction()).Message
         );
 
         var current = participation.For(second);
         Assert.NotSame(earlier, current);
         Assert.Empty(current.Proposals);
-        current.RequireTransaction(second);
-        current.Verify(second, _ => []);
+        current.RequireTransaction();
+        current.Verify(_ => []);
         Assert.Same(current, participation.For(second));
     }
 
@@ -66,9 +64,9 @@ public sealed class StagedParticipationTests
         using var second = pool.CreateDbContext();
         Transactions(second).CurrentTransaction = Transaction();
         var scope = participation.For(second);
-        scope.RequireTransaction(second);
+        scope.RequireTransaction();
         scope.Add("next");
-        scope.Verify(second, _ => []);
+        scope.Verify(_ => []);
     }
 
     [Fact]
@@ -79,8 +77,8 @@ public sealed class StagedParticipationTests
         Participation().For(database).Fail();
 
         var other = Participation().For(database);
-        other.RequireTransaction(database);
-        other.Verify(database, _ => []);
+        other.RequireTransaction();
+        other.Verify(_ => []);
     }
 
     [Fact]
@@ -90,7 +88,7 @@ public sealed class StagedParticipationTests
         Transactions(database).CurrentTransaction = Transaction();
         var participation = Participation();
         var scope = participation.For(database);
-        scope.RequireTransaction(database);
+        scope.RequireTransaction();
         scope.Add("staged");
         scope.Fail();
 
@@ -104,7 +102,7 @@ public sealed class StagedParticipationTests
         Transactions(database).CurrentTransaction = Transaction();
         var participation = Participation();
         var scope = participation.For(database);
-        scope.RequireTransaction(database);
+        scope.RequireTransaction();
         scope.Add("staged");
 
         Assert.Equal(
@@ -112,7 +110,6 @@ public sealed class StagedParticipationTests
             (
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     scope.VerifyAsync(
-                        database,
                         _ =>
                             throw new InvalidOperationException(
                                 "A capability rule rejected the save."
@@ -135,7 +132,7 @@ public sealed class StagedParticipationTests
         cancelled.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            participation.For(database).VerifyAsync(database, _ => [], cancelled.Token)
+            participation.For(database).VerifyAsync(_ => [], cancelled.Token)
         );
 
         AssertLatched(participation, database);
@@ -150,7 +147,7 @@ public sealed class StagedParticipationTests
             ReadCommittedRequired,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    participation.For(database).RequireTransaction(database)
+                    participation.For(database).RequireTransaction()
                 )
                 .Message
         );
@@ -167,15 +164,15 @@ public sealed class StagedParticipationTests
         Transactions(database).CurrentTransaction = pinned;
         var participation = Participation();
         var scope = participation.For(database);
-        Assert.Same(pinned, scope.RequireTransaction(database));
+        Assert.Same(pinned, scope.RequireTransaction());
         scope.Add("staged");
-        Assert.Same(pinned, scope.RequireTransaction(database));
-        scope.Verify(database, _ => []);
+        Assert.Same(pinned, scope.RequireTransaction());
+        scope.Verify(_ => []);
 
         Transactions(database).CurrentTransaction = Transaction();
         Assert.Equal(
             "Save probe proposals in their original native transaction.",
-            Assert.Throws<InvalidOperationException>(() => scope.Verify(database, _ => [])).Message
+            Assert.Throws<InvalidOperationException>(() => scope.Verify(_ => [])).Message
         );
 
         Transactions(database).CurrentTransaction = pinned;
@@ -189,7 +186,7 @@ public sealed class StagedParticipationTests
         int inspected = 0;
         Participation()
             .For(database)
-            .Verify(database, proposals =>
+            .Verify(proposals =>
             {
                 Assert.Empty(proposals);
                 inspected++;
@@ -204,7 +201,7 @@ public sealed class StagedParticipationTests
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
         var scope = Participation().For(database);
-        scope.RequireTransaction(database);
+        scope.RequireTransaction();
         scope.Add("staged");
         Transactions(database).CurrentTransaction = null;
 
@@ -212,9 +209,7 @@ public sealed class StagedParticipationTests
             ReadCommittedRequired,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    scope.Verify(database, _ =>
-                        throw new InvalidOperationException("Rules ran first.")
-                    )
+                    scope.Verify(_ => throw new InvalidOperationException("Rules ran first."))
                 )
                 .Message
         );
@@ -230,7 +225,7 @@ public sealed class StagedParticipationTests
             ReadCommittedRequired,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(database, _ => [new(entry)])
+                    Participation().For(database).Verify(_ => [new(entry)])
                 )
                 .Message
         );
@@ -244,7 +239,7 @@ public sealed class StagedParticipationTests
             "Return the Unchanged participants, or none, from the capability's rules.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(database, _ => null!)
+                    Participation().For(database).Verify(_ => null!)
                 )
                 .Message
         );
@@ -252,7 +247,7 @@ public sealed class StagedParticipationTests
             InvalidParticipant,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(database, _ => [null!])
+                    Participation().For(database).Verify(_ => [null!])
                 )
                 .Message
         );
@@ -264,12 +259,12 @@ public sealed class StagedParticipationTests
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
         var scope = Participation().For(database);
-        scope.RequireTransaction(database);
+        scope.RequireTransaction();
         scope.Add("first");
         scope.Add("second");
 
         IReadOnlyList<string>? seen = null;
-        scope.Verify(database, proposals =>
+        scope.Verify(proposals =>
         {
             seen = proposals;
             return [];
@@ -297,7 +292,7 @@ public sealed class StagedParticipationTests
             InvalidParticipant,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(database, _ => [participant])
+                    Participation().For(database).Verify(_ => [participant])
                 )
                 .Message
         );
@@ -411,9 +406,9 @@ public sealed class StagedParticipationTests
 
             var scope = new StagedParticipation<string>("probe", requirement).For(database);
             if (expected)
-                Assert.Same(transactions.CurrentTransaction, scope.RequireTransaction(database));
+                Assert.Same(transactions.CurrentTransaction, scope.RequireTransaction());
             else
-                Assert.Throws<InvalidOperationException>(() => scope.RequireTransaction(database));
+                Assert.Throws<InvalidOperationException>(() => scope.RequireTransaction());
         }
     }
 
@@ -434,7 +429,7 @@ public sealed class StagedParticipationTests
         var scope = participation.For(database);
         if (step != "stage")
         {
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             scope.Add("staged");
         }
 
@@ -456,14 +451,10 @@ public sealed class StagedParticipationTests
 
         var error = step switch
         {
-            "stage" => Assert.Throws<InvalidOperationException>(() =>
-                scope.RequireTransaction(database)
-            ),
-            "save" => Assert.Throws<InvalidOperationException>(() =>
-                scope.Verify(database, _ => [])
-            ),
+            "stage" => Assert.Throws<InvalidOperationException>(() => scope.RequireTransaction()),
+            "save" => Assert.Throws<InvalidOperationException>(() => scope.Verify(_ => [])),
             _ => await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                scope.VerifyAsync(database, _ => [], Token)
+                scope.VerifyAsync(_ => [], Token)
             ),
         };
 
@@ -627,13 +618,11 @@ public sealed class StagedParticipationTests
         var scope = participation.For(database);
         Assert.Equal(
             "Dispose failed or replaced probe operation state.",
-            Assert
-                .Throws<InvalidOperationException>(() => scope.RequireTransaction(database))
-                .Message
+            Assert.Throws<InvalidOperationException>(() => scope.RequireTransaction()).Message
         );
         Assert.Equal(
             "Dispose failed probe operation state before recovery.",
-            Assert.Throws<InvalidOperationException>(() => scope.Verify(database, _ => [])).Message
+            Assert.Throws<InvalidOperationException>(() => scope.Verify(_ => [])).Message
         );
     }
 

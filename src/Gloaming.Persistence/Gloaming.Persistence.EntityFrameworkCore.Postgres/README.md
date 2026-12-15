@@ -64,7 +64,7 @@ services.AddDbContext<NotesContext>((provider, options) =>
 ```
 
 `UseRls` installs one scoped interceptor implementing EF's transaction, connection and command
-interfaces. It also installs the existing shared save coordinator, so a separate
+interfaces. It also installs the save coordinator, so a separate
 `ConfigureGloamingCapabilities` call is unnecessary here. Registration and installation are
 idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
 [connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Its

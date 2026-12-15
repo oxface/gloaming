@@ -1,5 +1,7 @@
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace RelationalOwnershipConsumer;
 
@@ -40,23 +42,16 @@ public class ValueShapesContext(DbContextOptions options, string tenant) : DbCon
             row.HasQueryFilter("Scope", x => x.Tenant == RequiredTenant);
     }
 
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    // The save coordinator runs the tenant guard on every save. The guard resolves no scoped
+    // service, so one provider serves every context; each context installs its own coordinator.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddTenantOwnershipValidation<ValueShapesContext, string>(context => context.RequiredTenant)
+        .BuildServiceProvider();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         if (ProtectWrites)
-            this.ValidateTenantChanges(() => RequiredTenant);
-
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        if (ProtectWrites)
-            this.ValidateTenantChanges(() => RequiredTenant);
-
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            optionsBuilder.ConfigureGloamingCapabilities<ValueShapesContext>(Capabilities);
     }
 }
 

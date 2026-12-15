@@ -1,6 +1,9 @@
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.ContributionProof;
 
@@ -33,22 +36,20 @@ public sealed class ImportDatabase(DbContextOptions<ImportDatabase> options) : D
             .HasKey(row => new { row.ScopeKey, row.Id });
     }
 
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateContributionChanges();
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresContributions<ImportDatabase>()
+        .BuildServiceProvider();
 
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override async Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await this.ValidateContributionChangesAsync(cancellationToken);
-
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
+    // Each context gets its own options, and so its own save coordinator.
+    public static ImportDatabase Open(string connection, params IInterceptor[] interceptors) =>
+        new(
+            new DbContextOptionsBuilder<ImportDatabase>()
+                .UseNpgsql(connection)
+                .AddInterceptors(interceptors)
+                .ConfigureGloamingCapabilities<ImportDatabase>(Capabilities)
+                .Options
+        );
 }
 
 public static class Importing

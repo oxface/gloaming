@@ -72,7 +72,10 @@ public static class RequiredInlineStateExtensions
         state.SetAnnotation(FamilyAnnotation, streamType);
         state.SetAnnotation(StreamAnnotation, stream.Name);
         state.SetAnnotation(EventsAnnotation, events.Name);
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(
+            Capability,
+            nameof(EventStreamCapabilityRegistration.AddEventStreamValidation)
+        );
         return model;
     }
 
@@ -141,18 +144,13 @@ public static class RequiredInlineStateExtensions
             ))
             .ToArray();
 
-    /// <summary>Validates tracked writes without reading the database; call from both save overrides.</summary>
-    /// <remarks>Inserted rows of a registered envelope type need a payload that <c>AppendAsync</c> would admit; an inadmissible one throws <see cref="JsonException"/>.</remarks>
-    public static void ValidateEventStreamChanges(this DbContext database)
+    // The registered capability's guard; it reads no database. The save coordinator has already
+    // detected changes and suspended automatic detection, so Entries() doesn't scan again.
+    // Inserted rows of a registered envelope type need a payload that AppendAsync would admit; an
+    // inadmissible one throws JsonException.
+    internal static void ValidateEventStreamChanges(this DbContext database)
     {
-        ArgumentNullException.ThrowIfNull(database);
-
-        // Entries() detects changes itself unless automatic detection is off: scan once either way.
-        ChangeTracker tracker = database.ChangeTracker;
-        if (!tracker.AutoDetectChangesEnabled)
-            tracker.DetectChanges();
-
-        EntityEntry[] entries = tracker.Entries().ToArray();
+        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
         if (RebuildSave.Validate(database, entries))
             return;
 

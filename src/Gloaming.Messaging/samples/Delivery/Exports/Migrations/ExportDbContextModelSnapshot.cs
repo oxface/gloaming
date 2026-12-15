@@ -18,7 +18,7 @@ namespace Gloaming.Samples.Messaging.Exports.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("Gloaming:Requires:outbox", true)
+                .HasAnnotation("Gloaming:Requires:outbox", "AddOutboxValidation")
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

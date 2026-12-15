@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.RecurrenceProof;
 
@@ -26,9 +29,7 @@ public static class Application
             TimeSpan.FromMinutes(5),
             MissedOccurrences.Skip
         );
-        await using var database = new RecurrenceDatabase(
-            new DbContextOptionsBuilder<RecurrenceDatabase>().UseNpgsql(connection).Options
-        );
+        await using var database = RecurrenceDatabase.Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var result = await new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
             key,
@@ -81,22 +82,28 @@ public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> opti
             .HasKey(row => row.Id);
     }
 
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateRecurrenceChanges();
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresRecurrence<RecurrenceDatabase>()
+        .BuildServiceProvider();
 
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
+    // Each context gets its own options, and so its own save coordinator.
+    public static RecurrenceDatabase Open(string connection, params IInterceptor[] interceptors) =>
+        Open(connection, QueryTrackingBehavior.TrackAll, interceptors);
 
-    public override async Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await this.ValidateRecurrenceChangesAsync(cancellationToken);
-
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
+    public static RecurrenceDatabase Open(
+        string connection,
+        QueryTrackingBehavior tracking,
+        params IInterceptor[] interceptors
+    ) =>
+        new(
+            new DbContextOptionsBuilder<RecurrenceDatabase>()
+                .UseNpgsql(connection)
+                .UseQueryTrackingBehavior(tracking)
+                .AddInterceptors(interceptors)
+                .ConfigureGloamingCapabilities<RecurrenceDatabase>(Capabilities)
+                .Options
+        );
 }
 
 public sealed class MaintenanceProbe

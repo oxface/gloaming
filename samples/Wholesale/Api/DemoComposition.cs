@@ -36,9 +36,7 @@ public static class DemoComposition
             : throw new InvalidOperationException(
                 "Configure ConnectionStrings:Sales with the restricted Sales login."
             );
-        services.AddDbContext<AccessDbContext>(options =>
-            AccessDatabase.Configure(options, connection)
-        );
+        services.AddAccessDatabase(connection);
         services.AddAccessQueries();
         services.AddMembershipAdministration();
         services.AddHttpActorContext<ApplicationActorResolver>();

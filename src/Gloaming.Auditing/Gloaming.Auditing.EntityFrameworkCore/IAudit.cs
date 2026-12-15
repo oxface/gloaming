@@ -7,6 +7,6 @@ public interface IAudit<TDbContext>
     where TDbContext : DbContext
 {
     /// <summary>Tracks one envelope without I/O, save or commit. The caller owns final persistence.</summary>
-    /// <remarks>Install the synchronous and asynchronous audit validators or use capability composition. Stage is not idempotent.</remarks>
+    /// <remarks>Register AddAuditValidation and install the save coordinator. Stage is not idempotent.</remarks>
     void Stage(AuditEntry entry);
 }

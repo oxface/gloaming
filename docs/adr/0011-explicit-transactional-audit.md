@@ -16,7 +16,7 @@ vocabulary, sensitive disclosure, query visibility and retention remain consumer
 
 Reuse existing ActorIdentity values to preserve Human/System/Anonymous distinction and
 optional initiator without an audit-specific identity model. The package depends on that core
-plus shared Gloaming.EntityFrameworkCore save composition and EF Relational. Native DI wiring
+plus the Gloaming.EntityFrameworkCore save coordinator and EF Relational. Native DI wiring
 belongs to consumers. PostgreSQL consumers select JSONB with native EF mapping; no separate
 provider convenience package is required.
 
@@ -35,7 +35,7 @@ TenantKey is optional. AuditRecord is a reference-identity EF class; the pending
 exact JSON text rather than structural value equality.
 
 Sales profile mutations and Inventory inbox stock issues exercise the capability, alongside an
-ordinary tenantless independent EF consumer. Selected shared save composition validates staged
+ordinary tenantless independent EF consumer. The save coordinator validates staged
 audit without automatically choosing business changes. No auditing middleware, shared transaction
 runtime or template preset is supplied. Denial audit,
 initiator propagation, tamper evidence, retention/query services and other providers remain

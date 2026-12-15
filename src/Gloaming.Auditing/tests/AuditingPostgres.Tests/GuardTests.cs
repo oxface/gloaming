@@ -93,20 +93,12 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task PrematureAcceptanceDoesNotCountAsStoringAnAudit(
-        bool synchronous,
-        bool composed
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrematureAcceptanceDoesNotCountAsStoringAnAudit(bool synchronous)
     {
         string connection = await SetupAsync();
-        await using var capabilities = composed
-            ? new ServiceCollection().AddAuditValidation<AuditDatabase>().BuildServiceProvider()
-            : null;
-        await using var database = AuditDatabase.Open(connection, capabilities);
+        await using var database = AuditDatabase.Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
         database.ChangeTracker.AcceptAllChanges();
@@ -238,11 +230,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SetupAsync();
-        await using var capabilities =
-            save == "composed"
-                ? new ServiceCollection().AddAuditValidation<AuditDatabase>().BuildServiceProvider()
-                : null;
-        await using var database = AuditDatabase.Open(connection, capabilities);
+        await using var database = AuditDatabase.Open(connection);
         var staged = AuditConsumer.Entry();
         await using (var original = await database.Database.BeginTransactionAsync(Token))
         {
@@ -290,7 +278,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     {
         TheoryData<string, string> cases = [];
         foreach (string later in new[] { "transaction", "transaction-audit", "none" })
-        foreach (string save in new[] { "sync", "async", "composed" })
+        foreach (string save in new[] { "sync", "async" })
             cases.Add(later, save);
 
         return cases;
@@ -545,9 +533,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         var row = first.ChangeTracker.Entries<AuditRecord>().Single().Entity;
         first.Entry(row).State = EntityState.Detached;
         await using DbContext second = differentContextType
-            ? new AlternateAuditDatabase(
-                new DbContextOptionsBuilder<AlternateAuditDatabase>().UseNpgsql(connection).Options
-            )
+            ? AlternateAuditDatabase.Open(connection)
             : AuditDatabase.Open(connection);
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         second.Add(row);

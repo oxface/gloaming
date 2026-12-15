@@ -24,7 +24,7 @@ public static class PostgresDueIntentConfiguration
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(Capability, nameof(AddPostgresDueIntents));
         var row = model.Entity<DueIntentRecord>();
         row.HasAnnotation(Capability, true);
         row.ToTable(table, schema, mapping =>
@@ -89,30 +89,9 @@ public static class PostgresDueIntentConfiguration
         return services.TryAddGloamingCapability<TContext>(
             Capability,
             CapabilityPhase.Validate,
-            // Outbox validation has its own binding; manual validators remain complete.
-            (_, database) => DueIntentScope.For(database).Validate(database, includeOutbox: false),
-            (_, database, token) =>
-                DueIntentScope.For(database).ValidateAsync(database, token, includeOutbox: false)
+            (_, database) => DueIntentScope.For(database).Validate(database),
+            (_, database, token) => DueIntentScope.For(database).ValidateAsync(database, token)
         );
-    }
-
-    /// <summary>Validates tracked occurrences and their exact handoff pairs, including native reads for unchanged proposals; also validates the outbox.</summary>
-    public static void ValidateDueIntentChanges(this DbContext database)
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
-        DueIntentScope.For(database).Validate(database);
-    }
-
-    /// <summary>Cancellable native asynchronous validation for manual async-save integration, including unchanged-proposal reads.</summary>
-    public static Task ValidateDueIntentChangesAsync(
-        this DbContext database,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
-        return DueIntentScope.For(database).ValidateAsync(database, cancellationToken);
     }
 
     // Operations splice the delimited table name into an EF format string, where a brace would

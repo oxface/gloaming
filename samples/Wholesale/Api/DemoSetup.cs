@@ -4,6 +4,7 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Api;
@@ -58,10 +59,13 @@ public static class DemoSetup
         DemoAccessIdentities? identities = null
     )
     {
-        var accessOptions = new DbContextOptionsBuilder<AccessDbContext>();
-        AccessDatabase.Configure(accessOptions, owner);
-        await using (var access = new AccessDbContext(accessOptions.Options))
+        // The finite setup saves through the save coordinator, as the HTTP host's contexts do.
+        await using var accessServices = new ServiceCollection()
+            .AddAccessDatabase(owner)
+            .BuildServiceProvider(validateScopes: true);
+        await using (var accessScope = accessServices.CreateAsyncScope())
         {
+            var access = accessScope.ServiceProvider.GetRequiredService<AccessDbContext>();
             await using var transaction = await access.Database.BeginTransactionAsync(
                 cancellationToken
             );

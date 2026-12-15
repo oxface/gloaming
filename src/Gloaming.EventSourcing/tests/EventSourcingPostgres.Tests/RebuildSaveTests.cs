@@ -12,22 +12,14 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
 {
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
-    public async Task RebuildSavesItsRepairInTheCallersTransaction(
-        bool missing,
-        bool registered,
-        bool commit
-    )
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RebuildSavesItsRepairInTheCallersTransaction(bool missing, bool commit)
     {
         var (connection, id) = await DamagedAsync(missing);
-        await using var guarded = Guarded.Open(connection, registered);
+        await using var guarded = Guarded.Open(connection);
         var database = guarded.Database;
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
 
@@ -101,13 +93,12 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
         await AssertCommittedAsync(connection, id);
     }
 
-    // Only the registered capability validates after SavingChanges handlers have run; an explicit
-    // guard in a save override validates before them.
+    // The save coordinator validates after SavingChanges handlers have run.
     [Fact]
     public async Task ARebuildSaveWritesOnlyItsHeaderAndState()
     {
         var (connection, id) = await DamagedAsync(false);
-        await using var guarded = Guarded.Open(connection, registered: true);
+        await using var guarded = Guarded.Open(connection);
         var database = guarded.Database;
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         database.SavingChanges += (_, _) => _ = database.Set<StoredEventRecord>().First();
@@ -142,11 +133,8 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
 
         internal LedgerDatabase Database { get; }
 
-        internal static Guarded Open(string connection, bool registered)
+        internal static Guarded Open(string connection)
         {
-            if (!registered)
-                return new(RebuildConsumer.Open(connection), null, null);
-
             var services = new ServiceCollection();
             services.AddEventStreamValidation<LedgerDatabase>();
             services.AddDbContext<LedgerDatabase>(
@@ -155,10 +143,6 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
                         .UseNpgsql(connection)
                         .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
             );
-            services.AddScoped(dependencies => new LedgerDatabase(
-                dependencies.GetRequiredService<DbContextOptions<LedgerDatabase>>(),
-                useCoordinator: true
-            ));
             var provider = services.BuildServiceProvider();
             var scope = provider.CreateAsyncScope();
             return new(scope.ServiceProvider.GetRequiredService<LedgerDatabase>(), provider, scope);

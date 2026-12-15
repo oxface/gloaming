@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -42,9 +43,9 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     )
     {
         ArgumentNullException.ThrowIfNull(database);
-        AgentHistoryRules.RequireKey(partitionKey, nameof(partitionKey));
-        AgentHistoryRules.RequireKey(conversationKey, nameof(conversationKey));
-        AgentHistoryRules.RequireKey(agentKey, nameof(agentKey));
+        PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
+        PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
+        PartitionedRecords.RequireKey(agentKey, nameof(agentKey));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSnapshotBytes);
 
         this.database = database;
@@ -108,7 +109,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     private HistoryState Restore(AgentSession? session)
     {
         var current = state.GetOrInitializeState(session);
-        AgentHistoryRules.RequireKey(current.SessionKey, nameof(session));
+        PartitionedRecords.RequireKey(current.SessionKey, nameof(session));
         return current;
     }
 

@@ -61,8 +61,8 @@ notification provider reconciliation are outside the proof.
 ## Native setup, retention and deployment
 
 Each consumer owns its typed DbContext, business tables, due-intent table, command receipts and
-provided outbox in a separate schema. Both native SaveChanges overrides validate the selected
-receipt, due-intent and outbox capabilities. The provided occurrence model and handoff guards
+provided outbox in a separate schema. Its save coordinator runs the selected receipt, due-intent
+and outbox guards on both native save paths. The provided occurrence model and handoff guards
 belong to the library; source generation, relevance and notification policy remain here.
 
 These process/race tests create empty disposable databases using native EF schema scripts.

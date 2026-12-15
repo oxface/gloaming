@@ -377,11 +377,9 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
         return connection;
     }
 
-    private static ImportDatabase Imports(string connection) =>
-        new(new DbContextOptionsBuilder<ImportDatabase>().UseNpgsql(connection).Options);
+    private static ImportDatabase Imports(string connection) => ImportDatabase.Open(connection);
 
-    private static OfferDatabase OfferContext(string connection) =>
-        new(new DbContextOptionsBuilder<OfferDatabase>().UseNpgsql(connection).Options);
+    private static OfferDatabase OfferContext(string connection) => OfferDatabase.Open(connection);
 
     private static Task<ContributionResult> ReceiveImportAsync(
         string connection,

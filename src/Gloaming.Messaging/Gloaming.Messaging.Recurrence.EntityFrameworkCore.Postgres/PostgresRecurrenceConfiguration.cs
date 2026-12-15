@@ -24,7 +24,7 @@ public static class PostgresRecurrenceConfiguration
         Identifier(schema, nameof(schema));
         Identifier(table, nameof(table));
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(Capability, nameof(AddPostgresRecurrence));
         var row = model.Entity<RecurringIntentRecord>();
         row.HasAnnotation(Capability, true);
         row.ToTable(table, schema, mapping =>
@@ -72,27 +72,6 @@ public static class PostgresRecurrenceConfiguration
             (_, database) => RecurrenceScope.For(database).Validate(database),
             (_, database, token) => RecurrenceScope.For(database).ValidateAsync(database, token)
         );
-    }
-
-    /// <summary>Manual synchronous integration including finite-intent and outbox guards and native reads for unchanged proposals.</summary>
-    public static void ValidateRecurrenceChanges(this DbContext database)
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
-        database.ValidateDueIntentChanges();
-        RecurrenceScope.For(database).Validate(database);
-    }
-
-    /// <summary>Manual asynchronous integration including cancellable native reads for all unchanged proposals.</summary>
-    public static async Task ValidateRecurrenceChangesAsync(
-        this DbContext database,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
-        await database.ValidateDueIntentChangesAsync(cancellationToken);
-        await RecurrenceScope.For(database).ValidateAsync(database, cancellationToken);
     }
 
     internal static void Identifier(string name, string paramName)

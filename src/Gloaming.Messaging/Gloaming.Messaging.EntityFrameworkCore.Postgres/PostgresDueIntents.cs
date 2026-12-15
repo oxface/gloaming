@@ -33,7 +33,7 @@ public sealed partial class PostgresDueIntents<TContext>
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(message);
             DueIntentStorage.RequireInstant(dueAt);
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             RequireUntracked(key);
 
             var row = DueIntentRecord.Create(key, dueAt, message);
@@ -62,7 +62,7 @@ public sealed partial class PostgresDueIntents<TContext>
         {
             ArgumentNullException.ThrowIfNull(key);
             cancellationToken.ThrowIfCancellationRequested();
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             RequireUntracked(key);
 
             var rows = await Locked(key).ToArrayAsync(cancellationToken);
@@ -124,7 +124,7 @@ public sealed partial class PostgresDueIntents<TContext>
             ArgumentOutOfRangeException.ThrowIfGreaterThan(maximum, 100);
             cancellationToken.ThrowIfCancellationRequested();
             DueIntentStorage.RequireInstant(cutoff);
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             if (
                 database
                     .ChangeTracker.Entries<DueIntentRecord>()

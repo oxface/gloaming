@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -68,8 +69,31 @@ public sealed class CompositionTests
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SaveAsync(scope.ServiceProvider.GetRequiredService<MissingContext>(), synchronous)
         );
-        Assert.Contains("missing", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            "Register the 'missing' capability for MissingContext with services.AddMissing.",
+            failure.Message
+        );
         Assert.Equal(0, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+    }
+
+    [Fact]
+    public void ModelsReportTheCapabilitiesTheyDeclare()
+    {
+        using var probe = new ProbeContext(
+            new DbContextOptionsBuilder<ProbeContext>()
+                .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                .Options
+        );
+        using var plain = new PlainContext(
+            new DbContextOptionsBuilder<PlainContext>()
+                .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                .Options
+        );
+
+        Assert.True(probe.Model.RequiresGloamingCapability("probe"));
+        Assert.False(probe.Model.RequiresGloamingCapability("missing"));
+        Assert.False(plain.Model.RequiresGloamingCapability("probe"));
+        Assert.Equal("AddProbe", probe.Model.FindAnnotation("Gloaming:Requires:probe")?.Value);
     }
 
     [Theory]
@@ -322,6 +346,137 @@ public sealed class CompositionTests
         Assert.Equal(0, scope.ServiceProvider.GetRequiredService<Counter>().Count);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task SaveCoordinatorAddsOneScanForValidatorsReadingEntries(
+        bool synchronous,
+        bool autoDetect
+    )
+    {
+        var services = new ServiceCollection();
+        var scans = new List<string>();
+        void Count(object? sender, DetectChangesEventArgs args) => scans.Add("scan");
+        services.TryAddGloamingCapability<TrackedContext>(
+            "prepare-first",
+            CapabilityPhase.Prepare,
+            (_, context) => context.ChangeTracker.DetectingAllChanges += Count
+        );
+        services.TryAddGloamingCapability<TrackedContext>(
+            "prepare-last",
+            CapabilityPhase.Prepare,
+            (_, context) => context.Item.Value = 3
+        );
+        services.TryAddGloamingCapability<TrackedContext>(
+            "validate-first",
+            CapabilityPhase.Validate,
+            (_, context) =>
+            {
+                Assert.Equal(
+                    EntityState.Modified,
+                    Assert.Single(context.ChangeTracker.Entries()).State
+                );
+                scans.Add("validate-first");
+            }
+        );
+        services.TryAddGloamingCapability<TrackedContext>(
+            "validate-last",
+            CapabilityPhase.Validate,
+            (_, context) =>
+            {
+                Assert.Equal(
+                    3,
+                    context.Entry(context.Item).Property(item => item.Value).CurrentValue
+                );
+                Assert.Single(context.ChangeTracker.Entries());
+                scans.Add("validate-last");
+                context.ChangeTracker.DetectingAllChanges -= Count;
+                throw new ValidationStopped();
+            }
+        );
+        AddContext<TrackedContext>(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<TrackedContext>();
+        database.Attach(database.Item);
+        database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+
+        await Assert.ThrowsAsync<ValidationStopped>(() => SaveAsync(database, synchronous));
+        Assert.Equal(["scan", "validate-first", "validate-last"], scans);
+        Assert.Equal(autoDetect, database.ChangeTracker.AutoDetectChangesEnabled);
+    }
+
+    // A factory, pooled or not, builds every context from one options instance and so shares one
+    // save coordinator; each context lease still keeps its own operation.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ContextsSharingOptionsKeepTheirOwnOperation(bool pooled)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int validations = 0;
+        var services = new ServiceCollection();
+        services.TryAddGloamingCapability<ProbeContext>(
+            "probe",
+            CapabilityPhase.Validate,
+            (_, _) =>
+            {
+                if (Interlocked.Increment(ref validations) == 1)
+                    throw new ValidationStopped();
+            },
+            async (_, _, token) =>
+            {
+                if (Interlocked.Increment(ref validations) == 2)
+                {
+                    entered.SetResult();
+                    await release.Task.WaitAsync(token);
+                }
+            }
+        );
+        void Configure(IServiceProvider provider, DbContextOptionsBuilder options) =>
+            options
+                .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                .ConfigureGloamingCapabilities<ProbeContext>(provider)
+                .AddInterceptors(new SuppressSave());
+        if (pooled)
+            services.AddPooledDbContextFactory<ProbeContext>(Configure);
+        else
+            services.AddDbContextFactory<ProbeContext>(Configure);
+        await using var provider = services.BuildServiceProvider();
+        var contexts = provider.GetRequiredService<IDbContextFactory<ProbeContext>>();
+
+        await using (var failed = contexts.CreateDbContext())
+        {
+            Assert.Throws<ValidationStopped>(() => failed.SaveChanges());
+            Assert.Equal(
+                "Discard a failed capability operation; nested saving is unsupported.",
+                Assert.Throws<InvalidOperationException>(() => failed.SaveChanges()).Message
+            );
+        }
+
+        // A pooled factory rents the failed instance again, under a new lease.
+        await using var held = contexts.CreateDbContext();
+        var holding = held.SaveChangesAsync(Token);
+        // A save that fails instead of reaching the held validator reports its failure here.
+        if (await Task.WhenAny(entered.Task, holding) == holding)
+            await holding;
+        try
+        {
+            await using var other = contexts.CreateDbContext();
+            Assert.Equal(17, await other.SaveChangesAsync(Token));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Equal(17, await holding);
+        Assert.Equal(3, validations);
+    }
+
     private static void AddContext<TContext>(IServiceCollection services, bool suppress = false)
         where TContext : DbContext =>
         services.AddDbContext<TContext>(
@@ -366,10 +521,10 @@ public sealed class CompositionTests
         {
             modelBuilder.Entity<Item>().HasKey(item => item.Id);
             modelBuilder
-                .RequireGloamingCapability("validate-first")
-                .RequireGloamingCapability("validate-last")
-                .RequireGloamingCapability("prepare-first")
-                .RequireGloamingCapability("prepare-last");
+                .RequireGloamingCapability("validate-first", "AddValidateFirst")
+                .RequireGloamingCapability("validate-last", "AddValidateLast")
+                .RequireGloamingCapability("prepare-first", "AddPrepareFirst")
+                .RequireGloamingCapability("prepare-last", "AddPrepareLast");
         }
     }
 
@@ -390,14 +545,16 @@ public sealed class CompositionTests
     private sealed class ProbeContext(DbContextOptions<ProbeContext> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.RequireGloamingCapability("probe");
+            modelBuilder.RequireGloamingCapability("probe", "AddProbe");
     }
 
     private sealed class MissingContext(DbContextOptions<MissingContext> options)
         : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.RequireGloamingCapability("probe").RequireGloamingCapability("missing");
+            modelBuilder
+                .RequireGloamingCapability("probe", "AddProbe")
+                .RequireGloamingCapability("missing", "AddMissing");
     }
 
     private sealed class PlainContext(DbContextOptions<PlainContext> options) : DbContext(options);

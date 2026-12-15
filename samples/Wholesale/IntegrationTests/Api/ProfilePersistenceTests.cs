@@ -1,4 +1,7 @@
 using System.Net.Http.Json;
+using System.Text.Json;
+using Gloaming.ActorIdentity;
+using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -15,6 +18,58 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 public sealed partial class CompositionTests
 {
+    [Fact]
+    public async Task FiniteSetupAccessContextsSaveThroughTheAuditGuard()
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        // The services the finite setup builds its Access context from.
+        await using var services = new ServiceCollection()
+            .AddAccessDatabase(connection)
+            .BuildServiceProvider(validateScopes: true);
+        var id = Guid.CreateVersion7();
+
+        // Control: an audit staged in the caller's transaction saves.
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var access = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
+            await access.Database.MigrateAsync(Token);
+            await using var transaction = await access.Database.BeginTransactionAsync(Token);
+            new EfAudit<AccessDbContext>(access).Stage(
+                new AuditEntry(
+                    id,
+                    DateTimeOffset.UtcNow,
+                    new ActorContext(Actor.Anonymous),
+                    "access",
+                    "setup.checked",
+                    "setup",
+                    null,
+                    "accepted",
+                    1,
+                    JsonSerializer.SerializeToElement(new { checkedBy = "test" })
+                )
+            );
+            await access.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var access = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
+            var record = await access.Set<AuditRecord>().SingleAsync(row => row.Id == id, Token);
+            access.Entry(record).State = EntityState.Deleted;
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                access.SaveChangesAsync(Token)
+            );
+            Assert.Equal("Tracked audit records cannot be edited or deleted.", error.Message);
+        }
+
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var access = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
+            Assert.True(await access.Set<AuditRecord>().AnyAsync(row => row.Id == id, Token));
+        }
+    }
+
     [Fact]
     public async Task CancelledAddressUpdateAfterCustomerSaveRollsBackAndFreshRequestRecovers()
     {
@@ -114,9 +169,11 @@ public sealed partial class CompositionTests
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         // Apply/seed the prior modules before Sales exists; applying it cannot replace their histories.
-        var accessOptions = new DbContextOptionsBuilder<AccessDbContext>();
-        AccessDatabase.Configure(accessOptions, connection);
-        await using var access = new AccessDbContext(accessOptions.Options);
+        await using var accessServices = new ServiceCollection()
+            .AddAccessDatabase(connection)
+            .BuildServiceProvider(validateScopes: true);
+        await using var accessScope = accessServices.CreateAsyncScope();
+        var access = accessScope.ServiceProvider.GetRequiredService<AccessDbContext>();
         await access.Database.MigrateAsync(Token);
         Gloaming.Samples.Wholesale.Access.AccessDemoSeed.Stage(access);
         await access.SaveChangesAsync(Token);

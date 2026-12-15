@@ -70,23 +70,23 @@ through the composition root; endpoints call Contracts. Use the
 [module steps](modules.md#common-module-steps) for dependencies and commit ownership.
 Keep individual native `IEntityTypeConfiguration<T>` classes in the owning module.
 
-For the first path, use explicit save validation in the owning context:
+For the first path, register the save guards for the owning context:
 
 - Map protected business rows with `HasTenantOwnership`, using the established tenant getter.
   Supply owner values and complete tenant-bearing keys/relationships in the module.
 - Map history through `ConfigureAudit`, select PostgreSQL `jsonb` for `Details`, and configure
   tenant visibility for audit reads explicitly. Audit mapping supplies no tenant query filter.
-- Call `ValidateTenantChanges` in both native save overrides. Before the base call, use
-  `ValidateAuditChanges` in `SaveChanges(bool)` and await `ValidateAuditChangesAsync` with
-  the save cancellation token in `SaveChangesAsync(bool, CancellationToken)`.
+- Register `AddTenantOwnershipValidation<ModuleDbContext, TKey>` with the established tenant
+  getter and `AddAuditValidation<ModuleDbContext>`, and install the save coordinator in
+  `AddDbContext` with `ConfigureGloamingCapabilities<ModuleDbContext>(provider)`. It runs both
+  guards on every save and rejects a save whose model declares a capability left unregistered.
 - Register `IAudit<ModuleDbContext>` with `EfAudit<ModuleDbContext>` in native scoped DI,
-  substituting the owning context type. Ownership mapping and validators are described in the
+  substituting the owning context type. Ownership mapping and its guard are described in the
   [ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md);
   audit setup is in the
   [audit contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
 
-The typed save coordinator is an alternative to these overrides; choose one integration for
-the context. It still leaves save/commit with the native operation owner.
+The save coordinator leaves save and commit with the native operation owner.
 
 Apply the module's versioned migration through the finite Migrator before runtime work.
 Keep setup credentials separate from runtime credentials. If RLS is selected, deploy its
