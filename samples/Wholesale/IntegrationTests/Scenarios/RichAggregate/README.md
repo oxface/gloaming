@@ -28,7 +28,8 @@ Sales reaches the catalog through `Inventory.Contracts` only.
 4. It renames the customer through `ICustomerProfiles`.
 5. `ReadSummaryAsync` returns version 2, two lines, total 45 and the new customer name.
 
-Each accepted step follows the same caller-owned pattern:
+Accepted draft commands follow the caller-owned transaction pattern below. The customer rename
+is different: `ICustomerProfiles` owns its save and commit.
 
 ```csharp
 await using var scope = DraftOrderComposition.CreateScope(provider);

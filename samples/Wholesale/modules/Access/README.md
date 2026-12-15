@@ -12,16 +12,18 @@ its slug, and a member Organization for a user with an Active membership. The
 ## Admitted Organizations
 
 `AdmittedOrganizations` in Access.Contracts is the deployment's set of exact Organization IDs
-admitted to workflow messages, worker scheduling and the Worker's operator roles. Sales and
-Inventory refuse any other Organization on those paths, and the stock-issue deadline worker
-scans each admitted Organization. The set grants no membership: human operations still pass
-membership admission.
+admitted to workflow messages, workflow scheduling and the Worker's workflow operator roles.
+Sales and Inventory refuse any other Organization on those paths, and the stock-issue deadline
+worker scans each admitted Organization. The set grants no membership: human operations still
+pass membership admission.
 
 The Worker binds the set from the `AdmittedOrganizations` configuration array through
 [`AdmittedOrganizationsConfiguration`](../../Worker/AdmittedOrganizationsConfiguration.cs).
 An empty set, a blank ID, surrounding whitespace or a repeated ID is refused. Comparison is
-ordinal, so an ID with different casing is not admitted. Operator roles select one admitted
-Organization with the `Organization` setting, or use the first configured one.
+ordinal, so an ID with different casing is not admitted. Workflow operator roles select one
+admitted Organization with the `Organization` setting or, where the role allows it, use the
+first configured one. The separate `inventory` maintenance role takes an explicit
+`Organization`; it does not use this set.
 
 ```sh
 AdmittedOrganizations__0=wholesale-alpha

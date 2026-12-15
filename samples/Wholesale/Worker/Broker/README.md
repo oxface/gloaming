@@ -26,7 +26,8 @@ Use the .NET SDK from `global.json`, PostgreSQL and RabbitMQ. Configure
 `reserve-order`, `read-order`, `retry-compensation` and `process-sales-replies` require the
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
 for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
-Operator roles act in `Organization`, which must be admitted and defaults to the first one.
+Workflow operator roles use `Organization`, which must be admitted. It defaults to the first
+admitted Organization except for `process-sales-replies`, which requires it explicitly.
 
 ```sh
 dotnet run --project samples/Wholesale/Worker -- --role setup
@@ -42,9 +43,11 @@ dotnet run --project samples/Wholesale/Worker -- --role start --RequestId 384dd0
 dotnet run --project samples/Wholesale/Worker -- --role read --RequestId 384dd028-a593-434d-a625-501c490adff8
 ```
 
-The read prints `Status` 3 (Issued), `RecordedStockVersion` 3 and `RemainingQuantity` 4. An
-identical `start` retry returns the same command identity; changed inputs under the same request
-ID fail.
+The read returns the state already committed, so it can first show `Status` 1 (`AwaitingReply`).
+Repeat `read` until the successful example reaches `Status` 3 (`Issued`), with
+`RecordedStockVersion` 3 and `RemainingQuantity` 4. An identical `start` retry returns the same
+command identity; changed inputs under the same request ID fail.
+
 Seed needs a new stock ID each time. Code callers use
 [IStockIssueRequests](../../modules/Sales/Sales.Contracts/IStockIssueRequests.cs) after
 establishing Organization and actor context, as the `start` role does.
