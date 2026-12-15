@@ -9,10 +9,16 @@ checkpoint reference its exact context; restoring an earlier branch must not loa
 conversation messages. Text storage deliberately preserves native JSON metadata order.
 
 Keep lifecycle helpers EF-free, history independent of workflow execution, and visible
-transcript storage MAF-free. Consumers select each mapping in their own context/schema,
-serialize conversation writes and own the native transaction. Stores flush tracked changes
-without committing. Advanced in-memory state is discarded after rollback; external calls
-cannot be rolled back and have no exactly-once guarantee.
+transcript storage MAF-free. Consumers select each mapping in their own context/schema and
+serialize conversation writes. Stores flush tracked changes through the caller's context without
+committing its transaction. The transcript requires the caller's native transaction. The
+checkpoint and history stores also run without one, on a context dedicated to them: EF then
+commits each write by itself, so a turn need not hold a database transaction and its row locks
+across model calls; the consumer then serializes turns with a lock or lease that outlives one
+save. Retained rows are immutable and the consumer's head decides which checkpoint
+is current, so rows written by a failed turn are unreferenced rather than harmful. Advanced
+in-memory state is discarded after rollback; external calls cannot be rolled back and have no
+exactly-once guarantee.
 
 This adds reusable native checkpoint/history and ordered transcript persistence. It adds no
 agent runtime, graph DSL, scheduler, provider selection, business head/authorization model or

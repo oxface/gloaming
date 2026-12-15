@@ -39,12 +39,24 @@ partition column, write exactly the tenant setting's value
 
 ## Ordering, writes and recovery
 
-Writes require an existing caller transaction. They flush all tracked changes through its
-context, never independently commit, and must be serialized per conversation by the consumer.
+Each write saves through the context's native `SaveChangesAsync`, which flushes **all** tracked
+changes. In the caller's transaction, a write commits or rolls back with it; the store never
+commits that transaction. Without a transaction, EF commits each write by itself, so a turn does
+not have to hold a database transaction and its row locks across model calls. Use that mode only on
+a context dedicated to the stores, because the next write commits anything else it tracks. A
+checkpoint written by a turn that later fails stays retained but unreferenced: the consumer's
+own head update, in its own short transaction, decides which checkpoint is current. A context
+that needs a transaction for other reasons, such as protected writes under PostgreSQL row-level
+security, still needs one.
+
+In both modes the consumer serializes writes per conversation.
 The store allocates session-local sequence numbers from retained rows; the unique sequence
 index rejects collisions but is not a replacement for serialization. The
 [consumer](../samples/AgentPersistenceDemo/README.md) demonstrates an explicit PostgreSQL
-transaction advisory lock. There is no library-owned lock, automatic retry or FIFO guarantee.
+transaction advisory lock. A transaction-scoped lock cannot cover a turn that runs without a
+transaction; that turn needs a lock or lease that outlives one save, such as a session-level
+advisory lock on a connection the consumer holds, or a consumer-owned lease row. There is no
+library-owned lock, automatic retry or FIFO guarantee.
 
 `RetrieveIndexAsync` returns oldest-first append order, optionally filtered by the selected
 parent. Parent validation and retrieval include session and storage scope. Another partition,

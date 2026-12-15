@@ -74,8 +74,8 @@ rows after a save the feed itself owns, so no staged evidence crosses a caller's
 tenant ownership, event-stream append and event-reaction guards validate tracked state without
 staged evidence; the append guard reads stored timestamps only for omitted append times. The
 Agents and Conversations EF stores (`EfChatHistoryProvider`, `EfCheckpointStore`,
-`EfConversationTranscript`) require the caller's transaction and save their own rows inside
-it, so they keep no staged evidence.
+`EfConversationTranscript`) save their own rows in the same call that stages them, inside the
+caller's transaction when it has one, so they keep no staged evidence.
 
 ## Decision
 
