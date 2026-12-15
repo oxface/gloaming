@@ -226,7 +226,8 @@ sends no `RESET` on close, and Gloaming makes no promise to discard a physical c
 reset fails. The [connection-scope proofs](../tests/PersistencePostgres.Tests/ConnectionScopeTests.cs)
 interleave tenants, tenantless and unselected contexts on one pooled backend and assert
 `pg_backend_pid` reuse and the setting after each close, including after cancelled commands and
-cancelled setup.
+cancelled setup. They run once with automatic preparation off, Npgsql's default, where the
+reset is `DISCARD ALL`, and once with it on, and check which reset ran.
 
 ## Opt-in same-tenant adoption
 
