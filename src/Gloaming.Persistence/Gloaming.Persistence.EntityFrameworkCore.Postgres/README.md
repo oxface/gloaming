@@ -118,7 +118,7 @@ await database.SaveChangesAsync(cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```
 
-No explicit `EstablishTenantDatabaseContextAsync` call, additional DI scope or RLS-specific
+No explicit tenant-context call, additional DI scope or RLS-specific
 scope is needed per query/transaction. Existing HTTP middleware admits and initializes tenancy
 once per request; worker hosts do so once per operation. The existing request/operation owner
 still begins and ends the native transaction. This package adds no request transaction owner.
@@ -152,26 +152,9 @@ to them retains the tenant. Retry the whole failed attempt from fresh database s
 change tenancy or the setting behind EF. Apart from connection scope's per-open-connection
 record, there is no in-memory readiness flag or tenant rebinding.
 
-### Explicit utility or this interceptor
-
-The [explicit utility](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-remains independently usable for manually integrated consumers, without ownership mapping. Both run
-a parameterized `set_config(setting, tenant, true)` on the context's exact native transaction and
-verify the returned tenant, but they are separate implementations with different rules:
-
-| Rule | Explicit utility | This interceptor |
-| --- | --- | --- |
-| Setting name | Must contain a dot; PostgreSQL checks the rest, so `App.Tenant` is accepted. | Qualified lowercase name, checked by `WithRls`, `WithRlsPolicy` and the migration helpers; `App.Tenant` is rejected. |
-| Existing setting value | Replaced for the transaction without a check. | A non-empty baseline is refused, except the session value connection scope set for the same tenant. |
-| Function lookup | Unqualified `set_config`, resolved through the search path. | Schema-qualified `pg_catalog` functions. |
-| `Multiplexing`, `NoResetOnClose`, ambient transactions | Not checked. | Rejected. |
-| When setup runs | When the caller invokes it after beginning the transaction. | In EF's `TransactionStarted` callback, before `CurrentTransaction` is assigned; with connection scope, also at `ConnectionOpened`. |
-| Setup failure | The caller rolls back and disposes the transaction. | The interceptor disposes the unpublished transaction. |
-| Later commands | Not guarded. | Reader, non-query and scalar commands are checked by the same interceptor. |
-
-The DbContext extension can't be called unchanged in the callback because `CurrentTransaction`
-is not assigned yet. Choose one integration for each context: the explicit utility or this
-interceptor.
+Gloaming ships no manual setup call. A consumer that sets the tenant itself runs one
+parameterized `pg_catalog.set_config(setting, tenant, true)` on its own transaction, without
+this interceptor's baseline refusal, pool-mode checks or command guard.
 
 ## Opt-in connection scope
 

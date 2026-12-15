@@ -79,12 +79,10 @@
   <Folder Name="/Libraries/Tenancy/">
     <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />
-    <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/Gloaming.Tenancy.EntityFrameworkCore.Postgres.csproj" />
   </Folder>
   <Folder Name="/Libraries/Tenancy/Tests/">
     <Project Path="src/Gloaming.Tenancy/tests/Tenancy.Tests/Tenancy.Tests.csproj" />
     <Project Path="src/Gloaming.Tenancy/tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj" />
-    <Project Path="src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/Fixtures/">
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/Wakeups/Wakeups.Proof.csproj" />

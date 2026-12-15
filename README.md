@@ -15,7 +15,7 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 | [Agents](src/Gloaming.Agents/README.md) | Optional native MAF history/checkpoint persistence and typed in-process lifecycle helpers. |
 | [Conversations](src/Gloaming.Conversations/README.md) | MAF-free ordered visible envelopes with explicit consumer payload types and versions. |
 | [ActorIdentity](src/Gloaming.ActorIdentity/README.md) | Executing actor/initiator context and optional native ASP.NET Core integration. |
-| [Tenancy](src/Gloaming.Tenancy/README.md) | Selected-tenant/tenantless context, optional HTTP admission and explicit PostgreSQL transaction context. |
+| [Tenancy](src/Gloaming.Tenancy/README.md) | Selected-tenant/tenantless context and optional HTTP admission. |
 | [Persistence](src/Gloaming.Persistence/README.md) | EF ownership filtering/protected writes and optional PostgreSQL RLS. |
 | [EntityFrameworkCore](src/Gloaming.EntityFrameworkCore/README.md) | Explicit preparation/validation composition through native EF saving. |
 | [CommandReceipts](src/Gloaming.CommandReceipts/README.md) | Logical action/result retention and cooperating-writer serialization in caller-owned EF/PostgreSQL transactions. |

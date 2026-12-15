@@ -127,10 +127,6 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Tenancy"],
             frameworks: [AspNetCore]
         ),
-        ["Gloaming.Tenancy.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.Tenancy"],
-            packages: [EfRelational, "Npgsql"]
-        ),
     };
 
     public static TheoryData<string> ShippingPackages =>

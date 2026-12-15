@@ -9,16 +9,10 @@ selected opaque tenant key fixed for an operation. The HTTP adapter resolves and
 before publication; denied or unknown candidates cannot silently become tenantless. Endpoint/group
 tenancy requirements remain independent of anonymous or named authorization policies.
 
-The PostgreSQL adapter explicitly sets a consumer-selected transaction-local setting from
-the operation tenant, with native connection/transaction checks. It adds no automatic
-transaction, policy or scope establishment. Consumers must call it before protected reads
-and writes in every transaction/attempt; it does not run through SaveChanges capabilities.
-
 Select only the packages needed by the consumer:
 
 - [Gloaming.Tenancy](../Gloaming.Tenancy/README.md)
 - [Gloaming.Tenancy.AspNetCore](../Gloaming.Tenancy.AspNetCore/README.md)
-- [Gloaming.Tenancy.EntityFrameworkCore.Postgres](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
 
 ## Consumer obligations
 
@@ -40,7 +34,6 @@ execution never grants unrestricted access.
 ## Consumer composition
 
 The [Persistence RLS adapter](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-can establish immutable tenant context when a protected native transaction begins; it
-[compares that with this family's utility](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#explicit-utility-or-this-interceptor).
+sets the immutable tenant context in PostgreSQL when a protected native transaction begins.
 Roles, policies, admission, resource permission and transport trust remain consumer-owned; core
 Tenancy has no Access, authorization-engine or Persistence dependency.
