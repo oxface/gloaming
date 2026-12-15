@@ -1,5 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -171,6 +172,59 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         Assert.All(
             new[] { boundary, pending, delayed, stopped, otherProducer, otherSubscription },
             message => Assert.Contains(message.MessageId, survivors)
+        );
+    }
+
+    // The batch filters one lane by processing time and takes the oldest receipts first.
+    // ConfigurePostgresInbox maps the partial index that can serve exactly that, so an index
+    // scan returns those receipts in order and can stop at the batch limit.
+    [Fact]
+    public async Task BatchStatementIsServedByTheMappedRetentionIndex()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO receiver.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, processed_at)
+            SELECT 'render', CASE WHEN g % 2 = 0 THEN 'exports' ELSE 'other' END, gen_random_uuid(), 'exports.render', 2,
+                '{}'::jsonb, timestamptz '2020-01-01Z' - g * interval '1 second'
+            FROM generate_series(1, 2000) AS g;
+            ANALYZE receiver.inbox;
+            """
+        );
+        using var statements = new PostgresStatements(connection);
+        await using (var database = Context(connection))
+            Assert.Equal(
+                1,
+                await database.DeleteProcessedPostgresInboxBatchAsync(
+                    "render",
+                    "exports",
+                    Cutoff,
+                    1,
+                    Token
+                )
+            );
+
+        var plan = await PostgresStatements.PlanAsync(
+            connection,
+            statements.Sent("DELETE FROM"),
+            new Dictionary<string, object>
+            {
+                ["subscription"] = "render",
+                ["producer"] = "exports",
+                ["cutoff"] = Cutoff,
+                ["batch"] = 10,
+            },
+            Token
+        );
+        // The DELETE then joins its candidates by primary key; only the candidate scan bounds
+        // the processing time.
+        var scan = Assert.Single(plan, node =>
+            node.IndexCondition?.Contains("processed_at <", StringComparison.Ordinal) == true
+        );
+        Assert.EndsWith(
+            "ON receiver.inbox USING btree (subscription_key, producer_key, processed_at, message_id) WHERE ((processed_at IS NOT NULL) AND (dead_lettered_at IS NULL))",
+            scan.IndexDefinition
         );
     }
 

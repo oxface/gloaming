@@ -22,6 +22,7 @@ public sealed class ProvidedTableTests
     [InlineData("view")]
     [InlineData("split")]
     [InlineData("pending-index")]
+    [InlineData("retention-index")]
     [InlineData("check-constraint")]
     [InlineData("nullable-route")]
     [InlineData("pre-convention-length")]
@@ -65,6 +66,7 @@ public sealed class ProvidedTableTests
     [Theory]
     [InlineData("none")]
     [InlineData("added-index")]
+    [InlineData("renamed-retention-index")]
     [InlineData("added-check-constraint")]
     [InlineData("annotation")]
     [InlineData("required-concurrent-tenant")]
@@ -226,6 +228,16 @@ public sealed class ProvidedTableTests
                         })
                         .HasFilter(null);
                     break;
+                case "retention-index":
+                    outbox
+                        .HasIndex(row => new
+                        {
+                            row.RouteKey,
+                            row.DispatchedAt,
+                            row.MessageId,
+                        })
+                        .HasFilter(null);
+                    break;
                 case "check-constraint":
                     outbox.Metadata.RemoveCheckConstraint("ck_outbox_attempts");
                     break;
@@ -259,6 +271,16 @@ public sealed class ProvidedTableTests
                     break;
                 case "added-index":
                     outbox.HasIndex(row => new { row.RouteKey, row.DispatchedAt });
+                    break;
+                case "renamed-retention-index":
+                    outbox
+                        .HasIndex(row => new
+                        {
+                            row.RouteKey,
+                            row.DispatchedAt,
+                            row.MessageId,
+                        })
+                        .HasDatabaseName("ix_outbox_completed_retention");
                     break;
                 case "added-check-constraint":
                     outbox.ToTable(table =>

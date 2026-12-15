@@ -128,14 +128,6 @@ public partial class InitialExports : Migration
         );
 
         migrationBuilder.CreateIndex(
-            name: "ix_exports_outbox_completed_retention",
-            schema: "exports",
-            table: "outgoing_work",
-            columns: ["destination", "dispatched_at", "message_id"],
-            filter: "dispatched_at IS NOT NULL"
-        );
-
-        migrationBuilder.CreateIndex(
             name: "IX_outgoing_work_available_at_lease_until_message_id",
             schema: "exports",
             table: "outgoing_work",
@@ -149,6 +141,14 @@ public partial class InitialExports : Migration
             table: "outgoing_work",
             columns: ["destination", "dead_lettered_at", "message_id"],
             filter: "dispatched_at IS NULL AND dead_lettered_at IS NOT NULL"
+        );
+
+        migrationBuilder.CreateIndex(
+            name: "IX_outgoing_work_destination_dispatched_at_message_id",
+            schema: "exports",
+            table: "outgoing_work",
+            columns: ["destination", "dispatched_at", "message_id"],
+            filter: "dispatched_at IS NOT NULL"
         );
     }
 

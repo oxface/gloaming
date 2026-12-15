@@ -219,13 +219,16 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
             IsolationLevel.ReadCommitted,
             cancellationToken
         );
+        // The stable statement clock can bound the pending index scan; clock_timestamp() is
+        // volatile, so an idle claim would read every delayed entry. The statement clock is never
+        // ahead of the current time, so it can defer a claim but never take a live lease.
         await using var command = storage.Command(
             transaction,
             $"""
             WITH candidate AS (
                 SELECT message_id FROM {table}
-                WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= clock_timestamp()
-                  AND (lease_until IS NULL OR lease_until <= clock_timestamp())
+                WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
+                  AND (lease_until IS NULL OR lease_until <= statement_timestamp())
                   {(routeKeys is null ? "" : "AND destination COLLATE \"C\" = ANY(@routeKeys)")}
                 ORDER BY available_at, queued_at, message_id
                 FOR UPDATE SKIP LOCKED LIMIT 1

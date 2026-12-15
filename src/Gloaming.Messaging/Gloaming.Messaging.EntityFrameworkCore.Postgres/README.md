@@ -112,8 +112,9 @@ health/metrics](../docs/outbox-observability.md).
 is separately authorized maintenance on a fresh context. It deletes at most 1–1000 completed
 rows strictly before an admitted, nonfuture database-clock cutoff. Native DELETE locking can
 wait; a missing commit response may leave deletion committed. It requires DELETE plus six-column
-metadata SELECT, with no UPDATE or payload read. Dispatcher grants remain unchanged. Consumers
-own retention windows, index/migration choice and repetition. See [retention, identity history
+metadata SELECT, with no UPDATE or payload read. Dispatcher grants remain unchanged. The mapped
+retention index serves the batch. Consumers own retention windows, migration rollout and
+repetition. See [retention, identity history
 and maintenance authority](../docs/outbox-retention.md).
 
 Inbox-only consumers configure/register the inbox independently and need no outbox table or
@@ -152,7 +153,8 @@ See [full inbox setup/errors/limits](../docs/inbox.md).
 `await database.DeleteProcessedPostgresInboxBatchAsync(subscriptionKey, producerKey, processedBefore, batchSize, token)`
 owns one separately authorized, bounded ReadCommitted cleanup transaction on a fresh context.
 Only processed, non-dead-lettered receipts strictly before a nonfuture cutoff qualify; batch
-size is 1–1000. DELETE plus six-column metadata SELECT suffices; no UPDATE or payload read is
+size is 1–1000. A mapped partial index on processed, non-dead-lettered receipts serves it.
+DELETE plus six-column metadata SELECT suffices; no UPDATE or payload read is
 required. Native grants/RLS apply. Missing commit responses remain ambiguous. Old delivery can
 queue and execute again after evidence deletion. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
