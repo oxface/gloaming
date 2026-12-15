@@ -15,11 +15,9 @@ Reference this package in the host and import its namespace:
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 
 // Register the owning context, dispatcher/processor, handler and native logging first.
-services.AddOutboxWorker<OrdersDbContext>(
-    new OutboxWorkerOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
-services.AddInboxWorker<OrdersDbContext>(
-    "orders.replies",
-    new InboxWorkerOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
+var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+services.AddOutboxWorker<OrdersDbContext>(polling);
+services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
 ```
 
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
