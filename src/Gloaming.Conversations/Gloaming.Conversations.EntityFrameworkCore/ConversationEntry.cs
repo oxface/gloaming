@@ -24,6 +24,6 @@ public sealed class ConversationEntry
     /// <summary>The retained Payload value.</summary>
     public string Payload { get; init; } = "";
 
-    /// <summary>The retained OccurredAt value.</summary>
+    /// <summary>The retained occurrence time, converted to UTC (offset zero) when appended.</summary>
     public DateTimeOffset OccurredAt { get; init; }
 }

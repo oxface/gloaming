@@ -448,6 +448,39 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task Transcript_NonUtcOccurrenceTime_StoresTheSameInstantAtOffsetZero()
+    {
+        var connection = await DatabaseAsync();
+        var occurredAt = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(3));
+        ConversationEntry appended;
+        await using (var database = DemoContext.Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            appended = await DemoProgram
+                .Transcript(database)
+                .AppendAsync(
+                    Guid.NewGuid(),
+                    "message",
+                    1,
+                    JsonSerializer.SerializeToElement("value"),
+                    occurredAt,
+                    Token
+                );
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var fresh = DemoContext.Open(connection);
+        var stored = Assert.Single(
+            await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
+        );
+        foreach (var value in new[] { appended.OccurredAt, stored.OccurredAt })
+        {
+            Assert.Equal(TimeSpan.Zero, value.Offset);
+            Assert.Equal(occurredAt.UtcDateTime, value.UtcDateTime);
+        }
+    }
+
+    [Fact]
     public async Task ConsumerLock_RejectsSecondAcquisitionUntilCommit_ThenAppendsInSequence()
     {
         var connection = await DatabaseAsync();

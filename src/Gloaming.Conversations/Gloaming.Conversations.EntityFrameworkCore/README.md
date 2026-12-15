@@ -22,10 +22,12 @@ var page = await transcript.ReadAsync(afterSequence: 0, maxCount: 100, cancellat
 ```
 
 The caller supplies a nonempty stable entry ID, nonblank type up to 100 characters, positive
-schema version, defined JSON payload and occurrence time. Serialization/projection use native
-consumer adapters; the library imposes no DTO family, renderer, action/version whitelist or
-localization. Payload text preserves the supplied JSON. The module owns disclosure, authorship,
-accepted-business audit selection, schema/migrations and SELECT/INSERT-only runtime grants.
+schema version, defined JSON payload and occurrence time. The transcript stores and returns the
+occurrence time converted to UTC (offset zero), so any offset is accepted. Serialization and
+projection use native consumer adapters; the library imposes no DTO family, renderer,
+action/version whitelist or localization. Payload text preserves the supplied JSON. The module
+owns disclosure, authorship, accepted-business audit selection, schema/migrations and
+SELECT/INSERT-only runtime grants.
 Model/tool context is not automatically copied to visible entries.
 
 Reads are oldest-first by sequence, after an exclusive nonnegative cursor, bounded to 1–1000
