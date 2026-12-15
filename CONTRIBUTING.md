@@ -3,7 +3,8 @@
 Start with a [GitHub issue](https://github.com/oxface/gloaming/issues). Search for an
 existing report first. For a bug, share the affected version and a minimal reproduction.
 For a feature, describe what you need to do and where the current library falls short.
-If you have a prototype, link to your fork branch in the issue.
+If you have a prototype, link to your fork branch in the issue. Report a security
+vulnerability privately instead, as the [security policy](SECURITY.md) describes.
 
 The maintainer usually implements accepted changes and may invite a focused pull
 request. Wait for agreement before starting an implementation you intend to submit.

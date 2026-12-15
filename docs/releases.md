@@ -99,6 +99,11 @@ that describe what consumers need to know.
      use GitHub Actions with environment `npm` and allow direct `npm publish`.
 
    The workflow does not use registry tokens or repository secrets for publishing.
+3. In **Settings → Rules → Rulesets**, keep an active tag ruleset that targets
+   `refs/tags/gloaming-v*` and `refs/tags/modular-monolith-patterns-v*`, restricts updates and
+   deletions, and has no bypass list. On `oxface/gloaming` it is **Release tag protection**.
+   Recovery publishes whatever commit a release tag names, so the ruleset enforces that a
+   release tag never moves or disappears (see [Failures and retries](#failures-and-retries)).
 
 ## Package smoke
 
