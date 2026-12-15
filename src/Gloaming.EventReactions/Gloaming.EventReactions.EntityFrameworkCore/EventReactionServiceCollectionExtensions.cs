@@ -43,8 +43,8 @@ public static class EventReactionServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(registration.MaxReactionInvocations);
         services.AddSingleton(new ContextRegistration<TContext>());
         services.AddScoped(registration.CreateDispatcher);
-        services.AddScoped<IEventSink<TModule>>(provider => new ModuleSink<TModule>(
-            provider.GetRequiredService<EventReactionDispatcher<TModule>>()
+        services.AddScoped<IEventSink<TModule>>(provider => new ModuleSink<TContext, TModule>(
+            provider
         ));
         return services.TryAddGloamingCapability<TContext>(
             CapabilityKey,
@@ -84,9 +84,31 @@ public static class EventReactionServiceCollectionExtensions
     private sealed class ContextRegistration<TContext>
         where TContext : DbContext;
 
-    private sealed class ModuleSink<TModule>(EventReactionDispatcher<TModule> dispatcher)
+    // Only a save of a model that declares the capability dispatches raised events, so the sink
+    // refuses them for any other model rather than buffer events nothing would handle.
+    private sealed class ModuleSink<TContext, TModule>(IServiceProvider provider)
         : IEventSink<TModule>
+        where TContext : DbContext
     {
-        public void Raise(object fact) => dispatcher.Sink.Raise(fact);
+        private EventReactionDispatcher<TModule>? _dispatcher;
+
+        public void Raise(object fact)
+        {
+            if (_dispatcher is null)
+            {
+                if (
+                    !provider
+                        .GetRequiredService<TContext>()
+                        .Model.RequiresGloamingCapability(CapabilityKey)
+                )
+                    throw new InvalidOperationException(
+                        $"Call ConfigureEventReactions in {typeof(TContext).Name}'s model; without it no save dispatches the events raised for {typeof(TModule).Name}."
+                    );
+
+                _dispatcher = provider.GetRequiredService<EventReactionDispatcher<TModule>>();
+            }
+
+            _dispatcher.Sink.Raise(fact);
+        }
     }
 }

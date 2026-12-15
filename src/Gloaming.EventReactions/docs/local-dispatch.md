@@ -61,7 +61,9 @@ Successful saving and event consumption do not promise caller commit or in-memor
 
 Persistence callbacks must not raise events; they can remain pending after success. Earlier suppression
 is rejected for required capabilities; later suppression cannot be controlled. Direct SQL/bulk writes,
-independent commits, omitted sources/configuration and automatic same-context retry bypass this protocol.
+independent commits, omitted sources and automatic same-context retry bypass this protocol. A
+context whose model omits ConfigureEventReactions dispatches nothing: IEventSink refuses facts for
+it, but buffers on tracked entities stay pending.
 External effects need a separately justified durable mechanism.
 
 ## Separate capabilities
