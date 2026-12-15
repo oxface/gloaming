@@ -51,9 +51,10 @@ authorization handlers. Mapping before policy authentication can capture a diffe
 Authentication handlers must finish before consuming established actor context.
 Business code uses the existing injected `IActorContextAccessor`.
 
-The private request feature records successful establishment and its principal; actor data
-stays in the scoped accessor. Features are a type-keyed HTTP extension mechanism shared by
-servers and middleware, rather than general application storage. The two integration points
+The private request feature records successful establishment: the published actor and, for
+each holder it was published to, the principal that scope presented. Business code reads the
+actor only from the scoped accessor. Features are a type-keyed HTTP extension mechanism shared
+by servers and middleware, rather than general application storage. The two integration points
 use this marker to coordinate one publication without adding HTTP state to the core.
 See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/request-features?view=aspnetcore-10.0).
 
@@ -65,7 +66,7 @@ See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fund
 | Authenticated, mapped | Publish the supplied context once, preserving explicit actor kind and optional initiator. |
 | Authenticated, unmapped or mapped to anonymity | Throw the typed mapping failure; do not invoke downstream authorization/business work. |
 | Resolution fault or cancellation | Propagate without retry or partial publication. |
-| Principal replaced after establishment | Reject reuse rather than retain a stale actor. |
+| Principal replaced after establishment in the same request scope | Reject reuse rather than retain a stale actor. |
 
 Native `RequireAuthorization`, `[Authorize]`, named/default/fallback policies and anonymous
 metadata keep their native authorization meaning. An authenticated caller on an anonymous
@@ -82,8 +83,23 @@ Use one scoped holder per request and establish before parallel business work. I
 it through this adapter rather than pre-initializing it elsewhere in the same request.
 Do not mutate the principal in place, rebind identity, or introduce nested authentication
 after publication. Principal replacement is detected by reference; claim mutation is not
-inspected. Error-route re-execution with a new principal is outside this composition.
-Worker and message operations continue using their own core initialization directly.
+inspected. Worker and message operations continue using their own core initialization directly.
+
+Re-executing middleware registered before `UseRouting()`, such as `UseExceptionHandler()` or
+`UseStatusCodePagesWithReExecute()`, runs establishment again in the same request. When the
+first pass established an actor, the adapter keeps it and does not call the resolver again. In
+the same scope the principal check is unchanged, so a principal other than the one the first
+pass saw is rejected. That includes a policy whose authentication schemes replaced
+`HttpContext.User` in the first pass: the re-executed `UseAuthentication()` restores the
+default scheme's principal. With `CreateScopeForErrors` or `createScopeForStatusCodePages`, the
+fresh scope's holder receives the first actor. The fresh scope authenticates the request again
+and gets a new principal object, so the reference check there starts from the principal present
+at that scope's first establishment. A principal replaced in a fresh scope before that point is
+not detected; the scope still receives the first actor. Each scope keeps its own check, also
+when a fresh scope ends and an outer re-execution runs in the original scope. A request whose
+first pass established nothing, because establishment failed or did not run, goes through
+establishment again when it is re-executed, and the resolver runs again for an authenticated
+principal.
 
 ## Consumer and evidence
 
@@ -98,6 +114,6 @@ exercise live OIDC callbacks with their own topology and trust requirements.
 
 The adapter establishes canonical actor attribution through native request authentication/
 authorization; it does not implement an OIDC client, user directory or session management.
-Provider/proxy deployment and principal mutation/re-execution topologies need consumer-specific
-proofs. No universal claims mapping, nested context rebinding or transport propagation is
+Provider/proxy deployment and principal mutation topologies need consumer-specific proofs.
+No universal claims mapping, nested context rebinding or transport propagation is
 selected. The interface, ordering constraints and limits above are the local supported contract.

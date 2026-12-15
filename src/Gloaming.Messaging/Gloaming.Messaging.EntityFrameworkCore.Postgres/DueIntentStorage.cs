@@ -25,7 +25,7 @@ internal sealed class DueIntentStorage
         PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
         PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
 
-        PostgresProvidedTable.RequireMapping<DueIntentRecord>(
+        ProvidedTable.RequireMapping<DueIntentRecord>(
             database,
             nameof(PostgresDueIntentConfiguration.ConfigurePostgresDueIntents),
             model => model.ConfigurePostgresDueIntents(schema, table)
@@ -79,9 +79,4 @@ internal sealed class DueIntentStorage
             );
         }
     }
-
-    // The provider reads JSONB before any envelope rule runs; a payload it cannot read fails
-    // the whole query, with or without EF's detailed-error wrapper.
-    internal static bool Unreadable(Exception error) =>
-        error is JsonException || error.InnerException is JsonException;
 }

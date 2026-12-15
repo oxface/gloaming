@@ -90,6 +90,7 @@ public sealed class SampleModuleSchemaTests
             )
                 AssertWithinSchema(operation, module);
         }
+
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
@@ -102,6 +103,13 @@ public sealed class SampleModuleSchemaTests
         {
             case EnsureSchemaOperation schema:
                 Assert.Equal(module, schema.Name);
+                break;
+            // A rename names its source schema in Schema and its destination in NewSchema.
+            case RenameTableOperation rename:
+                Assert.True(
+                    rename.Schema == module && rename.NewSchema == module,
+                    $"{operationName} moves {rename.Schema}.{rename.Name} to {rename.NewSchema ?? "the default schema"}."
+                );
                 break;
             case ITableMigrationOperation table:
                 Assert.True(table.Schema == module, $"{operationName} targets {table.Schema}.");

@@ -35,13 +35,16 @@ Shared native transaction composition has its own atomicity obligations.
 
 ## Setup and execution
 
-A module registers its own typed context, existing typed outbox and definition:
+A module registers its own typed context, existing typed outbox and built definition. The
+definition is built once; every scope's runner uses it. Its start, continuation and signal
+methods can therefore run concurrently in several scopes, so they must be safe to call that way
+and must not capture scoped services:
 
 ```csharp
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
-services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(_ =>
+services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
     new WorkflowBuilder<StartOrder, OrderState>("order", 1, Json)
         .StartWith(Start)
         .OnReply<ReservationReply>("reserved", "stock.reserved", 1, Reserved)
@@ -204,6 +207,16 @@ propagate; rollback is the owning transaction's responsibility.
 Real PostgreSQL is the verified provider. The EF package has no Npgsql dependency and accepts an
 explicit JSON column type; this does not establish SQL Server/SQLite support. Consumer migrations
 own the provided table.
+
+Constructing the runner, directly or by resolving it from `AddWorkflow`, holds the context's
+workflow table to what `ConfigureWorkflows` maps, with the shared
+[provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check),
+once per model and without opening a connection. The check takes the JSON column type from the
+`InitialInput` column, so the state and ledger columns must use the same type. It accepts
+tenant ownership of `TenantKey`. Any change beyond the additions that check accepts (indexes,
+check constraints, annotations and tenant ownership), such as a different column type or a
+ledger mapped without the converter `ConfigureWorkflows` declares, throws
+`InvalidOperationException`.
 
 The technical JSON operation ledger accommodates the envelope's full 64-level payload depth
 plus its own wrappers. Its native column representation is unchanged; the mapping uses JSON

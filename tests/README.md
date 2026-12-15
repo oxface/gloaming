@@ -85,7 +85,7 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Auditing | [Envelope/guard/transaction](../src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj) | Explicit trusted attribution, owned JSON, details admission, context/transaction association and native rollback. Business audit selection remains consumer policy. |
 | Messaging delivery | [Core](../src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj), [outbox](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj), [inbox](../src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj), [RabbitMQ](../src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj), [delivery adoption/process](../src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj) | Retained identities, claim/fencing or row-lock/savepoint protocols, accounting, retention, authority, native session recovery, real process-death/shutdown behavior and in-process telemetry. |
 | Due and recurring work | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj) | Stable occurrence/generation identity, locked suppression and forward bounded planning, with failure rollback and same-transaction outbox staging. |
-| Contributions and wakeups | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj) | Named retained contributions and atomic notification; native LISTEN hints with polling as the durable fallback. |
+| Contributions | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj) | Named retained contributions and atomic notification. |
 | Continuations | [Definitions](../src/Gloaming.Messaging/tests/MessagingWorkflow.Tests/MessagingWorkflow.Tests.csproj), [PostgreSQL turns](../src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj), [process deployments](../src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj) | Saved-continuation selection, retained input/state, duplicate outcomes, competing turns, atomic next requests and continuation of stored rows in fresh processes. |
 | Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition and documented positional record parameters. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
@@ -117,11 +117,14 @@ fails until it has a reviewed row in the
 [package dependency table](Architecture.Tests/PackageDependencyTests.cs). Its boundary rows
 name the families, optional packages and third-party dependencies that each package's closure
 must exclude, so a change to a project file and its row together still fails a named intent.
+`Gloaming.Json` and `Gloaming.Messaging.RabbitMQ` also have an allowlist of compiled
+references, which catches a dependency that arrives transitively or through a declared project.
 Use executable adoption tests to verify a fixture's behavior.
 
 The [package guide](../eng/release/README.md) packs candidates with the native SDK and the
 [PackageSmoke consumer](PackageSmoke/README.md) restores and runs them. It needs a disposable
-provisioning PostgreSQL connection. The [Kafka recipe](../modular-monolith-patterns/kafka.md) is an untested example.
+provisioning PostgreSQL connection. The Delivery suite proves the
+[Kafka recipe](../modular-monolith-patterns/kafka.md)'s adapters against a real broker.
 
 ## Opt-in performance baselines
 

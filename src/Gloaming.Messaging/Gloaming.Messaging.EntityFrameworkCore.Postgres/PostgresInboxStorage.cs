@@ -34,7 +34,7 @@ internal sealed class PostgresInboxStorage
         // Unlike the occurrence, contribution and recurrence tables, the inbox accepts consumer
         // query filters, including tenant ownership of its tenant key: its native SQL operations
         // ignore them and dead-letter reads respect them.
-        PostgresProvidedTable.RequireMapping<InboxMessageRecord>(
+        ProvidedTable.RequireMapping<InboxMessageRecord>(
             database,
             nameof(PostgresInboxModelExtensions.ConfigurePostgresInbox),
             model => model.ConfigurePostgresInbox(schema, table),
@@ -61,16 +61,42 @@ internal sealed class PostgresInboxStorage
     internal DbCommand Command(IDbContextTransaction transaction, string sql) =>
         PostgresCommands.Create(database, transaction, sql);
 
+    // The envelope columns are read as text and decoded afterwards, so a retained row that the
+    // current reader cannot materialize is still selected and locked, and is dead-lettered under
+    // that lock instead of being selected first again after every rollback.
     internal sealed record LockedDelivery(
         string ProducerKey,
         Guid MessageId,
         long FailureCount,
-        long FailuresSinceRedrive
-    );
+        long FailuresSinceRedrive,
+        string MessageName,
+        int SchemaVersion,
+        string Json,
+        string? TenantKey,
+        string? CorrelationId,
+        string? CausationId,
+        string? TraceParent,
+        string? TraceState
+    )
+    {
+        internal IncomingMessage Decode()
+        {
+            using var payload = JsonDocument.Parse(Json);
+            return new IncomingMessage(
+                MessageId,
+                ProducerKey,
+                MessageName,
+                SchemaVersion,
+                payload.RootElement,
+                TenantKey,
+                CorrelationId,
+                CausationId,
+                TraceParent,
+                TraceState
+            );
+        }
+    }
 
-    // Lock the delivery identity before reading its envelope. A retained row that the current
-    // reader cannot materialize then remains inside failure accounting instead of being
-    // selected first again after every rollback.
     internal async Task<LockedDelivery?> LockNextAsync(
         IDbContextTransaction transaction,
         string subscriptionKey,
@@ -80,7 +106,8 @@ internal sealed class PostgresInboxStorage
         await using var command = Command(
             transaction,
             $"""
-            SELECT producer_key, message_id, failure_count, failures_since_redrive
+            SELECT producer_key, message_id, failure_count, failures_since_redrive,
+                message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
             FROM {Table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= clock_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
@@ -96,70 +123,15 @@ internal sealed class PostgresInboxStorage
             reader.GetString(0),
             reader.GetGuid(1),
             reader.GetInt64(2),
-            reader.GetInt64(3)
-        );
-    }
-
-    internal sealed record RetainedEnvelope(
-        string MessageName,
-        int SchemaVersion,
-        string Json,
-        string? TenantKey,
-        string? CorrelationId,
-        string? CausationId,
-        string? TraceParent,
-        string? TraceState
-    )
-    {
-        internal IncomingMessage Decode(LockedDelivery locked)
-        {
-            using var payload = JsonDocument.Parse(Json);
-            return new IncomingMessage(
-                locked.MessageId,
-                locked.ProducerKey,
-                MessageName,
-                SchemaVersion,
-                payload.RootElement,
-                TenantKey,
-                CorrelationId,
-                CausationId,
-                TraceParent,
-                TraceState
-            );
-        }
-    }
-
-    internal async Task<RetainedEnvelope> ReadLockedAsync(
-        IDbContextTransaction transaction,
-        string subscriptionKey,
-        LockedDelivery locked,
-        CancellationToken cancellationToken
-    )
-    {
-        await using var command = Command(
-            transaction,
-            $"""
-            SELECT message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
-            FROM {Table}
-            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
-            """
-        );
-        IdentityParameters(command, subscriptionKey, locked.ProducerKey, locked.MessageId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            throw new DbUpdateConcurrencyException(
-                "The locked inbox delivery disappeared before its envelope was read."
-            );
-
-        return new RetainedEnvelope(
-            reader.GetString(0),
-            reader.GetInt32(1),
-            reader.GetString(2),
-            reader.IsDBNull(3) ? null : reader.GetString(3),
-            reader.IsDBNull(4) ? null : reader.GetString(4),
-            reader.IsDBNull(5) ? null : reader.GetString(5),
-            reader.IsDBNull(6) ? null : reader.GetString(6),
-            reader.IsDBNull(7) ? null : reader.GetString(7)
+            reader.GetInt64(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            reader.GetString(6),
+            reader.IsDBNull(7) ? null : reader.GetString(7),
+            reader.IsDBNull(8) ? null : reader.GetString(8),
+            reader.IsDBNull(9) ? null : reader.GetString(9),
+            reader.IsDBNull(10) ? null : reader.GetString(10),
+            reader.IsDBNull(11) ? null : reader.GetString(11)
         );
     }
 

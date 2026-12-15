@@ -9,12 +9,19 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class IdentifierTests
 {
     private const string Rule =
+        "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL, '{' or '}' character.";
+
+    private const string RecurrenceRule =
         "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.";
 
     public static TheoryData<string> Accepted => [new string('a', 63), new string('é', 31) + "a"];
 
     public static TheoryData<string> Rejected =>
         [new string('a', 64), new string('é', 32), "intents\0shadow", "", "   ", "\t\u00A0"];
+
+    // Due-intent and contribution operations splice the delimited table name into an EF format
+    // string, where braces are format items.
+    public static TheoryData<string> Braced => ["intents{0}", "intents}"];
 
     [Theory]
     [MemberData(nameof(Accepted))]
@@ -65,16 +72,15 @@ public sealed class IdentifierTests
     [MemberData(nameof(Rejected))]
     public void MappingsRejectInvalidNamesWithTheRuleForThatParameter(string name)
     {
-        AssertRule("schema", m => m.ConfigurePostgresDueIntents(name));
-        AssertRule("table", m => m.ConfigurePostgresDueIntents("timers", name));
-        AssertRule("schema", m => m.ConfigurePostgresContributions(name));
-        AssertRule("setsTable", m => m.ConfigurePostgresContributions("joining", name));
-        AssertRule("contributionsTable", m =>
-            m.ConfigurePostgresContributions("joining", "contribution_sets", name)
-        );
-        AssertRule("schema", m => m.ConfigurePostgresRecurrence(name));
-        AssertRule("table", m => m.ConfigurePostgresRecurrence("timers", name));
+        AssertDueIntentAndContributionRule(name);
+        AssertRule("schema", m => m.ConfigurePostgresRecurrence(name), RecurrenceRule);
+        AssertRule("table", m => m.ConfigurePostgresRecurrence("timers", name), RecurrenceRule);
     }
+
+    [Theory]
+    [MemberData(nameof(Braced))]
+    public void DueIntentAndContributionMappingsRejectBracedNames(string name) =>
+        AssertDueIntentAndContributionRule(name);
 
     [Fact]
     public void MappingsRejectNullSchemasWithTheirParameterName()
@@ -98,10 +104,23 @@ public sealed class IdentifierTests
         return model.Model.FindEntityType(typeof(TRecord))!;
     }
 
-    private static void AssertRule(string parameter, Action<ModelBuilder> configure)
+    private static void AssertDueIntentAndContributionRule(string name)
+    {
+        AssertRule("schema", m => m.ConfigurePostgresDueIntents(name), Rule);
+        AssertRule("table", m => m.ConfigurePostgresDueIntents("timers", name), Rule);
+        AssertRule("schema", m => m.ConfigurePostgresContributions(name), Rule);
+        AssertRule("setsTable", m => m.ConfigurePostgresContributions("joining", name), Rule);
+        AssertRule(
+            "contributionsTable",
+            m => m.ConfigurePostgresContributions("joining", "contribution_sets", name),
+            Rule
+        );
+    }
+
+    private static void AssertRule(string parameter, Action<ModelBuilder> configure, string rule)
     {
         var error = Assert.Throws<ArgumentException>(() => configure(new ModelBuilder()));
         Assert.Equal(parameter, error.ParamName);
-        Assert.Equal(new ArgumentException(Rule, parameter).Message, error.Message);
+        Assert.Equal(new ArgumentException(rule, parameter).Message, error.Message);
     }
 }

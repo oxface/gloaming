@@ -66,7 +66,7 @@ Subscribe to `ActivitySource` **`Gloaming.Messaging`**:
 | Activity | Kind | Boundary |
 | --- | --- | --- |
 | `gloaming.outbox.dispatch` | Internal | After a committed claim: publication through observed fenced completion, or failure/cancellation. |
-| `gloaming.inbox.process` | Consumer | After locked selection: handler, save, completion and observed commit; failure includes savepoint rollback and failure accounting/dead-letter state. |
+| `gloaming.inbox.process` | Consumer | After locked selection: handler, save, completion and observed commit; failure includes failure accounting/dead-letter state, after savepoint rollback when the handler ran. |
 
 A link to retained context is supplied at activity creation, so samplers can inspect it.
 Outbox publisher-exception accounting and consumer dead-letter decisions remain failed attempts;

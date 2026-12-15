@@ -60,7 +60,10 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         Assert.Equal(Guid.Parse("a8c130de-fc40-fc6b-1971-075f23057b7d"), first.OccurrenceId);
         Assert.Equal(Guid.Parse("22409c99-f391-4b7f-97fb-c3fd557bc02a"), first.ScheduleId);
         Assert.Equal("maintenance.rotate", first.MessageName);
-        Assert.Equal("storage", first.Payload.GetProperty("partition").GetString());
+        Assert.Equal(
+            "storage",
+            JsonElement.Parse(first.Payload).GetProperty("partition").GetString()
+        );
     }
 
     [Fact]
@@ -243,7 +246,10 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         {
             Assert.Equal("tenant-indications", row.TenantKey);
             Assert.Equal("growth.review-indicated", row.MessageName);
-            Assert.Equal("manager", row.Payload.GetProperty("recipient").GetString());
+            Assert.Equal(
+                "manager",
+                JsonElement.Parse(row.Payload).GetProperty("recipient").GetString()
+            );
         });
     }
 

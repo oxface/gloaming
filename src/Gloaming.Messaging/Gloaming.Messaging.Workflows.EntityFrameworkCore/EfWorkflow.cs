@@ -3,6 +3,8 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
@@ -16,7 +18,14 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     private readonly IOutbox<TDbContext> outbox;
     private readonly WorkflowDefinition<TStart, TState> definition;
 
-    /// <summary>Bind the owning context, its typed outbox and immutable definition. No database I/O occurs here.</summary>
+    /// <summary>
+    /// Bind the owning context, its typed outbox and immutable definition. No database I/O occurs
+    /// here; the context's workflow table must keep what <c>ConfigureWorkflows</c> maps.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The context does not map the workflow table, or its mapping differs from what
+    /// <c>ConfigureWorkflows</c> maps beyond the additions the provided-table check accepts.
+    /// </exception>
     public EfWorkflow(
         TDbContext database,
         IOutbox<TDbContext> outbox,
@@ -27,6 +36,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         ArgumentNullException.ThrowIfNull(outbox);
         ArgumentNullException.ThrowIfNull(definition);
 
+        RequireMapping(database);
         this.database = database;
         this.outbox = outbox;
         this.definition = definition;
@@ -202,7 +212,6 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     )
     {
         ValidateKey(key);
-        ValidateModel();
 
         var row = await Query(key).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         if (row is null)
@@ -288,7 +297,6 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     private WorkflowScope RequireWrite(WorkflowKey key)
     {
         ValidateKey(key);
-        ValidateModel();
         var scope = WorkflowScope.For(database);
         scope.RequireTransaction(database);
         database.ChangeTracker.DetectChanges();
@@ -382,27 +390,26 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
             ArgumentException.ThrowIfNullOrWhiteSpace(key.TenantKey);
     }
 
-    private void ValidateModel()
+    private static void RequireMapping(DbContext database)
     {
-        var model = database.Model.FindEntityType(typeof(WorkflowInstanceRecord));
-        if (
-            model?.FindPrimaryKey() is not { } key
-            || !key
-                .Properties.Select(property => property.Name)
-                .SequenceEqual(
-                    new[]
-                    {
-                        nameof(WorkflowInstanceRecord.WorkflowType),
-                        nameof(WorkflowInstanceRecord.Id),
-                    }
-                )
-            || model.FindProperty(nameof(WorkflowInstanceRecord.Version))?.IsConcurrencyToken
-                != true
-            || model.FindProperty(nameof(WorkflowInstanceRecord.TenantKey))?.IsConcurrencyToken
-                != true
-        )
+        var entity = database
+            .GetService<IDesignTimeModel>()
+            .Model.FindEntityType(typeof(WorkflowInstanceRecord));
+        if (entity?.GetTableName() is not { } table || entity.GetSchema() is not { } schema)
             throw new InvalidOperationException(
-                "ConfigureWorkflows must register the provided workflow key and concurrency tokens."
+                "ConfigureWorkflows must map the provided workflow record."
             );
+
+        // ConfigureWorkflows takes the JSON column type, so the check reads it from the input
+        // column and holds the state and ledger columns to the same type. A missing type fails
+        // the check as a changed mapping.
+        var json = entity.FindProperty(nameof(WorkflowInstanceRecord.InitialInput))?.GetColumnType()
+            ?? "";
+        ProvidedTable.RequireMapping<WorkflowInstanceRecord>(
+            database,
+            nameof(WorkflowModelBuilderExtensions.ConfigureWorkflows),
+            model => model.ConfigureWorkflows(schema, table, json),
+            nameof(WorkflowInstanceRecord.TenantKey)
+        );
     }
 }

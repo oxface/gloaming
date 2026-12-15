@@ -8,6 +8,7 @@
     <ProjectReference Include="../Exports/Messaging.Exports.csproj" />
     <ProjectReference Include="../Rendering/Messaging.Rendering.csproj" />
     <ProjectReference Include="../ServiceDefaults/Messaging.ServiceDefaults.csproj" />
+    <PackageReference Include="Confluent.Kafka" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 </Project>

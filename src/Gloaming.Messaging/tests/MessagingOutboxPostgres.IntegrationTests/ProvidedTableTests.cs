@@ -89,7 +89,7 @@ public sealed class ProvidedTableTests
             "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigureExtensionOutbox maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+                    ProvidedTable.RequireMapping<OutboxMessageRecord>(
                         database,
                         "ConfigureExtensionOutbox",
                         model => model.ConfigurePostgresOutbox("fixed", "outbox")
@@ -103,7 +103,7 @@ public sealed class ProvidedTableTests
     public void TenantOwnershipPassesOnlyWhereTheCallerNamesTheTenantProperty()
     {
         using var database = Faulty("required-concurrent-tenant");
-        PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+        ProvidedTable.RequireMapping<OutboxMessageRecord>(
             database,
             "ConfigureExtensionOutbox",
             model => model.ConfigurePostgresOutbox("fixed", "outbox"),
@@ -112,7 +112,7 @@ public sealed class ProvidedTableTests
 
         // The passing check above is remembered for its tenant property only.
         Assert.Throws<InvalidOperationException>(() =>
-            PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+            ProvidedTable.RequireMapping<OutboxMessageRecord>(
                 database,
                 "ConfigureExtensionOutbox",
                 model => model.ConfigurePostgresOutbox("fixed", "outbox")
@@ -128,7 +128,7 @@ public sealed class ProvidedTableTests
             "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    PostgresProvidedTable.RequireMapping<RecurringIntentRecord>(
+                    ProvidedTable.RequireMapping<RecurringIntentRecord>(
                         database,
                         nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
                         model => model.ConfigurePostgresRecurrence("fixed")
@@ -146,7 +146,7 @@ public sealed class ProvidedTableTests
             "configure",
             Assert
                 .Throws<ArgumentException>(() =>
-                    PostgresProvidedTable.RequireMapping<OutboxMessageRecord>(
+                    ProvidedTable.RequireMapping<OutboxMessageRecord>(
                         database,
                         "ConfigureNothing",
                         _ => { }
