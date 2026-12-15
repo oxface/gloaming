@@ -322,7 +322,7 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
                 return Task.FromResult(true);
             });
             await using (var corrupt = OfferContext(connection))
-                await corrupt.Database.ExecuteSqlInterpolatedAsync(
+                await corrupt.Database.ExecuteSqlAsync(
                     $"UPDATE offers.requests SET \"State\" = {state}",
                     Token
                 );
@@ -341,7 +341,7 @@ public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
                 return Task.FromResult(true);
             });
             await using (var corrupt = Imports(connection))
-                await corrupt.Database.ExecuteSqlInterpolatedAsync(
+                await corrupt.Database.ExecuteSqlAsync(
                     $"UPDATE imports.batches SET \"State\" = {state}",
                     Token
                 );

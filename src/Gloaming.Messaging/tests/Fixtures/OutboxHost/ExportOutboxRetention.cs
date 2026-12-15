@@ -35,15 +35,18 @@ public static class ExportOutboxRetention
             cancellationToken
         );
         await output.WriteLineAsync(
-            JsonSerializer.Serialize(
-                new
-                {
-                    RouteKey = "exports.render",
-                    CompletedBefore = completedBefore.ToUniversalTime(),
-                    BatchSize = batchSize,
-                    Deleted = deleted,
-                }
-            )
+            JsonSerializer
+                .Serialize(
+                    new
+                    {
+                        RouteKey = "exports.render",
+                        CompletedBefore = completedBefore.ToUniversalTime(),
+                        BatchSize = batchSize,
+                        Deleted = deleted,
+                    }
+                )
+                .AsMemory(),
+            cancellationToken
         );
     }
 

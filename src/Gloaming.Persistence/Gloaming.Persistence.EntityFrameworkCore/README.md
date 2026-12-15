@@ -193,8 +193,8 @@ JSON values need no separate guard registration, serializer or library-owned sch
 Configure member names, enum conversion and column types through native EF/Npgsql.
 The [independent consumer](../tests/Fixtures/JsonOwnership/README.md) proves multiple JSON columns,
 init-only record values, collection replacement/in-place edits after reload, optional selection
-transitions, root collections and explicit nullable string-enum conversion with EF 10.0.13,
-Npgsql 10.0.3 and PostgreSQL 18.6. Both native save paths detect foreign JSON-only changes even
+transitions, root collections and explicit nullable string-enum conversion with EF 11.0.1,
+Npgsql 11.0.0 and PostgreSQL 18.6. Both native save paths detect foreign JSON-only changes even
 with automatic change detection disabled. The optional RLS adapter accepts the same JSON shape
 under its ownership mappings (unconverted `string` on `text` or `varchar`, or unconverted
 `Guid` on `uuid`) and deployed policy requirements; its RLS JSON proof uses `string`

@@ -68,7 +68,7 @@ internal sealed class MembershipAdministration(
             // One native Organization lock precedes all authority/target reads. Global
             // identity lookup still needs no tenant context and acquires no such lock.
             var selected = await database
-                .Organizations.FromSqlInterpolated(
+                .Organizations.FromSql(
                     $"SELECT * FROM access.organizations WHERE id = {organization} FOR UPDATE"
                 )
                 .AsNoTracking()

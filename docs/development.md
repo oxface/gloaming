@@ -11,10 +11,11 @@ The SDK uses `patch` roll-forward: prefer the specified version, or use a later 
 patch in the same feature band when that version is absent. CI installs the specified SDK
 instead of resolving a moving latest-patch channel. Update the version in global.json to
 change the SDK installed by CI. The SDK major matches the libraries' target framework: the
-net10.0 tests run on the runtime that the .NET 10 SDK installs, so a new SDK major comes with
-the retarget rather than as a separate update. The same holds for the .NET release-train
-packages (Microsoft.Extensions, ASP.NET Core, EF Core, Npgsql and `dotnet-ef`): Dependabot
-proposes their minor and patch updates only.
+net11.0 tests run on the runtime that the .NET 11 SDK installs, so a new SDK major comes with
+the retarget. Dependabot proposes the .NET release-train packages (Microsoft.Extensions, ASP.NET
+Core, EF Core, Npgsql and `dotnet-ef`) with their majors, in one group with the agent-framework
+and AI Evaluation packages; a new major restores only after the retarget is pushed onto that
+PR ([dependency updates](../eng/repository/README.md#dependency-updates)).
 
 The root [NuGet configuration](../nuget.config) clears the package sources that a machine's own
 NuGet configuration adds and restores every solution package from NuGet.org, so an extra or
@@ -117,7 +118,7 @@ and browser prerequisites. The runtime suite uses actual processes and container
 
 ~~~bash
 dotnet build samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj
-pwsh samples/Wholesale/SystemTests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+pwsh samples/Wholesale/SystemTests/bin/Debug/net11.0/playwright.ps1 install --with-deps chromium
 npm run test:wholesale -- --excludeTaskDependencies
 ~~~
 

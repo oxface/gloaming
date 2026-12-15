@@ -56,15 +56,20 @@ Run relevant checks before review using the
 
 ## Dependency updates
 
-Dependabot groups EF Core, dotnet-ef and Microsoft.Extensions/ASP.NET Core servicing updates
-together because EF patch releases can raise their minimum dependency versions. Central package
-pins, the Npgsql driver/provider and the EF tool version travel in that update. SDK, Aspire,
-telemetry and Testcontainers updates retain their own groups.
+Dependabot updates the .NET release train in one `dotnet` group, majors included: EF Core,
+`dotnet-ef`, the Npgsql driver, provider and telemetry, Microsoft.Extensions, ASP.NET Core and
+Microsoft.Bcl, together with the Microsoft Agent Framework and AI Evaluation packages. EF patch
+releases raise their minimum Microsoft.Extensions versions, and an Agent Framework or AI
+Evaluation release can raise the Microsoft.Extensions major (Workflows 1.29.0 needs 11.0), so
+any of them updated alone would fail restore. Agent Framework packages also cannot raise
+Workflows' Agents dependency above a consumer's central pin this way.
 
-Microsoft Agent Framework packages update together so Workflows cannot raise its Agents
-dependency above a consumer's central pin. The AI Evaluation packages also update together,
-in a group declared before the broader Microsoft.Extensions servicing rule. These groups cover
-minor and patch updates; major updates retain individual review.
+EF Core and ASP.NET Core packages target only their own .NET major, so a new train major fails
+restore until someone pushes the retarget onto that PR: `TargetFramework` in
+`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, the SDK major in
+`global.json` (the dotnet-sdk entry ignores SDK majors for this reason), references that the new
+shared framework contains, and the code changes the new majors need. SDK feature-band and patch
+updates, Aspire, telemetry and Testcontainers updates retain their own groups.
 
 The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` depends on exact
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support

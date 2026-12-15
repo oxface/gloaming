@@ -56,7 +56,7 @@ jobs:
       - name: Build the system tests and install matching Chromium
         run: |
           dotnet build samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj
-          pwsh samples/Wholesale/SystemTests/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+          pwsh samples/Wholesale/SystemTests/bin/Debug/net11.0/playwright.ps1 install --with-deps chromium
       - name: Test Wholesale runtime and real OIDC browser journeys
         shell: bash
         env:

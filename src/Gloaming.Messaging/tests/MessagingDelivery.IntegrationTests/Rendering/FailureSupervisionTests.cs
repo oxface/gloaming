@@ -91,6 +91,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             host.Services.GetServices<IHostedService>().OfType<BackgroundService>()
         );
         await host.StartAsync(Token);
+        bool stopped = false;
         try
         {
             var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
@@ -101,7 +102,14 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             if (supervision == BackgroundServiceExceptionBehavior.StopHost)
             {
                 await stopping.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-                await host.WaitForShutdownAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+                // On .NET 11, StopHost rethrows the worker fault once the host has stopped.
+                Assert.Same(
+                    failure,
+                    await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+                        host.WaitForShutdownAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token)
+                    )
+                );
+                stopped = true;
             }
             else
             {
@@ -111,7 +119,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }
         finally
         {
-            await host.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            if (!stopped)
+                await host.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
 
         await using var read = RenderDbContext.Create(connection);

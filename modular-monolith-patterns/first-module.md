@@ -8,7 +8,7 @@ identity mapping, admission and permissions.
 ## 1. Select packages and matching examples
 
 Use the [package and version instructions](gloaming.md#package-integration) to configure the
-NuGet source and pin the selected roots to one published version. Current packages target .NET 10.
+NuGet source and pin the selected roots to one published version. Current packages target .NET 11.
 Select a compatible native PostgreSQL EF provider and pin its version in the application.
 
 | Application responsibility | Selected packages |

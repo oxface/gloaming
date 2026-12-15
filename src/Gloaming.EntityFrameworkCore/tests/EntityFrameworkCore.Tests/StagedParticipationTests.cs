@@ -682,7 +682,7 @@ public sealed class StagedParticipationTests
     private static StagedParticipation<string> Participation() =>
         new("probe", ParticipationTransaction.NativeReadCommitted);
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 
     private static DbContextOptions<ProbeContext> Options() =>
         new DbContextOptionsBuilder<ProbeContext>()

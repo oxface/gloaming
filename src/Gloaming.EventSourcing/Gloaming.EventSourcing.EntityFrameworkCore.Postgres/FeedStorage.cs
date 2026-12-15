@@ -13,12 +13,9 @@ internal static class FeedStorage
 
     internal static NpgsqlConnection Connection(DbContext database)
     {
-        if (
-            database.Database.GetDbConnection() is not NpgsqlConnection connection
-            || new NpgsqlConnectionStringBuilder(connection.ConnectionString).Multiplexing
-        )
+        if (database.Database.GetDbConnection() is not NpgsqlConnection connection)
             throw new InvalidOperationException(
-                "The feed requires a dedicated native Npgsql connection without multiplexing."
+                "The feed requires a dedicated native Npgsql connection."
             );
 
         return connection;

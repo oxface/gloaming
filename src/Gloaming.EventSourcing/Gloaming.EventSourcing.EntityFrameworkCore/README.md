@@ -370,6 +370,9 @@ a `DbUpdateConcurrencyException`, or a `DbUpdateException` whose inner `DbExcept
 is `23505` (unique violation), when every entry the failure names is a stream header, an event
 envelope or an inline-state row. That covers a stale header token, a lost event position and a
 lost stream creation. After true, dispose the context and aggregate, reload and decide again.
+Npgsql 11 reports a serialization failure (`40001`) or deadlock (`40P01`) during the save as a
+`DbUpdateConcurrencyException` too, so either one among stream rows also returns true; both
+leave nothing committed, and reloading decides again.
 
 ```csharp
 catch (DbUpdateException failure) when (EventStreamConflicts.IsStreamConflict(failure))

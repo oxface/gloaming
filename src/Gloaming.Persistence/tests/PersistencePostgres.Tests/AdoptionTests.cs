@@ -302,11 +302,11 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
                 Assert.Same(ended, own.GetDbTransaction());
 
             // The context has no selected entity, so it sets the tenant itself for this write.
-            await plain.Database.ExecuteSqlInterpolatedAsync(
+            await plain.Database.ExecuteSqlAsync(
                 $"SELECT pg_catalog.set_config({ProofDatabase.Setting}, {ProofDatabase.Alpha}, true)",
                 Token
             );
-            await plain.Database.ExecuteSqlInterpolatedAsync(
+            await plain.Database.ExecuteSqlAsync(
                 $"INSERT INTO workspace.journal (id, partition_key, text) VALUES ({Guid.NewGuid()}, {ProofDatabase.Alpha}, 'Plain')",
                 Token
             );
@@ -676,7 +676,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             // WITH CHECK rejects a foreign row from the adopting context, aborting the transaction
             // until the savepoint rollback.
             var foreign = await Assert.ThrowsAsync<PostgresException>(() =>
-                journal.Database.ExecuteSqlInterpolatedAsync(
+                journal.Database.ExecuteSqlAsync(
                     $"INSERT INTO workspace.journal (id, partition_key, text) VALUES ({Guid.NewGuid()}, {ProofDatabase.Beta}, 'Forged')",
                     Token
                 )
@@ -715,14 +715,12 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     // the caller is never an observed lifetime; RequireResetOnClose stays as a second check.
     [Theory]
     [InlineData("reset")]
-    [InlineData("multiplex")]
     public async Task UnsafePoolModesStayRejectedEvenWhenTheValueMatches(string mode)
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
         {
             NoResetOnClose = mode == "reset",
-            Multiplexing = mode == "multiplex",
         };
         try
         {

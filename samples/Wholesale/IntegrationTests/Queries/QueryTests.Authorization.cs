@@ -193,10 +193,10 @@ public sealed partial class QueryTests
         );
         await using var provider = Provider(connection, probe);
         await using var read = CqrsComposition.CreateScope(provider);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        // Npgsql 11's default execution strategy no longer wraps transient failures.
+        await Assert.ThrowsAsync<TimeoutException>(() =>
             read.ServiceProvider.GetRequiredService<IDraftOrderQueries>().SearchAsync(new(), Token)
         );
-        Assert.IsType<TimeoutException>(failure.InnerException);
         Assert.Empty(
             read.ServiceProvider.GetRequiredService<SalesDbContext>().ChangeTracker.Entries()
         );

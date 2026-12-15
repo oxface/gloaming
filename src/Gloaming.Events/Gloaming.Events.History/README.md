@@ -1,6 +1,6 @@
 # Ordered history range validation
 
-A package-free .NET 10 integrity utility for a consumer-selected range. It has no JSON,
+A package-free .NET 11 integrity utility for a consumer-selected range. It has no JSON,
 persistence, identity, tenancy, messaging or required event-type dependency. The
 [EventSourcing EF adapter](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#bounded-event-history)
 references this package for its provided bounded history reader. Wholesale's replay paths use

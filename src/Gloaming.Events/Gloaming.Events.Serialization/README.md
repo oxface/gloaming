@@ -1,6 +1,6 @@
 # Explicit JSON event serialization
 
-A package-free .NET 10 codec for explicitly registered durable event identities and native
+A package-free .NET 11 codec for explicitly registered durable event identities and native
 JSON payloads. Adopt it without EF, HTTP, DI, actor identity, tenancy, messaging or the sample
 module layout. `Events` is a naming family; there is no umbrella package or shared event base.
 

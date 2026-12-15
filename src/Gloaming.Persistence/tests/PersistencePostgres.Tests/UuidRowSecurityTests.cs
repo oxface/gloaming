@@ -110,7 +110,7 @@ public sealed class UuidRowSecurityTests(PostgreSqlFixture postgres)
         {
             await write.CreateSavepointAsync("before_forgery", Token);
             var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database.Database.ExecuteSqlInterpolatedAsync(forged, Token)
+                database.Database.ExecuteSqlAsync(forged, Token)
             );
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
             await write.RollbackToSavepointAsync("before_forgery", Token);
@@ -145,7 +145,7 @@ public sealed class UuidRowSecurityTests(PostgreSqlFixture postgres)
             var failure = await Assert.ThrowsAsync<PostgresException>(async () =>
             {
                 if (write)
-                    await database.Database.ExecuteSqlInterpolatedAsync(
+                    await database.Database.ExecuteSqlAsync(
                         $"INSERT INTO workspace.\"Ledger Entries\" (id, \"Owner\"\"Id\", body) VALUES ({Guid.NewGuid()}, {LedgerDatabase.Alpha}, 'Written')",
                         Token
                     );

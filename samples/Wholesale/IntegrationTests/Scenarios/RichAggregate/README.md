@@ -13,7 +13,7 @@ assemblies are dependency-free.
 
 ## Run and consumer setup
 
-Requires the pinned .NET 10 SDK and a **fresh disposable PostgreSQL database**:
+Requires the pinned .NET 11 SDK and a **fresh disposable PostgreSQL database**:
 
 ```bash
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj

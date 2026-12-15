@@ -121,13 +121,16 @@ public static class DraftOrderJourney
             );
 
         await output.WriteLineAsync(
-            "Draft v2: 2 relational lines, total=45.00 EUR; limit=100.00 EUR."
+            "Draft v2: 2 relational lines, total=45.00 EUR; limit=100.00 EUR.".AsMemory(),
+            cancellationToken
         );
         await output.WriteLineAsync(
-            "Added, changed and removed children; rejected total=105.00 EUR without changing state."
+            "Added, changed and removed children; rejected total=105.00 EUR without changing state.".AsMemory(),
+            cancellationToken
         );
         await output.WriteLineAsync(
-            "Joined current customer name without changing the draft or reserving catalog stock."
+            "Joined current customer name without changing the draft or reserving catalog stock.".AsMemory(),
+            cancellationToken
         );
     }
 

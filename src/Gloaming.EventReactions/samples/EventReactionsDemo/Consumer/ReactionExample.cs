@@ -63,7 +63,8 @@ public static class ReactionExample
             );
 
         await output.WriteLineAsync(
-            "Immutable quote: explicit sink and bounded cascade; reserved=60, receipt=1, allocation=1."
+            "Immutable quote: explicit sink and bounded cascade; reserved=60, receipt=1, allocation=1.".AsMemory(),
+            token
         );
     }
 }

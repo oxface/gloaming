@@ -16,7 +16,7 @@ current-owner claims must fail through native ownership concurrency rather than 
 ownership mismatch.
 
 The [provider tests](../../Persistence.Tests/RelationalOwnershipTests.cs) run the journey for
-both registration orders on EF 10.0.13, Npgsql 10.0.3 and PostgreSQL 18.6. They independently
+both registration orders on EF 11.0.1, Npgsql 11.0.0 and PostgreSQL 18.6. They independently
 check model identity/table count and actual PostgreSQL column names, types, length and
 nullability. The [model tests](../../PersistenceEntityFrameworkCore.Tests/RelationalMappingTests.cs) cover
 nested-only detection, removed/replaced filters, disabled tokens, unsupported entity mappings

@@ -67,7 +67,7 @@ public sealed class PostgresCommandReceipts<TContext>
             CommandReceiptConfiguration.ValidateIdentifier(table, nameof(table));
 
             long lockKey = LockKey(schema, table, key);
-            await database.Database.ExecuteSqlInterpolatedAsync(
+            await database.Database.ExecuteSqlAsync(
                 $"SELECT pg_advisory_xact_lock({lockKey})",
                 cancellationToken
             );

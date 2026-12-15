@@ -93,7 +93,8 @@ public static class CounterAppendJourney
 
         await rejection.RollbackAsync(cancellationToken);
         await output.WriteLineAsync(
-            $"journal append: version={committed.Version}, value={committed.Value}, rejected=4"
+            $"journal append: version={committed.Version}, value={committed.Value}, rejected=4".AsMemory(),
+            cancellationToken
         );
     }
 }
