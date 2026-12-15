@@ -120,7 +120,7 @@ esac`,
     [
       {
         GITHUB_EVENT_NAME: "workflow_dispatch",
-        REQUESTED_TAG: "modular-monolith-patterns-v0.1.0-v0.2.0",
+        REQUESTED_TAG: "gloaming-v0.1.0-v0.2.0",
       },
       "does not name a stable version",
     ],

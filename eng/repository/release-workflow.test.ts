@@ -98,9 +98,10 @@ test("workflows and tests pin every container image to a digest", () => {
       }
     }
 
-  // Testcontainers module builders take the image as their first argument and a generic
-  // container names it with WithImage; an Aspire resource's tag must be followed by its digest.
-  // Arguments must be literals, so that this check can read them.
+  // Testcontainers module builders take the image as their first argument. A generic
+  // ContainerBuilder takes it there too, or names it with WithImage after an empty argument list.
+  // An Aspire resource's tag must be followed by its digest. Arguments must be literals, so that
+  // this check can read them.
   const violations: string[] = [];
   const sources = execFileSync("git", ["ls-files", "-z", "*.cs"], {
     cwd: root,
@@ -111,7 +112,10 @@ test("workflows and tests pin every container image to a digest", () => {
     const calls = [...text.matchAll(/^using Testcontainers\.(\w+);/gm)].map(
       ([, module]) => [`new ${module}Builder`, `new\\s+${module}Builder`],
     );
-    calls.push(["WithImage", "\\.WithImage"]);
+    calls.push(
+      ["new ContainerBuilder", "new\\s+ContainerBuilder(?!\\s*\\(\\s*\\))"],
+      ["WithImage", "\\.WithImage"],
+    );
     for (const [call, pattern] of calls)
       for (const [, literal] of text.matchAll(
         new RegExp(`${pattern}\\s*\\(\\s*(?:"([^"]*)")?`, "g"),
