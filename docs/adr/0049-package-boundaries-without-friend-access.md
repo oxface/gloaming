@@ -65,7 +65,7 @@ source attributes and grants added by imports. It accepts no other grant.
 | --- | --- |
 | Native messaging attempt instrumentation | `MessagingInstrumentation` in `Gloaming.Messaging`, for transports and providers: the `ActivitySource` and `Meter` names, and starting and completing an attempt with its outcome. The PostgreSQL inbox processor and outbox dispatcher use it. |
 | Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security helpers use it. |
-| The provided-table model check | `ProvidedTable.RequireMapping<TRecord>` in `Gloaming.Messaging.EntityFrameworkCore`, the provider-neutral package every package with a provided Messaging table references; the PostgreSQL and recurrence packages call it. It sits there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
+| The provided-table model check | `ProvidedTable.RequireMapping<TRecord>` in `Gloaming.Messaging.EntityFrameworkCore`, the provider-neutral package every package with a provided Messaging table references; the PostgreSQL, recurrence and workflow packages call it. It sits there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
 | Staged participation ([0047](0047-shared-staged-participation.md)) | The public extension API for capability authors in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. |
 
 ### Considered options

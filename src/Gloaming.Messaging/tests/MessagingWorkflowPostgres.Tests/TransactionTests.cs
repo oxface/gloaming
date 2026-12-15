@@ -376,20 +376,24 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task MissingModelConfigurationFailsBeforeDatabaseAccess()
+    public void MissingModelConfigurationFailsBeforeDatabaseAccess()
     {
-        await using var db = new UnconfiguredDatabase(
+        using var db = new UnconfiguredDatabase(
             new DbContextOptionsBuilder<UnconfiguredDatabase>()
                 .UseNpgsql("Host=unreachable;Database=none")
                 .Options
         );
-        var runner = new EfWorkflow<UnconfiguredDatabase, SetupWorkspace, WorkspaceState>(
-            db,
-            new NeverOutbox(),
-            new WorkspaceMethods().Define()
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runner.ReadAsync(new(Guid.NewGuid()), Token)
+        Assert.Equal(
+            "ConfigureWorkflows must map the provided workflow record.",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    new EfWorkflow<UnconfiguredDatabase, SetupWorkspace, WorkspaceState>(
+                        db,
+                        new NeverOutbox(),
+                        new WorkspaceMethods().Define()
+                    )
+                )
+                .Message
         );
     }
 

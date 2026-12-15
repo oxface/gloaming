@@ -26,6 +26,9 @@ Register the built definition with `AddWorkflow<TDbContext,TStart,TState>(defini
 configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context, and install
 `ValidateWorkflowChanges()` in both native save overrides alongside existing inbox/outbox guards.
 PostgreSQL JSONB is the verified provider.
+Constructing the runner rejects a context whose workflow table differs from what
+`ConfigureWorkflows` maps, with the shared
+[provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check).
 The explicit guard remains synchronous. Modified process proposals must preserve all observed
 original values so native column selection cannot omit part of a proposed turn.
 For an unchanged retained process/request proposal,

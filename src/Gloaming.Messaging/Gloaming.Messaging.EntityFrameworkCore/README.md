@@ -111,11 +111,11 @@ activity/meter names, failure logs and host-owned exporter configuration.
 ## Provided-table mapping check
 
 `ProvidedTable.RequireMapping<TRecord>` holds a context's mapping of a provided Messaging table
-to what its `Configure*` method maps, whatever the EF provider. The PostgreSQL and recurrence
-packages call it when they construct an operation; a package that provides its own Messaging
-table calls it the same way. It applies the `Configure*` method to an empty model built with the
-context's provider conventions and compares the context's design-time model with it, once per
-model and without opening a connection. These must match:
+to what its `Configure*` method maps, whatever the EF provider. The PostgreSQL, recurrence and
+workflow packages call it when they construct an operation; a package that provides its own
+Messaging table calls it the same way. It applies the `Configure*` method to an empty model built
+with the context's provider conventions and compares the context's design-time model with it,
+once per model and without opening a connection. These must match:
 
 - the table, schema and key;
 - each property's column name, store type, length, precision, scale, Unicode and fixed-length
