@@ -3,13 +3,13 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
 // The rebuild saves its own repair inside the caller's transaction, so nothing can run between
 // staging and saving; the save guard accepts the state replacement only during that save.
-public sealed class RebuildSaveTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
 {
     [Theory]
     [InlineData(false, false, false)]

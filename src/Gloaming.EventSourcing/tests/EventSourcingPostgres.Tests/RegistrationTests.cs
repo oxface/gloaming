@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
 public sealed class RegistrationTests
 {

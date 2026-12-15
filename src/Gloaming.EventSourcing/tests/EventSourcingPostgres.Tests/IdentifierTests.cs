@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
 public sealed class IdentifierTests
 {

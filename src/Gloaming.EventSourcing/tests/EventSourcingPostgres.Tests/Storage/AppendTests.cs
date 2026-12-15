@@ -7,10 +7,9 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using StoredEventRecord = Gloaming.Samples.EventStorageDemo.StoredEventRecord;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
+namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 
 public sealed partial class AppendTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static DateTimeOffset RecordedAt => DemoData.RecordedAt;

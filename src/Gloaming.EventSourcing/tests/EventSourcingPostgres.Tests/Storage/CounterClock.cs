@@ -1,4 +1,4 @@
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
+namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 
 internal sealed class CounterClock : TimeProvider
 {

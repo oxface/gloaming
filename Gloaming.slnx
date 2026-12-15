@@ -122,6 +122,7 @@
   <Folder Name="/Libraries/EventSourcing/Tests/">
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Json/">
