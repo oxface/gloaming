@@ -22,6 +22,20 @@ services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
 
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
 and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults.
+`StopHost` stops the host after a worker fault but leaves the process exit status at 0, so a
+supervisor that restarts only failed processes, or alerts on exit status, treats the fault as
+a clean stop. Set the status in the host:
+
+```csharp
+using var host = builder.Build();
+BackgroundService[] workers = [.. host.Services.GetServices<IHostedService>().OfType<BackgroundService>()];
+await host.RunAsync();
+if (workers.Any(worker => worker.ExecuteTask is { IsFaulted: true }))
+    Environment.ExitCode = 1;
+```
+
+Resolve the workers before `RunAsync`, which disposes the host.
+
 Registration supplies no context, provider, dispatcher, processor, handler, logger, transport,
 transaction, migration or trusted tenant/actor context. Missing required services fail
 startup. Context establishment must satisfy the selected operation's own ordering rules;
