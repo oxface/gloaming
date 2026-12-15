@@ -47,7 +47,9 @@ persist jobs or claim that its output is a transactional completion ledger.
 Exit status is 0 for completed, 1 for failed, 2 for not-found, 4 for indeterminate, 64 for
 invalid command arguments, a missing connection or a login the startup check refuses (another
 connection string, a superuser, or grants other than declared), and 130 for pre-commit
-cancellation. A login that cannot connect fails as an unhandled provider error. Command
+cancellation. Ctrl+C during the startup login check also exits 130, with one stderr line and no
+stdout, because no attempt has started. A login that cannot connect fails as an unhandled
+provider error. Command
 syntax failures go to stderr before opening a database. Progress is per attempt/full replay;
 there is no per-event percentage, resumable prefix checkpoint or duration estimate.
 Gloaming returns typed terminal results; the host formats these JSON lines and exit codes.

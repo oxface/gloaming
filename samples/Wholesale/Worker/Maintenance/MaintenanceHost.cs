@@ -55,6 +55,15 @@ internal static class MaintenanceHost
                         cancellation.Token
                     );
                 }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    // Ctrl+C before any history is read keeps the pre-commit cancellation status.
+                    Console.Error.WriteLine(
+                        "Stock regeneration was cancelled during its login check; nothing was read."
+                    );
+                    Environment.ExitCode = 130;
+                    return;
+                }
                 catch (InvalidOperationException refused)
                 {
                     Console.Error.WriteLine(refused.Message);
