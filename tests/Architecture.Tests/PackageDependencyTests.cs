@@ -16,6 +16,14 @@ public sealed class PackageDependencyTests
     private const string AspNetCore = "Microsoft.AspNetCore.App";
     private const string Hosting = "Gloaming.Messaging.EntityFrameworkCore.Hosting";
 
+    private const string ActorIdentity = "Gloaming.ActorIdentity";
+    private const string Auditing = "Gloaming.Auditing";
+    private const string Events = "Gloaming.Events";
+    private const string EventSourcing = "Gloaming.EventSourcing";
+    private const string Messaging = "Gloaming.Messaging";
+    private const string Persistence = "Gloaming.Persistence";
+    private const string Tenancy = "Gloaming.Tenancy";
+
     private static readonly string[] ProjectSections = ["PropertyGroup", "ItemGroup"];
     private static readonly string[] DependencyItems =
     [
@@ -116,8 +124,6 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.EntityFrameworkCore"],
             packages: [EfRelational]
         ),
-        // Migration scaffolding derives from the EF provider's annotation provider and migrations
-        // SQL generator (ADR 0041).
         ["Gloaming.Persistence.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.Persistence.EntityFrameworkCore", "Gloaming.Tenancy"],
             packages: ["Npgsql", NpgsqlEf]
@@ -129,8 +135,110 @@ public sealed class PackageDependencyTests
         ),
     };
 
+    // Boundaries a reviewed row must not cross, so editing a project file and its row together
+    // still fails a named intent. Each family's packages keep the listed families out of their
+    // closures.
+    private static readonly Dictionary<string, string[]> FamilyBoundaries = new(
+        StringComparer.Ordinal
+    )
+    {
+        [ActorIdentity] = [Tenancy, Persistence, Auditing],
+        [Auditing] = [Tenancy, Persistence, Events, EventSourcing, Messaging],
+        ["Gloaming.CommandReceipts"] = [ActorIdentity, Tenancy, Persistence, Messaging],
+        [Events] = [ActorIdentity, Tenancy, Persistence, Auditing, EventSourcing, Messaging],
+        [EventSourcing] = [ActorIdentity, Tenancy, Persistence, Auditing, Messaging],
+        [Messaging] = [ActorIdentity, Tenancy, Persistence, Auditing, Events, EventSourcing],
+        [Tenancy] = [ActorIdentity, Persistence, Auditing],
+    };
+
+    // Each package keeps the listed families, packages and third-party prefixes (declared
+    // packages and compiled references) out of its closure.
+    private static readonly Dictionary<string, Boundary> PackageBoundaries = new(
+        StringComparer.Ordinal
+    )
+    {
+        // Agent stores remain separately selectable.
+        ["Gloaming.Agents.EntityFrameworkCore"] = Excludes(
+            packages:
+            [
+                "Gloaming.Agents.Workflows",
+                "Gloaming.Agents.Workflows.EntityFrameworkCore",
+            ],
+            prefixes: ["Microsoft.Agents.AI.Workflows"]
+        ),
+        ["Gloaming.Agents.Workflows"] = Excludes(prefixes: [Ef, "Npgsql"]),
+        ["Gloaming.Auditing.EntityFrameworkCore"] = Excludes(
+            packages: ["Gloaming.ActorIdentity.AspNetCore"],
+            prefixes: ["Npgsql", "RabbitMQ"]
+        ),
+        ["Gloaming.Conversations.EntityFrameworkCore"] = Excludes(prefixes: ["Npgsql"]),
+        // The evaluation runner needs no EF or database provider.
+        ["Gloaming.Evaluations"] = Excludes(prefixes: [Ef, "Npgsql"]),
+        ["Gloaming.Events.History"] = Excludes(packages: ["Gloaming.Events.Serialization"]),
+        ["Gloaming.Events.Serialization"] = Excludes(packages: ["Gloaming.Events.History"]),
+        // The aggregate core needs no event history, EF or JSON serializer.
+        ["Gloaming.EventSourcing"] = Excludes(
+            families: [Events],
+            prefixes: [Ef, "System.Text.Json"]
+        ),
+        // Event storage uses history integrity, not the payload codec.
+        ["Gloaming.EventSourcing.EntityFrameworkCore"] = Excludes(
+            packages: ["Gloaming.Events.Serialization"]
+        ),
+        // Messaging's EF layer, workflows and worker hosting stay provider- and broker-free.
+        ["Gloaming.Messaging.EntityFrameworkCore"] = Excludes(prefixes: ["Npgsql", "RabbitMQ"]),
+        [Hosting] = Excludes(packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"]),
+        ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
+            packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
+            prefixes: ["Npgsql", "RabbitMQ"]
+        ),
+        // Ownership requires neither context family; its PostgreSQL policies need Tenancy core only.
+        ["Gloaming.Persistence.EntityFrameworkCore"] = Excludes(
+            families: [ActorIdentity, Tenancy, Auditing]
+        ),
+        ["Gloaming.Persistence.EntityFrameworkCore.Postgres"] = Excludes(
+            families: [ActorIdentity, Auditing, Messaging],
+            packages: ["Gloaming.Tenancy.AspNetCore"]
+        ),
+    };
+
+    // Packages whose compiled references may name only the .NET runtime (System.*) and the
+    // listed assemblies. A declared package can bring others transitively (logging brings the
+    // dependency injection abstractions), and a declared Gloaming project would satisfy the
+    // closure check, so these leaves are checked against what the compiler referenced.
+    private static readonly Dictionary<string, string[]> ReferenceAllowlists = new(
+        StringComparer.Ordinal
+    )
+    {
+        // Several library packages share this one, so it stays a runtime-only leaf.
+        ["Gloaming.Json"] = [],
+        // The broker lifecycle uses no dependency injection or hosting.
+        ["Gloaming.Messaging.RabbitMQ"] = [Logging, "RabbitMQ.Client"],
+    };
+
+    // Optional packages: no other package depends on them.
+    private static readonly string[] OptionalPackages =
+    [
+        "Gloaming.Auditing.EntityFrameworkCore",
+        Hosting,
+        "Gloaming.Messaging.RabbitMQ",
+        "Gloaming.Messaging.Workflows.EntityFrameworkCore",
+        "Gloaming.Persistence.EntityFrameworkCore.Postgres",
+    ];
+
     public static TheoryData<string> ShippingPackages =>
         new(RepositoryProjects.Packages.Keys.Order(StringComparer.Ordinal).ToArray());
+
+    public static TheoryData<string> BoundedFamilies =>
+        new(FamilyBoundaries.Keys.Order(StringComparer.Ordinal).ToArray());
+
+    public static TheoryData<string> BoundedPackages =>
+        new(PackageBoundaries.Keys.Order(StringComparer.Ordinal).ToArray());
+
+    public static TheoryData<string> AllowlistedPackages =>
+        new(ReferenceAllowlists.Keys.Order(StringComparer.Ordinal).ToArray());
+
+    public static TheoryData<string> Optional => new(OptionalPackages);
 
     [Fact]
     public void EveryShippingPackageHasOneReviewedDeclaration()
@@ -215,50 +323,75 @@ public sealed class PackageDependencyTests
         );
     }
 
-    [Fact]
-    public void ActorIdentityAndTenancyStayIndependentAndPackageFree()
+    [Theory]
+    [MemberData(nameof(AllowlistedPackages))]
+    public void PackageAssemblyReferencesOnlyTheRuntimeAndItsAllowlist(string package)
     {
-        foreach (string core in new[] { "Gloaming.ActorIdentity", "Gloaming.Tenancy" })
+        string[] allowed = ReferenceAllowlists[package];
+        string[] unexpected = Compiled(package)
+            .GetReferencedAssemblies()
+            .Select(reference => reference.Name!)
+            .Where(reference =>
+                !reference.StartsWith("System.", StringComparison.Ordinal)
+                && !allowed.Contains(reference)
+            )
+            .ToArray();
+
+        Assert.True(
+            unexpected.Length == 0,
+            $"{package} references {string.Join(", ", unexpected)} outside its allowlist."
+        );
+    }
+
+    [Fact]
+    public void ActorIdentityAndTenancyCoresDeclareNoDependencies()
+    {
+        foreach (string core in new[] { ActorIdentity, Tenancy })
         {
             var declaration = RepositoryProjects.Packages[core];
             Assert.Empty(declaration.Projects);
             Assert.Empty(declaration.Packages);
             Assert.Empty(declaration.Frameworks);
         }
-
-        foreach (string package in InFamily("Gloaming.ActorIdentity"))
-            AssertNoFamilyInClosure(package, "Gloaming.Tenancy");
-
-        foreach (string package in InFamily("Gloaming.Tenancy"))
-            AssertNoFamilyInClosure(package, "Gloaming.ActorIdentity");
     }
 
-    [Fact]
-    public void PersistenceOwnershipRequiresNeitherContextFamily()
+    [Theory]
+    [MemberData(nameof(BoundedFamilies))]
+    public void FamilyClosuresExcludeTheirForbiddenFamilies(string family)
     {
-        AssertNoFamilyInClosure(
-            "Gloaming.Persistence.EntityFrameworkCore",
-            "Gloaming.ActorIdentity"
-        );
-        AssertNoFamilyInClosure("Gloaming.Persistence.EntityFrameworkCore", "Gloaming.Tenancy");
+        foreach (string package in InFamily(family))
+        foreach (string forbidden in FamilyBoundaries[family])
+            AssertNoFamilyInClosure(package, forbidden);
     }
 
-    [Fact]
-    public void EventFamiliesNeedNoMessaging()
+    [Theory]
+    [MemberData(nameof(BoundedPackages))]
+    public void PackageClosuresExcludeTheirForbiddenDependencies(string package)
     {
-        foreach (
-            string package in InFamily("Gloaming.Events").Concat(InFamily("Gloaming.EventSourcing"))
-        )
-            AssertNoFamilyInClosure(package, "Gloaming.Messaging");
+        Assert.Contains(package, RepositoryProjects.Packages.Keys);
+        var boundary = PackageBoundaries[package];
+        foreach (string family in boundary.Families)
+            AssertNoFamilyInClosure(package, family);
+
+        foreach (string forbidden in boundary.Packages)
+            AssertNoPackageInClosure(package, forbidden);
+
+        foreach (string prefix in boundary.Prefixes)
+            AssertNoDependencyInClosure(package, prefix);
+    }
+
+    [Theory]
+    [MemberData(nameof(Optional))]
+    public void NoOtherPackageDependsOnAnOptionalPackage(string optional)
+    {
+        foreach (string package in RepositoryProjects.Packages.Keys.Where(name => name != optional))
+            AssertNoPackageInClosure(package, optional);
     }
 
     [Fact]
     public void CallableMessagingNeedsNoHostingAbstractions()
     {
-        foreach (string package in RepositoryProjects.Packages.Keys.Where(name => name != Hosting))
-            Assert.DoesNotContain(Hosting, RepositoryProjects.Closure(package));
-
-        foreach (string package in InFamily("Gloaming.Messaging").Where(name => name != Hosting))
+        foreach (string package in InFamily(Messaging).Where(name => name != Hosting))
             AssertNoDependencyInClosure(package, "Microsoft.Extensions.Hosting");
     }
 
@@ -274,32 +407,6 @@ public sealed class PackageDependencyTests
             if (family is not "Gloaming.Agents" and not "Gloaming.Evaluations")
                 AssertNoDependencyInClosure(package, "Microsoft.Extensions.AI");
         }
-    }
-
-    [Fact]
-    public void EvaluationRunnerNeedsNoEfOrDatabaseProvider()
-    {
-        foreach (string package in InFamily("Gloaming.Evaluations"))
-        {
-            AssertNoDependencyInClosure(package, "Microsoft.EntityFrameworkCore");
-            AssertNoDependencyInClosure(package, "Npgsql");
-        }
-    }
-
-    [Fact]
-    public void AgentStoresRemainSeparatelySelectable()
-    {
-        AssertNoDependencyInClosure("Gloaming.Conversations.EntityFrameworkCore", "Npgsql");
-        AssertNoDependencyInClosure(
-            "Gloaming.Agents.EntityFrameworkCore",
-            "Microsoft.Agents.AI.Workflows"
-        );
-        AssertNoDependencyInClosure(
-            "Gloaming.Agents.EntityFrameworkCore",
-            "Gloaming.Agents.Workflows"
-        );
-        AssertNoDependencyInClosure("Gloaming.Agents.Workflows", "Microsoft.EntityFrameworkCore");
-        AssertNoDependencyInClosure("Gloaming.Agents.Workflows", "Npgsql");
     }
 
     // Shipped packages grant internal access only to their own test assemblies (ADR 0049): solution
@@ -324,6 +431,12 @@ public sealed class PackageDependencyTests
         string[]? packages = null,
         string[]? frameworks = null
     ) => new(projects ?? [], packages ?? [], frameworks ?? []);
+
+    private static Boundary Excludes(
+        string[]? families = null,
+        string[]? packages = null,
+        string[]? prefixes = null
+    ) => new(families ?? [], packages ?? [], prefixes ?? []);
 
     private static IEnumerable<string> Granted(string package) =>
         RepositoryProjects
@@ -370,13 +483,25 @@ public sealed class PackageDependencyTests
         RepositoryProjects.Packages.ContainsKey(assembly)
         || RepositoryProjects.SolutionProjects.Contains(assembly);
 
-    private static void AssertNoFamilyInClosure(string package, string forbiddenFamily) =>
+    private static void AssertNoFamilyInClosure(string package, string forbiddenFamily)
+    {
+        Assert.NotEmpty(InFamily(forbiddenFamily));
         Assert.All(RepositoryProjects.Closure(package), dependency =>
             Assert.True(
                 RepositoryProjects.Family(dependency) != forbiddenFamily,
                 $"{package} depends on {dependency} from {forbiddenFamily}."
             )
         );
+    }
+
+    private static void AssertNoPackageInClosure(string package, string forbidden)
+    {
+        Assert.Contains(forbidden, RepositoryProjects.Packages.Keys);
+        Assert.False(
+            RepositoryProjects.Closure(package).Contains(forbidden),
+            $"{package} depends on {forbidden}."
+        );
+    }
 
     // Checks the declared third-party packages and compiled references of the package and of
     // every shipping package it depends on.
@@ -401,6 +526,8 @@ public sealed class PackageDependencyTests
     }
 
     private sealed record Dependencies(string[] Projects, string[] Packages, string[] Frameworks);
+
+    private sealed record Boundary(string[] Families, string[] Packages, string[] Prefixes);
 
     private sealed record Grant(string Package, string Assembly);
 }

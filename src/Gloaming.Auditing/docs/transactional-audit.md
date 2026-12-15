@@ -44,6 +44,14 @@ A violation throws `JsonException` before the entry exists, so nothing is staged
 owning transaction is unaffected. JSON `null` and undefined values remain argument errors.
 The entry keeps an owned copy with the original JSON text.
 
+The constructor also admits its source, action, subject type, subject key, outcome, reason code
+and tenant key with [`TextAdmission`](../../Gloaming.Json/README.md#text-admission), the rule
+message envelopes apply: at most 256 UTF-16 code units each, with no NUL character or unpaired
+surrogate, which PostgreSQL text cannot store. A violation throws `ArgumentException` naming the
+parameter before the entry exists, instead of failing the owning transaction's save with a
+storage error. Three admitted values fit the subject-timeline index entry. Actor and initiator
+keys come from `ActorId` values and are not checked by this rule.
+
 Admission bounds what every later read of the row materializes. It does not decide which
 fields are safe to retain; consumers still classify and minimize details. Rows written through
 native SQL or other sessions are not admitted, and stored rows are not re-admitted when read.

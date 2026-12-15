@@ -5,7 +5,6 @@ using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -48,29 +47,17 @@ internal sealed class JournalDatabase(
         await ProofDatabase.ProvisionNotesAsync(proof, token);
         using var tenancy = new TenantContextAccessor();
         tenancy.Initialize(TenantContext.ForTenant(new(ProofDatabase.Alpha)));
-        await using (
-            var database = new JournalDatabase(
-                new DbContextOptionsBuilder<JournalDatabase>().UseNpgsql(proof.Admin).Options,
-                tenancy
-            )
-        )
-        {
-            await database.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(token);
-            database.Entries.AddRange(
-                new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Alpha" },
-                new JournalEntry { Partition = ProofDatabase.Beta, Text = "Beta" }
-            );
-            await database.SaveChangesAsync(token);
-        }
-
-        var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-        migration.EnableTenantRowSecurity(
-            "journal",
-            "partition_key",
-            ProofDatabase.Setting,
-            "workspace"
+        await using var database = new JournalDatabase(
+            new DbContextOptionsBuilder<JournalDatabase>().UseNpgsql(proof.Admin).Options,
+            tenancy
         );
-        await proof.ApplyAsync(migration, token);
+        await database.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(token);
+        database.Entries.AddRange(
+            new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Alpha" },
+            new JournalEntry { Partition = ProofDatabase.Beta, Text = "Beta" }
+        );
+        await database.SaveChangesAsync(token);
+        await TenantRowSecurityInventory.ApplyAsync(database, token);
     }
 }
 

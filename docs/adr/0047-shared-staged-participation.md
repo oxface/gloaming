@@ -514,9 +514,8 @@ these ways:
   add the direct stored reads and the outbox's narrower read.
 
 The pilot needs no hook beyond a proposal, a tracked-rule callback, a generated-value filter and a
-property comparison override. Due intents keep one stored check of their own: an occurrence whose
-payload the provider cannot read is cancelled by native SQL and has no tracked entry, so the
-capability reads its state after `Verify` and latches the scope when the cancellation is gone.
+property comparison override. Due intents use the override for their payload, which is jsonb text
+that PostgreSQL normalizes on storage, and keep no stored check of their own.
 
 The recurrence `progress` fault named in the [Pilot](#pilot) proofs is rejected by recurrence's
 tracked snapshot check before any stored read, so it doesn't isolate the stored read. The pilot's
@@ -663,11 +662,9 @@ separately granted dispatcher holds, and otherwise only the operation tenant's r
 renders it, so a dispatcher on a database with the reply policies starts only once that migration
 is applied.
 
-Due intents keep their own stored check for a native cancellation. The stored reads verify a
-participant through its tracked entry, comparing stored values with the entry's current values.
-A provider-unreadable occurrence has no entry, because the provider cannot materialize its payload,
-and the check concerns its `State`, which is neither the key nor generated. Moving it would need a
-keyed read without an entry, a hook beyond the four the pilot allows.
+Due intents need no stored check of their own: their payload is jsonb text, so the provider reads
+every retained occurrence, and a suppression stages a tracked change that the shared stored reads
+verify once it is saved.
 
 ## Amendment 2026-12-13: natively ended transactions
 

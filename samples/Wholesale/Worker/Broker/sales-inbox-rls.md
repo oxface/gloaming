@@ -11,10 +11,12 @@ The existing processor begins its native transaction, and the existing `.UseRls(
 automatically establishes `app.tenant_key` before its raw claim SQL runs. RLS restricts that
 claim to the admitted tenant. The module's admitted entry validates the reply and requires the
 matching established tenant/system actor; it does not initialize them again. Workflow effects,
-the next outgoing command and inbox completion retain one save/commit boundary. Failure rolls
-local work back to a savepoint established after delivery locking. It records failure metadata
-under the retained lock and admitted tenant, then commits only that accounting. The default policy
-defers work; this host registers no stop policy or operator recovery. It discards the scope before
+the next outgoing command and inbox completion retain one save/commit boundary. A handler, save
+or completion failure rolls local work back to a savepoint established after delivery locking. It
+records failure metadata under the retained lock and admitted tenant, then commits only that
+accounting. The default policy defers such work; a reply whose retained envelope cannot be rebuilt
+is dead-lettered with `materialization-failed` under the same lock instead. This host registers no
+stop policy or operator recovery. It discards the scope before
 each next attempt. See [inbox recovery](../../../../src/Gloaming.Messaging/docs/inbox-recovery.md).
 
 ## Explicit setup and execution
@@ -40,16 +42,19 @@ ConnectionStrings__SalesReplies='Host=localhost;Database=sales;Username=wholesal
   dotnet run --project samples/Wholesale/Worker -- --role setup-sales-replies
 ```
 
-The table owner needs role-creation authority. Setup first applies the
-[Sales reply policy migration](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs),
-including its tenant-scoped producer reads. It has its own history table,
-`sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary Sales migration stays policy-free.
+The table owner needs role-creation authority. Setup first applies the workflow and inbox tenant
+policies from the reply model and the
+[Sales reply policy migration](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs)
+of outbox policies, including its tenant-scoped producer reads. The migration has its own history
+table, `sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary Sales migration stays
+policy-free.
 One native transaction then creates a new LOGIN with its
 grants and commits. Separate actual-runtime connections verify the finite role/policy
 inventory afterward. A later failure can leave the applied policies, or the whole setup,
-installed. An existing role, or policies installed outside that history, fail setup or its
-verification rather than being reconciled; there is no password rotation, grant upgrade,
-backfill or automatic repair protocol.
+installed. An existing role, or policies installed outside these sets, fail setup or its
+verification rather than being reconciled: `ApplyAsync` replaces only the reserved tenant
+policies, and the outbox migration refuses existing policies of its names. There is no password
+rotation, grant upgrade, backfill or automatic repair protocol.
 
 Start each worker with its runtime connection, the admitted Organizations and its Organization:
 

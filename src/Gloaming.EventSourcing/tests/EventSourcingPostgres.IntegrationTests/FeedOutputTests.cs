@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -130,6 +132,214 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres) : IClassFixture<
         );
     }
 
+    // PostgreSQL keeps microseconds (Npgsql truncates the ticks it sends) and the column's numeric
+    // scale; .NET keeps 100 ns ticks and the staged decimal. The stored row is evidence of the
+    // staged value as its column stores it.
+    // Scaled is mapped without the deployed column's scale, so its stored value compares by value.
+    [Theory]
+    [InlineData("timestamp", false)]
+    [InlineData("numeric", false)]
+    [InlineData("timestamp", true)]
+    [InlineData("numeric", true)]
+    [InlineData("scale", true)]
+    public async Task ColumnRoundedValuesAreStoredEvidenceButChangedValuesAreNot(
+        string rounded,
+        bool alter
+    )
+    {
+        string connection = await SetupAsync();
+        await LedgerAsync(connection, 1, 10, Token);
+        var at = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var generation = new ProjectionGeneration<Outputs>(
+            "rounded",
+            "v1",
+            "rounded-v1",
+            (db, selected, _, _) =>
+            {
+                db.Add(
+                    new RoundedRow
+                    {
+                        Generation = selected,
+                        At = rounded == "timestamp" ? at.AddTicks(1) : at,
+                        Amount = rounded == "numeric" ? 1.005m : 1.01m,
+                        Scaled = 1.5m,
+                    }
+                );
+                return Task.CompletedTask;
+            }
+        );
+        await using (
+            var services = Services(connection, new AlterOutput(alter ? rounded : "control"))
+        )
+        {
+            var result = await Feed(services).ProjectNextAsync(generation, Limits, Token);
+            if (alter)
+                Assert.Equal(
+                    "Selected projection values differ from the native stored row.",
+                    Assert.IsType<InvalidOperationException>(result.Error).Message
+                );
+            else
+                Assert.Null(result.Error);
+
+            Assert.Equal(alter ? ProjectionStatus.Failed : ProjectionStatus.Applied, result.Status);
+        }
+
+        await using var fresh = Services(connection);
+        Assert.Equal(
+            alter ? ProjectionStatus.Applied : ProjectionStatus.NoWork,
+            (await Feed(fresh).ProjectNextAsync(generation, Limits, Token)).Status
+        );
+        await using var scope = fresh.CreateAsyncScope();
+        var row = await scope
+            .ServiceProvider.GetRequiredService<Outputs>()
+            .Set<RoundedRow>()
+            .SingleAsync(Token);
+        Assert.Equal(at, row.At);
+        Assert.Equal(1.01m, row.Amount);
+        Assert.Equal(1.5m, row.Scaled);
+    }
+
+    // A column collation may call two different strings equal; the evidence stays exact.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TextEvidenceIsExactUnderANondeterministicColumnCollation(bool alter)
+    {
+        string connection = await SetupAsync();
+        await LedgerAsync(connection, 1, 10, Token);
+        var generation = new ProjectionGeneration<Outputs>(
+            "labels",
+            "v1",
+            "labels-v1",
+            (db, _, _, _) =>
+            {
+                db.Add(new LabelRow { Label = "Value" });
+                return Task.CompletedTask;
+            }
+        );
+        await using var services = Services(
+            connection,
+            new AlterOutput(alter ? "case" : "control")
+        );
+        var result = await Feed(services).ProjectNextAsync(generation, Limits, Token);
+        if (alter)
+            Assert.Equal(
+                "Selected projection values differ from the native stored row.",
+                Assert.IsType<InvalidOperationException>(result.Error).Message
+            );
+        else
+            Assert.Null(result.Error);
+
+        Assert.Equal(alter ? ProjectionStatus.Failed : ProjectionStatus.Applied, result.Status);
+    }
+
+    // A selected key that the deployed table does not keep unique cannot identify its stored row.
+    [Fact]
+    public async Task AKeyMatchingSeveralStoredRowsIsNotEvidence()
+    {
+        string connection = await SetupAsync();
+        await LedgerAsync(connection, 1, 10, Token);
+        await SqlAsync(connection, "INSERT INTO app.unkeyed_rows VALUES(1, 5)", Token);
+        var generation = new ProjectionGeneration<Outputs>(
+            "unkeyed",
+            "v1",
+            "unkeyed-v1",
+            (db, _, _, _) =>
+            {
+                db.Add(new UnkeyedRow { Id = 1, Value = 5 });
+                return Task.CompletedTask;
+            }
+        );
+        await using var services = Services(connection);
+        var result = await Feed(services).ProjectNextAsync(generation, Limits, Token);
+        Assert.Equal(ProjectionStatus.Failed, result.Status);
+        Assert.Equal(
+            "Selected projection values differ from the native stored row.",
+            Assert.IsType<InvalidOperationException>(result.Error).Message
+        );
+    }
+
+    // Rows of several output tables are verified together, not with one read per row.
+    [Theory]
+    [InlineData(3, 1)]
+    [InlineData(ProjectionWritesParameterBudget / 4 + 1, 2)]
+    public async Task OutputVerificationReadsThePageInOneStatementPerParameterBudget(
+        int amounts,
+        int statements
+    )
+    {
+        string connection = await SetupAsync();
+        await LedgerAsync(connection, 1, 10, Token);
+        var generation = new ProjectionGeneration<Outputs>(
+            "batched",
+            "v1",
+            "batched-v1",
+            (db, selected, _, _) =>
+            {
+                for (int i = 0; i < amounts; i++)
+                    db.Add(new AmountRow { Generation = selected, Amount = i });
+
+                db.Add(new BinaryRow { Generation = selected, Bytes = [1] });
+                db.Add(new BinaryRow { Generation = selected, Bytes = [2] });
+                return Task.CompletedTask;
+            }
+        );
+        await using var services = Services(connection);
+        string[] reads = await NpgsqlStatementsAsync(async () =>
+            Assert.Equal(
+                ProjectionStatus.Applied,
+                (await Feed(services).ProjectNextAsync(generation, Limits, Token)).Status
+            )
+        );
+        string[] verification = reads
+            .Where(sql =>
+                sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+                && (
+                    sql.Contains("amounts", StringComparison.Ordinal)
+                    || sql.Contains("binary_rows", StringComparison.Ordinal)
+                )
+            )
+            .ToArray();
+        Assert.True(
+            verification.Length == statements,
+            $"{verification.Length} verification reads:{Environment.NewLine}"
+                + string.Join(Environment.NewLine, verification.Take(5))
+        );
+    }
+
+    // Mirrors the internal verification budget; Npgsql binds at most 65,535 parameters per statement.
+    private const int ProjectionWritesParameterBudget = 32_767;
+
+    private static async Task<string[]> NpgsqlStatementsAsync(Func<Task> action)
+    {
+        var statements = new ConcurrentQueue<string>();
+        using var source = new ActivitySource("Gloaming.Tests.FeedOutput");
+        ActivityTraceId trace = default;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = candidate => candidate.Name == "Npgsql" || candidate == source,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (activity.Source.Name == "Npgsql" && activity.TraceId == trace)
+                    statements.Enqueue(
+                        activity.GetTagItem("db.query.text") as string
+                            ?? activity.GetTagItem("db.statement") as string
+                            ?? activity.DisplayName
+                    );
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        using (var probe = source.StartActivity("probe"))
+        {
+            trace = probe!.TraceId;
+            await action();
+        }
+
+        return [.. statements];
+    }
+
     [Fact]
     public async Task DeletionEvidenceUsesTheSelectedKeyAfterSavePreparation()
     {
@@ -181,6 +391,13 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres) : IClassFixture<
                 generation text NOT NULL, bytes bytea NOT NULL);
             CREATE TABLE app.json_rows(id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
                 json jsonb NOT NULL);
+            CREATE TABLE app.rounded_rows(id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                generation text NOT NULL, at timestamptz NOT NULL, amount numeric(10,2) NOT NULL,
+                scaled numeric(12,4) NOT NULL);
+            CREATE COLLATION app.case_insensitive (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+            CREATE TABLE app.labels(id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                label text COLLATE app.case_insensitive NOT NULL);
+            CREATE TABLE app.unkeyed_rows(id integer NOT NULL, value integer NOT NULL);
             """,
             Token
         );
@@ -281,6 +498,21 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres) : IClassFixture<
             json.ToTable("json_rows", "app");
             json.Property(x => x.Id).HasColumnName("id");
             json.Property(x => x.Json).HasColumnName("json").HasColumnType("jsonb");
+            var rounded = modelBuilder.Entity<RoundedRow>();
+            rounded.ToTable("rounded_rows", "app");
+            rounded.Property(x => x.Id).HasColumnName("id");
+            rounded.Property(x => x.Generation).HasColumnName("generation");
+            rounded.Property(x => x.At).HasColumnName("at");
+            rounded.Property(x => x.Amount).HasColumnName("amount").HasPrecision(10, 2);
+            rounded.Property(x => x.Scaled).HasColumnName("scaled");
+            var labels = modelBuilder.Entity<LabelRow>();
+            labels.ToTable("labels", "app");
+            labels.Property(x => x.Id).HasColumnName("id");
+            labels.Property(x => x.Label).HasColumnName("label");
+            var unkeyed = modelBuilder.Entity<UnkeyedRow>();
+            unkeyed.ToTable("unkeyed_rows", "app");
+            unkeyed.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            unkeyed.Property(x => x.Value).HasColumnName("value");
             modelBuilder.Entity<ArrayRow>().ToTable("unsupported_arrays", "app");
             var complex = modelBuilder.Entity<ComplexRow>();
             complex.ToTable("unsupported_complex", "app");
@@ -312,6 +544,27 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres) : IClassFixture<
         public string Json { get; set; } = null!;
     }
 
+    private sealed class RoundedRow
+    {
+        public int Id { get; set; }
+        public string Generation { get; set; } = null!;
+        public DateTimeOffset At { get; set; }
+        public decimal Amount { get; set; }
+        public decimal Scaled { get; set; }
+    }
+
+    private sealed class UnkeyedRow
+    {
+        public int Id { get; set; }
+        public int Value { get; set; }
+    }
+
+    private sealed class LabelRow
+    {
+        public int Id { get; set; }
+        public string Label { get; set; } = null!;
+    }
+
     private sealed class AlterOutput(string mode) : SaveChangesInterceptor
     {
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -337,6 +590,18 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres) : IClassFixture<
             else if (mode == "json")
                 foreach (var entry in database.ChangeTracker.Entries<JsonRow>())
                     entry.Entity.Json = "[2]";
+            else if (mode == "timestamp")
+                foreach (var entry in database.ChangeTracker.Entries<RoundedRow>())
+                    entry.Entity.At = entry.Entity.At.AddSeconds(1);
+            else if (mode == "numeric")
+                foreach (var entry in database.ChangeTracker.Entries<RoundedRow>())
+                    entry.Entity.Amount += 1;
+            else if (mode == "scale")
+                foreach (var entry in database.ChangeTracker.Entries<RoundedRow>())
+                    entry.Entity.Scaled += 1;
+            else if (mode == "case")
+                foreach (var entry in database.ChangeTracker.Entries<LabelRow>())
+                    entry.Entity.Label = entry.Entity.Label.ToUpperInvariant();
 
             return ValueTask.FromResult(result);
         }

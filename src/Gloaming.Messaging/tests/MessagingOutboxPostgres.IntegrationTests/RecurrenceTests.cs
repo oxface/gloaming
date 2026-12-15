@@ -1,4 +1,6 @@
 using System.Data.Common;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -58,7 +60,10 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         Assert.Equal(Guid.Parse("a8c130de-fc40-fc6b-1971-075f23057b7d"), first.OccurrenceId);
         Assert.Equal(Guid.Parse("22409c99-f391-4b7f-97fb-c3fd557bc02a"), first.ScheduleId);
         Assert.Equal("maintenance.rotate", first.MessageName);
-        Assert.Equal("storage", first.Payload.GetProperty("partition").GetString());
+        Assert.Equal(
+            "storage",
+            JsonElement.Parse(first.Payload).GetProperty("partition").GetString()
+        );
     }
 
     [Fact]
@@ -241,7 +246,10 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         {
             Assert.Equal("tenant-indications", row.TenantKey);
             Assert.Equal("growth.review-indicated", row.MessageName);
-            Assert.Equal("manager", row.Payload.GetProperty("recipient").GetString());
+            Assert.Equal(
+                "manager",
+                JsonElement.Parse(row.Payload).GetProperty("recipient").GetString()
+            );
         });
     }
 
@@ -312,6 +320,117 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
             (await check.Set<RecurringIntentRecord>().SingleAsync(Token)).Progress
         );
         Assert.Equal(1, await check.Set<DueIntentRecord>().CountAsync(Token));
+    }
+
+    // A generation written by another build differs from this build's only in the version text
+    // that build recorded, so substituting that text in the stored row stands in for registering
+    // there. Only a recorded version can make the substitution change the row.
+    [Theory]
+    [InlineData("interval", "runtime", true)]
+    [InlineData("interval", "evaluator", true)]
+    [InlineData("cron", "runtime", true)]
+    [InlineData("cron", "evaluator", false)]
+    public async Task OnlyInputsThatChangeTheScheduleBindAGenerationToItsBuild(
+        string kind,
+        string written,
+        bool plans
+    )
+    {
+        var definition = kind switch
+        {
+            "interval" => Interval(MissedOccurrences.Skip),
+            "cron" => RecurrenceDefinition.Cron(
+                "v1",
+                Anchor,
+                "0 1 * * *",
+                RecurrenceCronFormat.FiveFields,
+                TimeZoneInfo.CreateCustomTimeZone("pinned-zone", TimeSpan.Zero, "zone", "zone"),
+                "dataset-one",
+                MissedOccurrences.Skip
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        string current = written switch
+        {
+            "runtime" => RuntimeInformation.FrameworkDescription,
+            "evaluator" => typeof(Cronos.CronExpression)
+                .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+                .InformationalVersion,
+            _ => throw new ArgumentOutOfRangeException(nameof(written)),
+        };
+        string other = written == "runtime" ? ".NET 10.0.0" : "0.0.1";
+        Assert.NotEqual(other, current);
+        string connection = await SetupAsync(definition);
+        bool recorded;
+        await using (var read = Open(connection))
+            recorded = (
+                await read.Set<RecurringIntentRecord>().SingleAsync(Token)
+            ).Definition.Contains(JsonEncoded(current), StringComparison.Ordinal);
+        await UpdateAsync(
+            connection,
+            $"definition = replace(definition, '{JsonEncoded(current)}', '{other}')"
+        );
+
+        if (plans)
+        {
+            Assert.Equal(new(1, 0, false), await PlanAsync(connection, definition, Anchor));
+            await ExpectedAsync(
+                connection,
+                kind == "interval" ? Anchor.AddMinutes(5) : Anchor.AddHours(1)
+            );
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                PlanAsync(connection, definition, Anchor)
+            );
+            await ExpectedAsync(connection);
+        }
+
+        Assert.Equal(!plans, recorded);
+
+        // The serializer's default encoder escapes characters such as '+' in the stored text.
+        static string JsonEncoded(string value) => JsonSerializer.Serialize(value)[1..^1];
+    }
+
+    [Fact]
+    public async Task PlanningObservedBeforeTheAnchorArmsTheFirstIntervalAfterIt()
+    {
+        var definition = Interval(MissedOccurrences.CatchUp(2));
+        string connection = await SetupAsync(definition);
+        Assert.Equal(
+            new(1, 0, false),
+            await PlanAsync(connection, definition, Anchor.AddMinutes(-12))
+        );
+        await ExpectedAsync(connection, Anchor.AddMinutes(5));
+        Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor));
+        await ExpectedAsync(connection, Anchor.AddMinutes(5));
+    }
+
+    [Fact]
+    public async Task AnIntervalThatWouldPassTheLastRepresentableInstantEndsWithoutMoreWork()
+    {
+        var anchor = new DateTimeOffset(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var definition = RecurrenceDefinition.Every(
+            "last-v1",
+            anchor,
+            TimeSpan.FromHours(16),
+            MissedOccurrences.CatchUp(2)
+        );
+        string connection = await SetupAsync(definition);
+        Assert.Equal(new(1, 0, false), await PlanAsync(connection, definition, anchor));
+        Assert.Equal(
+            new(0, 0, false),
+            await PlanAsync(connection, definition, anchor.AddHours(23))
+        );
+        await ExpectedAsync(connection, anchor.AddHours(16));
+        await using var read = Open(connection);
+        var generation = await read.Set<RecurringIntentRecord>().SingleAsync(Token);
+        Assert.Equal(RecurringIntentState.Active, generation.State);
+        Assert.Equal(
+            JsonValueKind.Null,
+            JsonElement.Parse(generation.Progress).GetProperty("Next").ValueKind
+        );
     }
 
     [Fact]

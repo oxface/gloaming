@@ -24,10 +24,13 @@ Skip and bounded earliest CatchUp are explicit alternatives. One future occurren
 Clock regression refuses planning. The complete generation and nominal UTC instant derive stable
 versioned identities; native retained keys enforce uniqueness.
 
-Retain evaluator/runtime/definition and caller-attested rule-data identity. An exact mismatch
-refuses planning before progress changes. Serialized zone text is a conservative object mismatch
-check, not a portable complete semantic fingerprint or frozen restorable calendar. Consumers pin
-and verify their actual host data source. Planned UTC occurrences are immutable.
+Retain the definition, the caller-attested rule-data identity, the serialized zone's hash and, for
+cron definitions, the Cronos version. No definition retains the .NET runtime version: interval
+definitions are UTC tick arithmetic, and for cron the zone hash covers the zone object the runtime
+loaded, so a servicing patch refuses a cron generation only when it changes that object. An exact
+mismatch refuses planning before progress changes. Serialized zone text is a conservative object
+mismatch check, not a portable complete semantic fingerprint or frozen restorable calendar.
+Consumers pin and verify their actual host data source. Planned UTC occurrences are immutable.
 
 Stop disables planning and suppresses pending finite work in bounded resumable transactions.
 Released work cannot be recalled. Consumers choose current-generation relevance in their own
@@ -37,8 +40,9 @@ registration does not implicitly supersede an existing generation.
 ## Consequences
 
 Atomic planning complexity has one module and tests through its public interface; native EF,
-context/transaction ownership and module migrations remain visible. Runtime/rules upgrades may
-require explicit generation replacement even when the operator believes behavior equivalent.
+context/transaction ownership and module migrations remain visible. Rule-data and Cronos changes
+may require explicit replacement of cron generations even when the operator believes behavior
+equivalent.
 Retain evidence for the module lifetime; removal ends duplicate/progress protection. No FIFO,
 business holiday engine, human workflow policy or external exactly-once guarantee is selected.
 The [owning contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)

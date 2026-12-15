@@ -9,7 +9,6 @@ using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 using ReflectionAssembly = System.Reflection.Assembly;
 
@@ -30,6 +29,9 @@ public sealed class SampleModuleBoundaryTests
         typeof(ICustomerProfiles).Assembly,
     ];
 
+    private static readonly ReflectionAssembly EntityFramework =
+        typeof(Microsoft.EntityFrameworkCore.DbContext).Assembly;
+
     // Every shipping package, so a new package is checked without editing this list.
     private static readonly ReflectionAssembly[] Libraries = RepositoryProjects
         .Packages.Keys.Order(StringComparer.Ordinal)
@@ -41,9 +43,8 @@ public sealed class SampleModuleBoundaryTests
             .. Contracts,
             .. Libraries,
             typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
-            typeof(Samples.Wholesale.Worker.Local.LocalWorkflowComposition).Assembly,
             typeof(DemoComposition).Assembly,
-            typeof(DbContext).Assembly,
+            EntityFramework,
             typeof(HttpContext).Assembly,
             typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
             typeof(RabbitMQ.Client.IConnection).Assembly,
@@ -55,12 +56,9 @@ public sealed class SampleModuleBoundaryTests
     [InlineData("Sales", "Access")]
     [InlineData("Inventory", "Sales")]
     [InlineData("Sales", "Inventory")]
-    [InlineData("Sales", "Wholesale.Api")]
     [InlineData("Access", "Inventory")]
     [InlineData("Inventory", "Access")]
-    [InlineData("Access", "Wholesale.Api")]
-    [InlineData("Inventory", "Wholesale.Api")]
-    public void ModuleImplementationsDoNotDependOnPeersOrTheHost(string module, string forbidden) =>
+    public void ModuleImplementationsDoNotDependOnPeers(string module, string forbidden) =>
         NoDependency(ReflectionAssembly.Load(module), ReflectionAssembly.Load(forbidden));
 
     [Theory]
@@ -72,7 +70,7 @@ public sealed class SampleModuleBoundaryTests
         foreach (
             ReflectionAssembly forbidden in new[]
             {
-                typeof(DbContext).Assembly,
+                EntityFramework,
                 typeof(HttpContext).Assembly,
                 typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
                 typeof(RabbitMQ.Client.IConnection).Assembly,
@@ -83,12 +81,19 @@ public sealed class SampleModuleBoundaryTests
             NoDependency(ReflectionAssembly.Load(contract), forbidden);
     }
 
+    // Module project files are not pinned, so check that the broker stays in the hosts.
     [Fact]
-    public void TechnicalLibrariesDoNotDependOnSampleModuleTypes()
+    public void ModuleImplementationsDoNotUseTheBrokerAdapter()
     {
-        foreach (ReflectionAssembly library in Libraries)
-        foreach (ReflectionAssembly forbidden in Modules.Concat(Contracts))
-            NoDependency(library, forbidden);
+        foreach (ReflectionAssembly module in Modules)
+        foreach (
+            ReflectionAssembly broker in new[]
+            {
+                typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
+                typeof(RabbitMQ.Client.IConnection).Assembly,
+            }
+        )
+            NoDependency(module, broker);
     }
 
     // Access and Sales store state; only Inventory selects event sourcing.
@@ -111,16 +116,17 @@ public sealed class SampleModuleBoundaryTests
             NoDependency(ReflectionAssembly.Load(module), forbidden);
     }
 
+    // Library packages cannot reference a sample at all (PackageDependencyTests).
     [Fact]
-    public void SampleCompositionsAreNotDependenciesOfModulesContractsOrLibraries()
+    public void ModulesAndContractsDoNotDependOnTheHosts()
     {
         ReflectionAssembly[] hosts =
         [
             typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
-            typeof(Samples.Wholesale.Worker.Local.LocalWorkflowComposition).Assembly,
+            typeof(DemoComposition).Assembly,
         ];
         foreach (var host in hosts)
-        foreach (var source in Modules.Concat(Contracts).Concat(Libraries))
+        foreach (var source in Modules.Concat(Contracts))
             NoDependency(source, host);
     }
 
@@ -145,7 +151,7 @@ public sealed class SampleModuleBoundaryTests
             .That()
             .ResideInNamespace("Gloaming.Samples.Wholesale.Worker.Local.Delivery");
         Assert.NotEmpty(relays.GetObjects(Architecture));
-        foreach (ReflectionAssembly forbidden in Modules.Append(typeof(DbContext).Assembly))
+        foreach (ReflectionAssembly forbidden in Modules.Append(EntityFramework))
             relays
                 .Should()
                 .NotDependOnAny(Types().That().ResideInAssembly(forbidden))
