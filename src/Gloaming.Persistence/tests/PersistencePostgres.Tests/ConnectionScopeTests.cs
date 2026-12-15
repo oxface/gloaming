@@ -6,7 +6,6 @@ using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -716,20 +715,10 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 """,
                 token
             );
-            var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-            migration.EnableTenantRowSecurity(
-                "folders",
-                "tenant_key",
-                ProofDatabase.Setting,
-                "workspace"
+            await using var database = new FolderDatabase(
+                new DbContextOptionsBuilder<FolderDatabase>().UseNpgsql(proof.Admin).Options
             );
-            migration.EnableTenantRowSecurity(
-                "folder_files",
-                "tenant_key",
-                ProofDatabase.Setting,
-                "workspace"
-            );
-            await proof.ApplyAsync(migration, token);
+            await TenantRowSecurityInventory.ApplyAsync(database, token);
         }
 
         private static string Literal(string value) =>

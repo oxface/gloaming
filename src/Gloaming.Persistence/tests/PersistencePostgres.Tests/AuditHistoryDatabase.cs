@@ -3,7 +3,6 @@ using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Persistence.Postgres.Tests;
@@ -37,8 +36,8 @@ internal sealed class AuditHistoryDatabase(DbContextOptions<AuditHistoryDatabase
 
     private static async Task ProvisionAsync(ProofDatabase proof, CancellationToken token)
     {
-        await using (var database = ForAdmin(proof.Admin))
-            await database.Database.EnsureCreatedAsync(token);
+        await using var database = ForAdmin(proof.Admin);
+        await database.Database.EnsureCreatedAsync(token);
 
         // Provisioning lane. The NULL tenant_key row becomes invisible under the policy.
         await proof.AdminSqlAsync(
@@ -51,9 +50,7 @@ internal sealed class AuditHistoryDatabase(DbContextOptions<AuditHistoryDatabase
             """,
             token
         );
-        var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-        migration.EnableTenantRowSecurity("history", "tenant_key", Setting, "workspace");
-        await proof.ApplyAsync(migration, token);
+        await TenantRowSecurityInventory.ApplyAsync(database, token);
     }
 }
 

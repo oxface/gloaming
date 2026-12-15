@@ -66,7 +66,7 @@ internal static class SalesReplyDatabase
                 );
         }
 
-        await SalesRowSecurityPolicies.MigrateReplyAsync(setupConnection, cancellationToken);
+        await SalesRowSecurityPolicies.ApplyReplyAsync(setupConnection, cancellationToken);
 
         await using (var connection = new NpgsqlConnection(setupConnection))
         {

@@ -129,6 +129,9 @@ To install a selected published skill version, see the [guidance package](../mod
   release the next patch version with a new release PR. If no releasable commit has merged
   since the tag, use the `Release-As` override. The partly published version keeps its tag
   and its draft GitHub Release; never move or delete a tag that a registry has accepted.
+  Packages are pushed in file-name order, so a pushed package can depend on a sibling that
+  was never pushed: unlist the partly published version's packages on NuGet.org so that new
+  installs do not select it.
 - If the run can no longer be rerun, or its Release Please job failed after creating the tags,
   open **Actions → Release → Run workflow** on `main` and enter the tag, such as
   `gloaming-v0.1.3`. Recovery packs and checks that tag as a release run does, publishes it

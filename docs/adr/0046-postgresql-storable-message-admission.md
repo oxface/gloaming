@@ -32,12 +32,25 @@ Message envelopes therefore reject such payloads at construction, as a permanent
 like excess depth or size. Event appends inherit the same rule.
 
 `IncomingMessage` and `OutgoingMessage` reject producer keys, routes, message names, tenant keys,
-correlation IDs and causation IDs containing NUL or an unpaired surrogate with
-`ArgumentException`. Npgsql sends text as strict UTF-8, which cannot encode a surrogate outside
-a high-low pair, so such text fails at the insert just as NUL does. These are business
-metadata, so they are rejected rather than rewritten. The NUL rule follows the existing checks
-on other PostgreSQL-stored identifiers in Gloaming; the surrogate rule matches the escaped-text
-rule for payloads.
+correlation IDs and causation IDs that are longer than 256 UTF-16 code units or contain NUL or
+an unpaired surrogate, with `ArgumentException`. Npgsql sends text as strict UTF-8, which cannot
+encode a surrogate outside a high-low pair, so such text fails at the insert just as NUL does.
+The length bound keeps a retained row, the producer key in the inbox primary key and the span
+attributes that copy correlation and causation IDs within a fixed size whatever a peer sends:
+without it, a long header made every read of the row carry it, and a producer key beyond the
+B-tree entry limit failed the primary-key insert as a storage error. 256 matches the workflow tenant key and
+command-receipt scope key columns, and admitted text has at most 768 bytes of UTF-8. These are
+business metadata, so they are rejected rather than rewritten or truncated. The NUL rule follows
+the existing checks on other PostgreSQL-stored identifiers in Gloaming; the surrogate rule
+matches the escaped-text rule for payloads.
+
+The text rule is the public `TextAdmission.Admit(string? value, string paramName)` in
+[`Gloaming.Json`](../../src/Gloaming.Json/README.md#text-admission), beside `JsonAdmission`, so
+that audit entries ([0045](0045-audit-details-admission.md)), which cannot reference Messaging,
+apply the same rule without a copy or friend access
+([0049](0049-package-boundaries-without-friend-access.md)). It admits `null` and leaves blank
+checks to each caller, as `JsonAdmission` leaves JSON `null`. The bound is fixed and public as
+`TextAdmission.MaximumLength`.
 
 Both envelopes omit unusable trace context instead of rejecting the message. A trace parent is
 kept only in the 55-character lowercase W3C form, a subset of what `ActivityContext.TryParse`
@@ -51,12 +64,14 @@ state remains otherwise opaque.
 Transport adapters that already classify `JsonException` and `ArgumentException` from envelope
 construction as invalid envelopes reject these deliveries without retrying them. An admitted
 envelope's payload and text are storable, so its inbox insert fails only for storage,
-transaction or receipt-conflict reasons, provided the adapter bounds the length of the producer
-keys it assigns. Unusable raw diagnostic strings are omitted; they never produced a native
-link. A future-version or hierarchical trace parent is omitted, as is longer trace state.
+transaction or receipt-conflict reasons. The subscription key in the same primary key is the
+consumer's configuration and is not admitted. Unusable raw diagnostic strings are omitted; they
+never produced a native link. A future-version or hierarchical trace parent is omitted, as is longer trace state.
 
 This is a breaking admission change. Before 1.0 no retained-data compatibility is supplied.
-PostgreSQL could not have stored the newly rejected payloads or business text, and retained
+PostgreSQL could not have stored the newly rejected payloads or business text other than text
+longer than 256 code units; a retained row with such text fails readback admission like any
+other inadmissible envelope ([0043](0043-unreadable-retained-envelope-recovery.md)). Retained
 trace context that is now unusable is omitted when the envelope is rebuilt. A non-UTF-8
 database can still reject escaped characters it cannot represent; consumers using one bound
 their payloads themselves. See the [admission rule](../../src/Gloaming.Json/README.md#admission-rule)

@@ -1,12 +1,11 @@
 namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 
-/// <summary>PostgreSQL type of the ownership column compared by a tenant row security policy.</summary>
-public enum TenantColumnType
+// The policy shape for the PostgreSQL type of a policy column, from the model's type mapping.
+internal enum TenantColumnType
 {
-    /// <summary>The default: <c>text</c> or <c>character varying</c>, compared exactly with
-    /// <c>COLLATE "C"</c>.</summary>
+    // text or character varying, compared exactly with COLLATE "C".
     Text = 1,
 
-    /// <summary><c>uuid</c>, compared with the setting cast to <c>uuid</c>.</summary>
+    // uuid, compared with the setting cast to uuid.
     Uuid = 2,
 }

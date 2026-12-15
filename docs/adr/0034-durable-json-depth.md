@@ -15,8 +15,8 @@ stored JSON shape, column type and existing numeric/protocol identities; it supp
 migration.
 
 The committed feed captures native source rows and already limits returned envelope bytes.
-Its parser and JSON-text output comparison allow 65 nested containers, accommodating a
-64-level payload plus whole-row wrapping while keeping depth independent of the byte budget.
+Its parser allows 65 nested containers, accommodating a 64-level payload plus whole-row
+wrapping while keeping depth independent of the byte budget.
 The consumer-owned Kafka recipe permits the same one wire wrapper. Consumer projection and
 payload readers retain their own limits.
 

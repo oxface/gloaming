@@ -74,7 +74,7 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Agents and Conversations | [Native persistence](../src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj) | Native review reconstruction (without a provider service), exact checkpoint/history restoration, branches/isolation, native tool/reducer support, checkpoint/history byte budgets, atomic rollback, store writes without a transaction, append-only grants/guards, serialized writes, typed pending requests, failure and cancellation. |
 | ActorIdentity | [Core](../src/Gloaming.ActorIdentity/tests/ActorIdentity.Tests/ActorIdentity.Tests.csproj), [HTTP](../src/Gloaming.ActorIdentity/tests/ActorIdentityAspNetCore.Tests/ActorIdentityAspNetCore.Tests.csproj) | Opaque identity/attribution and immutable establishment; effective native policy principal, schemes, challenges and anonymous paths. |
 | Tenancy | [Core](../src/Gloaming.Tenancy/tests/Tenancy.Tests/Tenancy.Tests.csproj), [HTTP](../src/Gloaming.Tenancy/tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj) | Tenantless/missing distinction and independent admission/order. |
-| Persistence | [Model/write guards](../src/Gloaming.Persistence/tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj), [GUID/complex-value adopters](../src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj), [RLS](../src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj) | Supported/rejected mappings, inline/nested/optional and JSON values, stored-owner predicates, detached writes, native policy/grants/lifecycle, independent migrations and transactions. |
+| Persistence | [Model/write guards](../src/Gloaming.Persistence/tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj), [GUID/complex-value adopters](../src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj), [RLS](../src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj) | Supported/rejected mappings, inline/nested/optional and JSON values, stored-owner predicates, detached writes, native policy/grants/lifecycle, independent migrations and transactions, and the PersistenceDemo modules keeping their mappings and migrations in their own schemas. |
 | EntityFrameworkCore | [Save coordinator](../src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj) | Context/model selection, scoped execution, prepare/detect/validate ordering, idempotent installation, suppressed/nested saving, cancellation and failed-operation disposal. No feature-family or sample dependency. |
 | CommandReceipts | [Independent provider/deployment adopter](../src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj) | Public receipt API, transaction/immutable-proposal guards, concurrency, rollback/cancellation/uncertain commit, append-only lifetime and explicit removal; real process death and the frozen lock-protocol vector. No Sales or Messaging dependency. |
 | EventReactions | [Reactions](../src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj), [native EF saving](../src/Gloaming.EventReactions/tests/EventReactions.Tests/EntityFrameworkCore) | Ordered bounded capture, explicit source selection, plain-fact models and real EF save/rollback; Wholesale owns reaction-created ownership/outbox validation. |
@@ -86,7 +86,7 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Due and recurring work | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj) | Stable occurrence/generation identity, locked suppression and forward bounded planning, with failure rollback and same-transaction outbox staging. |
 | Contributions and wakeups | [PostgreSQL outbox and handoff suite](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj) | Named retained contributions and atomic notification; native LISTEN hints with polling as the durable fallback. |
 | Continuations | [Definitions](../src/Gloaming.Messaging/tests/MessagingWorkflow.Tests/MessagingWorkflow.Tests.csproj), [PostgreSQL turns](../src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj), [process deployments](../src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj) | Saved-continuation selection, retained input/state, duplicate outcomes, competing turns, atomic next requests and continuation of stored rows in fresh processes. |
-| Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition, sample schema/migration policy and documented positional record parameters. |
+| Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition and documented positional record parameters. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
 [Validate pull requests and main](../.github/workflows/ci.yml) runs every Fast and Library
@@ -113,7 +113,9 @@ Test the configured Gloaming or application behavior when it depends on a framew
 Architecture checks enforce the module and package dependency boundaries. They read each
 shipping package's project file in place and check its compiled references, so a new package
 fails until it has a reviewed row in the
-[package dependency table](Architecture.Tests/PackageDependencyTests.cs).
+[package dependency table](Architecture.Tests/PackageDependencyTests.cs). Its boundary rows
+name the families, optional packages and third-party dependencies that each package's closure
+must exclude, so a change to a project file and its row together still fails a named intent.
 Use executable adoption tests to verify a fixture's behavior.
 
 The [package guide](../eng/release/README.md) packs candidates with the native SDK and the
@@ -158,7 +160,7 @@ CI jobs upload their reports from the run's **Artifacts** section for seven days
 
 ## Repository tooling
 
-[Reference-checker tests](../eng/repository/references.test.ts) exercise valid source links,
-missing/deleted/untracked targets, ignored build output, literal linked fixtures and CLI status.
+[Reference-checker tests](../eng/repository/references.test.ts) exercise valid Markdown links,
+missing, deleted, ignored and outside targets, code and comments, and CLI status.
 They run without .NET or containers. They do not replace native restore/build, package README
 rendering, provider/runtime proofs or independent code/architecture review.

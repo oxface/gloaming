@@ -176,7 +176,7 @@ aspire wait api --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --n
 
 The finite `--initialize-rls-demo` command creates the two named logins, migrates/seeds the
 ordinary modules using its separate `ConnectionStrings:Setup` authority, grants Access/catalog
-rights, then applies the Sales HTTP policy migration, grants the Sales runtime role and checks
+rights, then applies the Sales HTTP policies, grants the Sales runtime role and checks
 both runtime roles.
 Role creation uses PostgreSQL identifier/literal formatting. Existing roles are never altered.
 This is one-shot disposable-demo provisioning, not production role management, password rotation,

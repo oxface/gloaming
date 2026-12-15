@@ -232,6 +232,71 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
         Assert.Equal(limit == "depth" ? 128 : 1024 * 1024, rendered);
     }
 
+    // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, fits
+    // the subject-timeline index, which holds three of them: 2,304 bytes of the 2,704-byte
+    // B-tree entry limit.
+    [Fact]
+    public async Task TextAtTheLengthBoundRoundTripsThroughTheSubjectTimelineIndex()
+    {
+        string connection = await SetupAsync();
+        // Distinct CJK ideographs, so the indexed values do not compress below the limit.
+        string widest = string.Create(256, 0, (characters, _) =>
+        {
+            for (int index = 0; index < characters.Length; index++)
+                characters[index] = (char)(0x4E00 + (index * 7919 % 20000));
+        });
+        await using (var database = AuditDatabase.Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            new EfAudit<AuditDatabase>(database).Stage(
+                new AuditEntry(
+                    Guid.NewGuid(),
+                    DateTimeOffset.UtcNow,
+                    new ActorContext(Actor.Anonymous),
+                    widest,
+                    widest,
+                    widest,
+                    widest,
+                    widest,
+                    1,
+                    JsonSerializer.SerializeToElement(new { version = 1 }),
+                    widest,
+                    widest
+                )
+            );
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var read = AuditDatabase.Open(connection);
+        var stored = await read.Set<AuditRecord>().SingleAsync(Token);
+        Assert.All(
+            new[]
+            {
+                stored.Source,
+                stored.Action,
+                stored.SubjectType,
+                stored.SubjectKey,
+                stored.Outcome,
+                stored.ReasonCode,
+                stored.TenantKey,
+            },
+            value => Assert.Equal(widest, value)
+        );
+        Assert.Equal(
+            2304,
+            await read
+                .Database.SqlQueryRaw<int>(
+                    """
+                    SELECT octet_length(tenant_key) + octet_length(subject_type)
+                        + octet_length(subject_key) AS "Value"
+                    FROM operations.accepted_log
+                    """
+                )
+                .SingleAsync(Token)
+        );
+    }
+
     [Fact]
     public async Task DuplicateAuditIdentityFailsNativeUniquenessAndIsNotAnIdempotentStage()
     {
