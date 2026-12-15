@@ -35,9 +35,6 @@ transaction; follow its savepoint, failure-accounting and cancellation contract.
 Use the callable storage/dispatch/processing roles directly or select the separate Hosting
 package. The application decides polling, supervision and process restart.
 
-For optional PostgreSQL notifications around callable roles, follow
-[the native wakeup recipe](postgres-wakeups.md). Preserve independent polling, fresh scopes and
-terminal completion/accounting supervision; notification payloads never select business work.
 Broker-free adapters must still preserve retained intent, stable identity, admitted intake and
 recoverable response delivery. A direct independently committing method call alone does not.
 
