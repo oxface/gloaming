@@ -48,7 +48,7 @@ Generic lifecycle extensions require a real caller and failure/recovery proof be
 
 The optional EF package implements independent full replay into its one inline aggregate.
 Snapshot-plus-tail and persisted progress are beyond this in-memory contract. Optional secondary/
-multi-stream processing now belongs to the separately selected PostgreSQL feed; upcasting and
+multi-stream processing belongs to the separately selected PostgreSQL feed; upcasting and
 logical command idempotency belong to their independent selected packages. Their current
 contracts are linked from the family capability record. A projected summary and the
 aggregate's persisted state are views of the same stream, not additional command aggregates.

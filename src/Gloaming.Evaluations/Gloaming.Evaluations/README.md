@@ -140,7 +140,7 @@ does not promise execution order or a fixed distribution of shared budget among 
 
 `WriteJsonAsync` writes format version 1 to a caller-owned stream. It preserves native metric
 serialization and typed consumer payloads, without a compatibility promise for arbitrary custom
-types, serializers or future native metric schemas. This initial pre-v1 ledger has no historical
+types, serializers or future native metric schemas. The ledger has no historical
 migration/old-reader guarantee. Custom output/metric serializers require their own proof.
 Nonfinite native values need suitable caller JSON number handling if retained in JSON.
 

@@ -104,13 +104,11 @@ describes these enforcement boundaries.
 
 The existing Wholesale CI CQRS lane automatically includes these tests; no additional
 package, project or service is required. The fixture creates distinct role/database names
-and cleans them up. On this workstation:
+and cleans them up. They need a reachable Docker-compatible runtime; see
+[native provider and process tests](../../../../../../docs/development.md#native-provider-and-process-tests).
 
 ```bash
-DOCKER_HOST=unix:///run/user/1000/podman/podman.sock \
-TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/user/1000/podman/podman.sock \
-DOTNET_PROCESSOR_COUNT=4 \
-  dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj --filter-class '*TenantIsolationTests'
+dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj --filter-class '*TenantIsolationTests'
 ```
 
 The optional [Tenancy/PostgreSQL utility](../../../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)

@@ -91,9 +91,9 @@ this example does not mandate a row-adapter layer or generic repository.
   require a complete graph; partial child loading is insufficient to validate root-wide rules.
 - Each accepted batch advances the root version once. Native UPDATE predicates fence competing
   edits even when they touch different children. Children have no independent aggregate version.
-- Domain commands enforce complete candidates, fixed terms and version advancement. The old
-  DraftOrderSaveGuard is removed; arbitrary tracked child/root writes do not receive those domain
-  checks automatically. Both save families retain native EF constraints and tenant validation.
+- Domain commands enforce complete candidates, fixed terms and version advancement. Arbitrary
+  tracked child/root writes do not receive those domain checks automatically. Both save families
+  retain native EF constraints and tenant validation.
 - Removed children are explicitly removed from the navigation and marked Deleted; FK delete behavior
   is Restrict. Root deletion, orphan inference and cross-order child transfer are not supported.
 - Reads return committed state using no-tracking queries. The summary joins the draft to the
