@@ -63,6 +63,11 @@ normal publication return throw typed faults that stop the optional worker; see
 Publication cancellation or abandonment can leave retained claims for expiry; transport
 acceptance remains uncertain.
 RetryDelay may be zero; LeaseDuration must be positive. No hidden producer or transport retry.
+A zero RetryDelay, or a policy's `RetryAfter` with a zero delay, makes a failed message
+claimable again at once. The optional worker polls again at once after `FailureRecorded`, so a
+message that keeps failing with a zero delay is retried without pause, with one Error entry per
+attempt. Where the worker runs, use a positive delay or a policy that dead-letters after a
+bounded number of attempts.
 
 The dispatcher bounds publication by the lease: it cancels the token it passes to the publisher
 after three quarters of `LeaseDuration`, measured from before the claim, and records that
