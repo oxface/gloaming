@@ -123,7 +123,7 @@ public static class JsonAdmission
         }
     }
 
-    // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
+    // Counts the bytes of PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
     // The reader also enforces standard JSON and the retained readers' default 64-container
     // depth, even when the producer parsed or serialized its document with a larger limit.

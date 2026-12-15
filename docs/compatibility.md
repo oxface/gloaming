@@ -97,7 +97,7 @@ reads the selected partition/conversation/session/checkpoint and retains raw nat
 Neither store falls back to latest history or another partition. Store partition keys grant
 no authority; admission and business head selection remain consumer-owned.
 
-The [existing execution helper](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md)
+The [execution helper](../src/Gloaming.Agents/Gloaming.Agents.Workflows/README.md)
 matches the pending request ID, declared request/response identities and typed payload before
 responding. Native deserialization/restoration failures propagate; no checkpoint conversion,
 silent retry or alternative graph is supplied. No retained native checkpoint or history
