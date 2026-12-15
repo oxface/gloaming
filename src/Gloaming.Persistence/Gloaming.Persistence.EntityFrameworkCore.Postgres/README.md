@@ -328,6 +328,13 @@ two calls, after the migrations are applied: `ApplyAsync` on a context connected
 authority, then the [verifier](#verify-the-deployment) with the restricted runtime login.
 
 ```csharp
+// The same context type, so the same selected model, on the migration connection and without
+// UseRls: its interceptor needs an operation tenant, and deployment runs no tenant query, so
+// the tenancy context is never initialized.
+var ownerOptions = new DbContextOptionsBuilder<NotesContext>()
+    .UseNpgsql(migrationConnection)
+    .Options;
+using var tenancy = new TenantContextAccessor();
 await using var migrations = new NotesContext(ownerOptions, tenancy);
 await migrations.Database.MigrateAsync(cancellationToken);
 await TenantRowSecurityInventory.ApplyAsync(migrations, cancellationToken);
@@ -376,9 +383,13 @@ text-policy columns. The ownership save validator takes one key type per context
 
 `ApplyAsync` runs on the context's own connection: in the context's current transaction, or else
 in one transaction of its own through the context's execution strategy. A refused statement
-therefore leaves every table unchanged. Because it drops and creates the reserved policies, a
-second run leaves the same catalog state. Each statement locks its table exclusively until that
-transaction ends, so run it at deployment, not on every startup under load. Run it with the
+therefore leaves every table unchanged. A caller that supplies the transaction owns its end:
+commit it before `VerifyAsync`, which connects separately and sees only committed policies, and
+roll it back or dispose it when `ApplyAsync` fails or is cancelled. `ApplyAsync` commits a
+transaction of its own before it returns. Because it drops and creates the
+reserved policies, a second run leaves the same catalog state. Each statement locks its table
+exclusively until that transaction ends, so run it at deployment, not on every startup under
+load. Run it with the
 tables' owner after `Migrate`, `EnsureCreated` or a hand-written schema; the tables, policy
 columns and exempt roles must exist. It touches no table
 the model doesn't select, no other policy on a selected table and no grant. A context that
@@ -401,22 +412,27 @@ interceptor supplies the current transaction's or connection's tenant, without r
   `ApplyAsync` replaces them in its transaction.
 - PostgreSQL refuses to retype or drop a column that a policy uses. A migration that retypes the
   policy column, or moves the policy to another column and drops the old one, drops the policy
-  first; RLS stays enabled and forced, so until `ApplyAsync` creates the policy again only
-  exempt-role and RLS-bypassing sessions see rows:
+  first, only if it exists: on a fresh database every migration runs before the first
+  `ApplyAsync`, so the policy isn't there yet.
 
   ```csharp
-  migrationBuilder.Sql("DROP POLICY gloaming_tenant ON workspace.notes;");
+  migrationBuilder.Sql("DROP POLICY IF EXISTS gloaming_tenant ON workspace.notes;");
   migrationBuilder.AlterColumn<string>(name: "partition", table: "notes", schema: "workspace",
       maxLength: 200, oldMaxLength: 64);
   ```
 
+  On a table already deployed, RLS stays enabled and forced, so until `ApplyAsync` creates the
+  policy again only exempt-role and RLS-bypassing sessions see rows. On a fresh database the
+  table has no RLS yet, as above.
+
 - A table the model stops selecting keeps its policies. Two contexts may select different tables
   of one schema, as the two optional Wholesale Sales profiles do, so `ApplyAsync` never removes
-  the policies of a table its model doesn't select. Remove them in a migration of your own:
+  the policies of a table its model doesn't select. Remove them in a migration of your own; on a
+  fresh database, where the table never had policies, every statement changes nothing:
 
   ```sql
   DROP POLICY IF EXISTS gloaming_tenant_exempt ON workspace.notes;
-  DROP POLICY gloaming_tenant ON workspace.notes;
+  DROP POLICY IF EXISTS gloaming_tenant ON workspace.notes;
   ALTER TABLE workspace.notes NO FORCE ROW LEVEL SECURITY;
   ALTER TABLE workspace.notes DISABLE ROW LEVEL SECURITY;
   ```
@@ -426,7 +442,8 @@ policy-only, exempt-role and unqualified tables that the verifier then certifies
 a second run changes nothing, that drifted reserved policies are rebuilt while the consumer's own
 policies stay, that a model change moves each selected table's policies, that the context's
 transaction is used, that a refused statement leaves every table unchanged and that retyping a
-policy column needs its policy dropped first.
+policy column needs its policy dropped first. Both migration recipes above run on a fresh
+database and on a deployed one, before the next `ApplyAsync` and verification.
 
 ## Verify the deployment
 

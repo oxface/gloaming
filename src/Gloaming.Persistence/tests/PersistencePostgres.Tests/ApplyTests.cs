@@ -104,7 +104,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         Assert.Equal(
             DeploymentDatabase.Protected.Replace(
                 $"{Notes} gloaming_tenant ",
-                $"{Notes} consumer_review w restrictive to public using (body <> 'locked'::text) check \n{Notes} gloaming_tenant ",
+                $"{Notes} consumer_review w restrictive to public using (body <> 'locked'::text) check -\n{Notes} gloaming_tenant ",
                 StringComparison.Ordinal
             ),
             await CatalogAsync(proof)
@@ -190,28 +190,42 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     }
 
     // PostgreSQL refuses to retype a column a policy uses, so a migration that retypes one drops
-    // the policy first; the next run creates it again.
-    [Fact]
-    public async Task RetypingAPolicyColumnNeedsItsPolicyDroppedFirst()
+    // the policy first; the next run creates it again. Migrations replay before the first run on
+    // a fresh database, where the policy doesn't exist yet, so the README recipe drops it only if
+    // it exists. Once deployed, RLS stays enabled and forced while the policy is gone.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetypingAPolicyColumnNeedsItsPolicyDroppedFirst(bool deployed)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
-
-        var refused = await Assert.ThrowsAsync<PostgresException>(() =>
-            proof.AdminSqlAsync(
-                "ALTER TABLE workspace.history ALTER COLUMN tenant_key TYPE varchar(300)",
-                Token
-            )
-        );
-        Assert.Equal(PostgresErrorCodes.FeatureNotSupported, refused.SqlState);
+        if (deployed)
+        {
+            await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+            var refused = await Assert.ThrowsAsync<PostgresException>(() =>
+                proof.AdminSqlAsync(
+                    "ALTER TABLE workspace.history ALTER COLUMN tenant_key TYPE varchar(300)",
+                    Token
+                )
+            );
+            Assert.Equal(PostgresErrorCodes.FeatureNotSupported, refused.SqlState);
+        }
 
         await proof.AdminSqlAsync(
             """
-            DROP POLICY gloaming_tenant ON workspace.history;
+            DROP POLICY IF EXISTS gloaming_tenant ON workspace.history;
             ALTER TABLE workspace.history ALTER COLUMN tenant_key TYPE varchar(300);
             """,
             Token
+        );
+
+        Assert.Equal(
+            Without(
+                deployed ? DeploymentDatabase.Protected : DeploymentDatabase.Unprotected,
+                "workspace.history gloaming_tenant "
+            ),
+            await CatalogAsync(proof)
         );
         await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
 
@@ -219,6 +233,43 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         Assert.Equal(
             4,
             (await TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token)).Count
+        );
+    }
+
+    // The README's cleanup for a table the model stops selecting replays on a fresh database,
+    // where the table never had policies, and removes the policies a deployment created.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheDeselectionCleanupReplaysWithOrWithoutDeployedPolicies(bool deployed)
+    {
+        await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
+        if (deployed)
+            await using (var first = DeploymentDatabase.First(proof.Admin))
+                await TenantRowSecurityInventory.ApplyAsync(first, Token);
+
+        await proof.AdminSqlAsync(
+            """
+            DROP POLICY IF EXISTS gloaming_tenant_exempt ON workspace.history;
+            DROP POLICY IF EXISTS gloaming_tenant ON workspace.history;
+            ALTER TABLE workspace.history NO FORCE ROW LEVEL SECURITY;
+            ALTER TABLE workspace.history DISABLE ROW LEVEL SECURITY;
+            """,
+            Token
+        );
+        await using var second = DeploymentDatabase.Second(proof.Admin);
+        await TenantRowSecurityInventory.ApplyAsync(second, Token);
+
+        string catalog = await CatalogAsync(proof);
+        Assert.Contains(
+            "workspace.history rls=false force=false",
+            catalog,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("workspace.history gloaming_", catalog, StringComparison.Ordinal);
+        Assert.Equal(
+            3,
+            (await TenantRowSecurityInventory.VerifyAsync(second, proof.Runtime, Token)).Count
         );
     }
 
@@ -235,7 +286,18 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         Assert.Equal(DeploymentDatabase.Unprotected, await CatalogAsync(proof));
     }
 
-    // Every table and policy in the proof's schemas, as the server renders them.
+    // A catalog rendering without the lines that start with the given prefix.
+    private static string Without(string catalog, string prefix) =>
+        string.Join(
+            '\n',
+            catalog
+                .ReplaceLineEndings("\n")
+                .Split('\n')
+                .Where(line => !line.StartsWith(prefix, StringComparison.Ordinal))
+        );
+
+    // Every table and policy in the proof's schemas, as the server renders them; a missing
+    // clause renders as "-".
     private static Task<string> CatalogAsync(ProofDatabase proof) =>
         proof.AdminScalarAsync<string>(
             """
@@ -251,7 +313,8 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
                     (SELECT string_agg(CASE WHEN role = 0 THEN 'public'
                         ELSE pg_get_userbyid(role)::text END, ',' ORDER BY 1)
                         FROM unnest(p.polroles) AS role),
-                    pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
+                    coalesce(pg_get_expr(p.polqual, p.polrelid), '-'),
+                    coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-'))
                 FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
                 JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname IN ('workspace', 'public')
@@ -317,7 +380,7 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
         workspace."Deployed {Notes}" rls=false force=false
         workspace.accounts rls=false force=false
         workspace.history rls=false force=false
-        workspace.settings consumer_settings r permissive to public using true check 
+        workspace.settings consumer_settings r permissive to public using true check -
         workspace.settings rls=true force=false
         """;
 
@@ -331,7 +394,7 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
         workspace.accounts rls=true force=true
         workspace.history gloaming_tenant * permissive to public using (((tenant_key)::text COLLATE "C") = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) check (((tenant_key)::text COLLATE "C") = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text))
         workspace.history rls=true force=true
-        workspace.settings consumer_settings r permissive to public using true check 
+        workspace.settings consumer_settings r permissive to public using true check -
         workspace.settings rls=true force=false
         """;
 

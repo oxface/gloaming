@@ -307,11 +307,12 @@ Costs:
   written without a policy. Existing policies stay in place until `ApplyAsync` replaces them in
   one transaction.
 - PostgreSQL refuses to retype or drop a column a policy uses. A migration that does either drops
-  the policy first; RLS stays forced, so until `ApplyAsync` creates the policy again only
-  exempt-role and RLS-bypassing sessions see rows.
+  the policy first, only if it exists, because on a fresh database every migration runs before
+  the first `ApplyAsync`. On a table already deployed, RLS stays forced, so until `ApplyAsync`
+  creates the policy again only exempt-role and RLS-bypassing sessions see rows.
 - A table the model stops selecting keeps its policies, and the consumer's own migration removes
-  them. `ApplyAsync` can't: two models may select different tables of one schema, as the two
-  optional Wholesale Sales profiles do.
+  them, again only if they exist. `ApplyAsync` can't: two models may select different tables of
+  one schema, as the two optional Wholesale Sales profiles do.
 
 Rejected alternatives:
 

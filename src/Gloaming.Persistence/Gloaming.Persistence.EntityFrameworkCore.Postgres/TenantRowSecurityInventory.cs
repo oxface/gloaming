@@ -22,7 +22,10 @@ public static class TenantRowSecurityInventory
     /// <para>Run it on a context connected as the migration authority, after the migrations are
     /// applied and before <see cref="VerifyAsync"/>. It runs in the context's current
     /// transaction, or otherwise in one transaction of its own through the context's execution
-    /// strategy, so either every selected table gets its policies or none changes. Each
+    /// strategy, so either every selected table gets its policies or none changes. A caller that
+    /// supplies the transaction commits it before <see cref="VerifyAsync"/>, which connects
+    /// separately, and rolls it back or disposes it on failure or cancellation; a transaction of
+    /// its own is committed before the method returns. Each
     /// statement locks its table exclusively until that transaction ends. The tables, policy
     /// columns and exempt roles must exist.</para></summary>
     /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
