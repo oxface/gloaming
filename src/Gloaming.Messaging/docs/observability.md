@@ -88,9 +88,9 @@ requested cancellation is distinct from failure. Uncertain external or commit ou
 retain the storage protocol's existing guarantees; a span does not resolve uncertainty.
 
 Callable failure logging uses optional native ILogger dependencies while the attempt
-activity remains current. DI uses the host's logger if registered. Direct outbox construction
-can supply its optional fourth constructor parameter; the original three-argument call
-still works. Hosted workers also log supervision failures outside the callable activity.
+activity remains current. The registered dispatcher and processor resolve the host's logger
+from DI when one is registered; both types are internal. Hosted workers also log
+supervision failures outside the callable activity.
 Consumer exceptions may contain sensitive detail: host log filtering/retention remain
 consumer policy. No logging services become mandatory.
 
