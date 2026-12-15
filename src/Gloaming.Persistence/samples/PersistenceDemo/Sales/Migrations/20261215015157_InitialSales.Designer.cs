@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
 {
     [DbContext(typeof(SalesDbContext))]
-    [Migration("20261004162310_CustomerAddresses")]
-    partial class CustomerAddresses
+    [Migration("20261215015157_InitialSales")]
+    partial class InitialSales
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -21,7 +21,8 @@ namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("sales")
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("Gloaming:Requires:tenant-ownership", true)
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -68,6 +69,11 @@ namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
                     .IsConcurrencyToken()
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(1L);
 
                 b.HasKey("Id");
 

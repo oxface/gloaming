@@ -9,7 +9,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace OutboxDemo.Migrations
+namespace Gloaming.Samples.Messaging.Exports.Migrations
 {
     [DbContext(typeof(ExportDbContext))]
     partial class ExportDbContextModelSnapshot : ModelSnapshot
@@ -18,25 +18,11 @@ namespace OutboxDemo.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
+                .HasAnnotation("Gloaming:Requires:outbox", true)
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
-
-            modelBuilder.Entity("Gloaming.Samples.Messaging.Exports.ExportRequest", b =>
-            {
-                b.Property<Guid>("Id").HasColumnType("uuid");
-
-                b.Property<int>("Pages").HasColumnType("integer");
-
-                b.Property<bool>("Submitted").HasColumnType("boolean");
-
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
-
-                b.HasKey("Id");
-
-                b.ToTable("requests", "exports");
-            });
 
             modelBuilder.Entity("Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord", b =>
             {
@@ -185,6 +171,21 @@ namespace OutboxDemo.Migrations
 
                 b.HasAnnotation("Gloaming:Outbox", true)
                     .HasAnnotation("Gloaming:OutboxProvider", "Postgres");
+            });
+
+            modelBuilder.Entity("Gloaming.Samples.Messaging.Exports.ExportRequest", b =>
+            {
+                b.Property<Guid>("Id").HasColumnType("uuid");
+
+                b.Property<int>("Pages").HasColumnType("integer");
+
+                b.Property<bool>("Submitted").HasColumnType("boolean");
+
+                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+
+                b.HasKey("Id");
+
+                b.ToTable("requests", "exports");
             });
 #pragma warning restore 612, 618
         }
