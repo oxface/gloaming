@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.EventSourcing;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;

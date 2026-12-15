@@ -1,6 +1,6 @@
-namespace Gloaming.EventSourcing.EntityFrameworkCore;
+namespace Gloaming.EventSourcing;
 
-/// <summary>A configured aggregate write store. The caller owns the native transaction and save.</summary>
+/// <summary>A configured aggregate write store. The caller owns the transaction and commit.</summary>
 public interface IEventStore<TAggregate>
     where TAggregate : class
 {
@@ -18,7 +18,7 @@ public interface IEventStore<TAggregate>
     );
 }
 
-/// <summary>Version and recorded time of a batch added to the native unit of work. Commit remains caller-owned.</summary>
+/// <summary>Version and recorded time of a batch added to the caller's unit of work. Commit remains caller-owned.</summary>
 /// <param name="Version">The proposed stream version, which is the position of the batch's last event.</param>
 /// <param name="RecordedAt">UTC application append time stamped on every event in the batch, distinct from commit time.</param>
 public sealed record EventAppendResult(long Version, DateTimeOffset RecordedAt);

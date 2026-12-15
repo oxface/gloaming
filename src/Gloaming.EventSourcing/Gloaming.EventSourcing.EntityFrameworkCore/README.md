@@ -54,7 +54,9 @@ Use ordinary independent single-table rows with mapped unconverted CLR keys.
 
 ## Writing
 
-Derive a typed module store from EventStore<TAggregate,TEvent,TStreamRecord,TStoredEventRecord>.
+Derive a typed module store from EventStore<TAggregate,TEvent,TStreamRecord,TStoredEventRecord>,
+which implements the core's `IEventStore<TAggregate>`; application code can depend on that
+interface without referencing this package.
 Its constructor passes the module's concrete DbContext, EventRecordMapping and TimeProvider.
 ConfigureInlineState(new AggregateStateMappingImplementation()) binds that aggregate's state.
 CreateStream supplies ownership and consumer-specific fields; the library assigns identity,
@@ -219,7 +221,8 @@ exercise the same consumer-owned completion boundary as the snippets above.
 
 ## Independent maintenance
 
-Derive AggregateRebuilder<TAggregate,TEvent,TStreamRecord,TInlineStateRecord>, supplying the typed context,
+Derive AggregateRebuilder<TAggregate,TEvent,TStreamRecord,TInlineStateRecord>, which implements
+the core's `IAggregateRebuilder<TAggregate>`, supplying the typed context,
 stream type, state mapping and IEventHistoryReader<TEvent,TStreamRecord>. Implement Rehydrate using
 effect-free historical evolution, without producing pending events or re-running eligibility.
 The rebuilder requests the complete observed prefix from the reader and validates the result

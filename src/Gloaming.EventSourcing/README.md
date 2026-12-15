@@ -8,8 +8,8 @@ public contract and dependencies; the family is not an umbrella runtime package.
 
 | Package | Responsibility and dependencies |
 | --- | --- |
-| [Gloaming.EventSourcing](Gloaming.EventSourcing/README.md) | Package-free aggregate contract and optional immutable state/pending-event base. |
-| [Gloaming.EventSourcing.EntityFrameworkCore](Gloaming.EventSourcing.EntityFrameworkCore/README.md) | References the core, Events.History, Gloaming.Json, Gloaming.EntityFrameworkCore, EF Core Relational and DI abstractions; provided IEventStore, bounded EventHistoryReader, independent AggregateRebuilder, optional complete AggregateRegenerator, scoped role registration, stream/envelope mapping, ordered append and one required inline aggregate state/save validation. |
+| [Gloaming.EventSourcing](Gloaming.EventSourcing/README.md) | Package-free aggregate contract, optional immutable state/pending-event base, and the storage-neutral IEventStore and IAggregateRebuilder contracts. |
+| [Gloaming.EventSourcing.EntityFrameworkCore](Gloaming.EventSourcing.EntityFrameworkCore/README.md) | References the core, Events.History, Gloaming.Json, Gloaming.EntityFrameworkCore, EF Core Relational and DI abstractions; EventStore implementing the core's IEventStore, bounded EventHistoryReader, independent AggregateRebuilder, optional complete AggregateRegenerator, scoped role registration, stream/envelope mapping, ordered append and one required inline aggregate state/save validation. |
 | [Gloaming.EventSourcing.EntityFrameworkCore.Postgres](Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md) | Optional native committed feed, bounded transactional secondary/multi-stream projections and conditional generation cutover. References Gloaming.EntityFrameworkCore, Npgsql EF and DI abstractions; consumer-owned source/output schemas, deployment and reducers. |
 
 [Current capabilities, consumer obligations and deferred context](docs/capabilities.md)

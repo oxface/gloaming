@@ -27,7 +27,7 @@ until the consumer's actual persistence commit. No automatic clearing/retry or d
 
 | Package | Selected responsibility |
 | --- | --- |
-| EventSourcing | Aggregate proposal/bookkeeping; no EF, JSON, HTTP, tenancy or host dependency. |
+| EventSourcing | Aggregate proposal/bookkeeping and the storage-neutral IEventStore/IAggregateRebuilder contracts; no EF, JSON, HTTP, tenancy or host dependency. |
 | EventSourcing.EntityFrameworkCore | Optional native write store, bounded history reader, append/rebuild/regeneration and required inline aggregate participation. References this core, Events.History, EF Relational and DI abstractions. |
 | Events.Serialization | Optional explicit durable name/schema registry and native JSON codec. Used by Wholesale; not required by either EventSourcing package. |
 | Events.History | Package-free ordered-range metadata validation. Required by the EF adapter's bounded reader; independent of the aggregate core and JSON serialization. |

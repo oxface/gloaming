@@ -1,4 +1,4 @@
-namespace Gloaming.EventSourcing.EntityFrameworkCore;
+namespace Gloaming.EventSourcing;
 
 /// <summary>Reconstructs one inline aggregate from retained history. The caller saves and commits.</summary>
 public interface IAggregateRebuilder<TAggregate>
