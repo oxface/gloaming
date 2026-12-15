@@ -31,7 +31,8 @@ services.AddInboxWorker<RenderDbContext>("rendering.jobs",
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global
 handler registry. All services are typed by the owning context; handler bindings additionally
-use native keyed DI by subscription. Duplicate handler registration is a configuration error.
+use native keyed DI by subscription. Duplicate handler registration is a configuration error, and
+so is a second processor registration for the same context.
 Each context maps one provided inbox record/table and keeps the
 [provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables).
 Its public getters permit native EF diagnostics;
