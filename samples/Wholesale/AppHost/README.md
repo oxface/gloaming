@@ -1,7 +1,7 @@
 # Wholesale local runtime
 
 This editable sample AppHost composes PostgreSQL 18.6, its `wholesale` database, the existing
-HTTP API and a manually started `demo-setup` command. It requires the pinned Aspire CLI
+HTTP API and a `demo-setup` command, both started manually. It requires the pinned Aspire CLI
 13.6.5, .NET from root `global.json`, a Docker-compatible engine and a native HTTPS
 development certificate. Root `aspire.config.json` selects this AppHost. Explicit `--apphost` paths also work.
 
@@ -35,16 +35,15 @@ secret provider). Environment variables use double underscores.
 | `Parameters:oidc-client-id` | Required authorization-code client identifier passed to the API. |
 | `LocalDevelopment:UseDataVolume` | Defaults to true. False uses ephemeral PostgreSQL storage for a disposable graph. |
 | `LocalDevelopment:UseLocalIdentityProvider` | Defaults to false. True adds the local HTTPS Keycloak realm instead of external authority/client parameters. |
-| `LocalDevelopment:UseSalesRowSecurity` | Defaults to false. True selects separate restricted runtime logins and explicit setup/API startup, described below. |
-| `Parameters:access-runtime-password`, `Parameters:sales-runtime-password` | Separate secret runtime passwords, required in Sales RLS mode. Keep stable with retained storage. |
+| `Parameters:access-runtime-password`, `Parameters:sales-runtime-password` | Required secret passwords of the API's two restricted logins. Keep stable with retained storage. |
 | `LocalDevelopment:KeycloakPort` | Local provider port, default 58081. Keep stable with retained Access mappings. Isolated/test graphs randomize ports. |
 
 For example, set secrets with `dotnet user-secrets set --project
 samples/Wholesale/AppHost/Wholesale.AppHost.csproj KEY VALUE` using your values.
 Do not commit credentials. For Podman set `ASPIRE_CONTAINER_RUNTIME=podman` and `DOCKER_HOST`
-to your rootless socket. The ordinary graph supplies its database connection as
-`ConnectionStrings:Access` to API and setup. The optional RLS graph separates provisioning
-and runtime credentials. All three modules register their own contexts.
+to your rootless socket. Only `demo-setup` receives the PostgreSQL administrator's connection, as
+`ConnectionStrings:Setup`; the API receives only its two restricted logins. All three modules
+register their own contexts.
 
 The provider-free runtime test uses inert `https://identity.test` settings solely for public requests.
 For external authentication configure the API's
@@ -147,17 +146,16 @@ sets the report mount, HTML export and optional dashboard. The runtime, browser,
 and performance tests launch `api` and `demo-setup` from the API output for
 their built configuration.
 
-## Optional Sales RLS graph
+## Start and explicitly initialize
 
-Set `LocalDevelopment:UseSalesRowSecurity=true` and supply the two runtime password parameters.
-This selects the [seven-table Sales HTTP composition](../Api/README.md#optional-sales-http-row-security)
-for profile/draft reads and writes, including accepted profile audit and read-only submission
-receipts. Access/Inventory uses
-`wholesale_access`; Sales uses `wholesale_sales`. Both are non-owner logins without superuser,
-BYPASSRLS, role-creation or database-creation rights. Transport and other Sales tables remain
-outside this HTTP lane; within-tenant resource predicates remain necessary.
+The API runs only on two [restricted logins](../Api/README.md#restricted-logins-and-sales-row-security):
+Access/Inventory uses `wholesale_access`; Sales uses `wholesale_sales`, under the eight-table
+Sales HTTP row security policies. Neither login is a superuser, has BYPASSRLS, role-creation,
+database-creation or replication rights, or owns anything. Within-tenant resource predicates
+remain necessary.
 
-In this mode **both `demo-setup` and `api` require explicit start**. On a fresh database:
+**Both `demo-setup` and `api` require explicit start.** Run from the repository root after
+configuration. On a fresh database:
 
 ```bash
 aspire start --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --no-build --non-interactive
@@ -172,70 +170,41 @@ Confirm `demo-setup` finished with exit 0, then start the API:
 ```bash
 aspire resource api start --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive
 aspire wait api --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive --timeout 90
-```
-
-The finite `--initialize-rls-demo` command creates the two named logins, migrates/seeds the
-ordinary modules using its separate `ConnectionStrings:Setup` authority, grants Access/catalog
-rights, then applies the Sales HTTP policies, grants the Sales runtime role and checks
-both runtime roles.
-Role creation uses PostgreSQL identifier/literal formatting. Existing roles are never altered.
-This is one-shot disposable-demo provisioning, not production role management, password rotation,
-upgrade/backfill or repeatable reconciliation. Failure after role creation can leave partial
-setup; inspect the failure and use a new disposable database rather than rerunning seed blindly.
-
-On retained storage with the [restricted runtime grants](../Api/README.md#optional-sales-http-row-security),
-start the graph and then start **only the API**; do not run setup again. If the Access login has
-blanket table grants, the database owner must replace them with the documented grants, or you
-can provision a fresh disposable PostgreSQL instance. Password changes do not update existing
-PostgreSQL logins. Keep the same parameters or perform an independently authorized rotation.
-Local Keycloak mode remains available; its issuer/subject inputs flow to the same explicit
-setup process.
-
-The API receives password-free endpoint/username references plus separate secret password
-parameters. The HTTP sample uses Npgsql's connection-string builder to escape password values,
-including quotes/semicolons. No provisioning connection is referenced by the API. Its known
-inherited setup/migration/admin-parameter environment keys are explicitly emptied; a startup
-guard rejects nonempty provisioning credentials in the RLS HTTP host. Keep other administrative
-secrets out of the API environment too; this is not a sandbox against arbitrary host secrets.
-
-Starting the graph alone creates no application logins, module schemas, RLS policies or seed rows. Normal HTTP startup
-only checks the finite runtime roles/catalog before accepting requests. The opt-in uses the
-same middleware ordering, transaction ownership and Gloaming interfaces as the default graph.
-The default graph uses a single-credential composition and does **not** claim RLS.
-
-See [runtime proofs](../SystemTests/RowSecurityRuntimeTests.cs) and [browser proofs](../SystemTests/BrowserTests.cs) for executable composition.
-
-## Start and explicitly initialize
-
-The following workflow is for `UseSalesRowSecurity=false`; use the section above when selected.
-
-Run from the repository root after configuration:
-
-```bash
-aspire start --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --no-build --non-interactive
-aspire wait wholesale --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive --timeout 90
-aspire wait api --status up --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive --timeout 90
 aspire describe --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive
 ```
 
 `describe` supplies actual dynamic HTTP/HTTPS API and dashboard addresses; no fixed port is
-assumed. On a fresh database `/health/live` is 200 and `/health/ready` is 503. Starting the
-graph does not run `demo-setup`, apply module migrations or create demo rows. Native database
-creation is separate from schema migration. For a fresh disposable database, explicitly run:
+assumed. The public `/organizations/north-supply/catalog` and `/organizations/south-supply/catalog`
+then return 42 and 7 available units.
 
-```bash
-aspire resource demo-setup start --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive
-aspire wait api --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive --timeout 90
-aspire describe demo-setup --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --non-interactive
-```
+The finite `--initialize-demo` command migrates and seeds the three modules as the PostgreSQL
+administrator (`ConnectionStrings:Setup`), then applies the Sales HTTP policies, creates the two
+named logins, grants their declared privileges and verifies them. Role creation uses PostgreSQL
+identifier/literal formatting. Existing roles are never altered. This is one-shot
+disposable-demo provisioning, not production role management, password rotation,
+upgrade/backfill or repeatable reconciliation. Rerunning it against populated demo rows fails.
+Migrations, seeds and policies commit separately, so a failure before the logins exist can leave
+partial setup. The login names are fixed and server-wide: after a failure, inspect it and start
+from a fresh PostgreSQL volume (`UseDataVolume=false` or a new volume) rather than rerunning
+setup blindly. Local Keycloak mode passes its
+issuer/subject inputs to the same setup process.
 
-Check setup finished with exit 0. Readiness checks table presence and can become healthy
-before seed work finishes; it is not a setup completion signal. The resource runs the existing finite `--initialize-demo` mode,
-applies each module's own migrations/history and explicitly seeds its demonstration rows.
-Then the public `/organizations/north-supply/catalog` and `/organizations/south-supply/catalog`
-return 42 and 7 available units. Setup is not repeatable reconciliation; rerunning it against
-populated demo rows fails. On retained storage the API may already be ready; don't run setup
-just because a new AppHost session was started.
+On retained storage, start the graph and then start **only the API**; do not run setup again.
+API startup refuses a database whose logins or policies differ from the declared ones; the
+database owner must correct them, or you can provision a fresh disposable PostgreSQL instance.
+Password changes do not update existing PostgreSQL logins. Keep the same parameters or perform
+an independently authorized rotation.
+
+The API receives password-free endpoint/username references plus separate secret password
+parameters. The HTTP sample uses Npgsql's connection-string builder to escape password values,
+including quotes/semicolons. Its startup refuses any other connection string and the database
+administrator's password. Keep other administrative secrets out of the API environment too;
+this is not a sandbox against arbitrary host secrets.
+
+Starting the graph alone creates no application logins, module schemas, RLS policies or seed
+rows, and starts neither setup nor the API. Normal HTTP startup neither migrates nor seeds.
+See [runtime proofs](../SystemTests/RuntimeTests.cs) and
+[browser proofs](../SystemTests/BrowserTests.cs) for executable composition.
 
 Default PostgreSQL storage is a retained named volume. Stopping the graph stops/removes its
 session resources but preserves this volume; it does not drop module data. Changing a

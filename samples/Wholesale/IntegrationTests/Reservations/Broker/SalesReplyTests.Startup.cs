@@ -6,11 +6,11 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
 public sealed partial class SalesReplyTests
 {
-    // The library certifies the selected tenant policies and the login; the host checks its own
-    // grant inventory and command-specific outbox policies.
+    // The library certifies the selected tenant policies and the login's role; RuntimeLogin
+    // certifies its grants, and the host checks its command-specific outbox policies.
     private const string LibraryVerifier = "PostgreSQL tenant row security verification failed:";
-    private const string HostVerifier =
-        "The Sales reply role, policy inventory or grants are unsafe.";
+    private const string LoginVerifier = "login is not restricted to its declared privileges";
+    private const string OutboxVerifier = "The Sales outbox policies are unsafe.";
 
     [Theory(Timeout = 60_000)]
     [InlineData("ConnectionStrings__SalesRepliesSetup")]
@@ -20,7 +20,6 @@ public sealed partial class SalesReplyTests
     [InlineData("ConnectionStrings__Inventory")]
     [InlineData("ConnectionStrings__Access")]
     [InlineData("ConnectionStrings__Setup")]
-    [InlineData("ConnectionStrings__SalesMigrations")]
     [InlineData("ConnectionStrings__RabbitMq")]
     [InlineData("Parameters__postgres-password")]
     public async Task ReplyHostRejectsAlternateCredentialsBeforeConnections(string key)
@@ -44,7 +43,7 @@ public sealed partial class SalesReplyTests
         );
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
         Assert.Contains(
-            "Keep provisioning, alternate database and broker credentials out",
+            "Keep credentials other than ConnectionStrings:SalesReplies out of the Sales reply host.",
             worker.Output,
             StringComparison.Ordinal
         );
@@ -129,22 +128,22 @@ public sealed partial class SalesReplyTests
     [Theory(Timeout = 60_000)]
     [InlineData("admin-login", LibraryVerifier)]
     [InlineData("bypassrls", LibraryVerifier)]
-    [InlineData("membership", HostVerifier)]
-    [InlineData("revoked-owner", HostVerifier)]
-    [InlineData("inbox-envelope-update", HostVerifier)]
-    [InlineData("outbox-payload-read", HostVerifier)]
-    [InlineData("outbox-delivery-update", HostVerifier)]
-    [InlineData("other-table-column", HostVerifier)]
+    [InlineData("membership", LoginVerifier)]
+    [InlineData("revoked-owner", LoginVerifier)]
+    [InlineData("inbox-envelope-update", LoginVerifier)]
+    [InlineData("outbox-payload-read", LoginVerifier)]
+    [InlineData("outbox-delivery-update", LoginVerifier)]
+    [InlineData("other-table-column", LoginVerifier)]
     [InlineData("disabled-rls", LibraryVerifier)]
     [InlineData("no-force", LibraryVerifier)]
     [InlineData("extra-policy", LibraryVerifier)]
     [InlineData("restrictive-policy", "Sales tables have unreviewed restrictive policies:")]
     [InlineData("implicit-with-check", LibraryVerifier)]
-    [InlineData("missing-update", HostVerifier)]
+    [InlineData("missing-update", LoginVerifier)]
     [InlineData("tenant-baseline", LibraryVerifier)]
-    [InlineData("outbox-policy", HostVerifier)]
-    [InlineData("missing-outbox-key-read", HostVerifier)]
-    [InlineData("global-outbox-read", HostVerifier)]
+    [InlineData("outbox-policy", OutboxVerifier)]
+    [InlineData("missing-outbox-key-read", LoginVerifier)]
+    [InlineData("global-outbox-read", OutboxVerifier)]
     public async Task RuntimeRejectsUnsafeRolesPoliciesAndEffectiveColumnGrants(
         string fault,
         string verifier

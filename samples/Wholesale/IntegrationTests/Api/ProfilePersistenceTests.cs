@@ -93,9 +93,7 @@ public sealed partial class CompositionTests
         using var client = SecureClient(app);
         var before = await ReadProfileAsync(app, client);
         var session = await IssueTokenAsync(app, client);
-        await using var blocker = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var blocker = new NpgsqlConnection(Owner(app));
         await blocker.OpenAsync(Token);
         await using var transaction = await blocker.BeginTransactionAsync(Token);
         await using (
@@ -145,9 +143,7 @@ public sealed partial class CompositionTests
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         // pg_stat_activity must be read outside the lock transaction's cached statistics snapshot.
-        await using var observer = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var observer = new NpgsqlConnection(Owner(app));
         await observer.OpenAsync(deadline.Token);
         await using var command = new NpgsqlCommand(
             """
@@ -204,7 +200,10 @@ public sealed partial class CompositionTests
         );
         Assert.Equal(accessHistory, await access.Database.GetAppliedMigrationsAsync(Token));
         Assert.Equal(inventoryHistory, await inventory.Database.GetAppliedMigrationsAsync(Token));
-        await using var app = await StartAsync(connectionString: connection, initialize: false);
+        await using var app = await StartAsync(
+            logins: await NewLoginsAsync(connection),
+            initialize: false
+        );
         using var client = SecureClient(app);
         using var request = Request(
             app,

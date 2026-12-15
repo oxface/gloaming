@@ -24,12 +24,14 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         var token = deadline.Token;
         string sales = await postgres.CreateDatabaseAsync(token),
             inventory = await postgres.CreateDatabaseAsync(token);
+        string salesLogin = TestLogins.New(sales, "local_sales_"),
+            inventoryLogin = TestLogins.New(inventory, "local_inventory_");
         var environment = DemoOrganizations.Admit(
             new()
             {
                 ["Transport"] = "local",
-                ["ConnectionStrings__Sales"] = sales,
-                ["ConnectionStrings__Inventory"] = inventory,
+                ["ConnectionStrings__Sales"] = salesLogin,
+                ["ConnectionStrings__Inventory"] = inventoryLogin,
             }
         );
         await using (
@@ -41,8 +43,9 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             )
         )
         {
+            // Before setup the login does not exist, so the startup check cannot connect.
             Assert.NotEqual(0, await missing.WaitForExitAsync(token));
-            Assert.Contains("Run --role setup", missing.Output, StringComparison.Ordinal);
+            Assert.Contains("28P01", missing.Output, StringComparison.Ordinal);
         }
 
         Assert.Equal(
@@ -53,15 +56,27 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
                 token
             )
         );
+        var setupEnvironment = new Dictionary<string, string>(environment)
+        {
+            ["ConnectionStrings__SalesSetup"] = sales,
+            ["ConnectionStrings__InventorySetup"] = inventory,
+        };
         await using (
             var setup = new ChildHost(
                 typeof(LocalWorkflowComposition).Assembly,
-                environment,
+                setupEnvironment,
                 "--role",
                 "setup"
             )
         )
-            Assert.Equal(0, await setup.WaitForExitAsync(token));
+        {
+            Assert.True(await setup.WaitForExitAsync(token) == 0, setup.Output);
+            Assert.Contains(
+                "Local workflow schemas and logins ready.",
+                setup.Output,
+                StringComparison.Ordinal
+            );
+        }
 
         Assert.Equal(
             0,
@@ -71,6 +86,24 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
                 token
             )
         );
+        // Runtime roles hold only the restricted logins; the setup credentials are refused.
+        await using (
+            var leaked = new ChildHost(
+                typeof(LocalWorkflowComposition).Assembly,
+                setupEnvironment,
+                "--role",
+                "run"
+            )
+        )
+        {
+            Assert.NotEqual(0, await leaked.WaitForExitAsync(token));
+            Assert.Contains(
+                "Keep credentials other than ConnectionStrings:Sales, ConnectionStrings:Inventory out of the local workflow host.",
+                leaked.Output,
+                StringComparison.Ordinal
+            );
+        }
+
         await using var ready = new ChildHost(
             typeof(LocalWorkflowComposition).Assembly,
             environment,
@@ -78,7 +111,74 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             "run"
         );
         await ready.WaitForOutputAsync("Application started.", token);
+        // The running relays reach each database only as its restricted login.
+        Assert.Equal([TestLogins.Name(salesLogin)], await TestLogins.ObservedAsync(sales, token));
+        Assert.Equal(
+            [TestLogins.Name(inventoryLogin)],
+            await TestLogins.ObservedAsync(inventory, token)
+        );
         await ready.StopAsync(token);
+    }
+
+    [Theory]
+    [InlineData("run")]
+    [InlineData("seed")]
+    [InlineData("start")]
+    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork(string role)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = deadline.Token;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        // The migrated databases' owner, which is the container's superuser.
+        var environment = DemoOrganizations.Admit(
+            new()
+            {
+                ["Transport"] = "local",
+                ["ConnectionStrings__Sales"] = proof.Sales,
+                ["ConnectionStrings__Inventory"] = proof.Inventory,
+            }
+        );
+        string stock = Guid.NewGuid().ToString("D");
+        await using var child = new ChildHost(
+            typeof(LocalWorkflowComposition).Assembly,
+            environment,
+            "--role",
+            role,
+            "--StockId",
+            stock,
+            "--OrderId",
+            Guid.NewGuid().ToString("D"),
+            "--FirstStockId",
+            stock,
+            "--SecondStockId",
+            Guid.NewGuid().ToString("D")
+        );
+        Assert.NotEqual(0, await child.WaitForExitAsync(token));
+        Assert.Contains(
+            "login is not restricted to its declared privileges",
+            child.Output,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("superuser", child.Output, StringComparison.Ordinal);
+        Assert.Equal(
+            0,
+            await LocalWorkflowProof.CountAsync(
+                proof.Inventory,
+                "SELECT count(*) FROM inventory.event_streams",
+                token
+            )
+        );
+        Assert.Equal(
+            0,
+            await LocalWorkflowProof.CountAsync(
+                proof.Sales,
+                "SELECT count(*) FROM sales.workflow_instances",
+                token
+            )
+        );
     }
 
     [Theory]

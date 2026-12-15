@@ -33,10 +33,7 @@ public sealed partial class BrowserTests : PageTest
     {
         const string scenario = "alpha-row-security";
         WriteProgress(scenario, "creating AppHost");
-        await using var builder = await CreateBuilderAsync(
-            TestContext.Current.CancellationToken,
-            rowSecurity: true
-        );
+        await using var builder = await CreateBuilderAsync(TestContext.Current.CancellationToken);
         await using var app = await StartAndInitializeAsync(builder, scenario);
         await using var evidence = new RuntimeEvidence(app, scenario);
         await using var trace = await RecordTraceAsync(Context, scenario);
@@ -216,14 +213,10 @@ public sealed partial class BrowserTests : PageTest
     }
 
     private static async Task<IDistributedApplicationTestingBuilder> CreateBuilderAsync(
-        CancellationToken cancellation,
-        bool rowSecurity = false
+        CancellationToken cancellation
     )
     {
-        var builder = await WholesaleTestHost.CreateAsync(
-            [.. LocalArguments, $"LocalDevelopment:UseSalesRowSecurity={rowSecurity}"],
-            cancellation
-        );
+        var builder = await WholesaleTestHost.CreateAsync(LocalArguments, cancellation);
         builder.Configuration["Parameters:postgres-password"] =
             "disposable-browser-database-password";
         builder.Configuration["Parameters:keycloak-password"] = "disposable-browser-admin-password";
@@ -252,27 +245,15 @@ public sealed partial class BrowserTests : PageTest
             WriteProgress(scenario, $"Keycloak healthy after {elapsed.Elapsed:c}");
             Uri provider = app.GetEndpoint("keycloak", "http");
             Assert.Equal(Uri.UriSchemeHttps, provider.Scheme);
-            bool rowSecurity = bool.Parse(
-                builder.Configuration["LocalDevelopment:UseSalesRowSecurity"]!
-            );
-            if (!rowSecurity)
-                await app.ResourceNotifications.WaitForResourceAsync(
-                    "api",
-                    KnownResourceStates.Running,
-                    Token
-                );
             await FiniteResource.RunAsync(app, "demo-setup", Token);
             WriteProgress(scenario, $"demo setup finished after {elapsed.Elapsed:c}");
-            if (rowSecurity)
-            {
-                var commands = app.Services.GetRequiredService<ResourceCommandService>();
-                var api = await commands.ExecuteCommandAsync(
-                    "api",
-                    KnownResourceCommands.StartCommand,
-                    Token
-                );
-                Assert.True(api.Success, api.Message);
-            }
+            var commands = app.Services.GetRequiredService<ResourceCommandService>();
+            var api = await commands.ExecuteCommandAsync(
+                "api",
+                KnownResourceCommands.StartCommand,
+                Token
+            );
+            Assert.True(api.Success, api.Message);
 
             await app.ResourceNotifications.WaitForResourceHealthyAsync("api", Token);
             WriteProgress(scenario, $"API healthy after {elapsed.Elapsed:c}");

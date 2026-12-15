@@ -11,7 +11,7 @@ public sealed class SalesDesignTimeFactory : IDesignTimeDbContextFactory<SalesDb
         var options = new DbContextOptionsBuilder<SalesDbContext>();
         SalesDatabase.Configure(
             options,
-            Environment.GetEnvironmentVariable("ConnectionStrings__Access")
+            Environment.GetEnvironmentVariable("ConnectionStrings__Setup")
                 ?? "Host=localhost;Database=not_opened;Username=not_used;Password=not_used"
         );
         return new SalesDbContext(options.Options, new TenantContextAccessor());

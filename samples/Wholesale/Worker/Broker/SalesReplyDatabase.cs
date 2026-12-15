@@ -1,4 +1,5 @@
 using Gloaming.Samples.Wholesale.Sales;
+using Gloaming.Samples.Wholesale.Sales.RowSecurity;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
@@ -6,7 +7,14 @@ namespace Gloaming.Samples.Wholesale.Worker.Broker;
 // Finite sample provisioning against existing module storage. No worker-startup DDL.
 internal static class SalesReplyDatabase
 {
-    private static readonly string[] ProtectedTables = ["workflow_instances", "inbox_messages"];
+    // Setup requires the module migrations' tables, owned by the setup login.
+    private static readonly string[] OwnedTables =
+    [
+        "workflow_instances",
+        "inbox_messages",
+        "outbox_messages",
+    ];
+
     private static readonly string[] InboxUpdates =
     [
         "processed_at",
@@ -32,16 +40,26 @@ internal static class SalesReplyDatabase
         "redrive_count",
     ];
 
+    // The reply processor resolves workflow progress, completes its inbox rows and enqueues the
+    // next commands. The tenant policies confine every row it can reach.
+    private static readonly TableGrant[] Grants =
+    [
+        new("sales.workflow_instances", "SELECT"),
+        new("sales.workflow_instances", "UPDATE"),
+        new("sales.inbox_messages", "SELECT"),
+        new("sales.inbox_messages", "UPDATE", InboxUpdates),
+        new("sales.outbox_messages", "INSERT"),
+        new("sales.outbox_messages", "SELECT", OutboxReads),
+    ];
+
     internal static async Task ProvisionAsync(
         string setupConnection,
         string runtimeConnection,
         CancellationToken cancellationToken
     )
     {
-        var runtime = new NpgsqlConnectionStringBuilder(runtimeConnection);
-        ArgumentException.ThrowIfNullOrWhiteSpace(runtime.Username);
-        ArgumentException.ThrowIfNullOrEmpty(runtime.Password);
-
+        // Applying the reply policies would create their history table, so refuse empty or
+        // foreign-owned storage first.
         await using (var connection = new NpgsqlConnection(setupConnection))
         {
             await connection.OpenAsync(cancellationToken);
@@ -55,11 +73,11 @@ internal static class SalesReplyDatabase
                 """,
                 connection
             );
-            check.Parameters.AddWithValue("runtime", runtime.Username);
             check.Parameters.AddWithValue(
-                "tables",
-                ProtectedTables.Append("outbox_messages").ToArray()
+                "runtime",
+                new NpgsqlConnectionStringBuilder(runtimeConnection).Username ?? ""
             );
+            check.Parameters.AddWithValue("tables", OwnedTables);
             if (await check.ExecuteScalarAsync(cancellationToken) is not true)
                 throw new InvalidOperationException(
                     "Provision Sales replies using the existing table owner after explicit module setup."
@@ -67,46 +85,17 @@ internal static class SalesReplyDatabase
         }
 
         await SalesRowSecurityPolicies.ApplyReplyAsync(setupConnection, cancellationToken);
-
         await using (var connection = new NpgsqlConnection(setupConnection))
         {
             await connection.OpenAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-            await using (
-                var format = new NpgsqlCommand(
-                    "SELECT format('CREATE ROLE %I LOGIN PASSWORD %L NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT', @role, @password)",
-                    connection,
-                    transaction
-                )
-            )
-            {
-                format.Parameters.AddWithValue("role", runtime.Username);
-                format.Parameters.AddWithValue("password", runtime.Password);
-                string sql = (string)(await format.ExecuteScalarAsync(cancellationToken))!;
-                await using var create = new NpgsqlCommand(sql, connection, transaction);
-                await create.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            using var identifiers = new NpgsqlCommandBuilder();
-            string role = identifiers.QuoteIdentifier(runtime.Username);
-            string updates = string.Join(", ", InboxUpdates.Select(identifiers.QuoteIdentifier));
-            string reads = string.Join(", ", OutboxReads.Select(identifiers.QuoteIdentifier));
-            await using (
-                var grant = new NpgsqlCommand(
-                    $"""
-                    GRANT USAGE ON SCHEMA sales TO {role};
-                    GRANT SELECT, UPDATE ON sales.workflow_instances TO {role};
-                    GRANT SELECT ON sales.inbox_messages TO {role};
-                    GRANT UPDATE ({updates}) ON sales.inbox_messages TO {role};
-                    GRANT INSERT ON sales.outbox_messages TO {role};
-                    GRANT SELECT ({reads}) ON sales.outbox_messages TO {role};
-                    """,
-                    connection,
-                    transaction
-                )
-            )
-                await grant.ExecuteNonQueryAsync(cancellationToken);
-
+            await RuntimeLogin.CreateAsync(
+                connection,
+                transaction,
+                runtimeConnection,
+                Grants,
+                cancellationToken
+            );
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -118,83 +107,19 @@ internal static class SalesReplyDatabase
         CancellationToken cancellationToken
     )
     {
-        // The library verifier certifies the workflow and inbox policies, the login's role
-        // attributes and ownership, their schema's CREATE and the empty tenant baseline.
+        // The library verifier certifies the workflow and inbox policies; the login and the
+        // command-specific outbox policies are this host's own.
         await SalesRowSecurityPolicies.VerifyReplyAsync(runtimeConnection, cancellationToken);
-
-        // The grant inventory and the command-specific outbox policies are this host's own.
-        var runtime = new NpgsqlConnectionStringBuilder(runtimeConnection);
+        await RuntimeLogin.VerifyAsync(runtimeConnection, Grants, cancellationToken);
         await using var connection = new NpgsqlConnection(runtimeConnection);
         await connection.OpenAsync(cancellationToken);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT current_user = @runtime AND r.rolcanlogin AND NOT r.rolcreatedb
-                AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid)
-                AND NOT has_database_privilege(r.oid, current_database(), 'CREATE')
-                AND NOT EXISTS (SELECT 1 FROM pg_namespace n
-                    WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-                        AND (has_schema_privilege(r.oid, n.oid, 'CREATE')
-                            OR pg_has_role(r.oid, n.nspowner, 'MEMBER')))
-                AND NOT EXISTS (
-                    SELECT 1 FROM unnest(@protected) required(name)
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                        WHERE n.nspname = 'sales' AND c.relname = required.name AND c.relkind = 'r'
-                            AND has_schema_privilege(r.oid, n.oid, 'USAGE')
-                            AND has_table_privilege(r.oid, c.oid, 'SELECT')
-                            AND NOT has_table_privilege(r.oid, c.oid, 'INSERT,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-                            AND NOT has_any_column_privilege(r.oid, c.oid, 'INSERT,REFERENCES,SELECT WITH GRANT OPTION,UPDATE WITH GRANT OPTION')
-                            AND ((c.relname = 'workflow_instances' AND has_table_privilege(r.oid, c.oid, 'UPDATE'))
-                                OR (c.relname = 'inbox_messages' AND NOT has_table_privilege(r.oid, c.oid, 'UPDATE')
-                                    AND NOT EXISTS (SELECT 1 FROM pg_attribute a
-                                        WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-                                            AND has_column_privilege(r.oid, c.oid, a.attnum, 'UPDATE') <> (a.attname = ANY(@inboxUpdates)))))
-                    )
-                )
-                AND EXISTS (
-                    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE n.nspname = 'sales' AND c.relname = 'outbox_messages' AND c.relkind = 'r'
-                        AND NOT pg_has_role(r.oid, c.relowner, 'MEMBER')
-                        AND has_table_privilege(r.oid, c.oid, 'INSERT')
-                        AND NOT has_table_privilege(r.oid, c.oid, 'SELECT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-                        AND NOT has_any_column_privilege(r.oid, c.oid, 'UPDATE,REFERENCES,INSERT WITH GRANT OPTION,SELECT WITH GRANT OPTION')
-                        AND NOT EXISTS (SELECT 1 FROM pg_attribute a
-                            WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-                                AND has_column_privilege(r.oid, c.oid, a.attnum, 'SELECT') <> (a.attname = ANY(@outboxReads)))
-                )
-                AND NOT EXISTS (
-                    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-                        AND NOT (n.nspname = 'sales' AND c.relname = ANY(@allTables))
-                        AND ((c.relkind IN ('r', 'p', 'v', 'm', 'f')
-                            AND (pg_has_role(r.oid, c.relowner, 'MEMBER')
-                                OR has_table_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
-                                OR has_any_column_privilege(r.oid, c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')))
-                            OR (c.relkind = 'S' AND (pg_has_role(r.oid, c.relowner, 'MEMBER')
-                                OR has_sequence_privilege(r.oid, c.oid, 'USAGE,SELECT,UPDATE'))))
-                )
-            FROM pg_roles r WHERE r.rolname = current_user
-            """,
-            connection
-        );
-        command.Parameters.AddWithValue("runtime", runtime.Username ?? "");
-        command.Parameters.AddWithValue("protected", ProtectedTables);
-        command.Parameters.AddWithValue(
-            "allTables",
-            ProtectedTables.Append("outbox_messages").ToArray()
-        );
-        command.Parameters.AddWithValue("inboxUpdates", InboxUpdates);
-        command.Parameters.AddWithValue("outboxReads", OutboxReads);
         if (
-            await command.ExecuteScalarAsync(cancellationToken) is not true
-            || !await SalesOutboxPolicies.VerifyAsync(
+            !await SalesOutboxPolicies.VerifyAsync(
                 connection,
                 requireTenantWrites: true,
                 cancellationToken
             )
         )
-            throw new InvalidOperationException(
-                "The Sales reply role, policy inventory or grants are unsafe."
-            );
+            throw new InvalidOperationException(SalesOutboxPolicies.Unsafe);
     }
 }

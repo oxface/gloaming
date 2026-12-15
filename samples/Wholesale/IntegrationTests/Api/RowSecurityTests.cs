@@ -18,6 +18,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 public sealed partial class CompositionTests
 {
+    // The library certifies the Sales policies; RuntimeLogin certifies each login's grants.
+    private const string LibraryVerifier = "PostgreSQL tenant row security verification failed:";
+    private const string LoginVerifier = "login is not restricted to its declared privileges";
+
     [Fact]
     public async Task SalesHttpRlsUsesAdmittedTenantAcrossPooledRequestsAndKeepsResourcePermissions()
     {
@@ -280,16 +284,13 @@ public sealed partial class CompositionTests
     }
 
     [Theory]
-    [InlineData("disabled-policy", "PostgreSQL tenant row security verification failed:")]
-    [InlineData("extra-policy", "PostgreSQL tenant row security verification failed:")]
+    [InlineData("disabled-policy", LibraryVerifier)]
+    [InlineData("extra-policy", LibraryVerifier)]
     [InlineData("restrictive-policy", "Sales tables have unreviewed restrictive policies:")]
-    [InlineData("transport-grant", "The Sales HTTP runtime role or its Sales table privileges")]
-    [InlineData("outbox-grant", "The Sales HTTP runtime role or its Sales table privileges")]
-    [InlineData("receipt-write", "The Sales HTTP runtime role or its Sales table privileges")]
-    [InlineData(
-        "missing-audit-insert",
-        "The Sales HTTP runtime role or its Sales table privileges"
-    )]
+    [InlineData("transport-grant", LoginVerifier)]
+    [InlineData("outbox-grant", LoginVerifier)]
+    [InlineData("receipt-write", LoginVerifier)]
+    [InlineData("missing-audit-insert", LoginVerifier)]
     public async Task SalesHttpRlsCatalogCheckRejectsMissingPoliciesOrBroaderPrivileges(
         string fault,
         string verifier
@@ -313,23 +314,27 @@ public sealed partial class CompositionTests
             }
         );
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SalesHttpRowSecurity.VerifyRuntimeAsync(
-                proof.SalesConnection,
-                proof.App.Configuration.GetConnectionString("Access")!,
-                Token
-            )
+            ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
         );
-        Assert.StartsWith(verifier, failure.Message, StringComparison.Ordinal);
+        Assert.Contains(verifier, failure.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task SalesHttpRlsRejectsAHostThatRetainsPrivilegedAccessCredentials()
+    [Theory]
+    [InlineData("access")]
+    [InlineData("sales")]
+    public async Task SalesHttpRlsRejectsTheOwnerCredentialAsEitherRuntimeLogin(string login)
     {
         await using var proof = await StartRowSecurityAsync();
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
-            proof.VerifyPrivilegedAccessAsync
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            login == "access"
+                ? ApiLogins.VerifyAsync(proof.OwnerConnection, proof.SalesConnection, Token)
+                : ApiLogins.VerifyAsync(proof.AccessConnection, proof.OwnerConnection, Token)
         );
-        Assert.Contains("Access/Inventory credential", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            login == "access" ? LoginVerifier : LibraryVerifier,
+            failure.Message,
+            StringComparison.Ordinal
+        );
         using var client = SecureClient(proof.App);
         using var challenge = await client.GetAsync(DraftPath(), Token);
         Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
@@ -348,19 +353,43 @@ public sealed partial class CompositionTests
     [InlineData("UPDATE ON access.\"__EFMigrationsHistory\"")]
     [InlineData("DELETE ON access.\"__EFMigrationsHistory\"")]
     [InlineData("MAINTAIN ON access.\"__EFMigrationsHistory\"")]
+    [InlineData("SELECT ON sales.customer_profiles")]
     public async Task SalesHttpRlsRejectsAccessAuditMutationAndMigrationHistoryGrants(string grant)
     {
         await using var proof = await StartRowSecurityAsync();
-        string access = proof.App.Configuration.GetConnectionString("Access")!;
-        var settings = new NpgsqlConnectionStringBuilder(access);
         using var identifiers = new NpgsqlCommandBuilder();
-        string role = identifiers.QuoteIdentifier(settings.Username!);
-        await proof.SqlAsync($"GRANT {grant} TO {role}");
+        await proof.SqlAsync($"GRANT {grant} TO {identifiers.QuoteIdentifier(proof.AccessRole)}");
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SalesHttpRowSecurity.VerifyRuntimeAsync(proof.SalesConnection, access, Token)
+            ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
         );
-        Assert.Contains("Access/Inventory credential", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"The {proof.AccessRole} {LoginVerifier}",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    // Each login keeps PostgreSQL's NOREPLICATION; every provisioning path now creates it so.
+    [Theory]
+    [InlineData("access")]
+    [InlineData("sales")]
+    public async Task SalesHttpRlsRejectsAReplicationRuntimeLogin(string login)
+    {
+        await using var proof = await StartRowSecurityAsync();
+        using var identifiers = new NpgsqlCommandBuilder();
+        string role = login == "access" ? proof.AccessRole : proof.SalesRole;
+        await proof.SqlAsync($"ALTER ROLE {identifiers.QuoteIdentifier(role)} REPLICATION");
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
+        );
+        // The library verifier certifies the Sales login's role first; RuntimeLogin covers Access.
+        Assert.Contains(
+            login == "access" ? $"The {role} {LoginVerifier}: REPLICATION" : LibraryVerifier,
+            failure.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -417,20 +446,11 @@ public sealed partial class CompositionTests
     }
 
     [Fact]
-    public async Task SalesHttpRlsFiniteSetupCommandInstallsPoliciesWithoutStartingHttp()
-    {
-        await using var proof = await StartRowSecurityAsync(commandSetup: true);
-        using var client = SecureClient(proof.App);
-        Assert.Equal("Alpha Customer", (await ReadProfileAsync(proof.App, client)).DisplayName);
-    }
-
-    [Fact]
     public async Task SalesHttpRlsReplaysOnlyTheAdmittedTenantsRetainedSubmission()
     {
         Guid operationId = Guid.NewGuid();
-        await using var proof = await StartRowSecurityAsync(prepare: app =>
-            SubmitForEachTenantAsync(app, operationId)
-        );
+        await using var proof = await StartRowSecurityAsync();
+        await SubmitForEachTenantAsync(proof.App, operationId);
         Assert.Equal(
             2,
             await proof.ScalarAsync<long>("SELECT count(*) FROM sales.command_receipts")
@@ -494,11 +514,10 @@ public sealed partial class CompositionTests
             }
         )
         {
+            await StageAllowanceAsync(app, 100, tenant);
             await using var scope = AdministrationScope(app, user, tenant);
             var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            SalesDemoSeed.StageOrderAllowance(database, 100);
-            await database.SaveChangesAsync(Token);
             Assert.IsType<DraftOrderChangeResult.Changed>(
                 await scope
                     .ServiceProvider.GetRequiredService<IDraftOrderCommands>()

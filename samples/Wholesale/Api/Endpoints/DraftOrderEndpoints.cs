@@ -8,32 +8,20 @@ namespace Gloaming.Samples.Wholesale.Api.Endpoints;
 
 public static class DraftOrderEndpoints
 {
-    public static void Map(
-        IEndpointRouteBuilder endpoints,
-        string pattern,
-        bool allowLifecycle = true
-    )
+    public static void Map(IEndpointRouteBuilder endpoints, string pattern)
     {
         endpoints.MapGet(pattern, SearchAsync).RequireAuthorization();
         endpoints.MapGet(pattern + "/{draftId:guid}", ReadAsync).RequireAuthorization();
-        if (allowLifecycle)
-        {
-            endpoints
-                .MapPost(pattern, CreateAsync)
-                .RequireAuthorization()
-                .AddEndpointFilter<ValidateAntiforgeryFilter>();
-            endpoints
-                .MapPost(pattern + "/{draftId:guid}/submit", SubmitAsync)
-                .RequireAuthorization()
-                .AddEndpointFilter<ValidateAntiforgeryFilter>();
-        }
-
         endpoints
-            .MapPut(pattern + "/{draftId:guid}/lines", ChangeLinesAsync)
+            .MapPost(pattern, CreateAsync)
             .RequireAuthorization()
             .AddEndpointFilter<ValidateAntiforgeryFilter>();
         endpoints
-            .MapPut(pattern + "/{draftId:guid}/line", ChangeAsync)
+            .MapPost(pattern + "/{draftId:guid}/submit", SubmitAsync)
+            .RequireAuthorization()
+            .AddEndpointFilter<ValidateAntiforgeryFilter>();
+        endpoints
+            .MapPut(pattern + "/{draftId:guid}/lines", ChangeLinesAsync)
             .RequireAuthorization()
             .AddEndpointFilter<ValidateAntiforgeryFilter>();
     }
@@ -65,13 +53,12 @@ public static class DraftOrderEndpoints
         }
     }
 
+    // Mutations authorize once: the Sales command loads the draft only through the caller's Edit
+    // grant, inside the transaction that saves the change, and reports anything else as not found.
     private static async Task<IResult> SubmitAsync(
         Guid draftId,
         SubmitDraft edit,
-        HttpContext http,
-        IAuthorizationService authorization,
         DraftOrderEdits edits,
-        SalesReadTransaction transactions,
         CancellationToken cancellationToken
     )
     {
@@ -82,17 +69,6 @@ public static class DraftOrderEndpoints
             || edit.OperationId == Guid.Empty
         )
             return Results.BadRequest();
-
-        await using (var transaction = await transactions.BeginAsync(cancellationToken))
-        {
-            var decision = await authorization.AuthorizeAsync(
-                http.User,
-                new DraftOrderResource(draftId, cancellationToken),
-                [new DraftOrderRequirement(DraftOrderAction.Edit)]
-            );
-            if (!decision.Succeeded)
-                return Results.NotFound();
-        }
 
         return Result(
             await edits.SubmitAsync(
@@ -105,10 +81,7 @@ public static class DraftOrderEndpoints
     private static async Task<IResult> ChangeLinesAsync(
         Guid draftId,
         DraftLinesEdit edit,
-        HttpContext http,
-        IAuthorizationService authorization,
         DraftOrderEdits edits,
-        SalesReadTransaction transactions,
         CancellationToken cancellationToken
     )
     {
@@ -121,17 +94,6 @@ public static class DraftOrderEndpoints
             || edit.Remove is null
         )
             return Results.BadRequest();
-
-        await using (var transaction = await transactions.BeginAsync(cancellationToken))
-        {
-            var decision = await authorization.AuthorizeAsync(
-                http.User,
-                new DraftOrderResource(draftId, cancellationToken),
-                [new DraftOrderRequirement(DraftOrderAction.Edit)]
-            );
-            if (!decision.Succeeded)
-                return Results.NotFound();
-        }
 
         try
         {
@@ -223,6 +185,10 @@ public static class DraftOrderEndpoints
             return TypedResults.BadRequest();
 
         await using var transaction = await transactions.BeginAsync(cancellationToken);
+        // Kept on purpose: the one route that shows native resource-based authorization
+        // (IAuthorizationService with a handler over the module's grant check). The module read
+        // below filters by the same grant, so the two agree; mutations authorize only inside
+        // their module call.
         var decision = await authorization.AuthorizeAsync(
             http.User,
             new DraftOrderResource(draftId, cancellationToken),
@@ -234,76 +200,9 @@ public static class DraftOrderEndpoints
         var draft = await queries.ReadAsync(draftId, cancellationToken);
         return draft is null ? TypedResults.NotFound() : TypedResults.Ok(draft);
     }
-
-    private static async Task<Results<Ok<DraftOrder>, NotFound, BadRequest, Conflict>> ChangeAsync(
-        Guid draftId,
-        DraftOrderLineEdit edit,
-        HttpContext http,
-        IAuthorizationService authorization,
-        DraftOrderEdits edits,
-        SalesReadTransaction transactions,
-        CancellationToken cancellationToken
-    )
-    {
-        if (
-            draftId == Guid.Empty
-            || edit.LineId == Guid.Empty
-            || edit.ExpectedVersion < 1
-            || edit.ExpectedVersion == long.MaxValue
-            || edit.Quantity <= 0
-            || edit.UnitPrice < 0
-        )
-            return TypedResults.BadRequest();
-
-        bool allowed;
-        await using (var transaction = await transactions.BeginAsync(cancellationToken))
-        {
-            var decision = await authorization.AuthorizeAsync(
-                http.User,
-                new DraftOrderResource(draftId, cancellationToken),
-                [new DraftOrderRequirement(DraftOrderAction.Edit)]
-            );
-            allowed = decision.Succeeded;
-        }
-
-        if (!allowed)
-            return TypedResults.NotFound();
-
-        DraftOrderChangeResult result;
-        try
-        {
-            result = await edits.ChangeAsync(
-                new(
-                    draftId,
-                    edit.ExpectedVersion,
-                    [new DraftOrderLineChange.Change(edit.LineId, edit.Quantity, edit.UnitPrice)]
-                ),
-                cancellationToken
-            );
-        }
-        catch (ArgumentException)
-        {
-            return TypedResults.BadRequest();
-        }
-
-        return result switch
-        {
-            DraftOrderChangeResult.Changed changed => TypedResults.Ok(changed.Proposed),
-            DraftOrderChangeResult.NotFound => TypedResults.NotFound(),
-            DraftOrderChangeResult.Conflict
-            or DraftOrderChangeResult.AlreadySubmitted
-            or DraftOrderChangeResult.LimitExceeded => TypedResults.Conflict(),
-            _ => throw new InvalidOperationException("Unexpected draft edit outcome."),
-        };
-    }
 }
 
-public sealed record DraftOrderLineEdit(
-    long ExpectedVersion,
-    Guid LineId,
-    decimal Quantity,
-    decimal UnitPrice
-);
+public sealed record DraftOrderLineEdit(Guid LineId, decimal Quantity, decimal UnitPrice);
 
 public sealed record SubmitDraft(long ExpectedVersion, Guid? OperationId = null);
 

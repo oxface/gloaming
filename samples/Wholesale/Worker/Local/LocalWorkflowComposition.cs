@@ -10,11 +10,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Worker.Local;
 
+// The host registers Sales first: AddSalesDatabase for setup and the cross-Organization run role,
+// AddSalesOperatorDatabase for one-Organization operator roles.
 public static class LocalWorkflowComposition
 {
     public static IServiceCollection AddLocalReservationDemo(
         this IServiceCollection services,
-        string salesConnection,
         string inventoryConnection,
         AdmittedOrganizations organizations,
         TimeSpan? leaseDuration = null
@@ -30,7 +31,6 @@ public static class LocalWorkflowComposition
         services.AddScoped<ITenantContextInitializer>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddSalesDatabase(salesConnection);
         services.AddInventoryDatabase(inventoryConnection);
         services.AddStockReservationOrders();
         services.AddStockPositionCommands();

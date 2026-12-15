@@ -60,18 +60,25 @@ Privileged/raw/bulk writes and code bypassing these Contracts can bypass busines
 Draft visibility governs the lines/customer display fields returned here; independently
 protected fields need their own selected capability and proof.
 
-The separate [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
-calls `AddSalesDatabase(connection, useRowSecurity: true)`. A stateless native EF model
-customizer selects seven existing ownership mappings with `.WithRls`, including profile audit
-and append-only command receipts;
+The [Sales HTTP RLS composition](../../Api/README.md#restricted-logins-and-sales-row-security)
+calls `AddSalesHttpDatabase(connection)`. A stateless native EF model
+customizer selects eight existing ownership mappings with `.WithRls`, including order
+allowances, profile audit and append-only command receipts;
 EF caches this model separately from ordinary Sales options. No relational table/column or
-snapshot changes. Registration installs the optional capability and `UseRls` once.
-This mode requires caller-owned transactions for all EF commands, including queries and
+snapshot changes. Registration installs the capability and `UseRls` once.
+This composition requires caller-owned transactions for all EF commands, including queries and
 authorization checks. Its finite host installer applies the module's HTTP policies and
-grants restricted credentials; it does not enable grant administration, draft creation,
-recording new submissions, transport or workflow rights. Receipts are read-only, so an already
-recorded submission replays its retained result. The normal registration remains
-filter/save-validation based. Database tenant equality supplies no within-tenant permission,
+grants restricted credentials; it does not enable grant administration, allowance creation,
+transport or workflow rights. Draft grants, audit entries and receipts are append-only.
+`AddSalesDatabase` without row security remains for trusted hosts (the workers' finite setup, on
+the table owner's connection; their cross-Organization `run` role, on its
+[restricted login](../../Worker/WorkerLogins.cs); and the scenario proofs) that rely on EF
+filters and save validation, without database tenant enforcement. The workers'
+one-Organization operator roles call `AddSalesOperatorDatabase(connection)`: the same
+eight-table model with `UseRls` in `RlsScope.TransactionOrConnection`, so connections EF opens
+for reads outside a transaction also carry the Organization, and their receipt, workflow and
+outbox writes pass either the HTTP or the reply policies when one set is applied. Database
+tenant equality supplies no within-tenant permission,
 authentication or protection from tenant-setting forgery by the credential holder.
 
 The separate [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses
@@ -87,7 +94,8 @@ worker bootstrap.
 Both selected models use one setting, `SalesRowSecurityPolicies.TenantSetting`.
 `SalesRowSecurityPolicies` applies each model's tenant policies with the library's
 [`ApplyAsync`](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify):
-the seven profile/draft tables for HTTP, and the workflow and inbox tables for reservation
+the eight HTTP tables (profiles, addresses, drafts, draft lines, draft grants, order allowances,
+audit entries and command receipts), and the workflow and inbox tables for reservation
 replies. The two models select different tables, so applying one never touches the other's
 policies. The reply deployment's command-specific outbox policies are not tenant policies; they
 are a hand-written

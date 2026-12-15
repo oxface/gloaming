@@ -41,14 +41,14 @@ within-tenant permissions remain consumer policy.
 Package selection, wiring and deferred features follow the
 [rules shared by every family](../../../docs/design.md#dependencies-and-optional-execution).
 
-An optional [Sales HTTP composition](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
-exercises the PostgreSQL capability against seven finite tables, including accepted profile
-audit and command-receipt replay. The RLS adapter supports unconverted `string` ownership on
+The [Wholesale Sales HTTP composition](../../../samples/Wholesale/Api/README.md#restricted-logins-and-sales-row-security)
+exercises the PostgreSQL capability against eight finite tables, including accepted profile
+audit and command receipts. The RLS adapter supports unconverted `string` ownership on
 PostgreSQL `text`/`varchar` and unconverted `Guid` ownership on `uuid`; blank-padded character
 keys remain rejected.
 Ownership validation uses one key type per context, so a context can't mix `string` and `Guid`
 ownership; a `uuid`-owned context can still protect text tables, such as audit history, with
-policy-only selection. Default HTTP/AppHost/transport rollout remains separate.
+policy-only selection.
 
 ## Deferred context
 
@@ -60,9 +60,9 @@ database enforcement.
 
 ## Consumer composition
 
-The [HTTP setup](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
+The [HTTP setup](../../../samples/Wholesale/Api/README.md#restricted-logins-and-sales-row-security)
 exercises finite native policy deployment under restricted credentials. Tenant equality is not
-within-tenant permission; application authorization and default rollout remain consumer-owned.
+within-tenant permission; application authorization remains consumer-owned.
 PostgreSQL checks unique, primary-key and foreign-key constraints against every row, whatever
 the policies, so a write can reveal that a hidden row with the same key exists. It also refuses
 `COPY FROM` into a table with row security in effect.

@@ -6,12 +6,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
-/// <summary>Editable composition; module contexts remain distinct even when hosted together.</summary>
+/// <summary>Editable composition; module contexts remain distinct even when hosted together. The
+/// host registers Sales first: <see cref="SalesDatabase.AddSalesDatabase"/> for setup and the
+/// cross-Organization <c>run</c> role, <see cref="SalesDatabase.AddSalesOperatorDatabase"/> for
+/// one-Organization operator roles.</summary>
 public static class WorkflowComposition
 {
     public static IServiceCollection AddWorkflowDemo(
         this IServiceCollection services,
-        string salesConnection,
         string inventoryConnection,
         AdmittedOrganizations organizations
     )
@@ -26,7 +28,6 @@ public static class WorkflowComposition
         services.AddScoped<ITenantContextInitializer>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddSalesDatabase(salesConnection);
         services.AddInventoryDatabase(inventoryConnection);
         services.AddStockIssueRequests();
         services.AddStockReservationOrders();
