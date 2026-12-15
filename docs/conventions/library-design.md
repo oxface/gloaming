@@ -40,8 +40,8 @@ Document exactly what is delegated; every other decision stays with the consumer
 
 Provide independent expected outcomes and relevant failure proofs: native rollback and
 concurrency, uncertain completion and process recovery where the capability claims them.
-Before 1.0, do not add proofs for data stored by earlier Gloaming versions. A new package joins the package smoke consumer automatically,
-and its dependencies need a reviewed row in the architecture tests' package table. Add
+A new package joins the package smoke consumer automatically, and its dependencies need a
+reviewed row in the architecture tests' package table. Add
 executable adoption in the owning suite or Wholesale when the capability needs it. Actual
 provider tests establish provider support; an abstraction alone does not.
 
@@ -57,7 +57,5 @@ Document supported limitations beside the owning package.
 
 ## Review and maintain
 
-Deliver implementation, consumer usage, tests in the right suite, and documentation together.
-Public interfaces and implementations receive owner review line by line. Record accepted
-architecture decisions in ADRs; proposals do not become supported features through prose.
-Keep essential consumer obligations in the local library contract rather than a work report.
+Delivery, review and documentation placement follow the [repository workflow](repository.md).
+Architecture decisions follow [Domain docs](../agents/domain.md).
