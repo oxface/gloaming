@@ -45,9 +45,12 @@ the existing checks on other PostgreSQL-stored identifiers in Gloaming; the surr
 matches the escaped-text rule for payloads.
 
 The text rule is the public `TextAdmission.Admit(string? value, string paramName)` in
-[`Gloaming.Json`](../../src/Gloaming.Json/README.md#text-admission), beside `JsonAdmission`.
-It admits `null` and leaves blank checks to each caller, as `JsonAdmission` leaves JSON `null`.
-The bound is fixed and public as `TextAdmission.MaximumLength`.
+[`Gloaming.Json`](../../src/Gloaming.Json/README.md#text-admission), beside `JsonAdmission`, so
+that audit entries ([0045](0045-audit-details-admission.md)), which cannot reference Messaging,
+apply the same rule without a copy or friend access
+([0049](0049-package-boundaries-without-friend-access.md)). It admits `null` and leaves blank
+checks to each caller, as `JsonAdmission` leaves JSON `null`. The bound is fixed and public as
+`TextAdmission.MaximumLength`.
 
 Both envelopes omit unusable trace context instead of rejecting the message. A trace parent is
 kept only in the 55-character lowercase W3C form, a subset of what `ActivityContext.TryParse`

@@ -78,6 +78,15 @@ not checked: callers that require a nonblank value check for it themselves.
 TextAdmission.Admit(producerKey, nameof(producerKey));
 ```
 
+[Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission) apply it
+to producer keys, route keys, message names, tenant keys and correlation and causation IDs, and
+[audit entries](../Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) to their
+source, action, subject, outcome, reason and tenant text. A value from a peer, such as a broker
+header, is rejected as invalid input before any SQL runs, instead of failing the insert as a
+storage error or making every later read and span carry an unbounded value. Like the JSON rule, it
+assumes a UTF-8 database encoding and checks no other column. See
+[ADR 0046](../../docs/adr/0046-postgresql-storable-message-admission.md).
+
 ## Repeated property names
 
 JSONB keeps only the last of an object's repeated property names, so a value with them would
@@ -114,5 +123,7 @@ compares the counted renderings with an actual PostgreSQL server, and its
 [storability proofs](../Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/StorabilityTests.cs)
 check that the server stores the admitted limits and refuses representative rejected values. The Messaging
 and EventSourcing provider suites prove that inbox intake, outbox staging and event appends
-reject inadmissible payloads before writing them. The audit suite proves that audit entries reject
-inadmissible details before staging.
+reject inadmissible payloads before writing them, and the Messaging suites that intake and
+staging reject inadmissible envelope text and round-trip text at the length bound. The audit
+suite proves that audit entries reject inadmissible details and text before staging, and that
+text at the length bound fits the subject-timeline index.
