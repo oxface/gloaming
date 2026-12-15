@@ -37,9 +37,9 @@ Contributor IDs cannot contain NUL. Scope is independent of optional envelope Te
 Expected identities/count and full retained terminal templates are versioned JSONB represented
 as strings by the provided record. Native registration validates their JSONB representation before
 contributions accumulate. A positive bigint Revision is the set concurrency token; State uses
-explicit integer values1..3. Content is immutable name/positive schema/JSONB payload. Keep the
+explicit integer values 1..3. Content is immutable name/positive schema/JSONB payload. Keep the
 [provided tables](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables),
-with no query filters on them, the occurrences or the outbox. DueAt, when present, is UTC timestamp precision6. Required
+with no query filters on them, the occurrences or the outbox. DueAt, when present, is UTC timestamp precision 6. Required
 guards reject direct edits/deletes; explicit maintenance/removal requires separate authority.
 
 Use a fresh owning context and original explicit native PostgreSQL ReadCommitted transaction
@@ -63,7 +63,7 @@ await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ```
 
-Register performs no I/O. It freezes1..100 distinct expected identities and required count1..N.
+Register performs no I/O. It freezes 1..100 distinct expected identities and required count 1..N.
 Selecting N requires all selected identities. Other counts are explicitly chosen by consumers;
 weighted votes, mandatory subgroups, permission/admission, participant discovery, approval and
 consolidation are not inferred. Original full completion notice is retained, including schema,
