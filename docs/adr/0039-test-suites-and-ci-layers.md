@@ -36,9 +36,11 @@ There are five workflows:
   SHA pins and local references, the skill package check and commitlint) and
   `nx affected -t test` for the Fast and Library suites. A PR compares with its base, a
   `main` push with the last successful `main` push; without a usable base every Fast and
-  Library test runs. The same-repository Release Please PR runs the full validation instead
-  of the affected tests. The required `Repository integrity` job passes only when the checks
-  and the selected test job passed. Drafts allocate no runners and never report that name.
+  Library test runs. A same-repository Release Please PR (any `release-please--` branch) runs
+  the full validation instead of the affected tests. The required `Repository integrity` job
+  passes only when the checks and the selected test job passed; for any `release-please--`
+  branch, including a fork's, the selected job must be the full validation. Drafts allocate no
+  runners and never report that name.
 - [`full-validation.yml`](../../.github/workflows/full-validation.yml), reusable: all Fast and
   Library tests, the Wholesale suite, and pack plus PackageSmoke. An input adds performance
   suites and uploads their reports.
