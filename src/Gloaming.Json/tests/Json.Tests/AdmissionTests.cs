@@ -38,6 +38,16 @@ public sealed class AdmissionTests
     }
 
     [Fact]
+    public void ValueOfADisposedDocumentIsRejectedAsDisposed()
+    {
+        var document = JsonDocument.Parse("""{"a":1}""");
+        var value = document.RootElement;
+        document.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => JsonAdmission.Admit(value, "value"));
+    }
+
+    [Fact]
     public void JsonNullIsAdmittedForCallersThatAllowIt()
     {
         using var document = JsonDocument.Parse("null");

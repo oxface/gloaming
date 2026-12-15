@@ -39,7 +39,8 @@ that value too. Admission accepts exponents up to ±1,073,741,822, so `0e1073741
 and `0e1073741823` is rejected. JSONB strings are PostgreSQL text, which cannot hold NUL, and
 JSONB accepts an escaped surrogate only as a high-low pair. Admission therefore rejects `\u0000`
 and unpaired surrogate escapes such as `\ud800` in strings and property names. Raw control
-characters and invalid UTF-8 are already invalid JSON.
+characters are already invalid JSON. `System.Text.Json` parses invalid UTF-8 inside a string or
+property name without complaint, so admission rejects any value that contains it.
 
 Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
 which every retained reader materializes. It is computed from the parsed tokens, without
