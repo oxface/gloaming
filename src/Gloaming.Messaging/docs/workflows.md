@@ -36,7 +36,9 @@ Shared native transaction composition has its own atomicity obligations.
 ## Setup and execution
 
 A module registers its own typed context, existing typed outbox and built definition. The
-definition is built once; every scope's runner uses it:
+definition is built once; every scope's runner uses it. Its start, continuation and signal
+methods can therefore run concurrently in several scopes, so they must be safe to call that way
+and must not capture scoped services:
 
 ```csharp
 using Gloaming.Messaging.Workflows;

@@ -30,6 +30,10 @@ public sealed class RegistrationTests
 
         using var first = provider.CreateScope();
         using var second = provider.CreateScope();
+        Assert.Same(
+            first.ServiceProvider.GetRequiredService<IWorkflow<SetupWorkspace, WorkspaceState>>(),
+            first.ServiceProvider.GetRequiredService<IWorkflow<SetupWorkspace, WorkspaceState>>()
+        );
         Assert.NotSame(
             first.ServiceProvider.GetRequiredService<IWorkflow<SetupWorkspace, WorkspaceState>>(),
             second.ServiceProvider.GetRequiredService<IWorkflow<SetupWorkspace, WorkspaceState>>()

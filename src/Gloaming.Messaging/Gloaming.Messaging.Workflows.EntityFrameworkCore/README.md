@@ -22,8 +22,9 @@ and configure native options with ConfigureGloamingCapabilities<TDbContext>(prov
 This replaces the workflow validator call in overrides; it does not register a runner or worker.
 Registered async validation awaits native verification reads with the save cancellation token.
 
-Register the built definition with `AddWorkflow<TDbContext,TStart,TState>(definition)`,
-configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context, and install
+Register the built definition with `AddWorkflow<TDbContext,TStart,TState>(definition)`; every
+scope's runner shares it, so its methods may run concurrently and must not capture scoped services.
+Configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context, and install
 `ValidateWorkflowChanges()` in both native save overrides alongside existing inbox/outbox guards.
 PostgreSQL JSONB is the verified provider.
 Constructing the runner rejects a context whose workflow table differs from what

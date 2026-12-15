@@ -10,7 +10,8 @@ public static class WorkflowServiceCollectionExtensions
 {
     /// <summary>
     /// Register the scoped runner for a built definition, which every scope's runner shares. The
-    /// owning typed outbox and context remain consumer registrations.
+    /// definition's methods can therefore run concurrently in several scopes and must not capture
+    /// scoped services. The owning typed outbox and context remain consumer registrations.
     /// </summary>
     public static IServiceCollection AddWorkflow<TDbContext, TStart, TState>(
         this IServiceCollection services,
