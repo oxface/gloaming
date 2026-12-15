@@ -259,6 +259,42 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         );
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationAfterThePublisherReturnsStillRecordsItsOutcome(bool fails)
+    {
+        string connection = await DatabaseAsync(postgres);
+        var message = await EnqueueAsync(connection);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var publication = new IOException("publisher failed before shutdown");
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = async (_, _) =>
+            {
+                await cancellation.CancelAsync();
+                if (fails)
+                    throw publication;
+            },
+        };
+        await using (var context = Context(connection))
+        {
+            var dispatch = Dispatcher(context, publisher, TimeSpan.FromMinutes(2))
+                .DispatchNextAsync(cancellation.Token);
+            if (fails)
+                Assert.Same(publication, await Assert.ThrowsAsync<IOException>(() => dispatch));
+            else
+                Assert.Equal(OutboxDispatchResult.Published, await dispatch);
+        }
+
+        var row = await OutboxRecoveryProof.ReadAsync(connection, message.MessageId);
+        Assert.Null(row.LeaseToken);
+        Assert.Equal(fails ? 1 : 0, row.FailureCount);
+        Assert.Equal(!fails, row.DispatchedAt is not null);
+        if (fails)
+            Assert.True(row.AvailableAt > row.QueuedAt.AddMinutes(1));
+    }
+
     [Fact]
     public async Task PublicationAndDeferFailuresAreBothRetained()
     {

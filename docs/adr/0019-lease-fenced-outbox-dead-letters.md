@@ -38,8 +38,10 @@ credentials, presentation and audit. Column grants do not enforce legal lifecycl
 OutboxCompletionException reports unconfirmed completion after normal publication return,
 retaining MessageId and the original InnerException. The optional worker faults without another
 poll. Completion uncertainty never triggers publisher-failure accounting or a compensating write.
-Requested worker shutdown ends normally; direct callers retain the typed stage/error signal,
-including completion-stage cancellation.
+The caller's token governs the claim and the publisher. Once the publisher has returned or
+thrown, completion and failure accounting run without it: cancelling them cannot undo the
+publication or the failure and would only make a known outcome uncertain. Requested shutdown
+therefore waits for these bounded writes, and the host's shutdown timeout still ends the process.
 
 ## Consequences
 

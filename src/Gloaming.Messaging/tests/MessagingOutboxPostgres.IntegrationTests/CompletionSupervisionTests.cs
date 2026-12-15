@@ -115,7 +115,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task BlockedCompletionRetainsItsStageAndOriginalErrorOnCancellationOrBackendDeath(
+    public async Task BlockedCompletionIgnoresCancellationAndRetainsItsStageOnBackendDeath(
         bool backendDies
     )
     {
@@ -159,23 +159,27 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'blocked-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             if (backendDies)
+            {
                 Assert.True(
                     await ScalarAsync(
                         connection,
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'blocked-completion'"
                     )
                 );
-            else
-                await cancellation.CancelAsync();
-
-            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() => attempt);
-            Assert.Equal(message.MessageId, error.MessageId);
-            if (backendDies)
+                var error = await Assert.ThrowsAsync<OutboxCompletionException>(() => attempt);
+                Assert.Equal(message.MessageId, error.MessageId);
                 Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
+            }
             else
-                Assert.IsAssignableFrom<OperationCanceledException>(error.InnerException);
+            {
+                // The publication already happened. Cancelling cannot undo it, so completion
+                // waits for the lock instead of turning a known outcome into an uncertain one.
+                await cancellation.CancelAsync();
+                await locked!.DisposeAsync();
+                Assert.Equal(OutboxDispatchResult.Published, await attempt);
+            }
 
-            string outcome = backendDies ? "failed" : "cancelled";
+            string outcome = backendDies ? "failed" : "published";
             Assert.Equal(
                 outcome,
                 Assert.Single(telemetry.Spans).GetTagItem("gloaming.messaging.result")
@@ -191,6 +195,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(1, row.Attempts);
         Assert.Equal(0, row.FailureCount);
+        if (!backendDies)
+        {
+            Assert.NotNull(row.DispatchedAt);
+            Assert.Null(row.LeaseToken);
+            Assert.Single(publisher.Messages);
+            return;
+        }
+
         Assert.Null(row.DispatchedAt);
         Assert.Null(row.DeadLetteredAt);
         Assert.NotNull(row.LeaseToken);
@@ -207,7 +219,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task WorkerShutdownDuringBlockedCompletionEndsNormallyWithoutAnotherPublication()
+    public async Task WorkerShutdownDuringBlockedCompletionWaitsAndRecordsThePublication()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -252,20 +264,22 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 connection,
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'shutdown-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
-            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            var stop = worker.StopAsync(Token);
+            await locked!.DisposeAsync();
+            await stop.WaitAsync(TimeSpan.FromSeconds(10), Token);
             Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
         }
         finally
         {
-            await worker.StopAsync(Token);
             if (locked is not null)
                 await locked.DisposeAsync();
+            await worker.StopAsync(Token);
         }
 
         Assert.Single(publisher.Messages);
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(0, row.FailureCount);
-        Assert.Null(row.DispatchedAt);
-        Assert.NotNull(row.LeaseToken);
+        Assert.NotNull(row.DispatchedAt);
+        Assert.Null(row.LeaseToken);
     }
 }
