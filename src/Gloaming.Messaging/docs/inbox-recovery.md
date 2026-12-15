@@ -59,8 +59,10 @@ Retry sets database-clock AvailableAt; dead-letter state sets DeadLetteredAt and
 Success retains failure/redrive evidence and increments revision with completion. All recorded
 times come from PostgreSQL.
 
-A recorded failure is a durable outcome, so the processor returns `FailureRecorded` and logs the
-original processing exception once; dead-letter state is not Processed. An exception from
+A recorded failure is a durable outcome, so the processor returns `FailureRecorded` and logs it
+once: with the original handler, save or completion exception, or, for an envelope that cannot be
+rebuilt, with the message ID only, because validation messages can describe retained values.
+Dead-letter state is not Processed. An exception from
 `ProcessNextAsync` means no durable outcome is known. The optional worker treats
 `FailureRecorded` as found work: it polls again at once in a fresh scope, without another log
 entry or its `FailureDelay`; the recorded retry delay already holds back the failed delivery,

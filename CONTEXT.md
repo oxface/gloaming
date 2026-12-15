@@ -54,8 +54,9 @@ The product's model of users, Organizations, memberships, invitations, roles and
 _Avoid_: Execution context, authentication provider
 
 **Dead letter**:
-A retained inbox delivery or outbox message excluded from automatic selection by the
-consumer's failure policy. Authorized operator retry makes the same retained work eligible
+A retained inbox delivery or outbox message excluded from automatic selection, either by the
+consumer's failure policy or, when its retained envelope cannot be rebuilt, with the fixed
+`materialization-failed` code. Authorized operator retry makes the same retained work eligible
 again, preserving identity and payload. Outbox dead-letter state cannot retract external
 acceptance or cancel an obsolete publisher already in flight.
 

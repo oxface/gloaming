@@ -74,8 +74,9 @@ instrument names and alert thresholds stay consumer wiring; see
 
 Inbox composition is independent: IInbox<TDbContext> retains delivery in a caller-owned
 native transaction; IInboxProcessor<TDbContext> owns the separate processing save/commit.
-Optional subscription-keyed IInboxFailurePolicy selects delayed retry or dead-letter state using
-durable confirmed-failure counts. Independently registered IInboxDeadLetters supplies bounded
+Optional subscription-keyed IInboxFailurePolicy selects delayed retry or dead-letter state for
+handler, save and completion failures using durable confirmed-failure counts; an envelope that
+cannot be rebuilt is dead-lettered with `materialization-failed` without it. Independently registered IInboxDeadLetters supplies bounded
 metadata list/detail and receipt-generation/revision-conditional retry; caller authorization
 remains consumer wiring. ReceiptId distinguishes a retained receipt from later intake after
 deletion; retry requires both ReceiptId and revision.

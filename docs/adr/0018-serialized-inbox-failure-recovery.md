@@ -13,9 +13,12 @@ Reading a revision inside an attempt that fully rolls back does not establish du
 identity: competing failed attempts can observe the same committed revision.
 
 Retain native PostgreSQL row exclusion. Acquire the delivery lock before a savepoint, execute
-local handling/save/completion after it, and on failure roll local work back to that savepoint.
-The surviving transaction retains the original inbox lock and commits only confirmed failure
-accounting and the consumer's retry/dead-letter state decision. Failed tracked proposals are discarded.
+local handling/save/completion after it, and on a handler, save or completion failure roll local
+work back to that savepoint. The surviving transaction retains the original inbox lock and commits
+only confirmed failure accounting and the consumer's retry/dead-letter state decision. A retained
+envelope that cannot be rebuilt runs no local work and needs no savepoint or consumer decision; it is
+dead-lettered under the same lock with a fixed code
+([ADR 0043](0043-unreadable-retained-envelope-recovery.md)). Failed tracked proposals are discarded.
 There is no later accounting transaction, expiring inbox lease or public claim protocol.
 
 Cancellation of the handler or its save, transaction loss and process death can leave no
@@ -25,7 +28,8 @@ outcome into an uncertain one. Counts mean committed failure observations, not a
 Commit response loss is ambiguous; do not issue compensating failure writes after attempting
 completion/accounting commit. Fresh retained state governs the next operation. A recorded
 failure is a result: processing returns FailureRecorded after the accounting commits and logs the
-failure once, and the optional worker polls again at once while the recorded retry delay holds
+failure once (an envelope that cannot be rebuilt by message ID only), and the optional worker
+polls again at once while the recorded retry delay holds
 back that delivery; a zero delay makes it eligible again at once. An exception from processing
 means no durable outcome is known.
 

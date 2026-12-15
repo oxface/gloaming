@@ -132,10 +132,13 @@ stays committed. Another context's writes are not made atomic by resolving it
 in the same DI scope. Different deliveries touching the same business row still need consumer
 constraints/version predicates; inbox exclusion is only per retained delivery.
 
-Failures before commit roll back business effects, completion and outgoing work, including an
-earlier save. A savepoint established after locking the delivery permits local rollback and
-durable failure accounting while retaining that original lock. A keyed consumer policy selects
-delayed retry or dead-letter state; omission retains indefinite retry after the nonnegative RetryDelay. Accounting failure
+Handler, save and completion failures before commit roll back business effects, completion and
+outgoing work, including an earlier save. A savepoint established after locking the delivery
+permits local rollback and durable failure accounting while retaining that original lock. A keyed
+consumer policy selects delayed retry or dead-letter state for these failures; omission retains
+indefinite retry after the nonnegative RetryDelay. A retained envelope that cannot be rebuilt runs
+no handler and takes no savepoint or policy: it is dead-lettered with `materialization-failed`
+under the lock. A provider read failure records nothing. Accounting failure
 preserves both errors and delivery identity in InboxFailureAccountingException, derived from
 AggregateException. Cancellation or an unrecoverable transaction does
 not force accounting. Dispose the failed scope; commit response loss remains ambiguous. See

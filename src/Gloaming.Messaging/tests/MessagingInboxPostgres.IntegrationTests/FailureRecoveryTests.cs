@@ -696,12 +696,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await DatabaseAsync(postgres);
+        var mustNotHandle = new HandlerScenario
+        {
+            OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
+        };
+        // A registered policy must not be called; the post-redrive attempt runs without one.
         await using var provider = RecoveryProvider(
             connection,
-            new HandlerScenario
-            {
-                OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
-            },
+            mustNotHandle,
             new FailureScenario
             {
                 Decide = _ => throw new InvalidOperationException("policy must not run"),
@@ -763,12 +765,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(unreadable.MessageId, listed.MessageId);
         Assert.Equal("materialization-failed", listed.LastFailureCode);
 
-        // Operator retry without repair returns the row to the same fixed accounting.
+        // Operator retry without repair returns the row to the same fixed accounting, also with
+        // no policy registered, where the default would otherwise retry after the delay.
         Assert.Equal(
             InboxRetryResult.Retried,
             await RetryAsync(provider, unreadable, stopped.ReceiptId, stopped.Revision)
         );
-        await ProcessUnreadableAsync(provider);
+        await using (var unregistered = Provider(connection, mustNotHandle))
+            await ProcessUnreadableAsync(unregistered);
         var again = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(2, again.FailureCount);
         Assert.Equal(1, again.FailuresSinceRedrive);
