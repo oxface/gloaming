@@ -20,8 +20,8 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
    squash-merged; see [commit messages](../eng/repository/README.md#commit-messages). Keep
    that subject when squash-merging; an edited one is linted only after it reaches `main`.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
-   **Approve workflows to run** on the PR. Approve only when you intend to release: for the
-   same-repository Release Please PR into `main`, **Repository integrity** requires the
+   **Approve workflows to run** on the PR. Approve only when you intend to release: for a
+   Release Please PR (any `release-please--` branch), **Repository integrity** requires the
    repository checks, including the npm skill check, and the
    [full validation](../.github/workflows/full-validation.yml): every Fast and Library test,
    the Wholesale system/browser suite and the NuGet package smoke. Wait for it to pass on the

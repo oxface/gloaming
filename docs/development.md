@@ -52,11 +52,12 @@ list the selectable projects. Nx builds a selected project's dependencies before
 to `main`. It runs the repository checks and `nx affected` for the Fast and Library suites:
 a PR compares against its base, a `main` push against the last successful `main` push, and
 without a usable base every Fast and Library test runs. The required `Repository integrity`
-job passes only when every other job passed. The same-repository Release Please PR into
-`main` runs the [full validation](../.github/workflows/full-validation.yml) instead of the
-affected tests: all Fast and Library tests, the Wholesale system and browser suite, and the
-NuGet pack plus PackageSmoke consumer. Merging it publishes without running them again; see
-[release operations](releases.md).
+job passes only when every other job passed. A same-repository Release Please PR (any
+`release-please--` branch) runs the [full validation](../.github/workflows/full-validation.yml)
+instead of the affected tests: all Fast and Library tests, the Wholesale system and browser
+suite, and the NuGet pack plus PackageSmoke consumer. For a `release-please--` branch, even a
+fork's, `Repository integrity` fails unless the full validation passed. Merging it publishes
+without running them again; see [release operations](releases.md).
 
 [Nightly validation](../.github/workflows/nightly.yml) runs the same full validation on
 `main` every night. To run it on demand, open that workflow in **Actions** and select

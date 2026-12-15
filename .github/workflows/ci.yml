@@ -14,8 +14,8 @@ concurrency:
   group: ci-required-${{ github.ref }}
   cancel-in-progress: true
 
-# Drafts allocate no runners. The same-repository Release Please PR into main runs the full
-# validation instead of the affected tests.
+# Drafts allocate no runners. A same-repository Release Please PR (a `release-please--` head)
+# runs the full validation instead of the affected tests; its gate requires that validation.
 jobs:
   checks:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
@@ -80,8 +80,7 @@ jobs:
   tests:
     if: >-
       ${{ github.event_name == 'push' || (github.event.pull_request.draft == false &&
-          !(github.event.pull_request.base.ref == 'main' &&
-            github.event.pull_request.head.ref == 'release-please--branches--main' &&
+          !(startsWith(github.event.pull_request.head.ref, 'release-please--') &&
             github.event.pull_request.head.repo.full_name == github.repository)) }}
     name: Affected Fast and Library tests
     runs-on: ubuntu-latest
@@ -143,8 +142,7 @@ jobs:
   full:
     if: >-
       ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
-          github.event.pull_request.base.ref == 'main' &&
-          github.event.pull_request.head.ref == 'release-please--branches--main' &&
+          startsWith(github.event.pull_request.head.ref, 'release-please--') &&
           github.event.pull_request.head.repo.full_name == github.repository }}
     name: Full validation
     uses: ./.github/workflows/full-validation.yml
@@ -158,16 +156,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Exactly one of the affected tests and the release PR's full validation runs.
+      # Exactly one of the affected tests and the release PR's full validation runs. Merging a
+      # Release Please PR publishes, so any `release-please--` head, including a fork's, passes
+      # only after the full validation.
       - name: Require every job to pass
         env:
           CHECKS: ${{ needs.checks.result }}
           TESTS: ${{ needs.tests.result }}
           FULL: ${{ needs.full.result }}
+          RELEASE: ${{ startsWith(github.event.pull_request.head.ref, 'release-please--') }}
         run: |
-          printf 'checks=%s tests=%s full=%s\n' "$CHECKS" "$TESTS" "$FULL"
-          if [[ "$CHECKS" != success ]] ||
-             [[ "$TESTS:$FULL" != success:skipped && "$TESTS:$FULL" != skipped:success ]]; then
+          printf 'checks=%s tests=%s full=%s release=%s\n' "$CHECKS" "$TESTS" "$FULL" "$RELEASE"
+          required=success:skipped
+          if [[ "$RELEASE" == true ]]; then required=skipped:success; fi
+          if [[ "$CHECKS" != success || "$TESTS:$FULL" != "$required" ]]; then
             echo '::error::A required job failed, was cancelled or did not run.'
             exit 1
           fi

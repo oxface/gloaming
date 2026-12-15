@@ -12,7 +12,8 @@ npm --prefix eng/repository run check
 `check` verifies TypeScript types, tooling formatting, local references, that every
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection,
-registry publication and announcement, and the pull-request [title check](#commit-messages).
+registry publication and announcement, that `Repository integrity` requires the full
+validation for every Release Please PR, and the pull-request [title check](#commit-messages).
 It also checks that every test project in `Gloaming.slnx` is an Nx project with a `test`
 target that matches exactly one suite name pattern; that case needs the root Nx install
 (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
@@ -23,7 +24,8 @@ that holds no package. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
 workflow and tooling inputs. The release cases run the workflow's shell with Bash and
 coreutils against stub `gh`, `dotnet` and `npm` commands; they do not publish, reach a
-registry or execute GitHub's expression engine.
+registry or execute GitHub's expression engine. The `Repository integrity` case evaluates its
+job conditions with a small stand-in that covers only the syntax those conditions use.
 
 ## Local commit checks
 
