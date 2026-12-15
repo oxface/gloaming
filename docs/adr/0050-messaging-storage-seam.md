@@ -1,0 +1,444 @@
+# 0050: Messaging storage seam
+
+Date: 2026-12-14. Status: Proposed.
+
+## Context
+
+Gloaming is to support SQL Server and SQLite beside PostgreSQL, and data access without EF,
+mostly Dapper. That is two axes: data access (EF, ADO.NET) and database (PostgreSQL, SQL
+Server, SQLite). Six package sets must not follow from it, and each database package must stay
+a standalone utility: no public provider interface that Gloaming calls.
+
+This record settles the shape before any contract moves. Line references are to `main` at
+`d335dabe`, where Messaging stands as follows:
+
+- **The contracts sit in the EF package.** In `Gloaming.Messaging.EntityFrameworkCore`, 20 of
+  37 files use no EF type. Nine interfaces use EF only for `where TDbContext : DbContext`: the
+  type parameter is the key that names a module's store (`IOutbox.cs:8`, `IInbox.cs:7`,
+  `IInboxHandler.cs:8`, `IInboxProcessor.cs:8`, `IOutboxDispatcher.cs:8`, and line 8 of both
+  failure policies and both dead-letter readers). The review counted ten. Hosting references
+  EF only for the same constraint (`OutboxWorker.cs:12`, `InboxWorker.cs:13`).
+- **Dispatch, intake and processing are already ADO.NET.** `PostgresCommands.Create` builds a
+  base `DbCommand` on the context's connection and transaction (`PostgresCommands.cs:12-23`);
+  the dispatcher's claim, completion and accounting are such commands
+  (`PostgresOutboxDispatcher.cs:173-393`), and so is inbox intake (`PostgresInbox.cs:36-90`).
+  EF supplies the connection, the transaction and the table name, quoted through EF's
+  `ISqlGenerationHelper` (`PostgresOutboxStorage.cs:19-22`).
+- **The dead-letter readers are not.** The review said they issue only `DbCommand`s. Their
+  retry does, but `GetAsync` and `ListAsync` are EF LINQ queries
+  (`PostgresOutboxDeadLetters.cs:78-92`, `PostgresInboxDeadLetters.cs:99`,
+  `DeadLetterPager.cs:73-93`), which is why they respect consumer query filters.
+- **The produce side is EF-shaped.** `IOutbox.Enqueue` is synchronous and returns nothing
+  (`IOutbox.cs:15`): `EfOutbox` adds a tracked row for the caller's later `SaveChanges`
+  (`EfOutbox.cs:26-38`). A process-wide weak table remembers each row's message and
+  transaction (`OutboxEnqueueRegistry.cs:11`), and a save guard checks the row before the
+  save (`OutboxModelExtensions.cs:84-193`, registered by `AddOutboxValidation`). Workflows, due
+  intents and contribution sets enqueue the same way and then inspect the tracked row
+  (`EfWorkflow.cs:261`, `PostgresDueIntents.cs:186-217`, `PostgresContributionSets.cs:202`).
+  Command receipts stage their result row the same way (`CommandReceiptAttempt.cs:31-52`).
+
+The [library test](../conventions/library-design.md) applies: the consumer can call each
+operation with its own connection and transaction without registering anything, it runs only
+when invoked or installed, each guard protects against something outside the consumer's
+control, and schema stays the consumer's artefact.
+[0049](0049-package-boundaries-without-friend-access.md) applies too: shared code is public API
+in the lowest owning package, never a copy.
+
+## Prototype
+
+The two extremes were prototyped, and SQL Server as well, on the branch
+[`test/storage-seam-prototype`](https://github.com/oxface/gloaming/tree/2ff490c992d5d32719fd3182ddbc3cfa724a580e/prototypes/storage-seam)
+(code at `8458a314`, results at `2ff490c9`). The branch is evidence only and is never merged.
+
+- `Seam.Contracts` stands in for the contracts moving into `Gloaming.Messaging` and references
+  only `Gloaming.Messaging`. `Seam.Postgres`, `Seam.SqlServer` and `Seam.Sqlite` each reference
+  `Seam.Contracts` and one driver; their `project.assets.json` files contain no EF package.
+  `Seam.EntityFrameworkCore` references EF Core Relational and no driver or database package.
+- They implement the outbox (enqueue, claim, publish outside any transaction, complete, failure
+  accounting, lease fence), inbox intake and one processing step, and command receipts. Not
+  prototyped: route selection, dead-letter readers, retention, diagnostics, telemetry, and the
+  intake comparison that raises a conflict for different content under the same key.
+- One behaviour suite of 15 facts (`Seam.Behaviour`, 651 lines) runs unchanged on all three:
+  each database suite derives it once and supplies a harness of 90 to 101 lines.
+
+One run at `8458a314`, each suite 15 of 15:
+
+| Behaviour | PostgreSQL | SQL Server | SQLite |
+| --- | --- | --- | --- |
+| Dapper caller: business row and message, commit, then rollback | atomic | atomic | atomic |
+| EF caller: save then enqueue and commit; enqueue then save and roll back | atomic | atomic | atomic |
+| 4 workers, 200 messages | each once, 117 ms, spread [49, 50, 50, 51] | each once, 1129 ms, [50, 50, 49, 51] | each once, 1803 ms, [200, 0, 0, 0] |
+| Publisher fails three times, policy dead-letters | 3 recorded, dead-lettered | same | same |
+| Lease expires during publication | reclaim publishes, late completion `ClaimLost` | same | same |
+| Inbox handler fails after a write | write rolled back to savepoint, failure counted | same | same |
+| EF inbox handler in a transaction begun through EF | processed, no adoption | same | same |
+| Receipts: 8 concurrent attempts on one key | 1 execution | 1 execution | 1 execution |
+| Producer write while a 1500 ms inbox handler runs | waited 0 ms | 15 ms | 1655 ms |
+| The same with a 1 s timeout and a 2500 ms handler | committed | committed | `SQLITE_BUSY` after 1051 ms |
+| Duplicate message id | `DbException.SqlState` 23505 | `SqlState` null, `Number` 2627 | `SqlState` null, code 19/1555 |
+| `CreateCommand().CommandTimeout` with 7 s in the connection string | 7 | 7 | 7 |
+| EF LINQ `OrderBy` on `DateTimeOffset` | translated | translated | `NotSupportedException` |
+
+Five mutations each turned their proof red: removing the receipt lock on each database (unique
+violation on PostgreSQL and SQL Server, `database is locked` on SQLite), removing SQLite's
+first-statement write lock from the inbox step, and removing SQLite's completion fence. Suites
+started one container each on PostgreSQL (`postgres:18.6`, 56 MB sampled peak) and SQL Server
+(`mssql/server:2022-latest`, which podman lists at 1.69 GB, 858 MB sampled peak, 27.8 s for
+the run), and none on SQLite.
+
+## Decision
+
+### Produce side: one contract that writes on the caller's transaction
+
+Enqueue inserts the row at once, on a transaction the caller passes in:
+
+```csharp
+Task EnqueueAsync(DbTransaction transaction, OutgoingMessage message, CancellationToken cancellationToken = default);
+```
+
+The same contract serves EF and non-EF callers. A Dapper caller passes its own transaction. An
+EF caller begins its transaction through the context and passes `GetDbTransaction()`; in the
+prototype the message committed with the saved business row and rolled back with it. No change
+tracker, registry or save guard is involved.
+
+Two contracts were rejected. A synchronous EF `Enqueue` that stages a tracked row needs the
+outbox mapped in the EF model with each database's column types and defaults, so it needs
+EF-referencing packages per database (the six package sets), and it keeps the registry and
+save guard that exist only to check the consumer's own tracked rows.
+
+What it costs EF callers: enqueue becomes asynchronous, the insert is one more round trip
+instead of joining the `SaveChanges` batch, and the message is written before the business
+save. A caller that catches a failed `SaveChanges` and commits anyway now commits the message;
+the contract states that the caller commits only when every write in the transaction succeeded.
+
+Command receipts' `Retain` follows the same rule: it inserts on the caller's transaction.
+
+Registration is optional and lives in each database package. The outbox is a plain object bound
+to a table identity (`new PostgresOutbox<TStore>(table)` in the prototype), stateless, and
+usable without any registration. A registration helper such as `AddPostgresOutbox<TStore>(table)`
+only binds it under its key.
+
+### Transactions and connections come from the caller
+
+- **Operations that fit in one transaction take the caller's `DbTransaction`** and use its
+  connection: enqueue, inbox intake, one inbox processing step, the dead-letter readers'
+  `GetAsync`, `ListAsync` and `RetryAsync`, receipt acquire and retain. The caller commits.
+- **The outbox dispatcher needs several transactions** (claim, then completion or accounting).
+  It takes an open `DbConnection` with no transaction on it and never opens or closes it, so an
+  EF caller opens it through the context and the connection interceptors run: the RLS lane
+  verifies its role when a connection opens (`PostgresRowSecurityLaneInterceptor.cs:50-60`).
+  The prototype's dispatchers still opened a closed connection themselves, so this rule rests
+  on that source, not on a run.
+- **The inbox processing step runs in the caller's transaction.** The prototype's step locks
+  one delivery, sets a savepoint, calls the handler, then either marks it processed or rolls
+  back to the savepoint and records the failure, and returns `Processed`, `FailureRecorded` or
+  `NoWork`. Today the processor begins and commits its own transaction through EF
+  (`PostgresInboxProcessor.cs:34-189`). A storage package that began the transaction with
+  ADO.NET would force an EF handler to adopt it with `UseTransaction`, and the RLS interceptor
+  refuses that: "Begin the RLS transaction through this DbContext"
+  (`PostgresTenantInterceptor.cs:494-502`). With the caller's transaction, an EF handler uses
+  its context as it is, which the prototype shows on all three databases.
+
+The handler receives the message and the transaction (`InboxDelivery` in the prototype). A
+Dapper handler writes on the transaction; an EF handler uses the context that began it.
+
+Results follow decision B3 for the dispatcher as well: an accounted publication failure returns
+`FailureRecorded`, and an exception means the outcome is unknown. The dispatcher's
+"failures are exceptions" contract (`IOutboxDispatcher.cs:22`) and the Hosting worker's fault
+handling (`OutboxWorker.cs:19-34`) change with it.
+
+### What counts as a provider interface
+
+A provider interface here is an interface or delegate through which Gloaming code drives a
+database package's storage steps. None is introduced. The role interfaces (`IOutbox`,
+`IOutboxDispatcher`, `IInboxProcessor` and the others) are operations the consumer calls
+whole; a database package implements them, and the consumer chooses and registers that
+implementation. The only Gloaming callers of a role are the optional parts the consumer
+installs: the Hosting workers and Workflows, which today already call `IOutboxDispatcher` and
+`IOutbox` the same way, as the dispatcher calls the consumer's `IMessagePublisher`. A Hosting
+worker's connection or transaction delegate is likewise the consumer's own code; the EF adapter
+only offers ready-made bodies for a context and calls neither Hosting nor a database package.
+
+### The store key and what moves into `Gloaming.Messaging` (X1, X3)
+
+The key is an unconstrained type parameter, `TStore`. It names one registration: table identity,
+options, policy. Gloaming never resolves it to a context. EF consumers use their context type by
+convention, so Umbrine's `IOutboxFailurePolicy<AccessDbContext>` stays a valid type and only its
+`using` changes; others use any marker type (`DapperModule` in the prototype).
+
+Into `Gloaming.Messaging`:
+
+- the nine interfaces, unconstrained, with the result enums declared beside them
+  (`InboxReceiveResult`, `InboxProcessingResult`, `OutboxDispatchResult`, `OutboxRetryResult`,
+  `InboxRetryResult`). `IOutbox`, `IInbox`, `IInboxProcessor`, `IInboxHandler`,
+  `IOutboxDispatcher` and both dead-letter readers take the transaction or connection as above;
+  the failure policies keep their members;
+- 18 of the 20 EF-free files: options, failure decisions and failures, dead-letter records,
+  pages and queries, the two accounting exceptions, `OutboxCompletionException`,
+  `OutboxBacklogSnapshot`, `InboxMaterializationFailure`, `MessagingFailureCodes`. The other two
+  are `OutboxMessageRecord` and `InboxMessageRecord`, which are deleted;
+- a table identity type (`StorageTable` in the prototype: schema and name, validated);
+- the shared rules that each database package calls and that never call back: failure-decision
+  normalization with the role's retry-delay rule and the code rule (today the internal
+  `FailureAccounting.cs`), and rebuilding a retained envelope through current admission;
+- the continuation contracts `IWorkflow<TStart, TState>`, `WorkflowKey`,
+  `WorkflowSnapshot<TState>` and `WorkflowStatus`, which already use only `IncomingMessage` and
+  keep their namespace.
+
+`OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`, `ConfigureInbox`, `EfOutbox`,
+`OutboxEnqueueRegistry`, both save validators and both capability registrations are deleted: no
+EF model maps the Messaging tables any more.
+
+**Hosting becomes EF-free** and is renamed `Gloaming.Messaging.Hosting`. Its workers resolve the
+role in a fresh scope, as today, and take one consumer-supplied delegate with BCL types that
+yields the open connection (outbox) or runs one step in a transaction (inbox). The processing
+step takes its handler as an argument, so Hosting, the one part that resolves keyed handlers
+from DI, also takes the three registration helpers `AddOutboxFailurePolicy`,
+`AddInboxFailurePolicy` and `AddInboxHandler`. `Gloaming.Messaging` stays free of DI.
+
+### Packages: one storage package per database, one thin EF adapter
+
+| Package | References | Contents |
+| --- | --- | --- |
+| `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts and rules above. |
+| `Gloaming.Messaging.Postgres` | Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, DDL text, error classifier. |
+| `Gloaming.Messaging.SqlServer` | Microsoft.Data.SqlClient | The same for SQL Server. |
+| `Gloaming.Messaging.Sqlite` | Microsoft.Data.Sqlite | The same for SQLite. |
+| `Gloaming.Messaging.EntityFrameworkCore` | EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its connection through EF, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the Hosting delegate bodies. It references no database package. |
+| `Gloaming.Messaging.Hosting` | Hosting and DI abstractions | The workers and the three registration helpers, renamed from `Gloaming.Messaging.EntityFrameworkCore.Hosting`. |
+
+Dapper needs no package: it is the consumer's extension methods on the same connection, and the
+storage packages don't reference it.
+
+`Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps only what stays PostgreSQL- and EF-only
+for now: due intents, contribution sets and `PostgresProvidedTable.RequireMapping`. Its outbox,
+inbox, dead letters, retention and diagnostics move to `Gloaming.Messaging.Postgres`, which it
+then references for the outbox handoff. Recurrence keeps its package and builds on it. Workflows
+stays provider-neutral EF (`Gloaming.Messaging.Workflows.EntityFrameworkCore`), enqueues through
+`IOutbox<TStore>` on the context's transaction, and keeps its JSON column type parameter
+(`WorkflowModelBuilderExtensions.cs:9-15`).
+
+The repeated part: each database package writes its own dispatch and processing sequence, about
+40 lines in the prototype and about 90 in today's dispatcher once instrumentation, logging and
+exception wrapping are counted (`PostgresOutboxDispatcher.cs:52-139`). The statements and
+transaction steps differ per database (row locks and `SKIP LOCKED`, `UPDLOCK` and `READPAST`, a
+database write lock), so this is each database's own code, not one mechanism copied; the rules
+are shared as public API. The alternative, a sequencing helper in `Gloaming.Messaging` that takes
+each storage step as a delegate, would be a provider interface and is rejected.
+
+**Schema.** Each database package publishes its DDL as SQL text for a table identity. The
+consumer puts the literal SQL into a migration it owns: `migrationBuilder.Sql(...)` for EF, or a
+DbUp or plain SQL script. The function exists to generate that text, not to run at startup.
+
+### The save guard without EF
+
+A non-EF store gets no save guard and needs none. Writes happen on the caller's transaction
+immediately, so no staged row waits for a later save that Gloaming would have to check. What
+remains guards against things outside the consumer's control:
+
+- table constraints in the published DDL;
+- the dispatcher's lease fence against concurrent workers and crashes (prototype: a late
+  completion after reclaim returns `ClaimLost`);
+- the driver's refusal of an ended transaction. After commit, Npgsql keeps
+  `DbTransaction.Connection` and refuses the command ("Transaction is already completed");
+  SqlClient and Microsoft.Data.Sqlite clear it, which the storage package's null check rejects.
+
+For EF consumers the save coordinator loses the `outbox` and `inbox` capabilities and command
+receipts' staged participation. It stays for the capabilities that still stage tracked rows.
+
+### ADO.NET convention
+
+Every package that issues raw SQL follows these rules:
+
+1. **Base types.** Commands come from `DbConnection.CreateCommand()` with `DbParameter`s.
+   Driver types appear only where the base API cannot express the need: error codes (rule 4),
+   and PostgreSQL mechanisms such as RLS and the feed, where `NpgsqlCommand` and
+   `NpgsqlDbType` are legitimate.
+2. **One timeout rule.** Storage never sets `CommandTimeout`, so every command inherits the
+   driver's connection-string default (`Command Timeout` in Npgsql and SqlClient, `Default
+   Timeout` in Microsoft.Data.Sqlite; 7 on all three in the prototype). This replaces "the
+   context's timeout or 30 seconds" (`PostgresCommands.cs:21`) and the feed's context timeout
+   (`FeedStorage.cs:34`). An EF consumer that sets EF's timeout sets the connection string too.
+3. **One quoting function per database**, used by every package on that database and applied
+   to a validated table identity. On PostgreSQL that is `NpgsqlCommandBuilder.QuoteIdentifier`,
+   which RLS already uses (`TenantRowSecurityExtensions.cs:242-251`); on SQL Server brackets
+   with `]` doubled, on SQLite double quotes with `"` doubled. The prototype's table names
+   contain `"` and `]`. It replaces EF's `ISqlGenerationHelper` in Messaging.
+4. **One public error classifier per database package** (`PostgresErrors`, `SqlServerErrors`,
+   `SqliteErrors`). `DbException.SqlState` identifies a unique violation only on Npgsql; it is
+   null on SqlClient (`Number` 2627 or 2601) and Microsoft.Data.Sqlite (code 19, extended 1555
+   or 2067).
+5. **No EF raw SQL** (`ExecuteSql…`, `FromSql…`, `SqlQuery…`) in storage that serves non-EF
+   callers. That removes it from command receipts (`PostgresCommandReceipts.cs:70` and its LINQ
+   read). Due intents, contribution sets and recurrence serve only EF callers for now and keep
+   theirs (`PostgresDueIntents.cs:102,134,290`, `PostgresContributionSets.cs:224`,
+   `PostgresRecurringIntents.cs:257`).
+6. **Database time from the database**: `clock_timestamp()` on PostgreSQL,
+   `SYSDATETIMEOFFSET()` on SQL Server, and on SQLite the host clock as integer Unix
+   milliseconds, which SQLite keeps constant within one statement step.
+7. **Type mapping stays in the database package.** Microsoft.Data.Sqlite binds `Guid` as TEXT:
+   the prototype's first SQLite run failed against `BLOB` id columns in a `STRICT` table. JSON
+   is text with `json_valid` on SQLite and `ISJSON` on SQL Server, and `jsonb` on PostgreSQL.
+8. **Isolation is the package's own rule**, checked on the base API where it matters
+   (PostgreSQL intake requires `ReadCommitted`; SQLite takes the write lock with its first
+   statement).
+
+RLS and the feed are PostgreSQL mechanisms by nature. Both already build only `NpgsqlCommand`s.
+RLS sets no timeout and quotes through `NpgsqlCommandBuilder`, so rules 2 and 3 already hold
+there; the feed sets the context's timeout (`FeedStorage.cs:27-34`), which rule 2 changes. The
+review also listed EF raw SQL in the feed and mixed `DbCommand` construction in RLS; neither is
+on `d335dabe`.
+
+### Provider test seam
+
+One behaviour suite lives in a non-packable test-support library as abstract xUnit classes.
+Each database has its own suite project, derives each class once and supplies a harness:
+connections, DDL, constructors of that database's stores, and a few capability flags such as
+"single writer". No source file is linked. xUnit v3 discovered the inherited facts in each
+deriving assembly (15 in each of three in the prototype).
+
+Cost: the shared suite is written once, plus about 90 to 100 lines of harness per database.
+PostgreSQL and SQLite suites are Fast projects (`.Tests`), with one PostgreSQL container and
+none, which keeps [0039](0039-test-suites-and-ci-layers.md)'s "at most one shared PostgreSQL
+container" rule. The SQL Server suite is a Library project (`.IntegrationTests`), which 0039
+gives to "anything slow": its one container is a 1.69 GB image, used 858 MB at the sampled
+peak (Microsoft requires 2 GB of memory for it) and took 27.8 s in the one recorded run. The
+provider-neutral EF suites use the same pattern with an EF harness that supplies provider
+options.
+
+### SQLite limits
+
+Guaranteed, as on the other databases: enqueue is atomic with the caller's writes; each message
+is published at least once and completed once under concurrent workers; the lease fences late
+completion; failures are counted and dead-lettered; a receipt key executes once.
+
+Not guaranteed:
+
+- **No parallel dispatch.** Every claim, completion and accounting step is a write transaction
+  on one database lock, so workers serialize and can starve: with four workers one took all
+  200 messages (1803 ms, against 117 ms on PostgreSQL). One worker per database is the
+  supported setup.
+- **An inbox handler blocks every other writer** for as long as it runs, business writes
+  included. A producer waited 1655 ms behind a 1500 ms handler; with a 1 s timeout it failed
+  with `SQLITE_BUSY`. The wait is bounded by the connection-string timeout.
+- **One host.** The database clock is the host clock, and file locking needs a local file
+  system.
+
+The package takes the write lock with the first statement of every operation that reads before
+it writes. Without it, the mutation failed with `database is locked` (error 5), as SQLite
+documents for a deferred WAL transaction that cannot upgrade after reading. The consumer sets
+WAL journal mode; the DDL doesn't.
+
+Storage reads times as integers with SQL. EF LINQ cannot order or compare `DateTimeOffset` on
+SQLite, which is one more reason the dead-letter readers become SQL.
+
+### Command receipts per database
+
+- PostgreSQL: `pg_advisory_xact_lock` on a hash of the table identity and full key, as today.
+- SQL Server: `sp_getapplock` with `@LockMode = 'Exclusive'` and `@LockOwner = 'Transaction'`
+  on a hashed resource name (the limit is 255 characters).
+- SQLite: the database write lock, taken by the first statement.
+
+All three release with the caller's transaction. In the prototype, eight concurrent attempts on
+one key executed once on each database; without the lock, PostgreSQL and SQL Server failed with
+a primary-key violation and SQLite with `database is locked`.
+
+Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict types, and
+`Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`.
+`Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is removed. The core package exists
+because the three database packages share those types (0049).
+
+### Scope (Y2)
+
+In tier 1: the provider-neutral EF packages on all three databases; outbox, inbox and command
+receipts on all three; the non-EF path on PostgreSQL. The storage packages reference no EF on
+any database, and the shared suite runs its non-EF cases on all three; tier 1 documents and
+samples the Dapper path only on PostgreSQL.
+
+Out, each waiting for its own decision: row security on SQL Server, and due intents,
+contribution sets, recurrence and the event feed on SQL Server, on SQLite and without EF.
+
+## Consequences
+
+- The Messaging tables leave EF models. Consumers apply the published DDL in their own
+  migrations, and EF LINQ access to outbox and inbox rows ends.
+- Dead-letter reads become SQL and no longer apply consumer query filters; database row
+  security still applies.
+- The inbox processor no longer owns its transaction. This changes the ownership statement in
+  [the design guide](../design.md#operation-and-transaction-ownership) and parts of
+  [0010](0010-durable-inbox-local-processing.md) and
+  [0018](0018-serialized-inbox-failure-recovery.md), which the downstream cards edit when
+  they land.
+- The SQL Server claim needs an index in the claim's `ORDER BY` order. In the first prototype
+  run the index did not match and the spread was [0, 0, 198, 2] over 2503 ms; with a matching
+  index it was even. The likely cause, not confirmed with a captured plan, is that with a sort
+  in the plan `UPDLOCK` locks every row read and `READPAST` makes other workers see no work.
+- Microsoft.Data.SqlClient 6.1.3 brings in System.Security.Cryptography.Pkcs 9.0.4, which
+  restore reports as NU1902 and NU1903.
+
+**Umbrine** uses `ConfigurePostgresOutbox`, `ValidateOutboxChanges` in both save overrides, `new
+EfOutbox<AccessDbContext>(db).Enqueue(...)`, `AddPostgresOutboxDispatcher`,
+`AddOutboxFailurePolicy` and `AddOutboxWorker` (`AccessDbContext.cs:35,45,57`,
+`OrganizationInvitations.cs:93`, `AccessRegistration.cs:144-150`, `Umbrine.Worker/Program.cs:18`).
+It changes package references and `using`s, makes the enqueue asynchronous on its transaction,
+drops the outbox mapping and validator, and writes a migration that keeps the existing table
+when the model stops mapping it.
+
+## Downstream cards
+
+**Contract moves (X1, X3).** Move the nine interfaces, unconstrained, with their result enums,
+the 18 EF-free files, a table identity type, the public failure-decision and envelope-rebuild
+rules and the continuation contracts into `Gloaming.Messaging`. Change `IOutbox`, `IInbox`,
+`IInboxProcessor`, `IInboxHandler`, `IOutboxDispatcher` and both dead-letter readers to take the
+caller's transaction or open connection as this record states, with `FailureRecorded` for
+accounted failures (decision B3 for the dispatcher). Delete the EF mapping of the Messaging
+tables, the two record types, `EfOutbox`, the registry, the save validators and their capability
+registrations, and reduce `Gloaming.Messaging.EntityFrameworkCore` to the thin adapter. Rename
+Hosting to `Gloaming.Messaging.Hosting`, without an EF reference, with its delegate-based
+workers and the three registration helpers. Move Workflows, due intents and contribution sets to
+`EnqueueAsync` on the context's transaction and drop their outbox-row tracking. Update the
+design guide, the Messaging READMEs and 0009, 0010, 0018 and 0019. State the Umbrine changes
+above in the `BREAKING CHANGE` footer.
+
+**PostgreSQL storage with the non-EF path.** Create `Gloaming.Messaging.Postgres` with no EF
+reference: outbox, dispatcher, inbox, processing step, dead-letter readers and retry, retention,
+diagnostics, DDL text and `PostgresErrors`, following the ADO.NET convention. Dead-letter reads
+become SQL with the same cursor and ordering. Prove the Dapper path with a caller-owned
+connection and transaction, and the EF path with the context's, in the shared behaviour suite,
+including a dispatcher on a connection opened through an RLS lane context. Keep
+`Gloaming.Messaging.EntityFrameworkCore.Postgres` for due intents, contribution sets and
+`RequireMapping`, referencing the new package for its handoff.
+
+**SQL Server.** Create `Gloaming.Messaging.SqlServer` on Microsoft.Data.SqlClient with
+`UPDLOCK, READPAST, ROWLOCK` claims, `OUTPUT`, `SYSDATETIMEOFFSET()`, bracket quoting and
+`SqlServerErrors`. Prove that workers spread, with an index in `ORDER BY` order, and run the
+suite with `READ_COMMITTED_SNAPSHOT` both off and on; the prototype ran only with it off.
+Resolve the transitive NU1902/NU1903 before adding the dependency. The SQL Server suite is a
+Library project with one container; record its memory.
+
+**SQLite.** Create `Gloaming.Messaging.Sqlite` on Microsoft.Data.Sqlite with `STRICT` tables,
+TEXT ids, integer-millisecond times, a first-statement write lock and `SqliteErrors`. Document
+the limits above in the package README: one worker, handlers block every writer, WAL set by the
+consumer, one host. Keep the write-lock mutation proof.
+
+**Provider-neutral EF suites.** Run `Gloaming.EntityFrameworkCore`, Persistence ownership
+filtering, Auditing, Agents, Conversations, EventReactions, EventSourcing, Messaging.Workflows
+and the Messaging EF adapter on all three databases through the shared-suite pattern, and fix
+what leaks: `AuditRecord.cs:87-102` (Npgsql timestamp precision), the
+natively-ended-transaction probe that relies on Npgsql behaviour (`ParticipationTransaction.cs:16-25`),
+and `DateTimeOffset` ordering on SQLite. PostgreSQL and SQLite suites are Fast; SQL Server
+suites are Library.
+
+**Command receipts.** Create `Gloaming.CommandReceipts` and its `.Postgres`, `.SqlServer` and
+`.Sqlite` packages with no EF reference, replacing
+`Gloaming.CommandReceipts.EntityFrameworkCore.Postgres`. Acquire takes the caller's
+transaction and serializes with the lock above; retain inserts on that transaction. Remove the
+staged participation and receipts' save validation. Prove exactly one execution under
+concurrent attempts on each database in one behaviour suite, with a lock-removal mutation per
+database.
+
+**ADO.NET pass over RLS and the feed.** Apply rules 2 to 4 to
+`Gloaming.Persistence.EntityFrameworkCore.Postgres` and the EventSourcing feed. RLS already
+meets rules 2 and 3; give it the PostgreSQL classifier where it classifies errors. The feed
+stops setting the context's timeout, which changes behaviour for a consumer who sets only EF's
+timeout; say so in the commit footer. `NpgsqlCommand` and `NpgsqlDbType` stay.
