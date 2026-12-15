@@ -112,7 +112,12 @@ No credentials are loaded and no live client is constructed by the library.
 An attempt returns `Passed`, `Failed`, `Error`, `Cancelled`, `TimedOut` or `CallLimitReached`.
 `OutputAvailable` distinguishes a produced default/null value from no output. Setup errors
 throw before execution; callback exceptions become ledger entries with exception type only,
-without raw exception text/stack. The runner never retries. A callback's independent
+without raw exception text/stack. To see the cause, set `FailureObserver` on the run options:
+the runner calls it with the case, target, repetition and the exception itself for every
+attempt that stopped with an exception, whatever status the attempt then records, so the
+developer can log details the ledger omits. Under `MaxConcurrency` above 1 it can run
+concurrently. An exception from the observer fails the run after the attempts already running
+finish. The runner never retries. A callback's independent
 `OperationCanceledException` is an error unless the caller/attempt token was cancelled.
 
 Cancellation signals active operations, stops admitting callback work and returns the complete
