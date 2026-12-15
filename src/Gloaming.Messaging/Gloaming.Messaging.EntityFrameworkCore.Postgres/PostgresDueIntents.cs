@@ -51,6 +51,7 @@ public sealed partial class PostgresDueIntents<TContext>
     /// <remarks>
     /// Use each complete key once per fresh operation context. A matching tracked occurrence, including an unsaved Stage, is rejected.
     /// Suppression never rebuilds the retained envelope, so it also cancels an occurrence that release cannot rebuild.
+    /// A found occurrence stays tracked whatever the result, so a later release of its scope needs a fresh context.
     /// </remarks>
     public async Task<DueIntentSuppression> SuppressAsync(
         DueIntentKey key,

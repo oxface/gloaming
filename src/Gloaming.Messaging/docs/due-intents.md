@@ -82,7 +82,9 @@ payloads and cannot determine whether a receiver supports a schema or whether wo
 
 Use a complete occurrence key once per operation context. Suppress rejects a matching tracked
 occurrence, including an unsaved Stage. Release requires no tracked occurrences for its selected
-scope. These rules prevent a fresh locked query from silently reusing stale tracked lifecycle
+scope. Every Suppress that finds its occurrence leaves it tracked, whatever result it returns and
+whether or not release could rebuild its envelope, so release a scope in a context that has not
+suppressed in it. These rules prevent a fresh locked query from silently reusing stale tracked lifecycle
 values. Business/source rows and different occurrence keys may compose in the same transaction.
 
 ## Eligibility, suppression and handoff

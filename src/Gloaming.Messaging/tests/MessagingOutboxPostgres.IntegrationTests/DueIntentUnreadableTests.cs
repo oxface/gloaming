@@ -141,6 +141,64 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         Assert.Equal(state, await StateAsync(connection, occurrence.Key));
     }
 
+    // Suppression leaves every loaded occurrence tracked, whatever its state or payload, so a
+    // later suppression of that key or release of that scope in the same context is refused.
+    // Before the payload was mapped as text, a terminal occurrence the provider could not read
+    // returned before tracking anything, and both later calls were accepted.
+    public static TheoryData<string, DueIntentState, DueIntentSuppression, string> Suppressions()
+    {
+        var rows = new TheoryData<string, DueIntentState, DueIntentSuppression, string>();
+        foreach (string defect in new[] { "none", "depth" })
+        foreach (string then in new[] { "release", "suppress" })
+        {
+            rows.Add(defect, DueIntentState.Pending, DueIntentSuppression.Suppressed, then);
+            rows.Add(defect, DueIntentState.Released, DueIntentSuppression.AlreadyReleased, then);
+            rows.Add(defect, DueIntentState.Cancelled, DueIntentSuppression.AlreadyCancelled, then);
+        }
+
+        return rows;
+    }
+
+    [Theory]
+    [MemberData(nameof(Suppressions))]
+    public async Task SuppressionKeepsItsOccurrenceTrackedInTheSameContext(
+        string defect,
+        DueIntentState state,
+        DueIntentSuppression expected,
+        string then
+    )
+    {
+        string connection = await SetupAsync();
+        var occurrence = await SeedAsync(connection, 1);
+        if (defect != "none")
+            await CorruptAsync(connection, occurrence.Key, defect);
+        await SqlAsync(
+            connection,
+            $"UPDATE timers.due_intents SET state = {(int)state} WHERE occurrence_id = '{occurrence.Key.OccurrenceId}'"
+        );
+
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var intents = new PostgresDueIntents<TimerDatabase>(database);
+        Assert.Equal(expected, await intents.SuppressAsync(occurrence.Key, Token));
+        await database.SaveChangesAsync(Token);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            if (then == "release")
+                await intents.ReleaseAsync("global", Due.AddHours(1), 1, Token);
+            else
+                await intents.SuppressAsync(occurrence.Key, Token);
+        });
+        Assert.Equal(
+            then == "release"
+                ? "Release each scope in a fresh context without tracked occurrences for that scope."
+                : "Use a fresh stored observation once per complete occurrence key.",
+            error.Message
+        );
+        await transaction.RollbackAsync(Token);
+    }
+
     [Fact]
     public async Task UnreadableSuppressionRollsBackWithItsTransaction()
     {
