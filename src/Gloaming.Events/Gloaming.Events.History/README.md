@@ -1,11 +1,11 @@
 # Ordered history range validation
 
 A package-free .NET 10 integrity utility for a consumer-selected range. It has no JSON,
-persistence, identity, tenancy, messaging or required event-type dependency. Wholesale replay
-paths compose it with the separate JSON codec. The
+persistence, identity, tenancy, messaging or required event-type dependency. The
 [EventSourcing EF adapter](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#bounded-event-history)
-references this package for its provided bounded history reader; the independent counter
-uses that reader without selecting the JSON codec.
+references this package for its provided bounded history reader. Wholesale's replay paths use
+that reader with the separate JSON codec; the independent counter uses it without selecting the
+JSON codec.
 
 ## Explicit consumer usage
 
@@ -27,7 +27,7 @@ class, retained collection, selector, decoder or domain reducer. Native EF filte
 ordering and materialization belong to the consumer or its explicitly selected EventSourcing
 reader before this call. Wholesale's
 [Inventory history reads](../../../samples/Wholesale/IntegrationTests/EventPersistence/HistoryReadTests.cs)
-show a consumer selecting PostgreSQL rows before validation.
+show the EventSourcing reader selecting PostgreSQL rows before validation.
 
 ## Contract and failures
 
@@ -73,9 +73,9 @@ queries, captured-head races and persistence beyond this range validator.
 
 ## Event-store composition and remaining limits
 
-Wholesale's native replay paths use this validator after fetching the selected range, then
-decode through Events.Serialization and run their own reducers. The EF adapter's
-EventHistoryReader applies this same range validator before consumer-owned decoding. The
+The EF adapter's EventHistoryReader applies this validator after fetching the selected range
+and before consumer-owned decoding. Wholesale's history reader derives from it and its rebuilder
+uses that reader; both decode through Events.Serialization and run their own reducers. The
 [counter history reader](../../Gloaming.EventSourcing/samples/EventStorageDemo/CounterHistoryReader.cs)
 inherits it and decodes direct JSON. Required inline aggregate rebuilding and complete
 regeneration are also supplied by the EventSourcing adapter; they remain explicit maintenance.
