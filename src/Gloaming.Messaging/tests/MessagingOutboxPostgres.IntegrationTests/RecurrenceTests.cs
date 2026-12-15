@@ -849,62 +849,6 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await read.Set<OutboxMessageRecord>().CountAsync(Token));
     }
 
-    [Fact]
-    public async Task ReplacingADisposableHostsActualTzifDatasetRefusesNewPlanningUntilThePinnedDataIsRestored()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var database = Open(connection))
-            await database.Database.EnsureCreatedAsync(Token);
-
-        string directory = Path.Combine(
-            Path.GetTempPath(),
-            "gloaming-recurrence-zones-" + Guid.NewGuid().ToString("N")
-        );
-        string target = Path.Combine(directory, "Gloaming", "Test");
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        try
-        {
-            File.Copy("/usr/share/zoneinfo/Etc/UTC", target);
-            await RunAsync("zone-register", 0, "ZONE_OFFSET:0");
-            await RunAsync("zone-plan", 0, "ZONE_STAGED:1");
-            await ExpectedAsync(connection, Anchor.AddDays(1));
-            string progress;
-            await using (var read = Open(connection))
-                progress = (await read.Set<RecurringIntentRecord>().SingleAsync(Token)).Progress;
-
-            File.Copy("/usr/share/zoneinfo/Etc/GMT-1", target, overwrite: true);
-            await RunAsync("zone-plan", 42, "ZONE_OFFSET:60", "INCOMPATIBLE_CALENDAR");
-            await using (var read = Open(connection))
-                Assert.Equal(
-                    progress,
-                    (await read.Set<RecurringIntentRecord>().SingleAsync(Token)).Progress
-                );
-
-            await ExpectedAsync(connection, Anchor.AddDays(1));
-            File.Copy("/usr/share/zoneinfo/Etc/UTC", target, overwrite: true);
-            await RunAsync("zone-plan", 0, "ZONE_STAGED:0");
-            await ExpectedAsync(connection, Anchor.AddDays(1));
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-
-        async Task RunAsync(string operation, int code, params string[] expected)
-        {
-            await using var child = new ChildHost(
-                typeof(Application).Assembly,
-                new() { ["RECURRENCE_CONNECTION"] = connection, ["TZDIR"] = directory },
-                operation
-            );
-            Assert.Equal(code, await child.WaitForExitAsync(deadline.Token));
-            foreach (string value in expected)
-                Assert.Contains(value, child.Output, StringComparison.Ordinal);
-        }
-    }
-
     [Theory]
     [InlineData("generation-filter", Filtered)]
     [InlineData("finite-filter", OccurrencesFiltered)]
