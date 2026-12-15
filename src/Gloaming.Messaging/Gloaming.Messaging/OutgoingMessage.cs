@@ -8,9 +8,9 @@ public sealed class OutgoingMessage
 {
     /// <summary>Creates an immutable wire envelope and clones its JSON payload.</summary>
     /// <remarks>
-    /// Business text containing NUL or an unpaired UTF-16 surrogate is rejected with
-    /// <see cref="ArgumentException"/>, because PostgreSQL text cannot store it. Unusable trace
-    /// context is omitted instead of rejected.
+    /// Business text is admitted by <see cref="TextAdmission"/>: text longer than 256 UTF-16 code
+    /// units, or containing NUL or an unpaired surrogate, is rejected with
+    /// <see cref="ArgumentException"/>. Unusable trace context is omitted instead of rejected.
     /// </remarks>
     /// <param name="messageId">Delivery identity retained unchanged across publication retries.</param>
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
@@ -50,11 +50,11 @@ public sealed class OutgoingMessage
             ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
         if (causationId is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(causationId);
-        EnvelopeText.RequireStorable(routeKey, nameof(routeKey));
-        EnvelopeText.RequireStorable(messageName, nameof(messageName));
-        EnvelopeText.RequireStorable(tenantKey, nameof(tenantKey));
-        EnvelopeText.RequireStorable(correlationId, nameof(correlationId));
-        EnvelopeText.RequireStorable(causationId, nameof(causationId));
+        TextAdmission.Admit(routeKey, nameof(routeKey));
+        TextAdmission.Admit(messageName, nameof(messageName));
+        TextAdmission.Admit(tenantKey, nameof(tenantKey));
+        TextAdmission.Admit(correlationId, nameof(correlationId));
+        TextAdmission.Admit(causationId, nameof(causationId));
 
         MessageId = messageId;
         RouteKey = routeKey;
