@@ -108,6 +108,20 @@ esac`,
       "does not name a stable version",
     ],
     [
+      {
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        REQUESTED_TAG: "gloaming-vx-v0.1.3",
+      },
+      "does not name a stable version",
+    ],
+    [
+      {
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        REQUESTED_TAG: "modular-monolith-patterns-v0.1.0-v0.2.0",
+      },
+      "does not name a stable version",
+    ],
+    [
       { NUGET_CREATED_TAG: "gloaming-v0.1.3", TAG_SHA: "" },
       "is not a lightweight tag of a commit",
     ],
@@ -117,7 +131,11 @@ esac`,
     ],
   ] as const) {
     const rejected = select(env);
-    assert.equal(rejected.status, 1, rejected.stderr);
+    assert.equal(
+      rejected.status,
+      1,
+      `${JSON.stringify(env)} ${rejected.stderr}`,
+    );
     assert.match(rejected.stdout, new RegExp(message));
     assert.equal(rejected.output, "");
   }

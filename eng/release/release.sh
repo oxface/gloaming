@@ -25,7 +25,8 @@ select_releases() {
 select_tag() {
   local name="$1" tag="$2" version sha status
   [[ -n "$tag" ]] || return 0
-  version="${tag##*-v}"
+  # Strip the component name, the shortest prefix ending in "-v"; neither name contains "-v".
+  version="${tag#*-v}"
   if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     printf '::error::%s does not name a stable version.\n' "$tag"
     return 1
