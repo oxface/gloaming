@@ -9,6 +9,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
+// Composes: Persistence RLS with the Api's restricted Access and Sales connections.
+// Protects: provisioning through explicit setup, without giving the Api owner credentials.
 public sealed class RowSecurityRuntimeTests
 {
     private const string AccessPassword = "access runtime;\"quotes'and\\slashes";

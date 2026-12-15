@@ -14,6 +14,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
+// Composes: ActorIdentity and Tenancy over OIDC and cookies, with Sales RLS and Auditing.
+// Protects: authenticated profile edits, antiforgery and refusal to provision unknown users.
 public sealed partial class BrowserTests : PageTest
 {
     private const string AlphaProfile =

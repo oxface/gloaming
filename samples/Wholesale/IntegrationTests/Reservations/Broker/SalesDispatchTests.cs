@@ -10,7 +10,8 @@ using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
-// Composes: the Messaging outbox and RabbitMQ under Persistence RLS with a restricted login.
+// Composes: the Messaging outbox and RabbitMQ under the restricted Sales dispatch login, which
+// the installed Sales HTTP row-security policies grant nothing.
 public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>

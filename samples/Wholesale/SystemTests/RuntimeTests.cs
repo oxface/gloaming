@@ -9,6 +9,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
+// Protects: the AppHost's explicit setup and the Api's liveness and readiness during a database outage.
 public sealed class RuntimeTests
 {
     private static readonly string[] EphemeralArguments =

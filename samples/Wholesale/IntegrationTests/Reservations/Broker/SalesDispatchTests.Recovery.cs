@@ -11,7 +11,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
-// Composes: Messaging outbox failure accounting under Persistence RLS.
+// Composes: Messaging outbox failure accounting with the restricted Sales dispatch login.
+// The cross-tenant accounting test also installs the Sales reply and outbox row-security policies.
 public sealed partial class SalesDispatchTests
 {
     [Fact]
