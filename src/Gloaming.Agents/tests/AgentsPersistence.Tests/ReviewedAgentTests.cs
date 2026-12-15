@@ -191,13 +191,10 @@ public sealed class ReviewedAgentTests
         try
         {
             var observed = new List<WorkflowEvent>();
-            var client = new ScriptedClient
-            {
-                BeforeResponse = _ =>
-                    throw new InvalidOperationException("scripted-provider-failure"),
-            };
+            var failure = new InvalidOperationException("scripted-provider-failure");
+            var client = new ScriptedClient { BeforeResponse = _ => throw failure };
             using var store = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
-            await Assert.ThrowsAnyAsync<Exception>(() =>
+            var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
                 NativeWorkflowExecution.StartAsync(
                     Build(client),
                     new Input("failure"),
@@ -206,7 +203,20 @@ public sealed class ReviewedAgentTests
                     Token
                 )
             );
-            Assert.Contains(observed, x => x is WorkflowErrorEvent or ExecutorFailedEvent);
+            Assert.Same(failure, thrown.GetBaseException());
+            Assert.Same(
+                observed
+                    .Select(x =>
+                        x switch
+                        {
+                            ExecutorFailedEvent failed => failed.Data as Exception,
+                            WorkflowErrorEvent error => error.Exception,
+                            _ => null,
+                        }
+                    )
+                    .First(x => x is not null),
+                thrown
+            );
             Assert.Empty(observed.OfType<RequestInfoEvent>());
             Assert.Empty(observed.OfType<WorkflowOutputEvent>());
         }

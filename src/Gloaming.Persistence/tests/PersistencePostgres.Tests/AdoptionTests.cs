@@ -600,40 +600,35 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     public async Task CancellationDuringTheAdoptionCheckDoesNotPublishOrEndTheOwnerTransaction()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
-
-        // The adoption check calls pg_catalog.current_setting, but resolves its text = operator
-        // through the search path, so a sleeping public operator that only this transaction's
-        // search_path puts first holds the check on the server while the cancellation arrives.
-        await proof.AdminSqlAsync(
-            """
-            CREATE FUNCTION public.sleeping_texteq(text, text) RETURNS boolean
-                LANGUAGE plpgsql AS $$
-            BEGIN
-                PERFORM pg_catalog.pg_sleep(30);
-                RETURN pg_catalog.texteq($1, $2);
-            END $$;
-            CREATE OPERATOR public.= (
-                LEFTARG = text, RIGHTARG = text, FUNCTION = public.sleeping_texteq
-            );
-            """,
-            Token
-        );
         await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
         var notes = operation.Notes;
         await notes.Database.OpenConnectionAsync(Token);
         var connection = (NpgsqlConnection)notes.Database.GetDbConnection();
         var transaction = await notes.Database.BeginTransactionAsync(Token);
         var native = transaction.GetDbTransaction();
-        await ExecuteAsync("SET LOCAL search_path = public, pg_catalog", connection, native);
         await using var journal = operation.Adopting<JournalDatabase>(connection);
+
+        // Every name in the adoption check is schema-qualified, so nothing on the search path
+        // can hold it. The admin instead locks pg_collation, which this backend reads on its
+        // first lookup of pg_catalog."C", so the check waits on the server while the
+        // cancellation arrives.
+        await using var admin = new NpgsqlConnection(proof.Admin);
+        await admin.OpenAsync(Token);
+        await using var hold = await admin.BeginTransactionAsync(Token);
+        await ExecuteAsync(
+            "LOCK TABLE pg_catalog.pg_collation IN ACCESS EXCLUSIVE MODE",
+            admin,
+            hold
+        );
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var elapsed = Stopwatch.StartNew();
         var adoption = journal.Database.UseTransactionAsync(native, cancellation.Token);
-        await SleepingAsync(proof, connection.ProcessID);
+        await WaitingAsync(proof, connection.ProcessID, "Lock");
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adoption);
         Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(20), "The check was not interrupted.");
+        await hold.RollbackAsync(Token);
 
         Assert.Null(journal.Database.CurrentTransaction);
         Assert.Same(transaction, notes.Database.CurrentTransaction);
@@ -832,16 +827,23 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         }
     }
 
-    // Waits until the connection's backend is inside pg_sleep, as seen by the admin.
-    private static async Task SleepingAsync(ProofDatabase proof, int backend)
+    // Waits until the connection's backend waits for the given event type, as seen from the
+    // postgres database, so a lock held on the proof database's catalogs can't block the poll.
+    private static async Task WaitingAsync(ProofDatabase proof, int backend, string eventType)
     {
-        await using var connection = new NpgsqlConnection(proof.Admin);
+        await using var connection = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(proof.Admin)
+            {
+                Database = "postgres",
+            }.ConnectionString
+        );
         await connection.OpenAsync(Token);
         await using var command = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_stat_activity WHERE pid = @pid AND wait_event = 'PgSleep'",
+            "SELECT count(*) FROM pg_stat_activity WHERE pid = @pid AND wait_event_type = @type",
             connection
         );
         command.Parameters.AddWithValue("pid", backend);
+        command.Parameters.AddWithValue("type", eventType);
         for (var waited = Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(10); )
         {
             if ((long)(await command.ExecuteScalarAsync(Token))! == 1)
@@ -850,7 +852,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             await Task.Delay(50, Token);
         }
 
-        Assert.Fail("The adoption check did not reach pg_sleep.");
+        Assert.Fail($"The adoption check did not wait for {eventType}.");
     }
 
     private static async Task SetAsync(

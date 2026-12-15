@@ -123,10 +123,8 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             await Dispatcher(currentContext, current).DispatchNextAsync(Token)
         );
         release.SetResult();
-        if (oldFails)
-            await Assert.ThrowsAsync<IOException>(() => oldDispatch);
-        else
-            Assert.Equal(OutboxDispatchResult.ClaimLost, await oldDispatch);
+        // A late failure finds no fenced row, so it records nothing either way.
+        Assert.Equal(OutboxDispatchResult.ClaimLost, await oldDispatch);
         Assert.Equal(message.MessageId, Assert.Single(old.Messages).MessageId);
         Assert.Equal(message.MessageId, Assert.Single(current.Messages).MessageId);
         await using var fresh = Context(connection);
@@ -161,11 +159,9 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var expected = new IOException("publisher unavailable");
         var failed = new RecordingPublisher { OnPublish = (_, _) => Task.FromException(expected) };
         await using (var context = Context(connection))
-            Assert.Same(
-                expected,
-                await Assert.ThrowsAsync<IOException>(() =>
-                    Dispatcher(context, failed, TimeSpan.FromMinutes(2)).DispatchNextAsync(Token)
-                )
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await Dispatcher(context, failed, TimeSpan.FromMinutes(2)).DispatchNextAsync(Token)
             );
         await using var fresh = Context(connection);
         var row = await fresh.Set<OutboxMessageRecord>().SingleAsync(Token);
@@ -256,6 +252,91 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         Assert.Equal(
             OutboxDispatchResult.Published,
             await Dispatcher(fresh, new()).DispatchNextAsync(Token)
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationAfterThePublisherReturnsStillRecordsItsOutcome(bool fails)
+    {
+        string connection = await DatabaseAsync(postgres);
+        var message = await EnqueueAsync(connection);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var publication = new IOException("publisher failed before shutdown");
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = async (_, _) =>
+            {
+                await cancellation.CancelAsync();
+                if (fails)
+                    throw publication;
+            },
+        };
+        await using (var context = Context(connection))
+        {
+            var dispatch = Dispatcher(context, publisher, TimeSpan.FromMinutes(2))
+                .DispatchNextAsync(cancellation.Token);
+            Assert.Equal(
+                fails ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.Published,
+                await dispatch
+            );
+        }
+
+        var row = await OutboxRecoveryProof.ReadAsync(connection, message.MessageId);
+        Assert.Null(row.LeaseToken);
+        Assert.Equal(fails ? 1 : 0, row.FailureCount);
+        Assert.Equal(!fails, row.DispatchedAt is not null);
+        if (fails)
+            Assert.True(row.AvailableAt > row.QueuedAt.AddMinutes(1));
+    }
+
+    [Fact]
+    public async Task PublisherSlowerThanTheLeaseIsCancelledChargedAndNoLongerBlocksItsRoute()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var slow = await EnqueueAsync(connection);
+        var later = await EnqueueAsync(connection);
+        OutboxFailure? charged = null;
+        var policy = new OutboxRecoveryProof.Policy(failure =>
+        {
+            charged = failure;
+            return new OutboxFailureDecision.RetryAfter(TimeSpan.FromMinutes(5), "slow");
+        });
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = (message, token) =>
+                message.MessageId == slow.MessageId
+                    ? Task.Delay(Timeout.InfiniteTimeSpan, token)
+                    : Task.CompletedTask,
+        };
+        await using var context = Context(connection);
+        var dispatcher = RegisteredDispatcher.Create(
+            context,
+            publisher,
+            new(TimeSpan.FromSeconds(2), TimeSpan.Zero),
+            policy
+        );
+
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await dispatcher.DispatchNextAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+
+        Assert.NotNull(charged);
+        var timedOut = Assert.IsType<TimeoutException>(charged.Exception);
+        Assert.IsAssignableFrom<OperationCanceledException>(timedOut.InnerException);
+        Assert.Equal(slow.MessageId, charged.Message.MessageId);
+        Assert.Equal(1, charged.FailureCount);
+        var row = await OutboxRecoveryProof.ReadAsync(connection, slow.MessageId);
+        Assert.Equal(1, row.FailureCount);
+        Assert.Equal("slow", row.LastFailureCode);
+        Assert.Null(row.LeaseToken);
+        Assert.Null(row.DispatchedAt);
+        Assert.Equal(OutboxDispatchResult.Published, await dispatcher.DispatchNextAsync(Token));
+        Assert.Equal(
+            [slow.MessageId, later.MessageId],
+            publisher.Messages.Select(message => message.MessageId)
         );
     }
 

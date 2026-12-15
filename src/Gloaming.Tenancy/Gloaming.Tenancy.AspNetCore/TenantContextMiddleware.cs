@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tenancy.AspNetCore;
 
@@ -25,19 +26,13 @@ public sealed class TenantContextMiddleware
     }
 
     /// <summary>Resolves consumer admission, establishes immutable tenancy once and invokes the endpoint only when its tenancy requirement is satisfied.</summary>
-    public async Task InvokeAsync(
-        HttpContext context,
-        IHttpTenantContextResolver resolver,
-        ITenantContextInitializer initializer
-    )
+    public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(resolver);
-        ArgumentNullException.ThrowIfNull(initializer);
 
         Endpoint? endpoint = context.GetEndpoint();
         if (endpoint is not null)
-            await EstablishAsync(context, endpoint, resolver, initializer);
+            await EstablishAsync(context, endpoint);
 
         // Routing downstream, from a misordered UseRouting() or re-executing middleware, would
         // select an endpoint without its own admission; the matcher policy rejects that.
@@ -53,18 +48,34 @@ public sealed class TenantContextMiddleware
         }
     }
 
-    private async Task EstablishAsync(
-        HttpContext context,
-        Endpoint endpoint,
-        IHttpTenantContextResolver resolver,
-        ITenantContextInitializer initializer
-    )
+    private async Task EstablishAsync(HttpContext context, Endpoint endpoint)
     {
         CancellationToken cancellationToken = context.RequestAborted;
         cancellationToken.ThrowIfCancellationRequested();
 
-        ClaimsPrincipal principal = context.User;
+        // Consumer services come from the request scope only when an endpoint is selected, and
+        // the resolver only when it runs, so unmatched requests and re-executions construct none.
+        ITenantContextInitializer initializer =
+            context.RequestServices.GetRequiredService<ITenantContextInitializer>();
+
         TenantRequirement requirement = _routingPolicy.RequirementOf(endpoint);
+        // Error handling re-executes the pipeline within the same request. Keep the context
+        // the first pass admitted rather than resolving again; the re-executed endpoint's
+        // requirement still applies to it.
+        if (context.Features.Get<EstablishedTenant>() is { } established)
+        {
+            if (requirement == TenantRequirement.Required)
+                established.Context.RequireTenant();
+
+            // A fresh error scope (CreateScopeForErrors) has its own empty holder.
+            if (!ReferenceEquals(established.Initializer, initializer))
+                initializer.Initialize(established.Context);
+            return;
+        }
+
+        IHttpTenantContextResolver resolver =
+            context.RequestServices.GetRequiredService<IHttpTenantContextResolver>();
+        ClaimsPrincipal principal = context.User;
         TenantContext? resolved = await resolver.ResolveAsync(context, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -83,5 +94,11 @@ public sealed class TenantContextMiddleware
             tenant.RequireTenant();
 
         initializer.Initialize(tenant);
+        context.Features.Set(new EstablishedTenant(tenant, initializer));
     }
+
+    private sealed record EstablishedTenant(
+        TenantContext Context,
+        ITenantContextInitializer Initializer
+    );
 }

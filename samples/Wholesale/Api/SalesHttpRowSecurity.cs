@@ -96,7 +96,8 @@ public static class SalesHttpRowSecurity
     )
     {
         // The library verifier certifies the selected tables' policies, the login's role
-        // attributes and ownership, schema CREATE and the empty tenant baseline.
+        // attributes and ownership, schema CREATE, the empty tenant baseline, and that the login
+        // holds no TRUNCATE, REFERENCES or TRIGGER on the selected tables.
         await SalesRowSecurityPolicies.VerifyHttpAsync(runtimeConnection, cancellationToken);
 
         // The Sales grant inventory is this host's own policy.

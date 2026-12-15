@@ -31,7 +31,7 @@ public static class InventoryRegistration
             provider.GetRequiredService<ActorContextAccessor>()
         );
         services.AddPostgresInbox<InventoryDbContext>();
-        services.AddPostgresInboxProcessor<InventoryDbContext>(new(TimeSpan.FromSeconds(1)));
+        RegisterInboxProcessor(services);
         return services.AddInboxHandler<InventoryDbContext, Reservations.StockReservationHandler>(
             StockReservationAdmission.Subscription
         );
@@ -90,10 +90,17 @@ public static class InventoryRegistration
         services.AddScoped<IAudit<InventoryDbContext>, EfAudit<InventoryDbContext>>();
         services.AddScoped<InventoryAudit>();
         services.AddPostgresInbox<InventoryDbContext>();
-        services.AddPostgresInboxProcessor<InventoryDbContext>(new(TimeSpan.FromSeconds(1)));
+        RegisterInboxProcessor(services);
         return services.AddInboxHandler<InventoryDbContext, StockIssueInboxHandler>(
             StockIssueMessageAdmission.Subscription
         );
+    }
+
+    // Both inbox features share the module's one processor; a second registration would throw.
+    private static void RegisterInboxProcessor(IServiceCollection services)
+    {
+        if (!services.Any(item => item.ServiceType == typeof(IInboxProcessor<InventoryDbContext>)))
+            services.AddPostgresInboxProcessor<InventoryDbContext>(new(TimeSpan.FromSeconds(1)));
     }
 
     public static IServiceCollection AddStockPositionQueries(this IServiceCollection services)

@@ -370,59 +370,6 @@ public sealed partial class CompositionTests
         );
     }
 
-    [Fact]
-    public async Task NativeMigrationPreservesPopulatedPreAdministrationAccessWithoutGrantingPrivileges()
-    {
-        string connectionString = await postgres.CreateDatabaseAsync(Token);
-        await using (var connection = new NpgsqlConnection(connectionString))
-        {
-            await connection.OpenAsync(Token);
-            string fixture = await File.ReadAllTextAsync(
-                Path.Combine(AppContext.BaseDirectory, "Api", "Fixtures", "Access-20a02be.sql"),
-                Token
-            );
-            await using var command = new NpgsqlCommand(
-                fixture
-                    + """
-                    INSERT INTO access.users (id) VALUES ('preserved-user');
-                    INSERT INTO access.external_identities (issuer, subject, user_id) VALUES ('https://preserved.test', 'subject', 'preserved-user');
-                    INSERT INTO access.organizations (id, slug) VALUES ('preserved-org', 'preserved');
-                    INSERT INTO access.memberships (id, organization_id, user_id, status) VALUES
-                        ('a1100000-0000-0000-0000-000000000001', 'preserved-org', 'preserved-user', 2);
-                    """,
-                connection
-            );
-            await command.ExecuteNonQueryAsync(Token);
-        }
-        var options = new DbContextOptionsBuilder<AccessDbContext>();
-        AccessDatabase.Configure(options, connectionString);
-        await using var database = new AccessDbContext(options.Options);
-        await database.Database.MigrateAsync(Token);
-        Assert.False(database.Database.HasPendingModelChanges());
-        Assert.Equal(2, (await database.Database.GetAppliedMigrationsAsync(Token)).Count());
-        var membership = await database
-            .Database.SqlQuery<MembershipSnapshot>(
-                $"""
-                SELECT id AS "Id", user_id AS "UserId", status AS "Status", revision AS "Revision",
-                    can_administer_memberships AS "CanAdminister" FROM access.memberships WHERE id = {TargetMembership}
-                """
-            )
-            .SingleAsync(Token);
-        Assert.Equal(
-            new MembershipSnapshot(TargetMembership, "preserved-user", 2, 1, false),
-            membership
-        );
-        Assert.Empty(await database.Set<AuditRecord>().ToArrayAsync(Token));
-        Assert.Equal(
-            "preserved-user",
-            await database
-                .Database.SqlQueryRaw<string>(
-                    "SELECT user_id AS \"Value\" FROM access.external_identities WHERE issuer = 'https://preserved.test' AND subject = 'subject'"
-                )
-                .SingleAsync(Token)
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

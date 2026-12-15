@@ -12,7 +12,10 @@ From the repository root, using the pinned .NET SDK:
 dotnet pack @eng/release/pack.rsp --output .artifacts/packages
 ```
 
-Native `IsPackable` settings select the libraries. A library added to the solution under
+Projects are not packable by default ([`Directory.Build.props`](../../Directory.Build.props)).
+[`src/Directory.Build.props`](../../src/Directory.Build.props) opts in each project under `src/`
+whose name starts with `Gloaming.`; test, sample, benchmark and support projects need no
+setting. A library added to the solution under
 `src/Gloaming.<Family>/Gloaming.<Package>/` with a matching `Gloaming.<Package>.csproj`
 (such as [`Gloaming.Json`](../../src/Gloaming.Json/README.md)) joins the same NuGet train
 and is discovered by PackageSmoke without a separate Release Please component. Its project file
@@ -36,7 +39,9 @@ small PostgreSQL round trip.
 ## CI
 
 The [reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml) packs
-candidates once and, on the release PR, runs PackageSmoke against those archives. After the
+candidates once, fails unless the pack produced exactly each
+`src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the committed version,
+and, on the release PR, runs PackageSmoke against those archives. After the
 release PR merges, the release workflow packs the tag again and an isolated publisher executes
 `dotnet nuget push`. See [release operations](../../docs/releases.md) for Release Please,
 registry identities, npm publication and ordinary retry behavior.

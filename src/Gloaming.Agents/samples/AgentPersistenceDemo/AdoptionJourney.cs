@@ -116,7 +116,7 @@ public static class AdoptionJourney
                 database,
                 database.Partition,
                 "document",
-                cancellationToken
+                cancellationToken: cancellationToken
             )
         );
 

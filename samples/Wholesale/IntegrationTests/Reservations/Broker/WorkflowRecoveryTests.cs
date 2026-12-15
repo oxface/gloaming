@@ -183,19 +183,13 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
         );
         Task<Exception?> first = deadlineFirst
             ? CaptureAsync(async () => _ = await proof.ExpireAsync(token))
-            : CaptureAsync(async () =>
-                _ = await proof.ProcessAsync<SalesDbContext>(
-                    StockIssueReplyAdmission.Subscription,
-                    token
-                )
+            : RecordedFailures.OrNullAsync(() =>
+                proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, token)
             );
         await barrier.WaitForAdvisoryAsync(1, token);
         Task<Exception?> second = deadlineFirst
-            ? CaptureAsync(async () =>
-                _ = await proof.ProcessAsync<SalesDbContext>(
-                    StockIssueReplyAdmission.Subscription,
-                    token
-                )
+            ? RecordedFailures.OrNullAsync(() =>
+                proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, token)
             )
             : CaptureAsync(async () => _ = await proof.ExpireAsync(token));
         await barrier.WaitForRowWriterAsync(token);
@@ -252,18 +246,12 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             insert: false,
             token
         );
-        Task<Exception?> first = CaptureAsync(async () =>
-            _ = await proof.ProcessAsync<SalesDbContext>(
-                StockIssueReplyAdmission.Subscription,
-                token
-            )
+        Task<Exception?> first = RecordedFailures.OrNullAsync(() =>
+            proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, token)
         );
         await barrier.WaitForAdvisoryAsync(1, token);
-        Task<Exception?> second = CaptureAsync(async () =>
-            _ = await proof.ProcessAsync<SalesDbContext>(
-                StockIssueReplyAdmission.Subscription,
-                token
-            )
+        Task<Exception?> second = RecordedFailures.OrNullAsync(() =>
+            proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, token)
         );
         await barrier.WaitForRowWriterAsync(token);
         await barrier.ReleaseAsync(token);

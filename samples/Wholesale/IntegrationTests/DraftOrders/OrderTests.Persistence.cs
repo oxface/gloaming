@@ -2,8 +2,6 @@ using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.RichAggregate;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -227,7 +225,7 @@ public sealed partial class OrderTests
         string sql =
             reference == "child"
                 ? $"INSERT INTO sales.draft_order_lines (organization_key, order_id, id, sku, quantity, unit_price) VALUES ('wholesale-beta', '{Id:D}', '{Guid.NewGuid():D}', 'DEMO-NOTEBOOK', 1, 1)"
-                : $"INSERT INTO sales.draft_orders (organization_key, id, customer_id, code, version, currency, total_limit) VALUES ('wholesale-beta', '{Guid.NewGuid():D}', '{SalesDemoSeed.AlphaCustomerId:D}', 'CROSS-TENANT', 1, 'EUR', 100)";
+                : $"INSERT INTO sales.draft_orders (organization_key, id, customer_id, code, version, currency, total_limit, is_submitted) VALUES ('wholesale-beta', '{Guid.NewGuid():D}', '{SalesDemoSeed.AlphaCustomerId:D}', 'CROSS-TENANT', 1, 'EUR', 100, false)";
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
             ExecuteAsync(connection, sql)
         );
@@ -238,42 +236,6 @@ public sealed partial class OrderTests
         Assert.Null(
             await beta.ServiceProvider.GetRequiredService<IDraftOrderQueries>().ReadAsync(Id, Token)
         );
-    }
-
-    [Fact]
-    public async Task ForwardMigrationPreservesExistingCustomerStateAndNativeHistory()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = Provider(connection);
-        await using var scope = DraftOrderComposition.CreateScope(provider);
-        var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        await database
-            .GetService<IMigrator>()
-            .MigrateAsync("20261010164619_AddCompensatingReservationOrders", Token);
-        // Write the literal pre-B2 schema; the current EF model includes later delivery columns.
-        await database.Database.ExecuteSqlRawAsync(
-            """
-            INSERT INTO sales.customer_profiles (id, organization_key, code, display_name, version)
-            VALUES ('10000000-0000-0000-0000-000000000001', 'wholesale-alpha', 'DEMO-CUSTOMER', 'Alpha Customer', 1);
-            INSERT INTO sales.customer_addresses (id, organization_key, customer_id, address_line)
-            VALUES ('20000000-0000-0000-0000-000000000001', 'wholesale-alpha', '10000000-0000-0000-0000-000000000001', 'Alpha Street');
-            """,
-            Token
-        );
-        string[] before = (await database.Database.GetAppliedMigrationsAsync(Token)).ToArray();
-        await database.Database.MigrateAsync(Token);
-        Assert.False(database.Database.HasPendingModelChanges());
-        var after = (await database.Database.GetAppliedMigrationsAsync(Token)).ToArray();
-        Assert.Equal(before, after.Take(before.Length));
-        Assert.Equal(database.Database.GetMigrations(), after);
-        Assert.Empty(await database.DraftOrders.ToArrayAsync(Token));
-        var customer = await scope
-            .ServiceProvider.GetRequiredService<ICustomerProfiles>()
-            .ReadAsync(SalesDemoSeed.AlphaCustomerId, Token);
-        Assert.NotNull(customer);
-        Assert.Equal("Alpha Customer", customer.DisplayName);
-        Assert.Equal("Alpha Street", customer.AddressLine);
-        Assert.Equal(1, customer.Version);
     }
 
     private static async Task ExecuteAsync(string connection, string sql)

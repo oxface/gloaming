@@ -2,7 +2,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
-    <IsPackable>false</IsPackable>
     <StartupObject>Gloaming.Samples.Wholesale.IntegrationTests.TestEntryPoint</StartupObject>
   </PropertyGroup>
   <ItemGroup>
@@ -18,7 +17,6 @@
     <ProjectReference Include="../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../../../tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
     <ProjectReference Include="../../../tests/Support/Processes/TestSupport.Processes.csproj" />
-    <None Update="Api/Fixtures/Access-20a02be.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Inventory/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>

@@ -64,8 +64,17 @@ with `InvalidOperationException` before resolution or endpoint work:
   this middleware. Selecting one whose effective requirement is `Required`, whether declared
   or the default, throws. Declare `AllowTenantless()` to short-circuit an endpoint, including
   `MapShortCircuit()` prefixes under a required default. It then runs without resolving or
-  publishing a tenant. A fresh request scope has no tenant context; re-execution does not clear
-  context already established in that scope.
+  publishing a tenant.
+
+Re-executing middleware registered before `UseRouting()` runs the tenant middleware again in
+the same request. When the first pass established a context, the middleware keeps it: it does
+not call the resolver again, and the re-executed endpoint's requirement applies to that first
+context, so a `Required` error endpoint after a tenantless first pass throws
+`TenantRequiredException`. With `CreateScopeForErrors` or `createScopeForStatusCodePages`, the
+fresh scope's holder receives the same context. A request whose first pass established nothing,
+because routing selected no endpoint or establishment failed, is resolved normally when it is
+re-executed. The core's single-assignment rule is unchanged: code that initializes another
+context in the same scope still fails.
 
 The policy runs during native route matching, including in branches that do not use the
 middleware. It does not detect complete middleware omission for ordinary endpoints. In that
@@ -107,11 +116,8 @@ that is a host programming error, not a resolution failure. Keep the principal a
 routing/host information stable throughout the operation. Failed resolution publishes no
 tenant and invokes no endpoint work; an actor already established by another adapter remains
 published until the host aborts/disposes that request scope. Publication is not atomic across
-segments. Unmatched requests skip tenant establishment. If re-executing middleware registered
-before routing, such as `UseStatusCodePagesWithReExecute()`, routes an unmatched request to an
-ordinary endpoint, the tenant middleware establishes context normally. A permitted native
-short circuit follows the rules under [Pipeline order](#pipeline-order). Repeated middleware
-execution and route re-execution do not reset or rebind the core's single-assignment context.
+segments. Unmatched requests skip tenant establishment. Re-execution and permitted native
+short circuits follow the rules under [Pipeline order](#pipeline-order).
 
 ## Requirements and overrides
 
@@ -183,7 +189,7 @@ composes both adapters with Organization admission and guarded Inventory reads.
 ## Deferred direction
 
 The current route/subdomain/custom resolver choices and overrides are defined above. Unicode/
-IDN/custom domains, alternative authorization ordering and route re-execution require explicit
-consumer choices and new proofs; no fallback strategy or rebinding is selected. Database RLS,
+IDN/custom domains and alternative authorization ordering require explicit consumer choices and
+new proofs; no fallback strategy or rebinding is selected. Database RLS,
 tenant-value stamping and worker/message propagation belong to separate capabilities and do
 not follow from successful HTTP admission.

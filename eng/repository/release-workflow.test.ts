@@ -15,11 +15,18 @@ import { load } from "js-yaml";
 
 const workflows = new URL("../../.github/workflows/", import.meta.url);
 
-type Step = { id?: string; uses?: string; run?: string };
+type Step = {
+  id?: string;
+  name?: string;
+  uses?: string;
+  env?: Record<string, string>;
+  run?: string;
+};
 type Container = string | { image?: string };
 type Job = {
   needs?: string | string[];
   if?: string;
+  name?: string;
   uses?: string;
   permissions?: Record<string, string>;
   container?: Container;
@@ -318,4 +325,189 @@ test("a GitHub Release leaves draft only after its publishing job succeeded", (c
   assert.equal(failed.status, 1, failed.stderr);
   assert.match(failed.stdout, /gloaming-v0\.1\.3 stays a draft/);
   assert.equal(failed.calls, edit("modular-monolith-patterns-v0.2.0", false));
+});
+
+const ci = read("ci.yml");
+
+// A stand-in for GitHub's expression engine, enough for the job conditions and gate inputs
+// below: a missing property is null, and startsWith (case-insensitive) and always behave as on
+// GitHub. Comparisons use JavaScript ==, which matches GitHub's for the operands they compare.
+function evaluate(text: string, context: object): unknown {
+  const expression = /^\$\{\{([\s\S]*)\}\}$/.exec(text.trim())?.[1];
+  if (expression === undefined) return text;
+  const body = expression.replaceAll(
+    /\b(github|needs)((?:\.\w+)+)/g,
+    (_, name: string, path: string) =>
+      `context.${name}${path.replaceAll(".", "?.")}`,
+  );
+  const startsWith = (value: unknown, prefix: string) =>
+    String(value ?? "")
+      .toLowerCase()
+      .startsWith(prefix.toLowerCase());
+  return new Function("context", "startsWith", "always", `return (${body});`)(
+    context,
+    startsWith,
+    () => true,
+  );
+}
+
+// Merging a release PR publishes (docs/releases.md), so its required check passes only after
+// the full validation, whatever suffix Release Please gives the branch.
+test("Repository integrity passes a Release Please PR only after full validation", (context) => {
+  const gate = ci.jobs.repository?.steps?.find(
+    (s) => s.name === "Require every job to pass",
+  );
+  assert(gate?.run && gate.env, "ci.yml repository job has no gate step");
+  const scratch = mkdtempSync(join(tmpdir(), "ci-gate-"));
+  context.after(() => rmSync(scratch, { recursive: true, force: true }));
+
+  const pullRequest = (
+    ref: string,
+    { repository = "oxface/gloaming", draft = false, state = "open" } = {},
+  ) => ({
+    event_name: "pull_request",
+    repository: "oxface/gloaming",
+    event: {
+      pull_request: {
+        draft,
+        state,
+        base: { ref: "main" },
+        head: { ref, repo: { full_name: repository } },
+      },
+    },
+  });
+  const release = "release-please--branches--main";
+  const affected = ["checks", "tests", "repository"];
+  const validated = ["checks", "full", "repository"];
+  // [case, event context, jobs that run, validation job the gate requires]. A fork's release
+  // branch runs the affected tests, which never pass its gate.
+  const cases: [string, object, string[], ("tests" | "full")?][] = [
+    [
+      "main push",
+      { event_name: "push", repository: "oxface/gloaming", event: {} },
+      affected,
+      "tests",
+    ],
+    ["ordinary PR", pullRequest("fix/validation"), affected, "tests"],
+    ["draft PR", pullRequest("fix/validation", { draft: true }), []],
+    // A closed PR still receives `edited`.
+    ["closed PR", pullRequest("fix/validation", { state: "closed" }), []],
+    ["release PR", pullRequest(release), validated, "full"],
+    ["draft release PR", pullRequest(release, { draft: true }), []],
+    ["closed release PR", pullRequest(release, { state: "closed" }), []],
+    [
+      "component release PR",
+      pullRequest(`${release}--components--gloaming`),
+      validated,
+      "full",
+    ],
+    [
+      "fork with a release branch name",
+      pullRequest(release, { repository: "fork/gloaming" }),
+      affected,
+      "full",
+    ],
+  ];
+  const outcomes = ["success", "failure", "cancelled", "skipped"];
+  assert.deepEqual(
+    cases.map(([name, github]) => [
+      name,
+      Object.keys(ci.jobs).filter(
+        (job) => evaluate(ci.jobs[job]!.if!, { github }) === true,
+      ),
+    ]),
+    cases.map(([name, , runs]) => [name, runs]),
+  );
+  // GitHub reports a skipped job as passing, so a gate that does not run must report under
+  // another name than the required check.
+  const integrity = "Repository integrity";
+  assert.deepEqual(
+    cases.map(([name, github]) => [
+      name,
+      evaluate(ci.jobs.repository!.name!, { github }),
+    ]),
+    cases.map(([name, , runs]) => [
+      name,
+      runs.includes("repository") ? integrity : `${integrity} (deferred)`,
+    ]),
+  );
+  for (const [name, github, , required] of cases) {
+    if (required === undefined) continue;
+    for (const checks of ["success", "failure"])
+      for (const tests of outcomes)
+        for (const full of outcomes) {
+          const needs = {
+            checks: { result: checks },
+            tests: { result: tests },
+            full: { result: full },
+          };
+          const env = Object.fromEntries(
+            Object.entries(gate.env!).map(([key, value]) => [
+              key,
+              String(evaluate(value, { github, needs })),
+            ]),
+          );
+          const passes: boolean =
+            checks === "success" &&
+            needs[required].result === "success" &&
+            needs[required === "tests" ? "full" : "tests"].result === "skipped";
+          const result = bash(gate.run!, env, scratch);
+          assert.equal(
+            result.status,
+            passes ? 0 : 1,
+            `${name}: checks=${checks} tests=${tests} full=${full}\n${result.stdout}`,
+          );
+        }
+  }
+});
+
+// A published package ID cannot be deleted, and the release pushes every packed archive.
+test("the NuGet pack ships exactly each src package with its symbols", (context) => {
+  const script = read("nuget-packages.yml").jobs.pack?.steps?.find(
+    (s) => s.name === "Require exactly the shipping packages and their symbols",
+  )?.run;
+  assert(script, "nuget-packages.yml pack job has no package set step");
+  const scratch = mkdtempSync(join(tmpdir(), "nuget-packages-"));
+  context.after(() => rmSync(scratch, { recursive: true, force: true }));
+  for (const project of [
+    "src/Gloaming.A/Gloaming.A/Gloaming.A.csproj",
+    "src/Gloaming.A/Gloaming.A.Extra/Gloaming.A.Extra.csproj",
+    "src/Gloaming.A/tests/A.Tests/A.Tests.csproj",
+    "tests/Support/Fixture/TestSupport.Fixture.csproj",
+  ]) {
+    mkdirSync(join(scratch, project, ".."), { recursive: true });
+    writeFileSync(join(scratch, project), "<Project />");
+  }
+  const packages = join(scratch, "packages");
+  const pack = (files: string[]) => {
+    rmSync(packages, { recursive: true, force: true });
+    mkdirSync(packages);
+    for (const file of files) writeFileSync(join(packages, file), "");
+    return bash(
+      `cd "$ROOT"\n${script}`,
+      { ROOT: scratch, RUNNER_TEMP: scratch, VERSION: "0.4.0" },
+      scratch,
+    );
+  };
+  const shipping = [
+    "Gloaming.A.0.4.0.nupkg",
+    "Gloaming.A.0.4.0.snupkg",
+    "Gloaming.A.Extra.0.4.0.nupkg",
+    "Gloaming.A.Extra.0.4.0.snupkg",
+  ];
+
+  const exact = pack(shipping);
+  assert.equal(exact.status, 0, exact.stdout + exact.stderr);
+  for (const files of [
+    [...shipping, "TestSupport.Fixture.1.0.0.nupkg"],
+    [...shipping, "A.Tests.1.0.0.nupkg", "A.Tests.1.0.0.snupkg"],
+    shipping.filter((file) => file !== "Gloaming.A.Extra.0.4.0.snupkg"),
+    shipping.filter((file) => !file.startsWith("Gloaming.A.Extra.")),
+    shipping.map((file) => file.replace("0.4.0", "1.0.0")),
+    [],
+  ]) {
+    const result = pack(files);
+    assert.equal(result.status, 1, files.join(" "));
+    assert.match(result.stdout, /::error::/);
+  }
 });

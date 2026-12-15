@@ -58,7 +58,7 @@ suspend/reactivate journey with current scoped authority, native concurrency and
 Accepted Sales profile edits explicitly stage a [transactional audit](../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md)
 in the same native transaction as the customer/version and address changes. Sales requires an
 established Human actor, retains canonical actor/tenant and the affected address/version transition,
-and deliberately excludes name/address text. The module's forward migration creates
+and deliberately excludes name/address text. The module's migration creates
 `sales.audit_entries`; apply finite setup/migrations before using this capability. Failures,
 conflicts, admission/antiforgery rejection and cancellation produce no accepted-change audit.
 Direct non-HTTP callers explicitly establish their trusted actor as well as tenant and own
@@ -149,8 +149,8 @@ scheme. Token validation, HTTPS metadata and code-flow/PKCE use the native OIDC 
 ## Membership administration
 
 The [Access consumer guide](../modules/Access/README.md) records the selected policies,
-transaction protocol, setup and limits. Apply the forward Access migration before these
-endpoints are used. Existing memberships get revision 1 and no administrative grant;
+transaction protocol, setup and limits. Apply the Access migration before these
+endpoints are used. Memberships start at revision 1 with no administrative grant; the
 migration does not bootstrap privileges. Explicit finite demo setup gives Alpha the North
 administration grant and Beta the South administration grant, without expanding memberships.
 
@@ -325,8 +325,6 @@ Two [native telemetry cases](../IntegrationTests/Api/TelemetryTests.cs) exercise
 ServiceDefaults with in-memory exporters, correlated request/database Activities and failure
 logs, plus native request metrics. The separate [runtime suite](../SystemTests/RuntimeTests.cs)
 proves Kestrel graph startup/manual setup and readiness during a database outage.
-The compatibility proof starts from retained checkpoint SQL, applies the current Access and
-Inventory migrations and preserves the existing Access rows and history.
 
 The suite requires PostgreSQL; standalone actor/tenancy HTTP suites remain container-free.
 See [development commands](../../../docs/development.md).
@@ -354,8 +352,8 @@ Explicit `--initialize-demo` setup seeds a private draft with ID
 and is editable by `application-alpha`; Beta's South draft totals 70 and is editable by
 `application-beta`. Alpha's active South membership grants no access to Beta's draft.
 The fixed ID collision demonstrates that resource identity always includes Organization.
-Apply migrations through explicit setup, never HTTP startup. Existing databases receive no
-inferred grants for historical drafts; the finite demo initializer requires a disposable DB.
+Apply migrations through explicit setup, never HTTP startup. Grants are never inferred for
+drafts; the finite demo initializer requires a disposable DB.
 
 | Route under `/organizations/{organization}` | Consumer behavior |
 | --- | --- |
@@ -453,7 +451,9 @@ The migration uses the explicit `EnableTenantRowSecurity` helpers and has its ow
 `sales."__EFHttpPolicyMigrationsHistory"`, so only this optional deployment applies it and the
 ordinary Sales migrations stay policy-free. It does not reconcile policies installed outside
 that history.
-Policy changes are new migrations in the same history. Model declarations do not scaffold them:
+A policy change edits this single migration rather than adding one, as for every
+[sample context](../../../docs/conventions/repository.md#validation-and-compatibility).
+Model declarations do not scaffold it:
 the ordinary Sales migrations are generated from the model without row security and must stay
 policy-free for hosts that don't select it.
 

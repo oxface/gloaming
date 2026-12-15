@@ -19,7 +19,7 @@ handoff over a supplied scheduler runtime or hidden business execution.
 
 Scope is an opaque technical selection independent of optional envelope tenancy. The fixed
 complete key, unconditional delivery-ID uniqueness, lifecycle numbers and provided storage
-mapping are compatibility obligations. Retain terminal evidence for the module lifetime;
+mapping are the current stored protocol. Retain terminal evidence for the module lifetime;
 there is no automatic TTL or identifier reuse. Consumer migration authority owns deployment
 and grants; a restricted module worker is distinct from tenant RLS or business permission.
 

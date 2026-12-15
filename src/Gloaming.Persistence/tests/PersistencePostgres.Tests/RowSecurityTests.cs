@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Transactions;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
+using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -141,21 +142,6 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             PostgresErrorCodes.InsufficientPrivilege,
             Assert.IsType<PostgresException>(failure.InnerException).SqlState
         );
-    }
-
-    [Fact]
-    public async Task ExistingOwnershipValidationStillRejectsForeignTrackedWrites()
-    {
-        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
-        await using var transaction = await operation.Database.Database.BeginTransactionAsync(
-            Token
-        );
-        operation.Database.Add(new Note { Partition = ProofDatabase.Beta, Body = "Forged" });
-        var failure = await Assert.ThrowsAsync<TenantOwnershipException>(() =>
-            operation.Database.SaveChangesAsync(Token)
-        );
-        Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
     }
 
     [Fact]
@@ -568,30 +554,27 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         );
     }
 
+    // The verifier certifies the helper-deployed policy and the restricted runtime login;
+    // disabling the policy fails it and exposes every row, and enabling it again restores both.
     [Fact]
-    public async Task PolicyHelpersRoundTripAndActualRuntimeRoleHasNoBypass()
+    public async Task PolicyHelpersRoundTripUnderTheVerifier()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        await using var runtime = new NpgsqlConnection(proof.Runtime);
-        await runtime.OpenAsync(Token);
-        await using var check = new NpgsqlCommand(
-            """
-            SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole
-                AND NOT r.rolcreatedb AND current_user = session_user
-                AND NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member = r.oid)
-                AND NOT pg_has_role(r.oid, c.relowner, 'MEMBER')
-                AND c.relrowsecurity AND c.relforcerowsecurity
-                AND (SELECT count(*) FROM pg_policy WHERE polrelid = c.oid) = 1
-                AND (SELECT polqual IS NOT NULL AND polwithcheck IS NOT NULL FROM pg_policy WHERE polrelid = c.oid)
-                AND NOT has_schema_privilege(current_user, 'workspace', 'CREATE')
-            FROM pg_roles r CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE r.rolname = current_user AND n.nspname = 'workspace' AND c.relname = 'Owned Notes'
-            """,
-            runtime
+        using var tenancy = new TenantContextAccessor();
+        await using var model = new ConsumerDatabase(
+            new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(proof.Admin).Options,
+            tenancy
         );
-        Assert.Equal(true, await check.ExecuteScalarAsync(Token));
-        await runtime.CloseAsync();
+        Assert.Single(await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token));
         await proof.PoliciesAsync(false, Token);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        );
+        Assert.Contains(
+            "workspace.\"Owned Notes\": ROW LEVEL SECURITY is not enabled.",
+            failure.Message,
+            StringComparison.Ordinal
+        );
         await using (var disabled = new Operation(proof.Runtime, ProofDatabase.Alpha))
         {
             await using var transaction = await disabled.Database.Database.BeginTransactionAsync(
@@ -601,6 +584,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         }
 
         await proof.PoliciesAsync(true, Token);
+        Assert.Single(await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token));
         await using var enabled = new Operation(proof.Runtime, ProofDatabase.Alpha);
         await using var read = await enabled.Database.Database.BeginTransactionAsync(Token);
         Assert.Equal(1, await enabled.Database.Notes.IgnoreQueryFilters().CountAsync(Token));

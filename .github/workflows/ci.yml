@@ -2,7 +2,7 @@ name: Validate pull requests and main
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft]
   push:
     branches:
       - main
@@ -14,11 +14,14 @@ concurrency:
   group: ci-required-${{ github.ref }}
   cancel-in-progress: true
 
-# Drafts allocate no runners. The same-repository Release Please PR into main runs the full
-# validation instead of the affected tests.
+# Drafts and closed PRs, which still receive `edited`, allocate no runners. A same-repository
+# Release Please PR (a `release-please--` head) runs the full validation instead of the
+# affected tests; its gate requires that validation.
 jobs:
   checks:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    if: >-
+      ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false &&
+          github.event.pull_request.state == 'open') }}
     name: Repository checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -80,8 +83,8 @@ jobs:
   tests:
     if: >-
       ${{ github.event_name == 'push' || (github.event.pull_request.draft == false &&
-          !(github.event.pull_request.base.ref == 'main' &&
-            github.event.pull_request.head.ref == 'release-please--branches--main' &&
+          github.event.pull_request.state == 'open' &&
+          !(startsWith(github.event.pull_request.head.ref, 'release-please--') &&
             github.event.pull_request.head.repo.full_name == github.repository)) }}
     name: Affected Fast and Library tests
     runs-on: ubuntu-latest
@@ -143,8 +146,8 @@ jobs:
   full:
     if: >-
       ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
-          github.event.pull_request.base.ref == 'main' &&
-          github.event.pull_request.head.ref == 'release-please--branches--main' &&
+          github.event.pull_request.state == 'open' &&
+          startsWith(github.event.pull_request.head.ref, 'release-please--') &&
           github.event.pull_request.head.repo.full_name == github.repository }}
     name: Full validation
     uses: ./.github/workflows/full-validation.yml
@@ -152,22 +155,33 @@ jobs:
   repository:
     needs: [checks, tests, full]
     # always(): a cancelled run fails the required check instead of reporting it skipped,
-    # because a skipped job under the required name could satisfy branch protection.
-    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
-    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Repository integrity (deferred)' || 'Repository integrity' }}
+    # because a skipped job under the required name could satisfy branch protection. For the
+    # same reason, a skipped gate (a draft or a closed PR) must never carry the required name.
+    # GitHub shows a skipped job's name unevaluated; evaluating it defers the name anyway.
+    if: >-
+      ${{ always() && (github.event_name != 'pull_request' ||
+          (github.event.pull_request.draft == false && github.event.pull_request.state == 'open')) }}
+    name: >-
+      ${{ github.event_name == 'pull_request' && (github.event.pull_request.draft ||
+          github.event.pull_request.state != 'open') && 'Repository integrity (deferred)' ||
+          'Repository integrity' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # Exactly one of the affected tests and the release PR's full validation runs.
+      # Exactly one of the affected tests and the release PR's full validation runs. Merging a
+      # Release Please PR publishes, so any `release-please--` head, including a fork's, passes
+      # only after the full validation.
       - name: Require every job to pass
         env:
           CHECKS: ${{ needs.checks.result }}
           TESTS: ${{ needs.tests.result }}
           FULL: ${{ needs.full.result }}
+          RELEASE: ${{ startsWith(github.event.pull_request.head.ref, 'release-please--') }}
         run: |
-          printf 'checks=%s tests=%s full=%s\n' "$CHECKS" "$TESTS" "$FULL"
-          if [[ "$CHECKS" != success ]] ||
-             [[ "$TESTS:$FULL" != success:skipped && "$TESTS:$FULL" != skipped:success ]]; then
+          printf 'checks=%s tests=%s full=%s release=%s\n' "$CHECKS" "$TESTS" "$FULL" "$RELEASE"
+          required=success:skipped
+          if [[ "$RELEASE" == true ]]; then required=skipped:success; fi
+          if [[ "$CHECKS" != success || "$TESTS:$FULL" != "$required" ]]; then
             echo '::error::A required job failed, was cancelled or did not run.'
             exit 1
           fi

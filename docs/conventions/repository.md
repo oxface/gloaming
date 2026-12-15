@@ -2,8 +2,8 @@
 
 ## Reviewable changes
 
-Deliver one coherent outcome with implementation, consumer usage, relevant tests and
-documentation. Keep the repository valid and the change understandable in one review.
+Deliver one coherent outcome with implementation, consumer usage, relevant tests in the owning
+suite and documentation. Keep the repository valid and the change understandable in one review.
 Public library interfaces and implementations receive line-by-line maintainer review in the PR.
 Use [library design conventions](library-design.md) when changing a capability boundary.
 
@@ -18,9 +18,12 @@ was actually executed and its limits. Tests for native providers, package smoke 
 process recovery protect different boundaries; test presence or a matching count proves
 no execution.
 
-Before 1.0, Gloaming-owned stored formats may change without retained-data compatibility;
-do not add tests or repairs for data written by earlier Gloaming versions. Consumers own their
-migrations. Moving or removing projects must account for linked inputs, suite names,
+Before 1.0, Gloaming-owned stored formats may change without retained-data compatibility, as
+[package compatibility](../compatibility.md#pre-10-versions) tells consumers. Add no test,
+fixture, proof or repair for data written by an earlier Gloaming version. While Gloaming is
+pre-release, each sample context, in Wholesale and in the family samples, keeps a single
+migration: regenerate it on a model change instead of adding another.
+Moving or removing projects must account for linked inputs, suite names,
 documentation and unique proof obligations. Assess required gaps before declaring a
 capability complete; successful substeps do not close its remaining adoption or deployment work.
 
@@ -37,14 +40,16 @@ guarantees and limitations. Library contracts live beside their source. The
 and implementation tasks. Link to current source and proof owners when examples help.
 
 Store research, comparisons, proposals, plans, execution logs and local work queues in ignored
-docs/internal/. Public guides and package READMEs must work in a clean checkout without that
-directory. Keep essential supported limitations in the public contract even when their
-discussion is internal.
+docs/internal/. Consult that directory only when it exists and the current task needs its
+working context. Public guides and package READMEs must work in a clean checkout without it.
+Keep essential consumer obligations and supported limitations in the public contract even
+when their discussion is internal.
 
 ## Pull request handoff
 
 Report the outcome, relevant verification, review-worthy files, limitations and remaining gaps.
 Distinguish reusable mechanisms from consumer policy, and fresh results from historical evidence.
+State when a change establishes no new reusable mechanism.
 
 Authorization to deliver a task as a pull request includes committing the task's changes,
 pushing its topic branch, and opening or updating a draft PR. No separate maintainer

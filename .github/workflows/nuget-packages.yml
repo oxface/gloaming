@@ -53,10 +53,22 @@ jobs:
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Pack with the .NET SDK
         run: dotnet pack @eng/release/pack.rsp --output "$RUNNER_TEMP/packages"
-      - name: Require packages and symbols
+      # Projects are not packable unless src/Directory.Build.props opts them in, and the release
+      # pushes every archive. A published package ID cannot be deleted.
+      - name: Require exactly the shipping packages and their symbols
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          compgen -G "$RUNNER_TEMP/packages/*.nupkg" > /dev/null
-          compgen -G "$RUNNER_TEMP/packages/*.snupkg" > /dev/null
+          expected=$(for project in src/Gloaming.*/Gloaming.*/Gloaming.*.csproj; do
+            package=$(basename "$project" .csproj)
+            printf '%s.%s.nupkg\n%s.%s.snupkg\n' "$package" "$VERSION" "$package" "$VERSION"
+          done | sort)
+          packed=$(ls -A "$RUNNER_TEMP/packages" | sort)
+          if [[ "$packed" != "$expected" ]]; then
+            echo '::error::The pack must produce exactly each src/Gloaming.*/Gloaming.* package and its symbols.'
+            diff <(printf '%s\n' "$expected") <(printf '%s\n' "$packed") || true
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: packages
         with:

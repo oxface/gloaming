@@ -24,7 +24,9 @@ store in a UTF-8 database:
   exponents whatever the digits: PostgreSQL 16 and later beyond ±1,073,741,823, earlier
   versions from that value;
 - a string or property name with an escaped NUL or an escaped surrogate that is not part of a
-  high-low pair.
+  high-low pair;
+- invalid UTF-8 anywhere in the value. `System.Text.Json` does not validate the UTF-8 inside
+  strings and property names when it parses, and such text cannot be stored as PostgreSQL text.
 
 Message envelopes therefore reject such payloads at construction, as a permanent input error,
 like excess depth or size. Event appends inherit the same rule.

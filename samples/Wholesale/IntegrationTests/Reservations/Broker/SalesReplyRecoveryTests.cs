@@ -34,8 +34,8 @@ public sealed partial class SalesReplyTests
                 StockReservationReplyAdmission.Subscription
             )
         );
-        await Assert.ThrowsAsync<Microsoft.EntityFrameworkCore.DbUpdateException>(() =>
-            SalesReplyProof.ProcessAsync(services, token)
+        Assert.IsType<Microsoft.EntityFrameworkCore.DbUpdateException>(
+            await RecordedFailures.OfAsync(() => SalesReplyProof.ProcessAsync(services, token))
         );
         Assert.Equal(
             1,

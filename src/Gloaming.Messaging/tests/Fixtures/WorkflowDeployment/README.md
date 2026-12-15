@@ -37,7 +37,8 @@ input receipt: inspect progress after an ambiguous commit before retrying.
 
 `WORKFLOW_DEPLOYMENT_MODE=incompatible` selects definition version 2; `missing-binding`
 renames the saved continuation and `wire-break` changes its reply schema while retaining version 1.
-These deliberately bad releases fail with exit 10. Unset the mode (or use `compatible`) and rerun
+These deliberately bad releases fail with exit 10; `process` prints `PROCESS FailureRecorded`
+and the recorded failure's type when it records a failure. Unset the mode (or use `compatible`) and rerun
 `process` to recover a valid retained reply after its inbox retry delay. Do not rewrite the process
 version, reply payload or completed ledger to silence the error. Malformed required input is not
 repaired by reinstalling compatible code.

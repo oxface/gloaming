@@ -183,7 +183,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
             connection,
             $"ALTER TABLE inventory.{table} ADD CONSTRAINT proof_participant CHECK ({predicate})"
         );
-        await Assert.ThrowsAnyAsync<Exception>(() => ProcessAsync(provider));
+        _ = await RecordedFailures.OfAsync(() => ProcessAsync(provider));
         await using (var read = Scope(provider, Alpha))
         {
             var database = read.ServiceProvider.GetRequiredService<InventoryDbContext>();
@@ -277,7 +277,9 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
         // Even incorrectly retained technical intake cannot grant business admission during processing.
         await IntakeAsync(provider, denied);
-        await Assert.ThrowsAsync<InvalidDataException>(() => ProcessAsync(provider));
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() => ProcessAsync(provider))
+        );
         await using var read = Scope(provider, Alpha);
         Assert.Equal(
             4m,
@@ -380,6 +382,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     private static ServiceProvider Provider(string connection)
     {
         var services = DemoComposition.CreateServices(connection);
+        RecordedFailures.Install(services);
         services.AddSingleton(DemoOrganizations.Admitted());
         services.AddStockIssueInbox();
         return services.BuildServiceProvider(

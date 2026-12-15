@@ -20,9 +20,10 @@ these packages with the Conversations transcript. It configures one module-owned
 and commits checkpoints, history, visible entries and its business-selected head together. Its
 context calls the three manual save validators. The
 [native PostgreSQL tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)
-exercise restoration, branching/isolation, tool protocol, reduction, rollback, database grants,
-tracked-save guards, consumer lock acquisition, sequence-index collisions between unlocked
-appends, multiple pending ports, failure and cancellation. A test-owned context registers the
+exercise restoration, branching/isolation, tool protocol, reduction, checkpoint and history byte
+budgets, rollback, store writes without a transaction, database grants, tracked-save guards,
+consumer lock acquisition, sequence-index collisions between unlocked appends, multiple pending
+ports, failure and cancellation. A test-owned context registers the
 same three guards with the [EF save coordinator](../Gloaming.EntityFrameworkCore/README.md)
 and proves each store's appends, guard rejections, missing registrations and key bounds there.
 
@@ -35,7 +36,7 @@ EF mappings avoid provider-specific SQL. PostgreSQL is the verified provider; ot
 their own proofs. Persist native payloads as text without JSON reordering.
 Full snapshots trade storage for exact historical restoration. Retention/pruning, incremental
 history, background scheduling, durable hosting, automatic retries and exactly-once external
-effects are outside this contract. Pre-v1 data conversion/backfills are not supplied.
+effects are outside this contract. Data conversions and backfills are not supplied.
 
 See the [compatibility contract](../../docs/compatibility.md) for the pinned MAF and EF versions,
 the verified PostgreSQL version, assembly identities and separate native-checkpoint, payload and

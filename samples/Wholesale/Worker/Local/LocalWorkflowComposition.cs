@@ -57,18 +57,20 @@ public static class LocalWorkflowComposition
 
     public static IServiceCollection AddLocalReservationWorkers(this IServiceCollection services)
     {
-        var outbox = new OutboxWorkerOptions(
+        var polling = new WorkerPollingOptions(
             TimeSpan.FromMilliseconds(50),
             TimeSpan.FromMilliseconds(100)
         );
-        var inbox = new InboxWorkerOptions(
-            TimeSpan.FromMilliseconds(50),
-            TimeSpan.FromMilliseconds(100)
+        services.AddOutboxWorker<SalesDbContext>(polling);
+        services.AddOutboxWorker<InventoryDbContext>(polling);
+        services.AddInboxWorker<InventoryDbContext>(
+            StockReservationAdmission.Subscription,
+            polling
         );
-        services.AddOutboxWorker<SalesDbContext>(outbox);
-        services.AddOutboxWorker<InventoryDbContext>(outbox);
-        services.AddInboxWorker<InventoryDbContext>(StockReservationAdmission.Subscription, inbox);
-        services.AddInboxWorker<SalesDbContext>(StockReservationReplyAdmission.Subscription, inbox);
+        services.AddInboxWorker<SalesDbContext>(
+            StockReservationReplyAdmission.Subscription,
+            polling
+        );
         return services;
     }
 }

@@ -7,6 +7,7 @@ using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Samples.WorkflowDeploymentDemo;
 
@@ -26,7 +27,9 @@ public static class Application
                 ?? throw new InvalidOperationException("Set WORKFLOW_DEPLOYMENT_CONNECTION.");
             var mode = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_MODE")
                 ?? "compatible";
+            var failures = new RecordedFailureTypes();
             var services = new ServiceCollection();
+            services.AddLogging(logging => logging.AddProvider(failures));
             services.AddDbContext<DeploymentDatabase>(options => options.UseNpgsql(connection));
             services.AddPostgresOutbox<DeploymentDatabase>();
             services.AddPostgresInbox<DeploymentDatabase>();
@@ -77,7 +80,12 @@ public static class Application
                     .ServiceProvider.GetRequiredService<IInboxProcessor<DeploymentDatabase>>()
                     .ProcessNextAsync(Subscription, token);
                 Console.WriteLine($"PROCESS {result}");
-                return 0;
+                if (result != InboxProcessingResult.FailureRecorded)
+                    return 0;
+
+                // The processor recorded and logged the failure; report only its type.
+                Console.Error.WriteLine($"FAILED {failures.Last}");
+                return 10;
             }
 
             var key = new WorkflowKey(Guid.Parse(args[1]));
@@ -279,5 +287,37 @@ internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> op
         this.ValidateWorkflowChanges();
         this.ValidateOutboxChanges();
         this.ValidateInboxChanges();
+    }
+}
+
+// Keeps the type name of the latest failure Gloaming messaging logged, never its message.
+internal sealed class RecordedFailureTypes : ILoggerProvider
+{
+    internal string? Last { get; private set; }
+
+    public ILogger CreateLogger(string categoryName) => new Recorder(this, categoryName);
+
+    public void Dispose() { }
+
+    private sealed class Recorder(RecordedFailureTypes types, string category) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) =>
+            logLevel >= LogLevel.Error
+            && category.StartsWith("Gloaming.Messaging.", StringComparison.Ordinal);
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        )
+        {
+            if (IsEnabled(logLevel) && exception is not null)
+                types.Last = exception.GetType().Name;
+        }
     }
 }

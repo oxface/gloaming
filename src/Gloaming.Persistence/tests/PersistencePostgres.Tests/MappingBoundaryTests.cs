@@ -10,15 +10,11 @@ namespace Gloaming.Persistence.Postgres.Tests;
 
 public sealed class MappingBoundaryTests
 {
+    // The classifier is the base package's SupportsTenantOwnership, proven there; these two
+    // cases cover each separate-table shape, declaration order and save path once.
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(false, false, true)]
     [InlineData(false, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, false)]
     [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
     public async Task RlsRejectsSeparateOwnedTablesBeforeConnectionOrTenantResolution(
         bool collection,
         bool selectRlsFirst,

@@ -18,10 +18,15 @@ The surviving transaction retains the original inbox lock and commits only confi
 accounting and the consumer's retry/dead-letter state decision. Failed tracked proposals are discarded.
 There is no later accounting transaction, expiring inbox lease or public claim protocol.
 
-Cancellation, transaction loss and process death can leave no recorded failure. Counts mean
-committed failure observations, not all executions. Commit response loss is ambiguous; do not
-issue compensating failure writes after attempting completion/accounting commit. Fresh retained
-state governs the next operation.
+Cancellation of the handler or its save, transaction loss and process death can leave no
+recorded failure. Once the handler's outcome is known, rollback to the savepoint, accounting,
+completion and their commit ignore the caller's token: cancelling them could only turn that
+outcome into an uncertain one. Counts mean committed failure observations, not all executions.
+Commit response loss is ambiguous; do not issue compensating failure writes after attempting
+completion/accounting commit. Fresh retained state governs the next operation. A recorded
+failure is a result: processing returns FailureRecorded after the accounting commits and logs the
+failure once, and the optional worker polls again at once while the recorded retry delay holds
+back that delivery. An exception from processing means no durable outcome is known.
 
 InboxFailureAccountingException distinguishes unconfirmed failure accounting. It derives
 from AggregateException and retains delivery identity and both original errors. The optional
@@ -49,7 +54,7 @@ IInboxDeadLetters supplies bounded metadata list/detail and conditional retry.
 DeadLetter/DeadLetteredAt are public lifecycle names; the native quarantined_at column remains
 compatible with existing migrations. Live keyset paging uses database timestamp/UUID order,
 grants no authority and reserves no work. Consumer auth/RLS, repair and restart remain explicit.
-Forward migrations add the lookup index.
+Consumer migrations create the lookup index.
 
 ## Amendment 2026-12-12: dead-letter column name
 

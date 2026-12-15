@@ -17,12 +17,8 @@ Profile name, address and audit commit in the existing service-owned transaction
 saves roll back the operation; a retry uses a fresh scope. The profile version remains the
 native concurrency token for profile changes.
 
-Sales publishes no customer directory and has no listing/publication policy. Its forward
-`RetireCustomerDirectory` migration drops only `delivery_listed` and preserves profile/address
-data, audit records and outbox envelopes. Directory envelopes already in the outbox are not
-automatically deleted, redriven or consumed. `Down` recreates a default-true column; it cannot
-restore listing decisions. The stock/reservation compositions register and dispatch their
-workflow outbox explicitly.
+Sales publishes no customer directory and has no listing/publication policy. The
+stock/reservation compositions register and dispatch their workflow outbox explicitly.
 
 ## Private draft access
 

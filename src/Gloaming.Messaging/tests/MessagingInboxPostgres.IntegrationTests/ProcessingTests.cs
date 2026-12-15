@@ -112,7 +112,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             );
         await using var provider = Provider(connection, scenario);
         await ReceiveAsync(provider, failed);
-        await Assert.ThrowsAnyAsync<Exception>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         await using (var read = Context(connection))
         {
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
@@ -182,6 +182,52 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         }
         scenario.OnHandle = null;
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+    }
+
+    [Fact]
+    public async Task HandlerReturningNormallyAfterCancellationRollsBackBeforeTheProcessorSaves()
+    {
+        string connection = await DatabaseAsync(fixture);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        int savesAfterCancellation = 0;
+        // The handler saves, cancellation arrives, and the handler returns normally with its
+        // reply still staged. Rollback must not depend on EF or Npgsql observing the token.
+        var scenario = new HandlerScenario
+        {
+            Reply = true,
+            OnHandle = async (database, message, token) =>
+            {
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                await database.SaveChangesAsync(token);
+                await cancel.CancelAsync();
+                database.SavingChanges += (_, _) =>
+                    Interlocked.Increment(ref savesAfterCancellation);
+            },
+        };
+        await using var provider = Provider(connection, scenario);
+        await ReceiveAsync(provider, Message());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            ProcessAsync(provider, cancel.Token)
+        );
+        Assert.Equal(0, savesAfterCancellation);
+        await using (var observer = Context(connection))
+        {
+            var pending = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+            Assert.Null(pending.ProcessedAt);
+            Assert.Null(pending.DeadLetteredAt);
+            Assert.Equal(0, pending.Revision);
+            Assert.Equal(0, pending.FailureCount);
+            Assert.Empty(await observer.Set<HandledItem>().ToArrayAsync(Token));
+            Assert.Empty(await observer.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        }
+        scenario.OnHandle = null;
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        await using var recovered = Context(connection);
+        var processed = await recovered.Set<InboxMessageRecord>().SingleAsync(Token);
+        Assert.NotNull(processed.ProcessedAt);
+        Assert.Equal(0, processed.FailureCount);
+        Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));
+        Assert.Single(await recovered.Set<OutboxMessageRecord>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -305,7 +351,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         {
             winnerDone.TrySetResult();
         }
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => losing);
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await losing);
         await using var fresh = Context(connection);
         Assert.Equal(1, (await fresh.Set<SharedState>().SingleAsync(Token)).Value);
         Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
@@ -324,5 +370,49 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         await using var recovered = Context(connection);
         Assert.Equal(0, (await recovered.Set<SharedState>().SingleAsync(Token)).Value);
         Assert.Equal(2, await recovered.Set<OutboxMessageRecord>().CountAsync(Token));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandlerThatEndsTheProcessorTransactionFailsAccountingAndLeavesTheDeliveryPending(
+        bool commit
+    )
+    {
+        string connection = await DatabaseAsync(fixture);
+        var scenario = new HandlerScenario
+        {
+            OnHandle = async (database, message, token) =>
+            {
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                await database.SaveChangesAsync(token);
+                if (commit)
+                    await database.Database.CommitTransactionAsync(token);
+                else
+                    await database.Database.RollbackTransactionAsync(token);
+            },
+        };
+        await using var provider = Provider(connection, scenario);
+        var message = Message();
+        await ReceiveAsync(provider, message);
+        // The association check fails the attempt; the savepoint went with the handler's
+        // transaction, so accounting fails too and the worker stops on the typed exception.
+        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+            ProcessAsync(provider)
+        );
+        Assert.Equal(message.MessageId, failure.MessageId);
+        var association = Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
+        Assert.Equal(
+            "Inbox handlers must retain the processor's native transaction.",
+            association.Message
+        );
+        await using var observer = Context(connection);
+        var row = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+        Assert.Null(row.ProcessedAt);
+        Assert.Null(row.DeadLetteredAt);
+        Assert.Equal(0, row.Revision);
+        Assert.Equal(0, row.FailureCount);
+        // Whatever the handler committed itself stays committed.
+        Assert.Equal(commit ? 1 : 0, await observer.Set<HandledItem>().CountAsync(Token));
     }
 }

@@ -112,7 +112,12 @@ No credentials are loaded and no live client is constructed by the library.
 An attempt returns `Passed`, `Failed`, `Error`, `Cancelled`, `TimedOut` or `CallLimitReached`.
 `OutputAvailable` distinguishes a produced default/null value from no output. Setup errors
 throw before execution; callback exceptions become ledger entries with exception type only,
-without raw exception text/stack. The runner never retries. A callback's independent
+without raw exception text/stack. To see the cause, set `FailureObserver` on the run options:
+the runner calls it with the case, target, repetition and the exception itself for every
+attempt that stopped with an exception, whatever status the attempt then records, so the
+developer can log details the ledger omits. Under `MaxConcurrency` above 1 it can run
+concurrently. An exception from the observer fails the run after the attempts already running
+finish. The runner never retries. A callback's independent
 `OperationCanceledException` is an error unless the caller/attempt token was cancelled.
 
 Cancellation signals active operations, stops admitting callback work and returns the complete
@@ -140,7 +145,7 @@ does not promise execution order or a fixed distribution of shared budget among 
 
 `WriteJsonAsync` writes format version 1 to a caller-owned stream. It preserves native metric
 serialization and typed consumer payloads, without a compatibility promise for arbitrary custom
-types, serializers or future native metric schemas. This initial pre-v1 ledger has no historical
+types, serializers or future native metric schemas. The ledger has no historical
 migration/old-reader guarantee. Custom output/metric serializers require their own proof.
 Nonfinite native values need suitable caller JSON number handling if retained in JSON.
 

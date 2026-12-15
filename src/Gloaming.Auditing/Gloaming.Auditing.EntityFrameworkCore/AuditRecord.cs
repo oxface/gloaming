@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 
@@ -75,12 +76,15 @@ public sealed class AuditRecord
 
     // EF entities retain reference identity. JSON must be compared explicitly: record
     // equality would compare JsonElement backing storage, not its contents. The pending
-    // envelope guard preserves exact captured JSON text, rather than JSONB equivalence.
+    // envelope guard preserves exact captured JSON text, rather than JSONB equivalence, and
+    // compares that text as UTF-8 in place.
     internal bool MatchesPending(AuditEntry entry) =>
         MatchesEnvelope(entry)
         && OccurredAt == entry.OccurredAt
         && Details.ValueKind != JsonValueKind.Undefined
-        && Details.GetRawText() == entry.Details.GetRawText();
+        && JsonMarshal
+            .GetRawUtf8Value(Details)
+            .SequenceEqual(JsonMarshal.GetRawUtf8Value(entry.Details));
 
     // Admission leaves no repeated property names, so JSONB's reordering of object members is
     // the only difference a stored or reloaded value can show, and DeepEquals ignores member order.

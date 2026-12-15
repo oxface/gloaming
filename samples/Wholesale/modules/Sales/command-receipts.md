@@ -79,10 +79,8 @@ admitted Organization's retained result; other Organizations' receipts stay hidd
 runtime can't replace or delete results. Native policies, grants and credential-holder trust
 remain consumer configuration.
 
-`UseLibraryCommandReceipts` preserves rows in `sales.command_receipts` and applies deterministic
-`C` collation to `organization_key` and `operation`. It does not infer or backfill outcomes.
-If RLS policies depend on those columns, the deployment owner must remove the dependent
-policies before applying the migration and reinstall them before resuming application traffic.
+The Sales migration applies deterministic `C` collation to `organization_key` and `operation`
+in `sales.command_receipts`.
 
 Use the library's [V1 advisory-lock frame](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#deployment-and-result-readers)
 for Sales receipt writers. Drain writers that use an incompatible frame before switching;

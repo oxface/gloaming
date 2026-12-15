@@ -226,8 +226,8 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         );
         string queue = proof.Environment["QueuePrefix"] + ".inventory.issue-stock";
         await channel.QueueDeleteAsync(queue, cancellationToken: token);
-        var failure = await Assert.ThrowsAsync<PublishReturnException>(() =>
-            SalesDispatchProof.DispatchAsync(services, token)
+        var failure = Assert.IsType<PublishReturnException>(
+            await RecordedFailures.OfAsync(() => SalesDispatchProof.DispatchAsync(services, token))
         );
         Assert.True(failure.IsReturn);
         Assert.Equal(312, failure.ReplyCode);

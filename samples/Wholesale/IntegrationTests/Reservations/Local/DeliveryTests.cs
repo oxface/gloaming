@@ -186,8 +186,8 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres) : IClassFixture<Po
             """,
             Token
         );
-        await Assert.ThrowsAsync<PostgresException>(() =>
-            proof.DispatchAsync<SalesDbContext>(Token)
+        Assert.IsType<PostgresException>(
+            await RecordedFailures.OfAsync(() => proof.DispatchAsync<SalesDbContext>(Token))
         );
         Assert.Equal(
             0,

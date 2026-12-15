@@ -75,6 +75,7 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
     internal ServiceProvider DispatchServices()
     {
         var services = new ServiceCollection();
+        RecordedFailures.Install(services);
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(runtime));
         services.AddSingleton(workflow.Broker);
         services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, SalesCommandPublisher>(

@@ -70,7 +70,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 // with identity and counts only, while retaining the original lock.
                 try
                 {
-                    await transaction.RollbackToSavepointAsync(savepoint, cancellationToken);
+                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
                     var policy = services.GetKeyedService<IInboxFailurePolicy<TDbContext>>(
                         subscriptionKey
                     );
@@ -93,9 +93,9 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                         subscriptionKey,
                         locked,
                         decision,
-                        cancellationToken
+                        CancellationToken.None
                     );
-                    await transaction.CommitAsync(cancellationToken);
+                    await transaction.CommitAsync(CancellationToken.None);
                 }
                 catch (Exception recoveryFailure)
                 {
@@ -108,15 +108,25 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     );
                 }
 
-                throw;
+                attempt.Fail(materializationFailure);
+                // Validation messages can describe retained values; log the identity only.
+                if (logger is not null)
+                    AttemptFailed(logger, "process", locked.MessageId, null);
+
+                return InboxProcessingResult.FailureRecorded;
             }
 
             selectedMessageId = delivery.MessageId;
             attempt = MessagingInstrumentation.StartProcess(delivery);
 
+            // The caller's token governs the handler and its save. Once that outcome is known,
+            // accounting, completion and their commit ignore it: cancelling them cannot undo
+            // the outcome and would only make it uncertain.
             try
             {
                 await handler.HandleAsync(delivery, cancellationToken);
+                // Rollback under cancellation must not depend on EF or Npgsql observing the token.
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(transaction, database.Database.CurrentTransaction))
                     throw new InvalidOperationException(
                         "Inbox handlers must retain the processor's native transaction."
@@ -127,7 +137,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     transaction,
                     subscriptionKey,
                     delivery,
-                    cancellationToken
+                    CancellationToken.None
                 );
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -138,7 +148,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             {
                 try
                 {
-                    await transaction.RollbackToSavepointAsync(savepoint, cancellationToken);
+                    await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
                     // Failed tracked proposals are discarded with the scope, never saved again.
                     var policy = services.GetKeyedService<IInboxFailurePolicy<TDbContext>>(
                         subscriptionKey
@@ -167,9 +177,9 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                         subscriptionKey,
                         locked,
                         decision,
-                        cancellationToken
+                        CancellationToken.None
                     );
-                    await transaction.CommitAsync(cancellationToken);
+                    await transaction.CommitAsync(CancellationToken.None);
                 }
                 catch (Exception recoveryFailure)
                 {
@@ -182,11 +192,16 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     );
                 }
 
-                throw;
+                // The recorded failure is a durable outcome: a result, not an exception.
+                attempt.Fail(processingFailure);
+                if (logger is not null)
+                    AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
+
+                return InboxProcessingResult.FailureRecorded;
             }
 
             // Commit errors are ambiguous. They must never trigger a compensating failure write.
-            await transaction.CommitAsync(cancellationToken);
+            await transaction.CommitAsync(CancellationToken.None);
             attempt.Complete(MessagingCompletion.Processed);
             return InboxProcessingResult.Processed;
         }

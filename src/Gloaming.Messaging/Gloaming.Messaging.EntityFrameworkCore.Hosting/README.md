@@ -15,15 +15,27 @@ Reference this package in the host and import its namespace:
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 
 // Register the owning context, dispatcher/processor, handler and native logging first.
-services.AddOutboxWorker<OrdersDbContext>(
-    new OutboxWorkerOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
-services.AddInboxWorker<OrdersDbContext>(
-    "orders.replies",
-    new InboxWorkerOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
+var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+services.AddOutboxWorker<OrdersDbContext>(polling);
+services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
 ```
 
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
 and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults.
+`StopHost` stops the host after a worker fault but leaves the process exit status at 0, so a
+supervisor that restarts only failed processes, or alerts on exit status, treats the fault as
+a clean stop. Set the status in the host:
+
+```csharp
+using var host = builder.Build();
+BackgroundService[] workers = [.. host.Services.GetServices<IHostedService>().OfType<BackgroundService>()];
+await host.RunAsync();
+if (workers.Any(worker => worker.ExecuteTask is { IsFaulted: true }))
+    Environment.ExitCode = 1;
+```
+
+Resolve the workers before `RunAsync`, which disposes the host.
+
 Registration supplies no context, provider, dispatcher, processor, handler, logger, transport,
 transaction, migration or trusted tenant/actor context. Missing required services fail
 startup. Context establishment must satisfy the selected operation's own ordering rules;
@@ -37,17 +49,22 @@ selected keyed handler. The scope is disposed before any polling delay. This add
 concurrency limit, ordering guarantee or workflow scheduler; multiple selected workers and
 processes remain independent.
 
-`IdleDelay` applies after `NoWork`; `FailureDelay` applies after ordinary operation failures.
-Both must be positive and fit native `Task.Delay` bounds. Successful work immediately permits
-the next attempt. Dependency/model/provider failures during resolution escape the loop.
+`IdleDelay` applies after `NoWork`; `FailureDelay` applies after an operation throws, which means
+no durable outcome is known. Both must be positive and fit native `Task.Delay` bounds. Every
+other result, including `FailureRecorded`, immediately permits the next attempt: a recorded
+failure already carries its own durable retry delay, so the worker neither logs it again nor
+pauses the lane. Dependency/model/provider failures during resolution escape the loop.
 Storage, durable retry eligibility, leases, transactions and failure classification remain
 with the selected callable operation; the polling delay is not its durable retry schedule.
 
 Unconfirmed outbox failure accounting or completion faults the outbox worker without another
 poll. Unconfirmed inbox failure accounting similarly faults the inbox worker. The worker
 logs its supervision diagnostic and lets the native host apply the selected fault policy.
-Requested shutdown ends the worker normally. Ordinary failures log and retry in a new scope;
-they never establish that an external publisher rejected the message. See
+Requested shutdown ends the worker normally, after any completion or failure accounting already
+under way. A recorded failure is a result that the operation has already logged, so the worker
+polls again at once. An exception from an attempt means no durable outcome is known: the worker
+logs it and retries in a new scope after `FailureDelay`; it never establishes that an external
+publisher rejected the message. See
 [outbox recovery](../docs/outbox-recovery.md) and
 [inbox recovery](../docs/inbox-recovery.md) for the callable guarantees.
 

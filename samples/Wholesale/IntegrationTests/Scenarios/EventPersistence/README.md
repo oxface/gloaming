@@ -15,8 +15,8 @@ in separate admitted Organization scopes. The same stock-position GUID exists fo
 Beta; Beta quantities are doubled by consumer-owned fixture policy.
 
 [HistoryReadTests](../../EventPersistence/HistoryReadTests.cs) checks current/version/as-of
-reads, actual SQL predicates, tenant isolation, captured-head consistency, malformed histories,
-native schema constraints and forward migration from the existing availability catalog.
+reads, actual SQL predicates, tenant isolation, captured-head consistency, malformed histories
+and native schema constraints.
 The `--scenario history` child executes fixture import, append, issue and repair through
 live module Contracts; its expected six lines are asserted by the native process test.
 The test executable copies these JSON envelopes from its own fixture directory.
@@ -85,6 +85,6 @@ Inventory commits through public Contracts over local or broker transport.
 ## Scope
 
 Inventory tests cover sample business decisions; independent library ledger/raw-storage tests
-cover reusable persistence guarantees. Retained module migrations and literal payloads are owned
+cover reusable persistence guarantees. Literal payload fixtures are owned
 compatibility inputs. Full historical replay remains unbounded in stream length;
 these proofs make no production capacity, snapshot or external-pooler guarantee.

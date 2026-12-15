@@ -32,8 +32,9 @@ public sealed partial class SalesDispatchTests
         for (int i = 0; i < 2; i++)
         {
             await using var scope = provider.CreateAsyncScope();
-            await Assert.ThrowsAsync<IOException>(() =>
-                scope
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await scope
                     .ServiceProvider.GetRequiredService<IOutboxDispatcher<SalesOutboxDbContext>>()
                     .DispatchNextAsync(token)
             );

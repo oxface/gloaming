@@ -93,8 +93,8 @@ separate Sales and Inventory reads, even though they share one physical database
 Inventory's existing `StockPositionFilters.WithAvailableAtLeast` filters JSONB
 on-hand minus reserved before materialization and joins module-owned inline state
 to its stream header on the complete tenant/stream key. It validates selected
-inline metadata without replaying history. Its positive quantity guard and missing
-legacy reserved-field fallback remain Inventory policy. Sales command reference
+inline metadata without replaying history. Its positive quantity guard and its zero
+fallback for a missing reserved field remain Inventory policy. Sales command reference
 validation uses `IStockCatalog`; it never joins Inventory tables.
 
 ## Authorization and query cost

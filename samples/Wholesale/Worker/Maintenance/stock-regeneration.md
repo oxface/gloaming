@@ -99,13 +99,12 @@ Inventory, tenancy or codec assumptions. See the [package contract](../../../../
 
 ```sh
 dotnet build samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
-DOCKER_HOST=unix:///run/user/1000/podman/podman.sock \
-TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/run/user/1000/podman/podman.sock \
-DOTNET_PROCESSOR_COUNT=4 \
-  dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj \
+dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj \
   --no-build --no-restore --filter-class '*StockRegenerationTests'
 ```
 
-Use a reachable Docker-compatible socket. See the
+Use a reachable Docker-compatible runtime; see
+[native provider and process tests](../../../../docs/development.md#native-provider-and-process-tests).
+See the
 [current regeneration contract](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
 for progress, retry and uncertain-commit limits.

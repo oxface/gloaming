@@ -378,18 +378,8 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         Assert.Contains(id.ToString("D"), read.Output, StringComparison.Ordinal);
     }
 
-    private static async Task<Exception?> CaptureAsync(Func<Task<InboxProcessingResult>> operation)
-    {
-        try
-        {
-            Assert.Equal(InboxProcessingResult.Processed, await operation());
-            return null;
-        }
-        catch (Exception failure)
-        {
-            return failure;
-        }
-    }
+    private static Task<Exception?> CaptureAsync(Func<Task<InboxProcessingResult>> operation) =>
+        RecordedFailures.OrNullAsync(operation);
 
     private static void AssertWriteConflict(Exception failure)
     {

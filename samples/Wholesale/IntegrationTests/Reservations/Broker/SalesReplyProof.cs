@@ -77,6 +77,7 @@ internal sealed class SalesReplyProof(WorkflowProof workflow, string runtime) : 
     )
     {
         var services = new ServiceCollection();
+        RecordedFailures.Install(services);
         services.AddSalesReservationReplyProcessing(
             runtime,
             DemoOrganizations.Admitted(),
