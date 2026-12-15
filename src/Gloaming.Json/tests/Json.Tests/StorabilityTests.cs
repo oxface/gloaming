@@ -47,6 +47,47 @@ public sealed class StorabilityTests
         AssertRejected(json);
     }
 
+    // System.Text.Json parses these documents without validating the UTF-8 inside strings.
+    [Theory]
+    [InlineData("string value")]
+    [InlineData("property name")]
+    [InlineData("top-level string")]
+    [InlineData("truncated sequence")]
+    [InlineData("overlong encoding")]
+    [InlineData("encoded surrogate")]
+    public void InvalidUtf8IsRejectedAsJson(string defect)
+    {
+        byte[] json = defect switch
+        {
+            "string value" => Splice("""{"a":[1,"x#"]}""", 0xFF),
+            "property name" => Splice("""{"a":{"#":1}}""", 0xFF),
+            "top-level string" => Splice("\"#\"", 0xFF),
+            "truncated sequence" => Splice("""{"a":"#"}""", 0xC3),
+            "overlong encoding" => Splice("""{"a":"#"}""", 0xC0, 0x80),
+            "encoded surrogate" => Splice("""{"a":"#"}""", 0xED, 0xA0, 0x80),
+            _ => throw new ArgumentOutOfRangeException(nameof(defect)),
+        };
+        using var document = JsonDocument.Parse(json);
+
+        Assert.Equal(
+            "The value contains invalid UTF-8.",
+            Assert
+                .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
+                .Message
+        );
+    }
+
+    private static byte[] Splice(string json, params byte[] invalid)
+    {
+        int at = json.IndexOf('#', StringComparison.Ordinal);
+        return
+        [
+            .. Encoding.UTF8.GetBytes(json[..at]),
+            .. invalid,
+            .. Encoding.UTF8.GetBytes(json[(at + 1)..]),
+        ];
+    }
+
     [Fact]
     public void LiteralDigitsAtTheNumericLimitsAreAdmittedAndOneMoreIsRejected()
     {
