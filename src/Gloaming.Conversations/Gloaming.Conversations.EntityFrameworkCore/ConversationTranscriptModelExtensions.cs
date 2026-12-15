@@ -1,4 +1,5 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -7,6 +8,8 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 /// <summary>Explicit module-owned mapping and tracked-save validation.</summary>
 public static class ConversationTranscriptModelExtensions
 {
+    internal const string CapabilityKey = "conversation-transcript";
+
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
     /// <remarks>Partition and conversation key columns hold at most 200 characters.</remarks>
     public static EntityTypeBuilder<ConversationEntry> ConfigureConversationTranscript(
@@ -20,7 +23,7 @@ public static class ConversationTranscriptModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
         model.RequireGloamingCapability(
-            ConversationTranscriptRules.CapabilityKey,
+            ConversationTranscriptModelExtensions.CapabilityKey,
             nameof(ConversationTranscriptCapabilityRegistration.AddConversationTranscriptValidation)
         );
         var row = model.Entity<ConversationEntry>();
@@ -31,8 +34,8 @@ public static class ConversationTranscriptModelExtensions
             x.ConversationKey,
             x.Id,
         });
-        row.Property(x => x.PartitionKey).HasMaxLength(ConversationTranscriptRules.MaxKeyLength);
-        row.Property(x => x.ConversationKey).HasMaxLength(ConversationTranscriptRules.MaxKeyLength);
+        row.Property(x => x.PartitionKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.ConversationKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
         row.HasIndex(x => new
             {
                 x.PartitionKey,
@@ -57,9 +60,13 @@ public static class ConversationTranscriptModelExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(database);
-        ConversationTranscriptRules.RequireKey(partitionKey, nameof(partitionKey));
+        PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
 
         database.ChangeTracker.DetectChanges();
-        ConversationTranscriptRules.ValidateTracked(database, () => partitionKey);
+        PartitionedRecords.ValidateTracked<ConversationEntry>(
+            database,
+            record => record.PartitionKey,
+            () => partitionKey
+        );
     }
 }

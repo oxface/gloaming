@@ -1,4 +1,5 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,9 +21,14 @@ public static class AgentHistoryCapabilityRegistration
         ArgumentNullException.ThrowIfNull(partitionKey);
 
         return services.TryAddGloamingCapability<TContext>(
-            AgentHistoryRules.CapabilityKey,
+            AgentHistoryModelExtensions.CapabilityKey,
             CapabilityPhase.Validate,
-            (_, context) => AgentHistoryRules.ValidateTracked(context, () => partitionKey(context))
+            (_, context) =>
+                PartitionedRecords.ValidateTracked<AgentHistorySnapshot>(
+                    context,
+                    record => record.PartitionKey,
+                    () => partitionKey(context)
+                )
         );
     }
 }

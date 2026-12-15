@@ -190,6 +190,14 @@ message names the capability. They reject a participant that isn't `Unchanged`, 
 undefined `StoredRead`, with `ArgumentException` before any read, check no transaction and latch
 nothing.
 
+An append-only capability whose records each belong to one partition, named by a storage key,
+uses `PartitionedRecords`: `RequireKey(value, paramName)` accepts a nonblank key of at most
+`MaxKeyLength` (200) characters, and `ValidateTracked<TRecord>(database, partitionOf,
+partitionKey)` rejects a tracked record that is modified or deleted and an inserted record
+outside the admitted partition, resolving that partition once and only when the save inserts.
+It reads the detected tracker, so call it from a Validate binding. Agent history, agent
+checkpoints and conversation transcripts register it.
+
 Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
