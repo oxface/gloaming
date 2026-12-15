@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
@@ -31,7 +33,7 @@ internal sealed class DueIntentScope
     {
         database.ChangeTracker.DetectChanges();
         scope.Add(
-            new Staged(
+            new Proposal(
                 row,
                 inserted,
                 database.Entry(row).CurrentValues.Clone(),
@@ -41,28 +43,10 @@ internal sealed class DueIntentScope
         );
     }
 
-    internal void RecordNativeCancellation(DueIntentKey key) =>
-        scope.Add(new NativeCancellation(key));
-
-    internal bool HasNativeCancellation(DueIntentKey key) => NativeCancellations().Contains(key);
-
-    internal bool HasNativeCancellationIn(string scopeKey) =>
-        NativeCancellations().Any(key => key.ScopeKey == scopeKey);
-
     internal void Validate(DbContext database, bool includeOutbox = true)
     {
         Prepare(database, includeOutbox);
         scope.Verify(database, proposals => Tracked(database, proposals));
-        try
-        {
-            foreach (var key in NativeCancellations())
-                RequireCancelled(StoredState(database, key).SingleOrDefault());
-        }
-        catch
-        {
-            scope.Fail();
-            throw;
-        }
     }
 
     internal async Task ValidateAsync(
@@ -73,20 +57,7 @@ internal sealed class DueIntentScope
     {
         await PrepareAsync(database, includeOutbox, token);
         await scope.VerifyAsync(database, proposals => Tracked(database, proposals), token);
-        try
-        {
-            foreach (var key in NativeCancellations())
-                RequireCancelled(await StoredState(database, key).SingleOrDefaultAsync(token));
-        }
-        catch
-        {
-            scope.Fail();
-            throw;
-        }
     }
-
-    private IEnumerable<DueIntentKey> NativeCancellations() =>
-        scope.Proposals.OfType<NativeCancellation>().Select(proposal => proposal.Key);
 
     // Model and outbox checks run before the participation checks, and their failures latch too.
     private void Prepare(DbContext database, bool includeOutbox)
@@ -124,12 +95,11 @@ internal sealed class DueIntentScope
         IReadOnlyList<Proposal> proposals
     )
     {
-        var staged = proposals.OfType<Staged>().ToList();
         foreach (var entry in database.ChangeTracker.Entries<DueIntentRecord>())
         {
             if (
                 entry.State != EntityState.Unchanged
-                && !staged.Any(proposal => ReferenceEquals(proposal.Row, entry.Entity))
+                && !proposals.Any(proposal => ReferenceEquals(proposal.Row, entry.Entity))
             )
                 throw new InvalidOperationException(
                     "Occurrence writes must originate in the selected due-intent operations."
@@ -137,7 +107,7 @@ internal sealed class DueIntentScope
         }
 
         List<StoredParticipant> unchanged = [];
-        foreach (var proposal in staged)
+        foreach (var proposal in proposals)
         {
             var entry = database.Entry(proposal.Row);
             if (
@@ -172,7 +142,7 @@ internal sealed class DueIntentScope
                 );
 
             if (entry.State == EntityState.Unchanged)
-                unchanged.Add(new(entry));
+                unchanged.Add(new(entry, JsonText));
 
             if (proposal.Outgoing is not null)
             {
@@ -196,35 +166,32 @@ internal sealed class DueIntentScope
         return unchanged;
     }
 
-    private static IQueryable<DueIntentState> StoredState(DbContext database, DueIntentKey key) =>
-        database
-            .Set<DueIntentRecord>()
-            .Where(row =>
-                row.ScopeKey == key.ScopeKey
-                && row.ScheduleId == key.ScheduleId
-                && row.OccurrenceId == key.OccurrenceId
-            )
-            .Select(row => row.State);
+    // The payload is jsonb text, which PostgreSQL normalizes on storage. Text the current reader
+    // rejects can match only itself, so a retained value outside admission still verifies.
+    private static bool? JsonText(IProperty property, object? actual, object? expected) =>
+        (actual, expected) is (string left, string right) && property.GetColumnType() == "jsonb"
+            ? string.Equals(left, right, StringComparison.Ordinal) || JsonTextEquals(left, right)
+            : null;
 
-    private static void RequireCancelled(DueIntentState state)
+    private static bool JsonTextEquals(string left, string right)
     {
-        // Like tracked suppression, a savepoint rollback cannot silently erase this proposal.
-        if (state != DueIntentState.Cancelled)
-            throw new InvalidOperationException(
-                "A native due-intent cancellation must still exist in the original transaction."
-            );
+        try
+        {
+            using var actual = JsonDocument.Parse(left);
+            using var expected = JsonDocument.Parse(right);
+            return JsonElement.DeepEquals(actual.RootElement, expected.RootElement);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
-    private abstract record Proposal;
-
-    private sealed record Staged(
+    private sealed record Proposal(
         DueIntentRecord Row,
         bool Inserted,
         PropertyValues Values,
         OutboxMessageRecord? Outgoing,
         PropertyValues? OutgoingValues
-    ) : Proposal;
-
-    // Suppressing a provider-unreadable occurrence writes natively and tracks no row.
-    private sealed record NativeCancellation(DueIntentKey Key) : Proposal;
+    );
 }

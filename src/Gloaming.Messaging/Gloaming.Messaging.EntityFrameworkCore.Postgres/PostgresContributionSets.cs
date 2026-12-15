@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -85,9 +86,12 @@ public sealed class PostgresContributionSets<TContext>
                     .Take(101)
                     .ToArrayAsync(cancellationToken);
             }
-            catch (Exception error) when (DueIntentStorage.Unreadable(error))
+            catch (Exception error)
+                when (error is JsonException || error.InnerException is JsonException)
             {
-                // The provider decodes each retained payload before any value rule runs.
+                // The provider decodes each retained payload before any value rule runs; a
+                // payload it cannot read fails the whole query, with or without EF's
+                // detailed-error wrapper.
                 throw new InvalidDataException(ContributionRecord.Invalid, error);
             }
 

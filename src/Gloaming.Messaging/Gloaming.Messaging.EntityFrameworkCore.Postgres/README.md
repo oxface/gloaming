@@ -126,10 +126,13 @@ Payload equality uses PostgreSQL JSONB values, including numeric equality, not a
 
 Processing holds FOR UPDATE SKIP LOCKED through bounded local handler work, SaveChanges,
 completion and native commit. No inbox lease expires while the handler owns that transaction.
-On failure before commit, savepoint rollback undoes local effects while retaining the original
-delivery lock. Native SQL commits only failure accounting and consumer-selected retry/dead-letter state.
-No later transaction writes obsolete retry metadata after releasing the lock. Without a keyed
-policy, positive RetryDelay remains the default. Separately registered AddPostgresInboxDeadLetters
+On a handler, save or completion failure, savepoint rollback undoes local effects while retaining
+the original delivery lock. Native SQL commits only failure accounting and consumer-selected
+retry/dead-letter state. Without a keyed policy, the nonnegative RetryDelay remains the default.
+A retained envelope that was read but cannot be rebuilt never reaches a handler: it is
+dead-lettered with `materialization-failed` under the same lock, with no savepoint and no policy,
+and logged by message ID only. A provider read failure is not charged to the delivery.
+No later transaction writes obsolete retry metadata after releasing the lock. Separately registered AddPostgresInboxDeadLetters
 provides typed metadata list/detail and re-enables a
 dead-lettered row at the observed ReceiptId and revision. ReceiptId distinguishes receipt
 generations after deletion; the delivery key and wire MessageId remain unchanged. Consumer authority, migrations and restricted
@@ -203,8 +206,9 @@ relational table, column and constraint metadata, which needs EF Core Relational
 ## Identifiers
 
 `ConfigurePostgresDueIntents` and `ConfigurePostgresContributions` use their schema and table
-names as quoted PostgreSQL identifiers. Each name must be nonblank, contain no NUL character and
-have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier. The mapping
+names as quoted PostgreSQL identifiers. Each name must be nonblank, contain no NUL, `{` or `}`
+character and have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and
+the operations' native SQL reads a brace as a format item. The mapping
 rejects any other name with an `ArgumentException` for that parameter.
 
 ## Payload budget
