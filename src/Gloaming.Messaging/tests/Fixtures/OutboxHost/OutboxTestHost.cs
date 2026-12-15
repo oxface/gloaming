@@ -1,4 +1,3 @@
-using System.Diagnostics.Metrics;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -9,7 +8,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Samples.Messaging.Tests.Fixtures.Outbox;
 
@@ -21,8 +19,7 @@ public static class OutboxTestHost
         Uri? receiver = null,
         bool worker = false,
         string? operatorToken = null,
-        TimeSpan? leaseDuration = null,
-        TimeSpan? observationInterval = null
+        TimeSpan? leaseDuration = null
     )
     {
         var builder = WebApplication.CreateBuilder(
@@ -35,22 +32,7 @@ public static class OutboxTestHost
         builder.Services.Configure<HostOptions>(options =>
             options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost
         );
-        builder.Services.AddSingleton(provider => new ExportOutboxHealthCheck(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            provider,
-            provider.GetRequiredService<IHostApplicationLifetime>(),
-            worker
-        ));
-        builder
-            .Services.AddHealthChecks()
-            .AddCheck<ExportOutboxHealthCheck>("exports-outbox", timeout: TimeSpan.FromSeconds(3));
-        builder.Services.AddMetrics();
-        builder.Services.AddSingleton<IHostedService>(provider => new ExportOutboxMetrics(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            provider.GetRequiredService<IMeterFactory>(),
-            provider.GetRequiredService<ILogger<ExportOutboxMetrics>>(),
-            observationInterval ?? TimeSpan.FromSeconds(5)
-        ));
+        builder.Services.AddHealthChecks();
         if (worker)
         {
             ArgumentNullException.ThrowIfNull(receiver);
@@ -95,7 +77,6 @@ public static class OutboxTestHost
         var app = builder.Build();
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false })
             .AllowAnonymous();
-        app.MapHealthChecks("/health/ready").AllowAnonymous();
         if (operatorToken is not null)
             ExportOutboxOperations.Map(app);
 

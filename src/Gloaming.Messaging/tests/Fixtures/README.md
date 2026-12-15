@@ -6,7 +6,7 @@ Gloaming package or a required application architecture.
 
 | Fixture | Retained purpose | Owning tests |
 | --- | --- | --- |
-| [OutboxHost](OutboxHost/README.md) | HTTP publisher, authorized fixed-route retry, backlog/readiness, metadata-only maintenance and abrupt death/accounting failure. | [Exports](../MessagingDelivery.IntegrationTests/Exports), [processes](../MessagingDelivery.IntegrationTests/Processes/OutboxRecoveryProcessTests.cs). |
+| [OutboxHost](OutboxHost/README.md) | HTTP publisher, authorized fixed-route retry, metadata-only maintenance and abrupt death/accounting failure. | [Exports](../MessagingDelivery.IntegrationTests/Exports), [processes](../MessagingDelivery.IntegrationTests/Processes/OutboxRecoveryProcessTests.cs). |
 | [InboxHost](InboxHost/README.md) | HTTP intake, authorized receipt-generation retry and separately credentialed cleanup. | [Rendering](../MessagingDelivery.IntegrationTests/Rendering), [processes](../MessagingDelivery.IntegrationTests/Processes/InboxRetentionProcessTests.cs). |
 | [BrokerJourney](BrokerJourney/README.md) | Finite real-broker round trip and mixed-schema executable proof. Reuses the actual worker's transport adapters. | [Broker tests](../MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs), [schema processes](../MessagingDelivery.IntegrationTests/Processes/SchemaCompatibilityProcessTests.cs). |
 | [WorkflowDeployment](WorkflowDeployment/README.md) | Finite consumer processes over stored workflow rows, incompatible candidates, process death and independently authored v1 JSON. | [Deployment tests](../MessagingWorkflowDeployment.IntegrationTests/DeploymentTests.cs). |
