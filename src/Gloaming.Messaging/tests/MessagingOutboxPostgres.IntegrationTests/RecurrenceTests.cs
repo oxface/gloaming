@@ -388,6 +388,46 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task PlanningObservedBeforeTheAnchorArmsTheFirstIntervalAfterIt()
+    {
+        var definition = Interval(MissedOccurrences.CatchUp(2));
+        string connection = await SetupAsync(definition);
+        Assert.Equal(
+            new(1, 0, false),
+            await PlanAsync(connection, definition, Anchor.AddMinutes(-12))
+        );
+        await ExpectedAsync(connection, Anchor.AddMinutes(5));
+        Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor));
+        await ExpectedAsync(connection, Anchor.AddMinutes(5));
+    }
+
+    [Fact]
+    public async Task AnIntervalThatWouldPassTheLastRepresentableInstantEndsWithoutMoreWork()
+    {
+        var anchor = new DateTimeOffset(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var definition = RecurrenceDefinition.Every(
+            "last-v1",
+            anchor,
+            TimeSpan.FromHours(16),
+            MissedOccurrences.CatchUp(2)
+        );
+        string connection = await SetupAsync(definition);
+        Assert.Equal(new(1, 0, false), await PlanAsync(connection, definition, anchor));
+        Assert.Equal(
+            new(0, 0, false),
+            await PlanAsync(connection, definition, anchor.AddHours(23))
+        );
+        await ExpectedAsync(connection, anchor.AddHours(16));
+        await using var read = Open(connection);
+        var generation = await read.Set<RecurringIntentRecord>().SingleAsync(Token);
+        Assert.Equal(RecurringIntentState.Active, generation.State);
+        Assert.Equal(
+            JsonValueKind.Null,
+            JsonElement.Parse(generation.Progress).GetProperty("Next").ValueKind
+        );
+    }
+
+    [Fact]
     public async Task CompetingPlannersObserveOneCommittedFutureOccurrence()
     {
         var definition = Interval(MissedOccurrences.Skip);
