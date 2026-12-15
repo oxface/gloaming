@@ -44,7 +44,6 @@ reuses it.
 | [0026 Native entity-work exclusion](0026-native-entity-work-exclusion.md) | Ordinary transaction advisory locks and a full-key consumer protocol; an untested example and no new wrapper or FIFO guarantee. |
 | [0027 Technical contribution completion](0027-technical-contribution-completion.md) | Retained named content, consumer-selected technical count and one atomic completion/timeout notice; business acceptance remains consumer-owned. |
 | [0028 Committed feed and projection generations](0028-committed-feed-and-projection-generations.md) | Explicit serialized capture, bounded transactional secondary projections and fenced generation selection; consumer source/output/deployment policy. |
-| [0029 Native queue wakeups](0029-native-queue-wakeups.md) | Optional dedicated LISTEN/NOTIFY composition and retained per-worker hints; polling remains authoritative, no new wrapper/runtime. |
 | [0030 Native Kafka recipe](0030-native-kafka-delivery-recipe.md) | Existing inbox/outbox interfaces, native clients and sequential commit-before-offset intake; consumer policy, an untested example and no new library mechanism. |
 | [0031 Native agent persistence](0031-native-agent-persistence.md) | Native MAF checkpoints and history, optional visible transcripts and caller-owned transactions, which the checkpoint and history stores also run without; each checkpoint and history snapshot has a byte budget. |
 | [0032 Typed evaluations](0032-typed-evaluation-execution.md) | Independent execution targets, native metrics and bounded attempt execution. |
