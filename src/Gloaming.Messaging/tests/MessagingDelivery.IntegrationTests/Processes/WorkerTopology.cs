@@ -13,12 +13,8 @@ using RabbitMQ.Client;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 
-internal sealed class WorkerTopology(
-    string exports,
-    string rendering,
-    string broker,
-    Dictionary<string, string>? telemetry = null
-) : IAsyncDisposable
+internal sealed class WorkerTopology(string exports, string rendering, string broker)
+    : IAsyncDisposable
 {
     private readonly List<ChildHost> children = [];
     private readonly string queue = "worker-proof-" + Guid.NewGuid().ToString("N");
@@ -30,28 +26,23 @@ internal sealed class WorkerTopology(
     internal static async Task<WorkerTopology> CreateAsync(
         PostgreSqlFixture postgres,
         RabbitMqFixture rabbit,
-        CancellationToken cancellation,
-        Dictionary<string, string>? telemetry = null
-    ) => await CreateAsync(postgres, rabbit.ConnectionString, cancellation, telemetry);
+        CancellationToken cancellation
+    ) => await CreateAsync(postgres, rabbit.ConnectionString, cancellation);
 
     internal static async Task<WorkerTopology> CreateAsync(
         PostgreSqlFixture postgres,
         string broker,
-        CancellationToken cancellation,
-        Dictionary<string, string>? telemetry = null
+        CancellationToken cancellation
     ) =>
         new(
             await postgres.CreateDatabaseAsync(cancellation),
             await postgres.CreateDatabaseAsync(cancellation),
-            broker,
-            telemetry
+            broker
         );
 
     internal ChildHost Worker(string role, string name, int leaseSeconds = 30)
     {
-        var environment = telemetry is null
-            ? new Dictionary<string, string>(StringComparer.Ordinal)
-            : new(telemetry, StringComparer.Ordinal);
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         environment["OTEL_SERVICE_NAME"] = name;
         if (role is "setup" or "dispatch")
             environment["ConnectionStrings__Exports"] = WithName(exports, name);
@@ -94,7 +85,7 @@ internal sealed class WorkerTopology(
         var api = Track(
             new(
                 typeof(ProducerAssemblyMarker).Assembly,
-                new(telemetry ?? [], StringComparer.Ordinal)
+                new(StringComparer.Ordinal)
                 {
                     ["OTEL_SERVICE_NAME"] = "proof-api",
                     ["ConnectionStrings__Exports"] = exports,

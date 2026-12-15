@@ -102,8 +102,7 @@ before shutdown. These are bounded tests of the selected composition, not certif
 every network blackhole, cluster failover or arbitrary cancellation implementation.
 The [session package](../Gloaming.Messaging.RabbitMQ/README.md) defines its own public lifecycle contract.
 
-The existing unavailable-collector scenario is reused with its one-second OTLP timeout and
-a separate fifteen-second budget for stopping the three worker roles. Its business-progress
-oracle remains. This does not prove bounded flushing for arbitrary exporters or diagnostic
-delivery after process death. Existing completion-after-acceptance, native commit-before-ack,
-lease fencing and accounting-supervision tests retain their distinct obligations.
+Export is host configuration, so no test runs a collector: none covers an unreachable collector,
+bounded flushing for arbitrary exporters or diagnostic delivery after process death. Existing
+completion-after-acceptance, native commit-before-ack, lease fencing and accounting-supervision
+tests retain their distinct obligations.
