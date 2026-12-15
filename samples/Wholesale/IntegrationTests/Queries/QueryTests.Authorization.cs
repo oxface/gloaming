@@ -6,8 +6,6 @@ using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
@@ -308,54 +306,6 @@ public sealed partial class QueryTests
         Assert.Equal(
             commit ? 1 : 0,
             await databaseState.DraftOrders.CountAsync(row => row.Id == Id(70), Token)
-        );
-    }
-
-    [Fact]
-    public async Task MigrationPreservesExistingDraftsWithoutInventingGrants()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = Provider(connection);
-        await using var operation = CqrsComposition.CreateScope(provider);
-        var database = operation.ServiceProvider.GetRequiredService<SalesDbContext>();
-        await database
-            .GetService<IMigrator>()
-            .MigrateAsync("20261014194424_AddRequiredDraftSubmission", Token);
-        // Write the literal pre-B2 schema; the current EF model includes later delivery columns.
-        await database.Database.ExecuteSqlRawAsync(
-            """
-            INSERT INTO sales.customer_profiles (id, organization_key, code, display_name, version)
-            VALUES ('10000000-0000-0000-0000-000000000001', 'wholesale-alpha', 'DEMO-CUSTOMER', 'Alpha Customer', 1);
-            INSERT INTO sales.customer_addresses (id, organization_key, customer_id, address_line)
-            VALUES ('20000000-0000-0000-0000-000000000001', 'wholesale-alpha', '10000000-0000-0000-0000-000000000001', 'Alpha Street');
-            """,
-            Token
-        );
-        Guid oldOrder = Id(20);
-        Guid oldLine = Id(1);
-        await database.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO sales.draft_orders (organization_key, id, customer_id, code, version, currency, total_limit, is_submitted)
-            VALUES ('wholesale-alpha', {oldOrder}, {SalesDemoSeed.AlphaCustomerId}, 'LEGACY', 1, 'EUR', 100, false);
-            INSERT INTO sales.draft_order_lines (organization_key, order_id, id, sku, quantity, unit_price)
-            VALUES ('wholesale-alpha', {oldOrder}, {oldLine}, 'DEMO-NOTEBOOK', 1, 30);
-            """,
-            Token
-        );
-        await database.Database.MigrateAsync(Token);
-        Assert.False(database.Database.HasPendingModelChanges());
-        var preserved = await database
-            .DraftOrders.AsNoTracking()
-            .Include(row => row.Lines)
-            .SingleAsync(Token);
-        Assert.Equal("LEGACY", preserved.Code);
-        Assert.Equal(1, preserved.Version);
-        Assert.Equal(30, preserved.ToAggregate().ToView().Total);
-        Assert.Empty(await database.DraftOrderGrants.ToArrayAsync(Token));
-        Assert.Null(
-            await operation
-                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-                .ReadAsync(Id(20), Token)
         );
     }
 

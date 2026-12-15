@@ -30,14 +30,13 @@ via `WHOLESALE_SCENARIO_CONNECTION`; each child has a 60-second deadline.
 Normal tests never route to these branches accidentally. Canonical product commands have separate
 real-process coverage in `ProductOperationsTests`, and regeneration launches the real Worker.
 
-The Access SQL fixture and [Inventory event literals](Fixtures/Inventory/README.md) are
-Wholesale-owned compatibility inputs. Module migrations remain in their owning modules.
+The [Inventory event literals](Fixtures/Inventory/README.md) are Wholesale-owned payload
+fixtures. Module migrations remain in their owning modules.
 See the [test map](../../../tests/README.md) for current proof ownership.
 
 Local/broker route-exclusion proofs live in `Reservations/Local` and
-`Reservations/Broker`, using a synthetic unselected route. `Api/ProfileMigrationTests` proves
-the Sales retirement upgrade preserves profiles, audit and queued envelopes, removes listing
-storage and stops profile publication; native HTTP RLS proofs reject outbox grants.
+`Reservations/Broker`, using a synthetic unselected route. Native HTTP RLS proofs reject outbox
+grants.
 
 `OrganizationAdmissionTests` proves that workflow messages, Sales workflow starts and Worker
 operator roles admit only the configured Organizations. Fixtures admit `wholesale-alpha` and

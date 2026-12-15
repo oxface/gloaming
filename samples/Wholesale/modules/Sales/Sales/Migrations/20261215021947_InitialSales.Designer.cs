@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gloaming.Samples.Wholesale.Sales.Migrations
 {
     [DbContext(typeof(SalesDbContext))]
-    [Migration("20261018183600_AddInboxFailureRecovery")]
-    partial class AddInboxFailureRecovery
+    [Migration("20261215021947_InitialSales")]
+    partial class InitialSales
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -23,12 +23,13 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
             modelBuilder
                 .HasDefaultSchema("sales")
                 .HasAnnotation("Gloaming:Requires:audit", true)
+                .HasAnnotation("Gloaming:Requires:command-receipts.postgres.v1", true)
                 .HasAnnotation("Gloaming:Requires:event-reactions", true)
                 .HasAnnotation("Gloaming:Requires:inbox", true)
                 .HasAnnotation("Gloaming:Requires:outbox", true)
                 .HasAnnotation("Gloaming:Requires:tenant-ownership", true)
                 .HasAnnotation("Gloaming:Requires:workflows", true)
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -105,6 +106,58 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
             });
 
+            modelBuilder.Entity(
+                "Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.CommandReceiptRecord",
+                b =>
+                {
+                    b.Property<string>("ScopeKey")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("organization_key")
+                        .UseCollation("C");
+
+                    b.Property<string>("Operation")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation")
+                        .UseCollation("C");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<int>("FormatVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("format_version");
+
+                    b.Property<string>("Input")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("input");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("result");
+
+                    b.HasKey("ScopeKey", "Operation", "OperationId");
+
+                    b.ToTable("command_receipts", "sales", t =>
+                    {
+                        t.HasCheckConstraint("ck_command_receipt_format", "format_version > 0");
+                    });
+
+                    b.HasAnnotation("command-receipts.postgres.v1", true)
+                        .HasAnnotation(
+                            "Gloaming:TenantContextMember",
+                            "Gloaming.Samples.Wholesale.Sales.SalesDbContext, Sales, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                        )
+                        .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                        .HasAnnotation("Gloaming:TenantOwnershipProperty", "ScopeKey");
+                }
+            );
+
             modelBuilder.Entity("Gloaming.Messaging.EntityFrameworkCore.InboxMessageRecord", b =>
             {
                 b.Property<string>("SubscriptionKey")
@@ -130,6 +183,10 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                 b.Property<string>("CorrelationId")
                     .HasColumnType("text")
                     .HasColumnName("correlation_id");
+
+                b.Property<DateTimeOffset?>("DeadLetteredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dead_lettered_at");
 
                 b.Property<long>("FailureCount")
                     .ValueGeneratedOnAdd()
@@ -167,9 +224,11 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("processed_at");
 
-                b.Property<DateTimeOffset?>("QuarantinedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("quarantined_at");
+                b.Property<Guid>("ReceiptId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("receipt_id")
+                    .HasDefaultValueSql("gen_random_uuid()");
 
                 b.Property<DateTimeOffset>("ReceivedAt")
                     .ValueGeneratedOnAdd()
@@ -208,13 +267,21 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                 b.HasKey("SubscriptionKey", "ProducerKey", "MessageId");
 
                 b.HasIndex("SubscriptionKey", "AvailableAt", "ReceivedAt")
-                    .HasFilter("processed_at IS NULL AND quarantined_at IS NULL");
+                    .HasFilter("processed_at IS NULL AND dead_lettered_at IS NULL");
+
+                b.HasIndex("SubscriptionKey", "ProducerKey", "DeadLetteredAt", "MessageId")
+                    .HasFilter("processed_at IS NULL AND dead_lettered_at IS NOT NULL");
 
                 b.ToTable("inbox_messages", "sales", t =>
                 {
                     t.HasCheckConstraint(
                         "ck_inbox_failure_metadata",
-                        "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND quarantined_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
+                        "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
+                    );
+
+                    t.HasCheckConstraint(
+                        "ck_inbox_receipt",
+                        "receipt_id <> '00000000-0000-0000-0000-000000000000'::uuid"
                     );
 
                     t.HasCheckConstraint(
@@ -224,7 +291,7 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
 
                     t.HasCheckConstraint(
                         "ck_inbox_recovery_state",
-                        "processed_at IS NULL OR quarantined_at IS NULL"
+                        "processed_at IS NULL OR dead_lettered_at IS NULL"
                     );
 
                     t.HasCheckConstraint(
@@ -265,9 +332,38 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                     .HasColumnType("text")
                     .HasColumnName("correlation_id");
 
+                b.Property<DateTimeOffset?>("DeadLetteredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("dead_lettered_at");
+
                 b.Property<DateTimeOffset?>("DispatchedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("dispatched_at");
+
+                b.Property<long>("FailureCount")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("failure_count");
+
+                b.Property<long>("FailuresSinceRedrive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("failures_since_redrive");
+
+                b.Property<DateTimeOffset?>("LastFailedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_failed_at");
+
+                b.Property<string>("LastFailureCode")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("last_failure_code");
+
+                b.Property<DateTimeOffset?>("LastRedrivenAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_redriven_at");
 
                 b.Property<Guid?>("LeaseToken").HasColumnType("uuid").HasColumnName("lease_token");
 
@@ -288,6 +384,18 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                     .HasColumnName("queued_at")
                     .HasDefaultValueSql("clock_timestamp()");
 
+                b.Property<long>("RedriveCount")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("redrive_count");
+
+                b.Property<long>("Revision")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("revision");
+
                 b.Property<string>("RouteKey")
                     .IsRequired()
                     .HasColumnType("text")
@@ -301,7 +409,7 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                     .IsConcurrencyToken()
                     .IsRequired()
                     .HasColumnType("text")
-                    .HasColumnName("owner_key");
+                    .HasColumnName("tenant_key");
 
                 b.Property<string>("TraceParent")
                     .HasColumnType("text")
@@ -312,15 +420,38 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                 b.HasKey("MessageId");
 
                 b.HasIndex("AvailableAt", "LeaseUntil", "MessageId")
-                    .HasFilter("dispatched_at IS NULL");
+                    .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NULL");
+
+                b.HasIndex("RouteKey", "DeadLetteredAt", "MessageId")
+                    .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NOT NULL");
 
                 b.ToTable("outbox_messages", "sales", t =>
                 {
                     t.HasCheckConstraint("ck_outbox_attempts", "attempts >= 0");
 
                     t.HasCheckConstraint(
+                        "ck_outbox_failure_metadata",
+                        "(failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(btrim(last_failure_code)) > 0)"
+                    );
+
+                    t.HasCheckConstraint(
                         "ck_outbox_lease",
                         "(lease_token IS NULL) = (lease_until IS NULL)"
+                    );
+
+                    t.HasCheckConstraint(
+                        "ck_outbox_recovery_counts",
+                        "revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND failure_count <= attempts AND redrive_count >= 0"
+                    );
+
+                    t.HasCheckConstraint(
+                        "ck_outbox_recovery_state",
+                        "(dispatched_at IS NULL OR dead_lettered_at IS NULL) AND ((dispatched_at IS NULL AND dead_lettered_at IS NULL) OR lease_token IS NULL)"
+                    );
+
+                    t.HasCheckConstraint(
+                        "ck_outbox_redrive_metadata",
+                        "(redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL)"
                     );
 
                     t.HasCheckConstraint("ck_outbox_schema", "schema_version > 0");
@@ -354,7 +485,7 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
 
                     b.Property<JsonElement>("InitialInput").HasColumnType("jsonb");
 
-                    b.Property<JsonElement>("Operations").HasColumnType("jsonb");
+                    b.Property<string>("Operations").IsRequired().HasColumnType("jsonb");
 
                     b.Property<Guid?>("PendingCommandId").HasColumnType("uuid");
 

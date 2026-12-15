@@ -482,7 +482,7 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
 
                     b.Property<JsonElement>("InitialInput").HasColumnType("jsonb");
 
-                    b.Property<JsonElement>("Operations").HasColumnType("jsonb");
+                    b.Property<string>("Operations").IsRequired().HasColumnType("jsonb");
 
                     b.Property<Guid?>("PendingCommandId").HasColumnType("uuid");
 

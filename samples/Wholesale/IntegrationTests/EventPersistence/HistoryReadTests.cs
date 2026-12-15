@@ -6,8 +6,6 @@ using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -302,48 +300,6 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
         await ExecuteAsync(connection, $"ALTER TABLE {schema}.unavailable_events RENAME TO events");
         await using var fresh = Scope(provider, Alpha);
         Assert.Equal((3, 13m), Amount(await ReadAsync(fresh)));
-    }
-
-    [Fact]
-    public async Task ForwardInventoryMigrationPreservesCatalogAndAddsOwnedHistory()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = Provider(connection);
-        await using (var setup = provider.CreateAsyncScope())
-        {
-            var inventory = setup.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            await inventory
-                .GetService<IMigrator>()
-                .MigrateAsync("20261005214919_InitialInventory", Token);
-        }
-
-        await using (var old = Scope(provider, Alpha))
-        {
-            var inventory = old.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            InventoryDemoSeed.Stage(inventory, 42);
-            await inventory.SaveChangesAsync(Token);
-        }
-
-        await using (var setup = provider.CreateAsyncScope())
-            await setup
-                .ServiceProvider.GetRequiredService<InventoryDbContext>()
-                .Database.MigrateAsync(Token);
-
-        await using var scope = Scope(provider, Alpha);
-        var catalog = scope.ServiceProvider.GetRequiredService<IStockCatalog>();
-        Assert.Equal(42, (await catalog.ReadAsync("DEMO-NOTEBOOK", Token))!.AvailableQuantity);
-        var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        InventoryHistorySeed.Add(
-            database,
-            FixtureHistories.StreamId,
-            FixtureHistories.Inventory(Fixtures)
-        );
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        Assert.Equal((3, 13m), Amount(await ReadAsync(scope)));
-        Assert.Equal(42, (await catalog.ReadAsync("DEMO-NOTEBOOK", Token))!.AvailableQuantity);
-        Assert.Empty(await database.Database.GetPendingMigrationsAsync(Token));
     }
 
     [Fact]
