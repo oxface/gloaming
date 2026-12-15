@@ -366,7 +366,7 @@ drafts; the finite demo initializer requires a disposable DB.
 | --- | --- |
 | `GET /draft-orders?minimumTotal=30&limit=1` | Sales combines resource grants and business filters before count/page; unauthorized rows never fill the page or totals. Other optional filters are `customerNameContains`, `currency`, `offset`. |
 | `GET /draft-orders/{draftId}` | Late native `IAuthorizationService` Read check, followed by the module's own permission-filtered detail read. Unknown/inaccessible resources both return 404. |
-| `PUT /draft-orders/{draftId}/lines` | Native authentication/admission/antiforgery, then one native Sales transaction in which the module loads the draft only through the caller's Edit grant, saves and commits. Unknown/inaccessible drafts both return 404. JSON: `{"expectedVersion":1,"add":[],"change":[{"expectedVersion":1,"lineId":"a2000000-0000-0000-0000-000000000002","quantity":2,"unitPrice":25}],"remove":[]}`. Success returns version 2/total 50; stale versions return 409. |
+| `PUT /draft-orders/{draftId}/lines` | Native authentication/admission/antiforgery, then one native Sales transaction in which the module loads the draft only through the caller's Edit grant, saves and commits. Unknown/inaccessible drafts both return 404. JSON: `{"expectedVersion":1,"add":[],"change":[{"lineId":"a2000000-0000-0000-0000-000000000002","quantity":2,"unitPrice":25}],"remove":[]}`. The one `expectedVersion` covers the whole batch. Success returns version 2/total 50; stale versions return 409. |
 
 Read/Edit grants are positive and scoped to a canonical human/system kind+key; Edit includes
 Read. Membership administrators receive no implicit grant. The host's boolean resource

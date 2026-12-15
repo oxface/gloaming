@@ -329,7 +329,7 @@ public sealed partial class CompositionTests
                 new DraftLinesEdit(
                     1,
                     [],
-                    [new DraftOrderLineEdit(1, DraftOrderAccessDemoSeed.LineId, 2, 25)],
+                    [new DraftOrderLineEdit(DraftOrderAccessDemoSeed.LineId, 2, 25)],
                     []
                 )
             ),

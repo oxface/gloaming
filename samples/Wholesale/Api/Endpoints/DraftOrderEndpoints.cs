@@ -185,6 +185,10 @@ public static class DraftOrderEndpoints
             return TypedResults.BadRequest();
 
         await using var transaction = await transactions.BeginAsync(cancellationToken);
+        // Kept on purpose: the one route that shows native resource-based authorization
+        // (IAuthorizationService with a handler over the module's grant check). The module read
+        // below filters by the same grant, so the two agree; mutations authorize only inside
+        // their module call.
         var decision = await authorization.AuthorizeAsync(
             http.User,
             new DraftOrderResource(draftId, cancellationToken),
@@ -198,12 +202,7 @@ public static class DraftOrderEndpoints
     }
 }
 
-public sealed record DraftOrderLineEdit(
-    long ExpectedVersion,
-    Guid LineId,
-    decimal Quantity,
-    decimal UnitPrice
-);
+public sealed record DraftOrderLineEdit(Guid LineId, decimal Quantity, decimal UnitPrice);
 
 public sealed record SubmitDraft(long ExpectedVersion, Guid? OperationId = null);
 
