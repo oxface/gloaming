@@ -123,9 +123,8 @@ See [ADR 0003](adr/0003-access-registry-and-operation-admission.md) and
 [ADR 0004](adr/0004-module-contracts-and-native-composition.md).
 
 Family examples demonstrate focused public-interface adoption. Fault-injection and process
-hosts are test-owned. Before 1.0, Gloaming-owned stored formats may change without
-retained-data compatibility, so tests do not keep data written by earlier Gloaming versions.
-Consumers own their migrations and the fixtures for their own payloads.
+hosts are test-owned. The [repository workflow](conventions/repository.md#validation-and-compatibility)
+states what pre-1.0 stored formats mean for tests and sample migrations.
 
 [Modular monolith patterns](../modular-monolith-patterns/README.md) provide document-driven
 application initialization and module tasks. They define a preferred consumer layout without
