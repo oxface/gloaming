@@ -354,6 +354,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [InlineData("rollback")]
     [InlineData("policy")]
     [InlineData("invalid")]
+    [InlineData("null")]
+    [InlineData("code")]
     public async Task FailedAccountingPreservesErrorsAndRollsBackAllProposals(string fault)
     {
         string connection = await DatabaseAsync(postgres);
@@ -378,6 +380,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             policy.Decide = _ => throw new InvalidOperationException("classification failed");
         if (fault == "invalid")
             policy.Decide = _ => new InboxFailureDecision.RetryAfter(TimeSpan.Zero, "invalid");
+        if (fault == "null")
+            policy.Decide = _ => null!;
+        if (fault == "code")
+            policy.Decide = _ => new InboxFailureDecision.DeadLetter(new string('c', 129));
 
         await using var provider = RecoveryProvider(
             connection,
@@ -397,6 +403,17 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Same(failure.ProcessingFailure, failure.InnerExceptions[0]);
         Assert.Same(failure.AccountingFailure, failure.InnerExceptions[1]);
         Assert.Equal(2, failure.InnerExceptions.Count);
+        string? rule = fault switch
+        {
+            "null" => "An inbox failure policy returned no decision.",
+            "code" => "An inbox failure code must be nonblank and at most 128 characters.",
+            _ => null,
+        };
+        if (rule is not null)
+            Assert.Equal(
+                rule,
+                Assert.IsType<InvalidOperationException>(failure.AccountingFailure).Message
+            );
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(0, row.FailureCount);
         Assert.Equal(0, row.Revision);

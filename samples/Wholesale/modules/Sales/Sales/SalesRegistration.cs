@@ -108,7 +108,10 @@ public static class SalesRegistration
         );
         services.AddPostgresOutbox<SalesDbContext>();
         services.AddPostgresInbox<SalesDbContext>();
-        services.AddPostgresInboxProcessor<SalesDbContext>(new(TimeSpan.FromSeconds(1)));
+        // Reservation and stock-issue features share the module's one processor; a second
+        // registration would throw.
+        if (!services.Any(item => item.ServiceType == typeof(IInboxProcessor<SalesDbContext>)))
+            services.AddPostgresInboxProcessor<SalesDbContext>(new(TimeSpan.FromSeconds(1)));
     }
 
     public static IServiceCollection AddCustomerProfiles(this IServiceCollection services)

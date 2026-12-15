@@ -40,11 +40,11 @@ ConnectionStrings__SalesReplies='Host=localhost;Database=sales;Username=wholesal
   dotnet run --project samples/Wholesale/Worker -- --role setup-sales-replies
 ```
 
-The table owner needs role-creation authority. Setup first applies the Sales reply policy
-migrations ([policies](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs)
-and [tenant-scoped producer reads](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261213190000_ScopeProducerOutboxReads.cs)),
-which have their own history table, `sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary
-Sales migrations stay policy-free. One native transaction then creates a new LOGIN with its
+The table owner needs role-creation authority. Setup first applies the
+[Sales reply policy migration](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs),
+including its tenant-scoped producer reads. It has its own history table,
+`sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary Sales migration stays policy-free.
+One native transaction then creates a new LOGIN with its
 grants and commits. Separate actual-runtime connections verify the finite role/policy
 inventory afterward. A later failure can leave the applied policies, or the whole setup,
 installed. An existing role, or policies installed outside that history, fail setup or its
