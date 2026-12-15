@@ -36,6 +36,7 @@
         "src/Gloaming.Events/benchmarks",
         "src/Gloaming.Events/samples",
         "src/Gloaming.Events/tests",
+        "src/Gloaming.Json/tests",
         "src/Gloaming.Messaging/benchmarks",
         "src/Gloaming.Messaging/samples",
         "src/Gloaming.Messaging/tests",
