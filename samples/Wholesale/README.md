@@ -5,7 +5,8 @@ separate module-owned persistence. Run its [Api](Api/README.md), [Worker](Worker
 finite setup/maintenance roles. [AppHost](AppHost/README.md) orchestrates local PostgreSQL,
 optional Keycloak and the API; it never runs migrations/seeds as an API startup side effect.
 
-The [sample build properties](Directory.Build.props) mark the Wholesale projects as non-packable.
+Wholesale projects are not packable: no solution project packs unless
+[`src/Directory.Build.props`](../../src/Directory.Build.props) opts in a Gloaming library.
 The solution builds the application and its suites for adoption coverage. The
 [local NuGet pack command](../../eng/release/README.md) delivers the library projects under `src/`.
 
