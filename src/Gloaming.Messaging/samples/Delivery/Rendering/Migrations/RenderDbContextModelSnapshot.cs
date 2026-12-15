@@ -9,7 +9,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace InboxDemo.Migrations
+namespace Gloaming.Samples.Messaging.Rendering.Migrations
 {
     [DbContext(typeof(RenderDbContext))]
     partial class RenderDbContextModelSnapshot : ModelSnapshot

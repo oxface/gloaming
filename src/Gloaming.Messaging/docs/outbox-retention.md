@@ -68,7 +68,7 @@ cancellation deadline and starts no workers, telemetry sampler, receiver, HTTP h
 The check is bounded sample role policy, not a general database-security certification.
 
 Exports opts into a partial `(destination, dispatched_at, message_id)` index where dispatched_at
-is not null. Its AddCompletedOutboxRetentionIndex migration creates only that index. Apply
+is not null. Its single migration creates that index with the outbox table. Apply
 consumer migrations explicitly with `--setup` before cleanup. The index is
 sample-owned rather than mandatory library mapping; other contexts choose their own index and
 deployment plan. Its ordinary transactional index build is not an online/concurrent-index

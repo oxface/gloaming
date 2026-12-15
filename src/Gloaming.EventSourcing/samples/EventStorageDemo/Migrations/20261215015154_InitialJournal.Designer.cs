@@ -13,15 +13,15 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Gloaming.Samples.EventStorageDemo.Migrations
 {
     [DbContext(typeof(StorageDbContext))]
-    [Migration("20261007203234_AddEventStreamConcurrencyStamp")]
-    partial class AddEventStreamConcurrencyStamp
+    [Migration("20261215015154_InitialJournal")]
+    partial class InitialJournal
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
