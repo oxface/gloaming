@@ -22,7 +22,6 @@ Restore the pinned tools and dependencies:
 dotnet tool restore
 npm ci --ignore-scripts
 npm ci --prefix eng/repository --ignore-scripts
-npm ci --prefix modular-monolith-patterns --ignore-scripts
 dotnet restore Gloaming.slnx
 npm exec --offline --prefix eng/repository -- lefthook install
 ~~~

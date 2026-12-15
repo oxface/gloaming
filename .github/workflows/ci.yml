@@ -56,10 +56,6 @@ jobs:
           npm ci --ignore-scripts
           npm ci --prefix eng/repository --ignore-scripts
           npm --prefix eng/repository run check
-      - name: Verify the packaged modular monolith skill and installer
-        run: |
-          npm ci --prefix modular-monolith-patterns --ignore-scripts
-          npm --prefix modular-monolith-patterns run check
       - name: Check pull-request commits
         if: github.event_name == 'pull_request'
         env:

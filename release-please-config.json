@@ -6,7 +6,7 @@
   "draft": true,
   "force-tag-creation": true,
   "always-update": true,
-  "pull-request-header": "Merging this PR publishes the release. Its full validation runs on this PR; after the merge, the Release workflow tags the merge commit, publishes each component from that tag and then publishes its draft GitHub Release.",
+  "pull-request-header": "Merging this PR publishes the release. Its full validation runs on this PR; after the merge, the Release workflow tags the merge commit, publishes the packages from that tag and then publishes the draft GitHub Release.",
   "packages": {
     ".": {
       "release-type": "go",
@@ -55,14 +55,6 @@
           "path": "README.md"
         }
       ]
-    },
-    "modular-monolith-patterns": {
-      "release-type": "node",
-      "component": "modular-monolith-patterns",
-      "initial-version": "0.1.0",
-      "include-component-in-tag": true,
-      "include-v-in-tag": true,
-      "tag-separator": "-"
     }
   }
 }

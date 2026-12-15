@@ -122,8 +122,18 @@ test("release selection and announcement run the release script", () => {
   assert.match(select.if ?? "", /needs\.release-please\.result == 'skipped'/);
   runsScript(select, "select");
   const announce = release.jobs.announce!;
-  assert.deepEqual(announce.needs, ["select", "publish-nuget", "publish-npm"]);
+  assert.deepEqual(announce.needs, ["select", "publish-nuget"]);
   runsScript(announce, "announce");
+});
+
+test("the release publishes only the NuGet packages", () => {
+  assert.deepEqual(Object.keys(release.jobs), [
+    "release-please",
+    "select",
+    "nuget",
+    "publish-nuget",
+    "announce",
+  ]);
 });
 
 // Runs a publishing job's only shell step with stub commands in a scratch RUNNER_TEMP.
@@ -182,45 +192,6 @@ test("NuGet publishing pushes each package and fails on a duplicate", (context) 
   });
   assert.notEqual(duplicate.status, 0);
   assert.equal(duplicate.calls, push("Gloaming.A"));
-});
-
-test("npm publishing fails on a listed version and publishes an absent one", (context) => {
-  const { packages, run } = publishing(context, "publish-npm", [
-    "oxface-modular-monolith-patterns-0.2.0.tgz",
-  ]);
-  // npm view prints a listed version and fails with E404 for an absent one.
-  const npm = `npm() {
-  printf '%s\\n' "$*" >> "$CALLS"
-  case "$1" in
-    view) [[ -n "$LISTED" ]] || { printf 'npm error code E404\\n' >&2; return 1; }; printf '%s\\n' "$LISTED" ;;
-    publish) ;;
-    *) return 97 ;;
-  esac
-}
-`;
-  const sha = "a".repeat(40);
-  const env = { VERSION: "0.2.0", RELEASE_SHA: sha, GITHUB_SHA: sha };
-  const view = "view @oxface/modular-monolith-patterns@0.2.0 version\n";
-
-  const published = run(npm, { ...env, LISTED: "" });
-  assert.equal(published.status, 0, published.stderr);
-  assert.equal(
-    published.calls,
-    view +
-      `publish ${packages}/oxface-modular-monolith-patterns-0.2.0.tgz ` +
-      "--access public --provenance --ignore-scripts --registry https://registry.npmjs.org\n",
-  );
-
-  const listed = run(npm, { ...env, LISTED: "0.2.0" });
-  assert.equal(listed.status, 1, listed.stderr);
-  assert.match(listed.stdout, /0\.2\.0 is already published/);
-  assert.equal(listed.calls, view);
-
-  // Provenance would name this run's commit rather than the tag commit.
-  const later = run(npm, { ...env, LISTED: "", GITHUB_SHA: "b".repeat(40) });
-  assert.equal(later.status, 1, later.stderr);
-  assert.match(later.stdout, /not the tag commit/);
-  assert.equal(later.calls, view);
 });
 
 const ci = read("ci.yml");

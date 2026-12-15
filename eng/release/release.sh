@@ -5,21 +5,18 @@
 # SDK and registry tools (ADR 0036).
 set -euo pipefail
 
-# The release tags this run publishes: those Release Please created on a main push, or the
-# one tag a recovery dispatch names. Each must name a stable version and be a lightweight tag
-# of a commit on main.
+# The release tag this run publishes: the one Release Please created on a main push, or the
+# one a recovery dispatch names. It must name a stable version and be a lightweight tag of a
+# commit on main.
 select_releases() {
-  local nuget="$NUGET_CREATED_TAG" npm="$NPM_CREATED_TAG"
+  local nuget="$NUGET_CREATED_TAG"
   if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-    nuget='' npm=''
     case "$REQUESTED_TAG" in
       gloaming-v*) nuget="$REQUESTED_TAG" ;;
-      modular-monolith-patterns-v*) npm="$REQUESTED_TAG" ;;
       *) printf '::error::%s is not a Gloaming release tag.\n' "$REQUESTED_TAG"; return 1 ;;
     esac
   fi
   select_tag nuget "$nuget"
-  select_tag npm "$npm"
 }
 
 select_tag() {
@@ -45,13 +42,10 @@ select_tag() {
   printf -- '- %s at `%s`\n' "$tag" "$sha" >> "$GITHUB_STEP_SUMMARY"
 }
 
-# Publishes each draft GitHub Release whose registry upload succeeded; the others stay drafts
-# and fail the step.
+# Publishes the draft GitHub Release once its registry upload succeeded; otherwise it stays a
+# draft and the step fails.
 announce() {
-  local failed=0
-  announce_tag "$NPM_TAG" "$NPM_RESULT" false || failed=1
-  announce_tag "$NUGET_TAG" "$NUGET_RESULT" true || failed=1
-  return "$failed"
+  announce_tag "$NUGET_TAG" "$NUGET_RESULT" true
 }
 
 announce_tag() {

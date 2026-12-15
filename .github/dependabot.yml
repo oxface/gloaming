@@ -82,7 +82,6 @@ updates:
     directories:
       - /
       - /eng/repository
-      - /modular-monolith-patterns
     # Node 24 is the supported runtime; its type definitions stay on the same major.
     ignore:
       - dependency-name: "@types/node"

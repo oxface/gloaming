@@ -33,12 +33,12 @@ There are five workflows:
 
 - [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and `main` pushes: repository checks
   (formatting, style and analyzers, warnings-as-errors build, tooling checks including action
-  SHA pins and local references, the skill package check and commitlint), every Fast and
-  Library test, and pack plus PackageSmoke in parallel with the tests. A same-repository
-  Release Please PR (any `release-please--` branch) also runs the Wholesale suite. The
-  required `Repository integrity` job passes only when the checks, the tests and the package
-  smoke passed; for any `release-please--` branch, including a fork's, the Wholesale suite
-  must have passed as well. Drafts and closed
+  SHA pins and local references, and commitlint), every Fast and Library test, and pack plus
+  PackageSmoke in parallel with the tests. A same-repository Release Please PR (any
+  `release-please--` branch) also runs the Wholesale suite. The required `Repository integrity`
+  job passes only when the checks, the tests and the package smoke passed; for any
+  `release-please--` branch, including a fork's, the Wholesale suite must have passed as well.
+  Drafts and closed
   PRs (which still receive `edited`) allocate no runners, and their skipped gate never reports
   under that name, because a skipped job counts as passing for branch protection. GitHub shows
   a skipped job's `name` expression unevaluated; evaluated, it would read
