@@ -1,10 +1,16 @@
-# Hooks check the staged snapshot in scratch storage. It is not a sandbox: staged tooling runs as the committer.
+# Quick feedback on the working-tree contents of staged files; CI runs the exact checks.
 lefthook: ./eng/repository/node_modules/.bin/lefthook
 
 pre-commit:
   jobs:
-    - name: staged-checks
-      run: node eng/repository/check-staged.ts
+    - name: csharpier
+      glob: "*.{cs,csx,config,csproj,props,targets,slnx,xml}"
+      run: dotnet csharpier check --include-generated {staged_files}
+    - name: references
+      glob: "*.md"
+      # From the repository root: Git hooks export GIT_DIR, which makes Git treat the working
+      # directory as the top of the work tree.
+      run: node eng/repository/check-references.ts
 
 commit-msg:
   jobs:

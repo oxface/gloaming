@@ -23,7 +23,7 @@ public sealed class DueIntentRecord
             RouteKey = message.RouteKey,
             MessageName = message.MessageName,
             SchemaVersion = message.SchemaVersion,
-            Payload = message.Payload.Clone(),
+            Payload = message.Payload.GetRawText(),
             TenantKey = message.TenantKey,
             CorrelationId = message.CorrelationId,
             CausationId = message.CausationId,
@@ -58,8 +58,9 @@ public sealed class DueIntentRecord
     /// <summary>Positive consumer wire schema.</summary>
     public int SchemaVersion { get; private set; }
 
-    /// <summary>Owned opaque JSON; PostgreSQL JSONB retains values rather than lexical formatting.</summary>
-    public JsonElement Payload { get; private set; }
+    /// <summary>Owned opaque JSON as jsonb text. PostgreSQL retains values rather than lexical formatting, property order or numeric spelling, so text read back can differ from the text staged.</summary>
+    /// <remarks>The provider never parses it, so a retained value that the current reader rejects leaves the occurrence readable and suppressible; release skips it.</remarks>
+    public string Payload { get; private set; } = null!;
 
     /// <summary>Optional outgoing tenant metadata; it grants no authority.</summary>
     public string? TenantKey { get; private set; }
@@ -84,7 +85,7 @@ public sealed class DueIntentRecord
             RouteKey,
             MessageName,
             SchemaVersion,
-            Payload,
+            JsonElement.Parse(Payload),
             TenantKey,
             CorrelationId,
             CausationId,

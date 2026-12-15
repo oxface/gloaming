@@ -179,6 +179,54 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await ExpectedAsync(connection, 1, 0, 0);
     }
 
+    // PostgreSQL stores this payload as {"a": [1.50, 2], "z": 1}: other text, the same JSON.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task StoredPayloadIsComparedAsJson(bool asynchronous, bool changed)
+    {
+        string connection = await SetupAsync();
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        using var payload = JsonDocument.Parse("""{ "z": 1, "a": [1.50, 2] }""");
+        new PostgresDueIntents<ContractDatabase>(database).Stage(
+            Key(),
+            Due,
+            new OutgoingMessage(
+                Guid.NewGuid(),
+                "global-route",
+                "reminder.ready",
+                7,
+                payload.RootElement
+            )
+        );
+        Assert.Equal(1, await SaveAsync(database, asynchronous));
+        if (changed)
+        {
+            string tampered = """{"a": [1.50, 2], "z": 2}""";
+            await database.Database.ExecuteSqlAsync(
+                $"UPDATE timers.due_intents SET payload = CAST({tampered} AS jsonb)",
+                Token
+            );
+        }
+
+        if (changed)
+            Assert.Equal(
+                "An unchanged due-intent participant must already match stored values in the original transaction.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        SaveAsync(database, asynchronous)
+                    )
+                ).Message
+            );
+        else
+            Assert.Equal(0, await SaveAsync(database, asynchronous));
+
+        await transaction.RollbackAsync(Token);
+    }
+
     [Theory]
     [InlineData(nameof(DueIntentRecord.DueAt))]
     [InlineData(nameof(DueIntentRecord.Payload))]
@@ -194,9 +242,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         entry.Property(property).CurrentValue = property switch
         {
             nameof(DueIntentRecord.DueAt) => Due.AddDays(1),
-            nameof(DueIntentRecord.Payload) => JsonSerializer.SerializeToElement(
-                new { literal = 99 }
-            ),
+            nameof(DueIntentRecord.Payload) => """{"literal":99}""",
             nameof(DueIntentRecord.MessageName) => "different-contract",
             _ => DueIntentState.Released,
         };

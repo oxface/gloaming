@@ -252,8 +252,8 @@ and shared/inherited/split entity mapping shapes need their own proofs.
 
 The separate [PostgreSQL adapter](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
 adds `.HasTenantOwnership(...).WithRls(settingName)` for unconverted `string` ownership on `text`
-or `varchar` and `Guid` ownership on `uuid`, policy-only tables, explicit read/write policy
-migration helpers or model-derived scaffolding, a deployed-policy verifier and tenantless lanes.
+or `varchar` and `Guid` ownership on `uuid`, policy-only tables, read/write policy
+deployment from the model, a deployed-policy verifier and tenantless lanes.
 `UseRls` and a native interceptor set the tenant transaction-locally by default, with opt-in
 connection scope and same-tenant adoption. Transactions remain caller-owned. This base
 ownership package stays independent of Tenancy and Npgsql; providers read its model metadata

@@ -11,6 +11,7 @@
     <ProjectReference Include="../Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />
     <ProjectReference Include="../Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
     <ProjectReference Include="../Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
+    <ProjectReference Include="../../samples/PersistenceDemo/PersistenceDemo.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
