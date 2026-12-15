@@ -1,10 +1,11 @@
 # Gloaming.Json
 
-Admission of JSON values for durable storage as PostgreSQL JSONB. The package references only
-the .NET runtime libraries. [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
+Admission of JSON values for durable storage as PostgreSQL JSONB, and of identity and label
+text for PostgreSQL text columns ([text admission](#text-admission)). The package references
+only the .NET runtime libraries. [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
 [contribution values](../Gloaming.Messaging/docs/contributions.md)
 and [event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
-apply it to every payload, and [audit entries](../Gloaming.Auditing/docs/transactional-audit.md#details-admission)
+apply the JSON rule to every payload, and [audit entries](../Gloaming.Auditing/docs/transactional-audit.md#details-admission)
 to their details; consumers can apply the same bound to their own writers.
 
 ```csharp
@@ -61,6 +62,22 @@ See [ADR 0040](../../docs/adr/0040-canonical-message-payload-budget.md) for the 
 [ADR 0044](../../docs/adr/0044-json-admission-package.md) for the package and
 [ADR 0046](../../docs/adr/0046-postgresql-storable-message-admission.md) for the storable values.
 
+## Text admission
+
+`TextAdmission.Admit(value, paramName)` accepts text of at most 256 UTF-16 code units
+(`TextAdmission.MaximumLength`, counted as `string.Length`, so a surrogate pair counts as two)
+that PostgreSQL text can store: no NUL character and no surrogate outside a high-low pair.
+PostgreSQL text cannot hold NUL, and Npgsql sends text as strict UTF-8, which has no encoding for
+an unpaired surrogate. It rejects any violation with `ArgumentException` naming `paramName`; the
+message never includes the value. Admitted text therefore has at most 768 bytes of UTF-8, which
+fits a primary key or B-tree index entry made of up to three such columns. The limit is fixed,
+not an option, and the rule never trims or rewrites text. `null` is admitted and blank text is
+not checked: callers that require a nonblank value check for it themselves.
+
+```csharp
+TextAdmission.Admit(producerKey, nameof(producerKey));
+```
+
 ## Repeated property names
 
 JSONB keeps only the last of an object's repeated property names, so a value with them would
@@ -85,8 +102,8 @@ var options = new JsonSerializerOptions { MaxDepth = JsonAdmission.MaximumDepth 
 ## Tests
 
 The [admission suite](tests/Json.Tests/Json.Tests.csproj) checks depth, ownership, argument
-errors, repeated property names, the size arithmetic at the budget boundary and each numeric and
-string limit edge. It needs no infrastructure:
+errors, repeated property names, the size arithmetic at the budget boundary, each numeric and
+string limit edge, and each text admission edge. It needs no infrastructure:
 
 ```sh
 dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj
