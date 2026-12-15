@@ -61,7 +61,6 @@ esac`,
       GITHUB_EVENT_NAME: "push",
       REQUESTED_TAG: "",
       NUGET_CREATED_TAG: "",
-      NPM_CREATED_TAG: "",
       TAG_SHA: sha,
       COMPARE: "identical",
       ...env,
@@ -71,28 +70,24 @@ esac`,
   assert.equal(quiet.status, 0, quiet.stderr);
   assert.equal(quiet.output, "");
 
-  const grouped = select({
-    NUGET_CREATED_TAG: "gloaming-v0.1.3",
-    NPM_CREATED_TAG: "modular-monolith-patterns-v0.2.0",
-  });
-  assert.equal(grouped.status, 0, grouped.stderr);
+  const created = select({ NUGET_CREATED_TAG: "gloaming-v0.1.3" });
+  assert.equal(created.status, 0, created.stderr);
   assert.equal(
-    grouped.output,
-    `nuget_tag=gloaming-v0.1.3\nnuget_version=0.1.3\nnuget_sha=${sha}\n` +
-      `npm_tag=modular-monolith-patterns-v0.2.0\nnpm_version=0.2.0\nnpm_sha=${sha}\n`,
+    created.output,
+    `nuget_tag=gloaming-v0.1.3\nnuget_version=0.1.3\nnuget_sha=${sha}\n`,
   );
 
   // A recovery dispatch publishes only the requested tag.
   const recovery = select({
     GITHUB_EVENT_NAME: "workflow_dispatch",
-    REQUESTED_TAG: "modular-monolith-patterns-v0.2.0",
+    REQUESTED_TAG: "gloaming-v0.1.2",
     NUGET_CREATED_TAG: "gloaming-v9.9.9",
     COMPARE: "behind",
   });
   assert.equal(recovery.status, 0, recovery.stderr);
   assert.equal(
     recovery.output,
-    `npm_tag=modular-monolith-patterns-v0.2.0\nnpm_version=0.2.0\nnpm_sha=${sha}\n`,
+    `nuget_tag=gloaming-v0.1.2\nnuget_version=0.1.2\nnuget_sha=${sha}\n`,
   );
 
   for (const [env, message] of [
@@ -100,10 +95,32 @@ esac`,
       { GITHUB_EVENT_NAME: "workflow_dispatch", REQUESTED_TAG: "v0.1.3" },
       "is not a Gloaming release tag",
     ],
+    // The retired npm component's tags stay in the repository but are no longer published.
+    [
+      {
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        REQUESTED_TAG: "modular-monolith-patterns-v0.2.0",
+      },
+      "is not a Gloaming release tag",
+    ],
     [
       {
         GITHUB_EVENT_NAME: "workflow_dispatch",
         REQUESTED_TAG: "gloaming-v0.1.3-rc.1",
+      },
+      "does not name a stable version",
+    ],
+    [
+      {
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        REQUESTED_TAG: "gloaming-vx-v0.1.3",
+      },
+      "does not name a stable version",
+    ],
+    [
+      {
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        REQUESTED_TAG: "gloaming-v0.1.0-v0.2.0",
       },
       "does not name a stable version",
     ],
@@ -117,7 +134,11 @@ esac`,
     ],
   ] as const) {
     const rejected = select(env);
-    assert.equal(rejected.status, 1, rejected.stderr);
+    assert.equal(
+      rejected.status,
+      1,
+      `${JSON.stringify(env)} ${rejected.stderr}`,
+    );
     assert.match(rejected.stdout, new RegExp(message));
     assert.equal(rejected.output, "");
   }
@@ -127,34 +148,26 @@ test("announce publishes a draft only after its registry upload succeeded", (con
   const run = release(context, `[[ "$1 $3" != "release $FAILING" ]]`);
   const env = {
     NUGET_TAG: "gloaming-v0.1.3",
-    NPM_TAG: "modular-monolith-patterns-v0.2.0",
     NUGET_RESULT: "success",
-    NPM_RESULT: "success",
     FAILING: "",
   };
-  const edit = (tag: string, latest: boolean) =>
-    `release edit ${tag} --repo oxface/gloaming --draft=false --latest=${latest}\n`;
-  const npm = edit("modular-monolith-patterns-v0.2.0", false);
-  const nuget = edit("gloaming-v0.1.3", true);
+  const nuget = `release edit gloaming-v0.1.3 --repo oxface/gloaming --draft=false --latest=true\n`;
 
-  const both = run("announce", env);
-  assert.equal(both.status, 0, both.stderr);
-  assert.equal(both.calls, npm + nuget);
+  const published = run("announce", env);
+  assert.equal(published.status, 0, published.stderr);
+  assert.equal(published.calls, nuget);
 
   const failed = run("announce", { ...env, NUGET_RESULT: "failure" });
   assert.equal(failed.status, 1, failed.stderr);
   assert.match(failed.stdout, /gloaming-v0\.1\.3 stays a draft/);
-  assert.equal(failed.calls, npm);
+  assert.equal(failed.calls, "");
 
-  // A failed edit fails the step without skipping the other release.
-  const refused = run("announce", {
-    ...env,
-    FAILING: "modular-monolith-patterns-v0.2.0",
-  });
+  // A failed edit fails the step.
+  const refused = run("announce", { ...env, FAILING: "gloaming-v0.1.3" });
   assert.equal(refused.status, 1, refused.stderr);
-  assert.equal(refused.calls, npm + nuget);
+  assert.equal(refused.calls, nuget);
 
-  const none = run("announce", { ...env, NUGET_TAG: "", NPM_TAG: "" });
+  const none = run("announce", { ...env, NUGET_TAG: "" });
   assert.equal(none.status, 0, none.stderr);
   assert.equal(none.calls, "");
 });

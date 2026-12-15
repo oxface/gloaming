@@ -76,7 +76,7 @@ queries, captured-head races and persistence beyond this range validator.
 The EF adapter's EventHistoryReader applies this validator after fetching the selected range
 and before consumer-owned decoding. Wholesale's history reader derives from it and its rebuilder
 uses that reader; both decode through Events.Serialization and run their own reducers. The
-[counter history reader](../../Gloaming.EventSourcing/samples/EventStorageDemo/CounterHistoryReader.cs)
+[counter history reader](../../Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterHistoryReader.cs)
 inherits it and decodes direct JSON. Required inline aggregate rebuilding and complete
 regeneration are also supplied by the EventSourcing adapter; they remain explicit maintenance.
 

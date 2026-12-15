@@ -2,8 +2,8 @@
 
 The .NET SDK builds Gloaming packages; GitHub Actions and native registry commands publish them.
 This directory holds the shared pack arguments and [`release.sh`](release.sh), which the
-[release workflow](../../.github/workflows/release.yml) runs to select the release tags it
-publishes and to publish their draft GitHub Releases; its tests are in
+[release workflow](../../.github/workflows/release.yml) runs to select the release tag it
+publishes and to publish its draft GitHub Release; its tests are in
 [`release.test.ts`](../repository/release.test.ts). It does not operate a local publishing
 service or define a release-manifest protocol.
 
@@ -44,7 +44,8 @@ small PostgreSQL round trip.
 The [reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml) packs
 candidates once, fails unless the pack produced exactly each
 `src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the committed version,
-and, on the release PR, runs PackageSmoke against those archives. After the
-release PR merges, the release workflow packs the tag again and an isolated publisher executes
+and runs PackageSmoke against those archives on every ready PR and `main` push. After the
+release PR merges, the release workflow packs the tag again, runs PackageSmoke on those
+archives, and an isolated publisher executes
 `dotnet nuget push`. See [release operations](../../docs/releases.md) for Release Please,
-registry identities, npm publication and ordinary retry behavior.
+registry identities and ordinary retry behavior.

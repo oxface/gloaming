@@ -82,7 +82,11 @@ internal abstract class InlineAggregatePersistence<TAggregate, TStreamRecord>
     where TAggregate : class
     where TStreamRecord : class, IEventStreamRecord
 {
-    internal abstract Task<object> ReadAsync(TStreamRecord streamRecord, CancellationToken token);
+    internal abstract Task<(TStreamRecord? Stream, object? State)> FindAsync(
+        Guid id,
+        CancellationToken token
+    );
+    internal abstract void Validate(TStreamRecord streamRecord, object? state);
     internal abstract TAggregate ToAggregate(object state);
     internal abstract object Encode(
         TStreamRecord streamRecord,
@@ -105,10 +109,13 @@ internal sealed class InlineAggregatePersistence<TAggregate, TStreamRecord, TInl
     private readonly InlineStateReader<TStreamRecord, TInlineStateRecord> reader = new(database);
     private readonly InlineStateWriter<TStreamRecord, TInlineStateRecord> writer = new(database);
 
-    internal override async Task<object> ReadAsync(
-        TStreamRecord streamRecord,
+    internal override async Task<(TStreamRecord? Stream, object? State)> FindAsync(
+        Guid id,
         CancellationToken token
-    ) => await reader.ReadAsync(streamRecord, token);
+    ) => await reader.FindWithStreamAsync(id, token);
+
+    internal override void Validate(TStreamRecord streamRecord, object? state) =>
+        reader.ValidateSnapshot(streamRecord, (TInlineStateRecord?)state);
 
     internal override TAggregate ToAggregate(object state) =>
         mapping.ToAggregate((TInlineStateRecord)state);

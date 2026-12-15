@@ -36,15 +36,4 @@ public static class EventStoreServiceCollectionExtensions
         );
         return services;
     }
-
-    /// <summary>Composes <see cref="AddEventStore{TAggregate, TStore}"/> and <see cref="AddAggregateRebuilder{TAggregate, TRebuilder}"/>; each role stays separately resolved.</summary>
-    public static IServiceCollection AddEventStore<TAggregate, TStore, TRebuilder>(
-        this IServiceCollection services
-    )
-        where TAggregate : class
-        where TStore : class, IEventStore<TAggregate>
-        where TRebuilder : class, IAggregateRebuilder<TAggregate> =>
-        services
-            .AddEventStore<TAggregate, TStore>()
-            .AddAggregateRebuilder<TAggregate, TRebuilder>();
 }

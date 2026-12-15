@@ -445,7 +445,3 @@ FodyWeavers.xsd
 # Nx workspace state and JavaScript dependencies
 node_modules/
 /.nx/
-
-# Built skill distribution and copied license (the repository root owns the license).
-/modular-monolith-patterns/dist/
-/modular-monolith-patterns/LICENSE

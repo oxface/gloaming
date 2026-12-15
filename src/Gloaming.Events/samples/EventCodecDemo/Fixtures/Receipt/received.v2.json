@@ -1,7 +1,0 @@
-{
-  "eventName": "receiving.receipt-recorded",
-  "schemaVersion": 2,
-  "payload": {
-    "receivedQuantity": 10.125
-  }
-}

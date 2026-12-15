@@ -132,7 +132,6 @@ public sealed partial class AppendTests
             var database = Context(repair);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Rebuilt(await RebuildAsync(repair));
-            await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
 

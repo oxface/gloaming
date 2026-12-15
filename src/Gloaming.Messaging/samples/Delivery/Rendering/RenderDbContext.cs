@@ -21,16 +21,7 @@ public sealed class RenderDbContext(DbContextOptions<RenderDbContext> options) :
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder
-            .ConfigurePostgresInbox("rendering", "incoming_work")
-            .HasIndex(row => new
-            {
-                row.SubscriptionKey,
-                row.ProducerKey,
-                row.ProcessedAt,
-                row.MessageId,
-            })
-            .HasFilter("processed_at IS NOT NULL AND dead_lettered_at IS NULL");
+        modelBuilder.ConfigurePostgresInbox("rendering", "incoming_work");
         var job = modelBuilder.Entity<RenderJob>();
         job.ToTable("jobs", "rendering", table =>
             table.HasCheckConstraint("ck_job_pages", "\"Pages\" > 0")

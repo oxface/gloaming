@@ -247,6 +247,26 @@ public sealed class UpcastingTests
         Assert.DoesNotContain("private", failure.Message);
     }
 
+    [Theory]
+    [InlineData("key")]
+    [InlineData("kind")]
+    [InlineData("format")]
+    public void AccessorFailureInAStepIsAnInvalidPayload(string accessor)
+    {
+        using var payload = JsonDocument.Parse("{}");
+        Exception thrown = accessor switch
+        {
+            "key" => new KeyNotFoundException("Missing old field."),
+            "kind" => new InvalidOperationException("Old field has another JSON kind."),
+            _ => new FormatException("Old field is not a GUID."),
+        };
+        var failure = Assert.Throws<EventDecodingException>(() =>
+            Codec(new FailingStep(thrown)).Deserialize(Name, 1, payload.RootElement)
+        );
+        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+        Assert.Same(thrown, failure.InnerException);
+    }
+
     [Fact]
     public void JsonTransformFailureIsClassifiedButProgrammerFailurePropagates()
     {
@@ -257,13 +277,19 @@ public sealed class UpcastingTests
         );
         Assert.Same(malformed, failure.InnerException);
         Assert.Equal(1, failure.SchemaVersion);
-        var bug = new InvalidOperationException("Consumer failure.");
-        Assert.Same(
-            bug,
-            Assert.Throws<InvalidOperationException>(() =>
-                Codec(new FailingStep(bug)).Deserialize(Name, 1, payload.RootElement)
-            )
-        );
+        foreach (
+            Exception bug in new Exception[]
+            {
+                new NotSupportedException("Consumer failure."),
+                new ObjectDisposedException("Disposed element."),
+            }
+        )
+            Assert.Same(
+                bug,
+                Assert.Throws(bug.GetType(), () =>
+                    Codec(new FailingStep(bug)).Deserialize(Name, 1, payload.RootElement)
+                )
+            );
     }
 
     private sealed class FailingStep(Exception failure) : JsonEventUpcaster(Name, 1, 3)

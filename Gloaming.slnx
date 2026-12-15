@@ -24,8 +24,7 @@
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/Tests/">
-    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.CommandReceipts/tests/Fixtures/ReceiptHost/CommandReceipts.ReceiptHost.csproj" />
+    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/EntityFrameworkCore/">
     <Project Path="src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
@@ -39,6 +38,7 @@
   </Folder>
   <Folder Name="/Libraries/EventReactions/Tests/">
     <Project Path="src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj" />
+    <Project Path="src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
   </Folder>
   <Folder Name="/Libraries/Auditing/">
     <Project Path="src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
@@ -111,17 +111,16 @@
     <Project Path="src/Gloaming.Events/tests/EventsHistory.Tests/EventsHistory.Tests.csproj" />
     <Project Path="src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Events/Benchmarks/">
-    <Project Path="src/Gloaming.Events/benchmarks/EventsCodec.PerformanceTests/EventsCodec.PerformanceTests.csproj" />
-  </Folder>
   <Folder Name="/Libraries/EventSourcing/">
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/Gloaming.EventSourcing.EntityFrameworkCore.Postgres.csproj" />
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
   </Folder>
   <Folder Name="/Libraries/EventSourcing/Tests/">
+    <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Json/">
@@ -133,8 +132,6 @@
   <Folder Name="/Samples/">
     <Project Path="samples/Wholesale/Worker/Wholesale.Worker.csproj" />
     <Project Path="samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/samples/EventStorageDemo/EventStorageDemo.csproj" />
-    <Project Path="src/Gloaming.Events/samples/EventCodecDemo/EventCodecDemo.csproj" />
     <Project Path="samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj" />
     <Project Path="samples/Wholesale/AppHost/Wholesale.AppHost.csproj" />
     <Project Path="samples/Wholesale/ServiceDefaults/Wholesale.ServiceDefaults.csproj" />
@@ -158,10 +155,6 @@
     <Project Path="tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
     <Project Path="tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
-  </Folder>
-  <Folder Name="/Samples/EventReactionsDemo/">
-    <Project Path="src/Gloaming.EventReactions/samples/EventReactionsDemo/Model/EventReactionsDemo.Model.csproj" />
-    <Project Path="src/Gloaming.EventReactions/samples/EventReactionsDemo/Consumer/EventReactionsDemo.csproj" />
   </Folder>
   <Folder Name="/Samples/Messaging/">
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />

@@ -38,11 +38,11 @@ internal sealed class QueryObservation(string schema) : DbCommandInterceptor
         if (
             (
                 command.CommandText.Contains(
-                    $"FROM {schema}.stock_position_current AS",
+                    $"{schema}.stock_position_current AS",
                     StringComparison.Ordinal
                 )
                 || command.CommandText.Contains(
-                    $"FROM {schema}.purchase_order_current AS",
+                    $"{schema}.purchase_order_current AS",
                     StringComparison.Ordinal
                 )
             ) && BeforeInlineRead is { } inlineAction

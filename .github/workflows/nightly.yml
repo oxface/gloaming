@@ -6,17 +6,17 @@ on:
   workflow_dispatch:
     inputs:
       performance:
-        description: Performance suites to run and upload after full validation
+        description: Performance suites to run and upload after the Wholesale system tests
         type: choice
-        options: ['off', all, events, messaging, wholesale]
+        options: ['off', all, messaging, wholesale]
         default: 'off'
 
 permissions:
   contents: read
 
 jobs:
-  full:
-    name: Full validation
-    uses: ./.github/workflows/full-validation.yml
+  wholesale:
+    name: Wholesale system tests
+    uses: ./.github/workflows/wholesale.yml
     with:
       performance: ${{ inputs.performance || 'off' }}

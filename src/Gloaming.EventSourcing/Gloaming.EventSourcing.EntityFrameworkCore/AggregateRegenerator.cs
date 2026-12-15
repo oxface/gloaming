@@ -28,7 +28,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     public async Task<AggregateRegenerationResult> RegenerateAsync(
         Guid id,
         AggregateRegenerationOptions options,
-        IProgress<AggregateRegenerationProgress>? progress = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -55,20 +54,11 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 cancellationToken.ThrowIfCancellationRequested();
 
                 attempts++;
-                var (result, retryable) = await AttemptAsync(
-                    id,
-                    attempts,
-                    progress,
-                    cancellationToken
-                );
+                var (result, retryable) = await AttemptAsync(id, attempts, cancellationToken);
 
                 capturedHead = result.CapturedHead;
                 if (!retryable || attempts == maxAttempts)
                     return result;
-
-                progress?.Report(
-                    new(attempts, AggregateRegenerationPhase.Retrying, capturedHead, result.Error)
-                );
 
                 await Task.Delay(retryDelay, cancellationToken);
             }
@@ -86,7 +76,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     private async Task<(AggregateRegenerationResult Result, bool Retryable)> AttemptAsync(
         Guid id,
         int attempt,
-        IProgress<AggregateRegenerationProgress>? progress,
         CancellationToken cancellationToken
     )
     {
@@ -97,8 +86,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         AggregateRegenerationResult result;
 
         bool retryable = false;
-        bool replaying = false;
-        bool saving = false;
         bool committing = false;
 
         try
@@ -109,7 +96,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 );
 
             scope = scopes.CreateAsyncScope();
-            progress?.Report(new(attempt, AggregateRegenerationPhase.Started));
 
             database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
             var rebuilder = scope.Value.ServiceProvider.GetRequiredService<
@@ -129,23 +115,12 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 cancellationToken
             );
 
-            replaying = true;
             capturedHead = await rebuilder.RebuildAsync(id, cancellationToken);
-            replaying = false;
 
             if (capturedHead is null)
                 result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
             else
             {
-                await MaintenanceScope
-                    .For(database)
-                    .RequireAsync(database, id, transaction, cancellationToken);
-                progress?.Report(new(attempt, AggregateRegenerationPhase.Replayed, capturedHead));
-
-                saving = true;
-                await database.SaveChangesAsync(cancellationToken);
-                saving = false;
-
                 cancellationToken.ThrowIfCancellationRequested();
 
                 committing = true;
@@ -156,20 +131,12 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         }
         catch (Exception failure)
         {
+            // The rebuild's own save lost to another writer of the stream.
             retryable =
                 !committing
-                && database is not null
-                && transaction is not null
-                && (
-                    replaying
-                        && failure is AggregateCaptureConflict capture
-                        && capture.Matches(database, id, transaction)
-                    || saving
-                        && failure is DbUpdateConcurrencyException concurrency
-                        && MaintenanceScope
-                            .For(database)
-                            .IsConflict(database, transaction, concurrency)
-                );
+                && failure is DbUpdateException save
+                && EventStreamConflicts.IsStreamConflict(save)
+                && save.Entries.All(entry => ReferenceEquals(entry.Context, database));
 
             var status =
                 committing ? AggregateRegenerationStatus.Indeterminate

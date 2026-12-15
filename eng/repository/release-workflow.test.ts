@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,10 +9,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { load } from "js-yaml";
 
+const root = resolve(import.meta.dirname, "../..");
 const workflows = new URL("../../.github/workflows/", import.meta.url);
 
 type Step = {
@@ -29,6 +30,7 @@ type Job = {
   if?: string;
   name?: string;
   uses?: string;
+  with?: Record<string, unknown>;
   permissions?: Record<string, string>;
   container?: Container;
   services?: Record<string, Container>;
@@ -79,7 +81,11 @@ test("every workflow pins third-party actions to a full commit SHA", () => {
     }
 });
 
-test("every workflow pins job and service container images to a digest", () => {
+// One rule for every container image that a workflow or a test starts: a readable tag plus the
+// image index digest, so the runtime pulls the same image even if the tag moves.
+test("workflows and tests pin every container image to a digest", () => {
+  const pinned = /^[^\s@]+:[^\s@]+@sha256:[0-9a-f]{64}$/;
+  const references: { where: string; reference: string }[] = [];
   const image = (container: Container) =>
     typeof container === "string" ? container : container.image;
   const files = readdirSync(workflows).filter((file) => file.endsWith(".yml"));
@@ -88,14 +94,57 @@ test("every workflow pins job and service container images to a digest", () => {
       const containers = [job.container, ...Object.values(job.services ?? {})];
       for (const container of containers) {
         const reference = container && image(container);
-        if (reference)
-          assert.match(
-            reference,
-            /^[^\s@]+:[^\s@]+@sha256:[0-9a-f]{64}$/,
-            `${file} ${id}: ${reference}`,
-          );
+        if (reference) references.push({ where: `${file} ${id}`, reference });
       }
     }
+
+  // Testcontainers module builders take the image as their first argument. A generic
+  // ContainerBuilder takes it there too, or names it with WithImage after an empty argument list.
+  // An Aspire resource's tag must be followed by its digest. Arguments must be literals, so that
+  // this check can read them.
+  const violations: string[] = [];
+  const sources = execFileSync("git", ["ls-files", "-z", "*.cs"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  for (const file of sources.split("\0").filter(Boolean)) {
+    const text = readFileSync(join(root, file), "utf8");
+    const calls = [...text.matchAll(/^using Testcontainers\.(\w+);/gm)].map(
+      ([, module]) => [`new ${module}Builder`, `new\\s+${module}Builder`],
+    );
+    calls.push(
+      ["new ContainerBuilder", "new\\s+ContainerBuilder(?!\\s*\\(\\s*\\))"],
+      ["WithImage", "\\.WithImage"],
+    );
+    for (const [call, pattern] of calls)
+      for (const [, literal] of text.matchAll(
+        new RegExp(`${pattern}\\s*\\(\\s*(?:"([^"]*)")?`, "g"),
+      ))
+        if (literal === undefined)
+          violations.push(`${file} ${call}: no literal image reference`);
+        else references.push({ where: `${file} ${call}`, reference: literal });
+    for (const [, tag, digest] of text.matchAll(
+      /\.WithImageTag\(\s*(?:"([^"]*)"\s*\))?(?:\s*\.WithImageSHA256\(\s*"([^"]*)"\s*\))?/g,
+    ))
+      if (tag === undefined || !/^[0-9a-f]{64}$/.test(digest ?? ""))
+        violations.push(
+          `${file} WithImageTag("${tag}"): no literal tag followed by WithImageSHA256`,
+        );
+  }
+
+  const versions = new Map<string, Set<string>>();
+  for (const { where, reference } of references) {
+    if (!pinned.test(reference)) violations.push(`${where}: ${reference}`);
+    const name = reference.split(/[:@]/)[0]!;
+    versions.set(name, (versions.get(name) ?? new Set()).add(reference));
+  }
+  for (const [name, set] of versions)
+    if (set.size > 1)
+      violations.push(
+        `${name} has ${set.size} references: ${[...set].join(", ")}`,
+      );
+  assert(references.length > 0);
+  assert.deepEqual(violations, []);
 });
 
 test("release selection and announcement run the release script", () => {
@@ -121,8 +170,18 @@ test("release selection and announcement run the release script", () => {
   assert.match(select.if ?? "", /needs\.release-please\.result == 'skipped'/);
   runsScript(select, "select");
   const announce = release.jobs.announce!;
-  assert.deepEqual(announce.needs, ["select", "publish-nuget", "publish-npm"]);
+  assert.deepEqual(announce.needs, ["select", "publish-nuget"]);
   runsScript(announce, "announce");
+});
+
+test("the release publishes only the NuGet packages", () => {
+  assert.deepEqual(Object.keys(release.jobs), [
+    "release-please",
+    "select",
+    "nuget",
+    "publish-nuget",
+    "announce",
+  ]);
 });
 
 // Runs a publishing job's only shell step with stub commands in a scratch RUNNER_TEMP.
@@ -183,45 +242,6 @@ test("NuGet publishing pushes each package and fails on a duplicate", (context) 
   assert.equal(duplicate.calls, push("Gloaming.A"));
 });
 
-test("npm publishing fails on a listed version and publishes an absent one", (context) => {
-  const { packages, run } = publishing(context, "publish-npm", [
-    "oxface-modular-monolith-patterns-0.2.0.tgz",
-  ]);
-  // npm view prints a listed version and fails with E404 for an absent one.
-  const npm = `npm() {
-  printf '%s\\n' "$*" >> "$CALLS"
-  case "$1" in
-    view) [[ -n "$LISTED" ]] || { printf 'npm error code E404\\n' >&2; return 1; }; printf '%s\\n' "$LISTED" ;;
-    publish) ;;
-    *) return 97 ;;
-  esac
-}
-`;
-  const sha = "a".repeat(40);
-  const env = { VERSION: "0.2.0", RELEASE_SHA: sha, GITHUB_SHA: sha };
-  const view = "view @oxface/modular-monolith-patterns@0.2.0 version\n";
-
-  const published = run(npm, { ...env, LISTED: "" });
-  assert.equal(published.status, 0, published.stderr);
-  assert.equal(
-    published.calls,
-    view +
-      `publish ${packages}/oxface-modular-monolith-patterns-0.2.0.tgz ` +
-      "--access public --provenance --ignore-scripts --registry https://registry.npmjs.org\n",
-  );
-
-  const listed = run(npm, { ...env, LISTED: "0.2.0" });
-  assert.equal(listed.status, 1, listed.stderr);
-  assert.match(listed.stdout, /0\.2\.0 is already published/);
-  assert.equal(listed.calls, view);
-
-  // Provenance would name this run's commit rather than the tag commit.
-  const later = run(npm, { ...env, LISTED: "", GITHUB_SHA: "b".repeat(40) });
-  assert.equal(later.status, 1, later.stderr);
-  assert.match(later.stdout, /not the tag commit/);
-  assert.equal(later.calls, view);
-});
-
 const ci = read("ci.yml");
 
 // A stand-in for GitHub's expression engine, enough for the job conditions and gate inputs
@@ -246,9 +266,44 @@ function evaluate(text: string, context: object): unknown {
   );
 }
 
+// ADR 0039: every validated run tests every Fast and Library project; nothing selects a subset
+// by comparing with a base commit.
+test("the tests job runs every Fast and Library test without a comparison base", () => {
+  const tests = ci.jobs.tests;
+  assert(tests, "ci.yml has no tests job");
+  const runs = (tests.steps ?? []).flatMap((step) =>
+    step.run ? [step.run] : [],
+  );
+  assert(
+    runs.some((run) =>
+      run.includes("npm run nx -- run-many -t test --exclude='*.SystemTests'"),
+    ),
+    runs.join("\n"),
+  );
+  assert.doesNotMatch(JSON.stringify(tests), /affected|nx-set-shas|BASE/);
+});
+
+// ADR 0039 and 0038: every validated run packs the libraries and runs PackageSmoke on the
+// archives, and a release publishes only archives that passed the smoke.
+test("validated runs and releases smoke-test the NuGet archives they pack", () => {
+  const packages = "./.github/workflows/nuget-packages.yml";
+  const smoke = read("nuget-packages.yml").jobs.verify;
+  assert.deepEqual([smoke?.needs, smoke?.if], ["pack", "inputs.verify"]);
+  assert.equal(ci.jobs.packages?.uses, packages);
+  assert.equal(ci.jobs.packages?.with?.verify, true);
+  assert.equal(ci.jobs.packages?.if, ci.jobs.tests?.if);
+  assert.equal(release.jobs.nuget?.uses, packages);
+  assert.equal(release.jobs.nuget?.with?.verify, true);
+  assert.deepEqual(release.jobs["publish-nuget"]?.needs, ["select", "nuget"]);
+  assert.equal(
+    release.jobs["publish-nuget"]?.if,
+    "needs.nuget.result == 'success'",
+  );
+});
+
 // Merging a release PR publishes (docs/releases.md), so its required check passes only after
-// the full validation, whatever suffix Release Please gives the branch.
-test("Repository integrity passes a Release Please PR only after full validation", (context) => {
+// the Wholesale system tests, whatever suffix Release Please gives the branch.
+test("Repository integrity passes a Release Please PR only after the Wholesale system tests", (context) => {
   const gate = ci.jobs.repository?.steps?.find(
     (s) => s.name === "Require every job to pass",
   );
@@ -272,38 +327,38 @@ test("Repository integrity passes a Release Please PR only after full validation
     },
   });
   const release = "release-please--branches--main";
-  const affected = ["checks", "tests", "repository"];
-  const validated = ["checks", "full", "repository"];
-  // [case, event context, jobs that run, validation job the gate requires]. A fork's release
-  // branch runs the affected tests, which never pass its gate.
-  const cases: [string, object, string[], ("tests" | "full")?][] = [
+  const ordinary = ["checks", "tests", "packages", "repository"];
+  const validated = ["checks", "tests", "packages", "wholesale", "repository"];
+  // [case, event context, jobs that run, jobs the gate requires to succeed]. A fork's release
+  // branch runs no Wholesale system tests, so it never passes its gate.
+  const always = ["checks", "tests", "packages"];
+  const cases: [string, object, string[], string[]?][] = [
     [
       "main push",
       { event_name: "push", repository: "oxface/gloaming", event: {} },
-      affected,
-      "tests",
+      ordinary,
+      always,
     ],
-    ["ordinary PR", pullRequest("fix/validation"), affected, "tests"],
+    ["ordinary PR", pullRequest("fix/validation"), ordinary, always],
     ["draft PR", pullRequest("fix/validation", { draft: true }), []],
     // A closed PR still receives `edited`.
     ["closed PR", pullRequest("fix/validation", { state: "closed" }), []],
-    ["release PR", pullRequest(release), validated, "full"],
+    ["release PR", pullRequest(release), validated, [...always, "wholesale"]],
     ["draft release PR", pullRequest(release, { draft: true }), []],
     ["closed release PR", pullRequest(release, { state: "closed" }), []],
     [
       "component release PR",
       pullRequest(`${release}--components--gloaming`),
       validated,
-      "full",
+      [...always, "wholesale"],
     ],
     [
       "fork with a release branch name",
       pullRequest(release, { repository: "fork/gloaming" }),
-      affected,
-      "full",
+      ordinary,
+      [...always, "wholesale"],
     ],
   ];
-  const outcomes = ["success", "failure", "cancelled", "skipped"];
   assert.deepEqual(
     cases.map(([name, github]) => [
       name,
@@ -326,33 +381,39 @@ test("Repository integrity passes a Release Please PR only after full validation
       runs.includes("repository") ? integrity : `${integrity} (deferred)`,
     ]),
   );
+  // All jobs succeeding, then each job alone with every other result.
+  const outcomes = ["failure", "cancelled", "skipped"];
+  const gated = [ci.jobs.repository!.needs ?? []].flat();
+  assert.deepEqual(gated, ["checks", "tests", "packages", "wholesale"]);
+  const succeeded = Object.fromEntries(gated.map((job) => [job, "success"]));
+  const combinations: Record<string, string>[] = [
+    succeeded,
+    ...gated.flatMap((job) =>
+      outcomes.map((outcome) => ({ ...succeeded, [job]: outcome })),
+    ),
+  ];
   for (const [name, github, , required] of cases) {
     if (required === undefined) continue;
-    for (const checks of ["success", "failure"])
-      for (const tests of outcomes)
-        for (const full of outcomes) {
-          const needs = {
-            checks: { result: checks },
-            tests: { result: tests },
-            full: { result: full },
-          };
-          const env = Object.fromEntries(
-            Object.entries(gate.env!).map(([key, value]) => [
-              key,
-              String(evaluate(value, { github, needs })),
-            ]),
-          );
-          const passes: boolean =
-            checks === "success" &&
-            needs[required].result === "success" &&
-            needs[required === "tests" ? "full" : "tests"].result === "skipped";
-          const result = bash(gate.run!, env, scratch);
-          assert.equal(
-            result.status,
-            passes ? 0 : 1,
-            `${name}: checks=${checks} tests=${tests} full=${full}\n${result.stdout}`,
-          );
-        }
+    for (const results of combinations) {
+      const needs = Object.fromEntries(
+        Object.entries(results).map(([job, result]) => [job, { result }]),
+      );
+      const env = Object.fromEntries(
+        Object.entries(gate.env!).map(([key, value]) => [
+          key,
+          String(evaluate(value, { github, needs })),
+        ]),
+      );
+      const passes: boolean = required.every(
+        (job) => results[job] === "success",
+      );
+      const result = bash(gate.run!, env, scratch);
+      assert.equal(
+        result.status,
+        passes ? 0 : 1,
+        `${name}: ${JSON.stringify(results)}\n${result.stdout}`,
+      );
+    }
   }
 });
 

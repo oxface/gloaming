@@ -28,8 +28,7 @@ IStockPositionEvent decoded = codec.Deserialize(
     stored.EventName, stored.SchemaVersion, stored.Payload);
 ```
 
-See the actual [Purchasing](../benchmarks/EventsCodec.PerformanceTests/Fixtures/PurchaseOrderExample.cs)
-registration and [standalone consumer](../samples/EventCodecDemo/README.md).
+See the complete Inventory [registration](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCodec.cs).
 
 ## Guarantees and errors
 
@@ -101,9 +100,9 @@ var codec = new JsonEventCodec<IStockPositionEvent>(options,
 Derive from `JsonEventUpcaster`, passing the durable name and source/target schema versions
 to its protected constructor, and override `JsonElement Upcast(JsonElement payload)`.
 The Inventory [receipt transformation](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/ReceiptV1ToV2.cs)
-renames `quantity` to `receivedQuantity` without changing domain facts. The standalone
-[Purchasing example](../benchmarks/EventsCodec.PerformanceTests/Fixtures/PurchaseOrderSchemaEvolutionExample.cs)
-chains a flat v1 through renamed v2 fields into a nested v3 shape. These transformations belong
+renames `quantity` to `receivedQuantity` without changing domain facts. The
+[upcasting tests](../tests/EventsSerialization.Tests/UpcastingTests.cs) chain steps through
+intermediate versions and jump versions explicitly. These transformations belong
 to their consumers; the codec owns route selection, ordered execution and terminal CLR dispatch.
 
 An additive optional field usually needs no transformation or version bump:
@@ -128,9 +127,13 @@ Transforms must be pure and safe for concurrent use; the codec does not enforce 
 determinism, converter/transform thread safety or domain semantics.
 
 Undefined/null upgrade input or output and native `JsonException` from a step or terminal
-decode use existing `InvalidPayload`. Unknown/future/undeclared identities use `UnknownEvent`
+decode use existing `InvalidPayload`. So do `KeyNotFoundException`, `InvalidOperationException`
+and `FormatException` from a step, which `JsonElement` accessors such as `GetProperty`,
+`GetInt32` and `GetGuid` throw for a stored payload of the wrong shape; the original is the inner
+exception. Unknown/future/undeclared identities use `UnknownEvent`
 before payload inspection. Failures retain the original requested stored name/version.
-Other consumer failures and disposed elements propagate natively. Serialization never invokes
+Other consumer failures and disposed elements (`ObjectDisposedException`) propagate natively.
+Serialization never invokes
 upcasters: the registered runtime type determines the current write identity.
 
 ## Durable message payload adoption
@@ -166,7 +169,3 @@ Generated registration, alternative serializers and AOT remain deferred. See the
 [package capability record](docs/capabilities.md) for the supported boundary and proof links.
 See the [event-store capability context](../../Gloaming.EventSourcing/docs/capabilities.md)
 for related persisted-history/projection obligations and separately deferred maintenance work.
-
-The focused [receipt executable](../samples/EventCodecDemo/README.md) reads literal v1/v2
-payloads, performs an explicit field rename and writes the current schema. Additional nested
-and history recipes are test-owned consumers, not required codec dependencies.

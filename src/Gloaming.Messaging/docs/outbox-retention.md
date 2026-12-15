@@ -67,13 +67,16 @@ login/effective privileges, rejects owner/overprivileged credentials, requests a
 cancellation deadline and starts no workers, telemetry sampler, receiver, HTTP host or migrations.
 The check is bounded sample role policy, not a general database-security certification.
 
-Exports opts into a partial `(destination, dispatched_at, message_id)` index where dispatched_at
-is not null. Its single migration creates that index with the outbox table. Apply
-consumer migrations explicitly with `--setup` before cleanup. The index is
-sample-owned rather than mandatory library mapping; other contexts choose their own index and
-deployment plan. Its ordinary transactional index build is not an online/concurrent-index
-rollout guarantee. Batch row limits do not bound scan cost, lock time, WAL, disk reclamation or
-vacuum behavior; this capability supplies no capacity benchmark or automatic maintenance service.
+`ConfigurePostgresOutbox` maps a partial `(destination, dispatched_at, message_id)` index on
+dispatched rows, which serves the batch's route, cutoff and completion order. Every dispatch
+completion therefore also writes this index. Exports' single migration creates it with the
+outbox table. Apply consumer migrations explicitly with `--setup` before cleanup. An
+EF-generated migration that adds the index to an existing table uses an ordinary transactional
+index build, which is not an online/concurrent-index rollout guarantee. The index lets a batch
+stop at its row limit when the planner uses it, but dead entries left by earlier batches still
+add scan cost until vacuum. Batch row limits do not bound lock time, WAL, disk reclamation or
+vacuum behavior; this capability supplies no capacity benchmark or automatic maintenance
+service.
 
 [Dead-letter retry](outbox-recovery.md), [backlog/health](outbox-observability.md) and
 [inbox expiry](inbox-retention.md) retain separate contracts. Payload editing, completed-message

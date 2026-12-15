@@ -55,7 +55,7 @@ the documents supply the workflow and completion checks.
 - [Native agent persistence](src/Gloaming.Agents/samples/AgentPersistenceDemo/README.md): deterministic document-editor reconstruction, refinement and acceptance in one consumer-owned transaction.
 - [Native actor/tenant composition](src/Gloaming.Tenancy/docs/composition.md): explicit DI scopes and independent context establishment, without a business sample.
 - [Ownership](src/Gloaming.Persistence/samples/PersistenceDemo/README.md): module-owned contexts/migrations, protected writes and ordinary native transactions.
-- [Receipt codec/upcasting](src/Gloaming.Events/samples/EventCodecDemo/README.md), [counter append](src/Gloaming.EventSourcing/samples/EventStorageDemo/README.md) and [immutable-model reactions](src/Gloaming.EventReactions/samples/EventReactionsDemo/README.md): focused family adopters.
+- [Counter storage](src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/README.md): a test-owned EventSourcing mapping that the provider tests run.
 - [Durable delivery](src/Gloaming.Messaging/samples/Delivery/README.md): independent module libraries, producer API and separately selected worker roles.
 - [Wholesale](samples/Wholesale/README.md): Access, Sales and Inventory compose the cross-family reference application, with consumer-owned business policy and real runtime/browser proofs.
 
@@ -84,8 +84,8 @@ dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj
 
 Family-local READMEs list their own suites. See the [development commands](docs/development.md),
 [repository workflow](docs/conventions/repository.md) and [.NET conventions](docs/conventions/dotnet.md).
-Test project names select their suite; CI runs the Fast and Library tests that Nx finds
-affected, and the release PR and nightly run everything.
+Test project names select their suite; CI runs every Fast and Library test and the package
+smoke, and the release PR also runs the Wholesale suite, which nightly runs too.
 
 Start reports and proposals in an issue; see [Contributing](CONTRIBUTING.md).
 

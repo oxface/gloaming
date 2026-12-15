@@ -16,13 +16,17 @@ the retarget rather than as a separate update. The same holds for the .NET relea
 packages (Microsoft.Extensions, ASP.NET Core, EF Core, Npgsql and `dotnet-ef`): Dependabot
 proposes their minor and patch updates only.
 
+The root [NuGet configuration](../nuget.config) clears the package sources that a machine's own
+NuGet configuration adds and restores every solution package from NuGet.org, so an extra or
+unreachable feed there neither supplies a package nor breaks restore. Packages already in the
+global packages folder are reused whichever feed supplied them.
+
 Restore the pinned tools and dependencies:
 
 ~~~bash
 dotnet tool restore
 npm ci --ignore-scripts
 npm ci --prefix eng/repository --ignore-scripts
-npm ci --prefix modular-monolith-patterns --ignore-scripts
 dotnet restore Gloaming.slnx
 npm exec --offline --prefix eng/repository -- lefthook install
 ~~~
@@ -38,7 +42,6 @@ name; the [test guide](../tests/README.md#suites) lists them.
 | --- | --- |
 | Build the full solution | `dotnet build Gloaming.slnx --no-restore` |
 | Run the Fast suite (`*.Tests`) | `npm test` |
-| Run Fast and Library tests affected by your changes | `npm run test:affected` |
 | Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
 | Run the Wholesale system and browser suite | `npm run test:wholesale` |
 | Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
@@ -50,24 +53,24 @@ name; the [test guide](../tests/README.md#suites) lists them.
 list the selectable projects. Nx builds a selected project's dependencies before its tests.
 
 [Validate pull requests and main](../.github/workflows/ci.yml) runs on ready PRs and pushes
-to `main`. It runs the repository checks and `nx affected` for the Fast and Library suites:
-a PR compares against its base, a `main` push against the last successful `main` push, and
-without a usable base every Fast and Library test runs. The required `Repository integrity`
-job passes only when every other job passed. Drafts and closed PRs run no jobs, and their
-skipped gate never reports under the required name, because branch protection counts a
-skipped job under that name as passing. GitHub shows a skipped job's `name` expression
-unevaluated; evaluated, it would read `Repository integrity (deferred)`. A same-repository
-Release Please PR (any `release-please--` branch) runs the
-[full validation](../.github/workflows/full-validation.yml) instead of the affected tests:
-all Fast and Library tests, the Wholesale system and browser suite, and the NuGet pack plus
-PackageSmoke consumer. For a `release-please--` branch, even a fork's,
-`Repository integrity` fails unless the full validation passed. Merging it publishes
-without running them again; see [release operations](releases.md).
+to `main`. It runs the repository checks, every Fast and Library test, and the NuGet pack
+plus the PackageSmoke consumer against those archives. The required
+`Repository integrity` job passes only when every other job passed. Drafts and closed PRs
+run no jobs, and their skipped gate never reports under the required name, because branch
+protection counts a skipped job under that name as passing. GitHub shows a skipped job's
+`name` expression unevaluated; evaluated, it would read `Repository integrity (deferred)`.
+A same-repository Release Please PR (any `release-please--` branch) also runs the
+[Wholesale system and browser suite](../.github/workflows/wholesale.yml). For a
+`release-please--` branch, even a fork's, `Repository integrity` fails unless that suite
+passed. Merging it publishes without waiting for the suites again: the merge's `main` push
+runs this workflow, but the release run does not depend on it. The release run packs the tag
+and runs PackageSmoke on those archives before publishing them. See
+[release operations](releases.md).
 
-[Nightly validation](../.github/workflows/nightly.yml) runs the same full validation on
-`main` every night. To run it on demand, open that workflow in **Actions** and select
-**Run workflow**. Its `performance` option also runs all performance suites or just Events,
-Messaging or Wholesale, and uploads their reports without a pass/fail threshold.
+[Nightly validation](../.github/workflows/nightly.yml) runs the Wholesale suite on `main`
+every night. To run it on demand, open that workflow in **Actions** and select
+**Run workflow**. Its `performance` option also runs all performance suites or just Messaging
+or Wholesale, and uploads their reports without a pass/fail threshold.
 
 PostgreSQL-backed Fast projects and the Library suite need a container engine; Wholesale
 also needs the browser prerequisites below. The package smoke has its own prerequisites; see
@@ -161,12 +164,6 @@ CSharpier checks all C# from the root, including the PackageSmoke consumer, and
 runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
 CSharpier, so a version bump lands with its reformat in one PR.
 
-Inspect Nx's MSBuild graph and preview what a change selects with the following commands.
-
-~~~bash
-npm run graph
-npm run nx -- show projects --affected -t test --base=origin/main
-~~~
-
-See the [Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection)
-for the test inputs and their limits.
+Inspect Nx's MSBuild graph with `npm run graph`. See the
+[Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection) for how Nx runs
+the suites.

@@ -269,6 +269,9 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                 b.HasIndex("SubscriptionKey", "ProducerKey", "DeadLetteredAt", "MessageId")
                     .HasFilter("processed_at IS NULL AND dead_lettered_at IS NOT NULL");
 
+                b.HasIndex("SubscriptionKey", "ProducerKey", "ProcessedAt", "MessageId")
+                    .HasFilter("processed_at IS NOT NULL AND dead_lettered_at IS NULL");
+
                 b.ToTable("inbox_messages", "sales", t =>
                 {
                     t.HasCheckConstraint(
@@ -421,6 +424,9 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
 
                 b.HasIndex("RouteKey", "DeadLetteredAt", "MessageId")
                     .HasFilter("dispatched_at IS NULL AND dead_lettered_at IS NOT NULL");
+
+                b.HasIndex("RouteKey", "DispatchedAt", "MessageId")
+                    .HasFilter("dispatched_at IS NOT NULL");
 
                 b.ToTable("outbox_messages", "sales", t =>
                 {

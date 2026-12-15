@@ -6,6 +6,12 @@ codec, tenancy, hosting or module dependency. The write contract is
 PendingEvents. Implementing it is required for the EF appender; inheriting the supplied
 `EventSourcedAggregate<TState, TEvent>` is optional.
 
+The package also holds the storage-neutral application contracts. `IEventStore<TAggregate>`
+loads an aggregate for writing and appends its pending batch, returning `EventAppendResult`.
+`IAggregateRebuilder<TAggregate>` replays one stream into its inline state, returning
+`AggregateRebuildResult`. Their signatures name no storage type, so application code that
+loads, decides and appends depends on this package only; the EF package implements both.
+
 The base initializes already-loaded state at its observed version. Version zero requires
 null state; positive versions require state. Initialization creates no pending facts and
 never applies today's command eligibility to historical state. The optional EF store validates its captured header/inline state; consumers using other

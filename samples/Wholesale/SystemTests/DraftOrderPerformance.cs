@@ -38,6 +38,7 @@ public sealed partial class BrowserTests
             builder
                 .AddK6(LoadResource)
                 .WithImageTag("1.6.0")
+                .WithImageSHA256("be2a9ceb1b6ffc573277af4157135882a6d6433968b41e858ab02c5fd5847532")
                 .WithScript("/workload/draft-orders.ts")
                 .WithBindMount("../SystemTests/Performance", "/workload", isReadOnly: true)
                 .WithBindMount(session.FullName, "/session", isReadOnly: true)

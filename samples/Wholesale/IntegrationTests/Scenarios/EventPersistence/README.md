@@ -2,9 +2,9 @@
 
 This directory owns test setup and finite child-process journeys for
 [Wholesale integration tests](../../README.md). The public product uses the
-[Worker](../../../Worker/README.md) and its native Inventory commands. The focused
-[EventStorageDemo](../../../../../src/Gloaming.EventSourcing/samples/EventStorageDemo/README.md)
-shows independent Gloaming adoption without Wholesale.
+[Worker](../../../Worker/README.md) and its native Inventory commands. The test-owned
+[counter mapping](../../../../../src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/README.md)
+uses the same storage without Wholesale.
 
 ## Explicit composition and history
 
@@ -46,11 +46,11 @@ state-stored data, not an event projection.
 [RebuildJourney](RebuildJourney.cs) invokes Inventory rebuilding inside an explicit caller
 transaction, then makes a fresh stock decision. [Rebuilding tests](../../EventPersistence/AppendTests.Rebuilding.cs)
 retain missing/behind/corrupt state, rollback, competing append, foreign-tenant and replay-fault
-proofs. The independent library [ledger tests](../../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/RebuildTests.cs)
+proofs. The independent library [ledger tests](../../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/RebuildTests.cs)
 cover JSONB replacement failure and fresh repair without Wholesale.
 
 The real [stock-regeneration command](../../../Worker/Maintenance/stock-regeneration.md) owns
-existing-target maintenance, progress, cancellation and restart. Its
+existing-target maintenance, terminal outcomes, cancellation and restart. Its
 [tests](../../EventPersistence/StockRegenerationTests.cs) retain actual process death and
 conflict outcomes. Rebuilding is not a general projection engine.
 

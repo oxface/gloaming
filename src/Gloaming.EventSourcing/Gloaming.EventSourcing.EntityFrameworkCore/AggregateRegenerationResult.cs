@@ -28,7 +28,7 @@ public enum AggregateRegenerationStatus
 /// </summary>
 /// <param name="Status">The terminal outcome.</param>
 /// <param name="Attempts">Attempts started, including the last; zero when cancellation preceded the first.</param>
-/// <param name="CapturedHead">The event head replayed by the last attempt, or null when it found no stream or did not finish replay.</param>
+/// <param name="CapturedHead">The event head whose repair the last attempt saved, or null when it found no stream or its rebuild, including the save, failed.</param>
 /// <param name="Error">The terminal failure combined with any cleanup failure; null when neither occurred.</param>
 public sealed record AggregateRegenerationResult(
     AggregateRegenerationStatus Status,

@@ -5,11 +5,12 @@ that limits `InternalsVisibleTo` to each package's own test assemblies
 ([0049](0049-package-boundaries-without-friend-access.md)), the Messaging pilot, in which due
 intents, contributions and recurrence use the public API in
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)),
-command receipts, Workflows and event-sourcing maintenance
-([step 5](#step-5-2026-12-13-event-sourcing-maintenance)) on the same API, audit, which verifies
+command receipts and Workflows on the same API, audit, which verifies
 its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)),
 and the outbox, which verifies rows `IOutbox.Enqueue` staged with the narrower read
-([outbox step](#outbox-step-2026-12-13-key-and-generated-reads)). The
+([outbox step](#outbox-step-2026-12-13-key-and-generated-reads)). Event-sourcing maintenance
+adopted the API and then left it ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)): its
+rebuild saves its own repair. The
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
@@ -72,7 +73,9 @@ The differences that change a guarantee:
 Related verifiers stay outside this decision. The committed feed's projection writes verify
 rows after a save the feed itself owns, so no staged evidence crosses a caller's save. Inbox,
 tenant ownership, event-stream append and event-reaction guards validate tracked state without
-staged evidence; the append guard reads stored timestamps only for omitted append times. The
+staged evidence and read nothing from the database. Event-sourcing maintenance no longer stages
+evidence either: its rebuild saves its own repair inside the caller's transaction
+([step 5](#step-5-2026-12-13-event-sourcing-maintenance)). The
 Agents and Conversations EF stores (`EfChatHistoryProvider`, `EfCheckpointStore`,
 `EfConversationTranscript`) save their own rows in the same call that stages them, inside the
 caller's transaction when it has one, so they keep no staged evidence.
@@ -331,10 +334,9 @@ name any tightened guarantee.
    the ambient and enlisted rules that staging already applies, and failures latch. The stored
    check also compares generated request columns, as due intents already do for their outbox
    rows.
-5. Event-sourcing maintenance (`Pinned`). Staging and save also require a connected
-   transaction, and a failed validation latches, matching the documented fresh-context
-   recovery. The whole-tracker rule, conflict identity and one write per lease stay with the
-   capability.
+5. Event-sourcing maintenance: none. The rebuild saves its own repair inside the caller's
+   transaction, so no staged proposal crosses a caller's save
+   ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)).
 6. Audit (`Pinned`): no transaction change. Its stored verification moves onto the shared
    reads, with its PostgreSQL normalization as a comparison override. It keeps its exact-text
    pending check and its row association.
@@ -401,9 +403,9 @@ anything is staged, instead of binding silently across releases under the fixed
 `AssemblyVersion` ([0033](0033-compatible-library-assembly-identities.md)). The check costs
 one metadata comparison per friend assembly, at first use.
 
-This amends [0008](0008-native-optimistic-aggregate-rebuilding.md): the maintenance association
-moves into the internal module, while proposal validation and conflict identity stay together
-in the event-sourcing package. No public bypass or permit framework is introduced.
+[0008](0008-native-optimistic-aggregate-rebuilding.md) keeps no maintenance association: its
+rebuild saves its own repair ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)). No
+public bypass or permit framework is introduced.
 
 This amends [0044](0044-json-admission-package.md), which allows a mechanism shared between
 packages only in a focused public package or as deliberate duplication. An internal module
@@ -474,9 +476,7 @@ This replaces:
   to its own test suite, `EntityFrameworkCore.Tests`, and the seven packages reference it with
   ordinary minimum-version dependencies. Its paragraph against a public seam no longer applies;
 - adoption step 1, which is now 0049's architecture test;
-- the friend grants in the Consequences; its amendment of
-  [0008](0008-native-optimistic-aggregate-rebuilding.md), where the maintenance association
-  moves into the public module; and its amendment of [0044](0044-json-admission-package.md).
+- the friend grants in the Consequences; and its amendment of [0044](0044-json-admission-package.md).
   The module takes 0049's first form: public API in the lowest package that owns the concept;
 - the first amendment's statement that the internal module and its reviewed grants stay.
 
@@ -524,29 +524,15 @@ isolating stored-read case for each capability stages only that capability's row
 
 ## Step 5 2026-12-13: event-sourcing maintenance
 
-`Gloaming.EventSourcing.EntityFrameworkCore` keeps a private
-`StagedParticipation` instance named `event-sourcing maintenance` with the `Pinned` requirement.
-Its proposal is the header/state pair with their current and original snapshots and the pinned
-transaction. The capability keeps the whole-tracker rule, the header rule that only the
-concurrency stamp changes, one write per lease, the regeneration executor's target check and
-conflict identity. It needs no hook beyond a proposal and a tracked-rule callback.
-
-The step applies the [Decision](#decision)'s latch to both failure kinds: a failed `RebuildAsync`
-latches the lease as well as a rejected maintenance save, so a later save or rebuild in that
-lease fails, including an ordinary append. `RebuildAsync` pins its transaction before it reads,
-so a rebuild that finds no stream still pins it, and a later rebuild in another transaction of
-the same lease fails and latches. The documented recovery already discarded failed contexts.
-Change detection runs before the maintenance checks, and a save in a lease without a staged repair
-reads nothing, so neither a change-detection failure nor a cancelled token latches a lease that
-only appends.
-
-`Pinned` detects a native transaction whose connection is gone, such as one whose native
-connection was closed under EF's wrapper. Npgsql keeps a natively committed transaction's
-`Connection`, so that case still reaches the provider, which rejects the first command, as
-before this step. The
-[2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) extends this: every
-requirement now also rejects a native transaction committed, rolled back or disposed underneath
-EF's wrapper, so the Npgsql limit above no longer applies.
+Event-sourcing maintenance adopted the API with the `Pinned` requirement, then left it. Staging
+was the only reason maintenance needed a lease, a transaction pin, a failure latch and stored
+reads: `RebuildAsync` staged a header and state replacement and returned, and any code could run
+before the caller saved. `RebuildAsync` now saves its own repair inside the caller's transaction,
+which the caller still commits ([0008](0008-native-optimistic-aggregate-rebuilding.md)). The
+event-stream save guard accepts inline state that changes without appended events only while
+that save runs, and only when the context tracks nothing but the rebuild's header and state. It
+reads nothing from the database, and nothing latches. `Gloaming.EventSourcing.EntityFrameworkCore`
+no longer uses `Gloaming.EntityFrameworkCore.CapabilityAuthoring`.
 
 ## Audit step 2026-12-13: direct stored reads
 
@@ -710,9 +696,9 @@ What the check can't detect:
 Public failures that change, under a native transaction committed, rolled back or disposed
 underneath EF's wrapper:
 
-- Due intents, contributions, recurrence, command receipts, Workflows and event-sourcing
-  maintenance reject an acquisition, staging operation or save with the capability's requirement
-  message, `Use the original active native ... for {name} operations.`, before any command. The
+- Due intents, contributions, recurrence, command receipts and Workflows reject an
+  acquisition, staging operation or save with the capability's requirement message,
+  `Use the original active native ... for {name} operations.`, before any command. The
   `NativeReadCommitted` capabilities used to fail with Npgsql's `This NpgsqlTransaction has
   completed; it is no longer usable.` after a commit or rollback, which already latched; the
   `Native` and `Pinned` ones failed at their first command with `Transaction is already

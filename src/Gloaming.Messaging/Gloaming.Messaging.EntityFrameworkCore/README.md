@@ -108,3 +108,45 @@ local processing transaction. See [inbox setup](../docs/inbox.md),
 
 See [durable message observability](../docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.
+
+## Provided-table mapping check
+
+`ProvidedTable.RequireMapping<TRecord>` holds a context's mapping of a provided Messaging table
+to what its `Configure*` method maps, whatever the EF provider. The PostgreSQL, recurrence and
+workflow packages call it when they construct an operation; a package that provides its own
+Messaging table calls it the same way. It applies the `Configure*` method to an empty model built
+with the context's provider conventions and compares the context's design-time model with it,
+once per model and without opening a connection. These must match:
+
+- the table, schema and key;
+- each property's column name, store type, length, precision, scale, Unicode and fixed-length
+  facets, collation, default, computed SQL, value generation, save behavior, nullability and
+  concurrency token, and the value converter's type and provider CLR type (its delegates are not
+  compared, so a `Configure*` method that needs a particular conversion declares a converter type
+  of its own, as `ConfigureWorkflows` does for the operation ledger);
+- the foreign keys, exactly;
+- each declared index's uniqueness, filter and columns, and each declared check constraint's
+  SQL.
+
+A context may add indexes, check constraints, annotations, grants and RLS policies. Extra or
+shadow properties, added foreign keys, inheritance, owned, split, view or shared-table mappings
+and any other change above fail with `InvalidOperationException`. Index names, key and
+foreign-key constraint names, index methods and sort order, and column comments are not
+compared. The comparison model does not apply the context's `ConfigureConventions`, so a
+pre-convention setting that changes one of these columns, such as a default string length,
+fails the same way.
+
+The caller passes its `Configure*` method with the schema and table names the context maps,
+and the tenant property it accepts tenant ownership of, if any; tenant ownership makes that
+column required and a concurrency token. Query filters are not compared: each caller checks
+them itself.
+
+```csharp
+ProvidedTable.RequireMapping<RecurringIntentRecord>(
+    database,
+    nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
+    model => model.ConfigurePostgresRecurrence(schema, table));
+```
+
+The check lives in this package rather than `Gloaming.EntityFrameworkCore` because it compares
+relational table, column and constraint metadata, which needs EF Core Relational.

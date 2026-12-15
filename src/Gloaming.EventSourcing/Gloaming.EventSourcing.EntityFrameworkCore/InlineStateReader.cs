@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -66,6 +67,85 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
                 cancellationToken
             );
         return row;
+    }
+
+    // Reads the filtered header and its inline row in one statement. A single statement sees one
+    // snapshot, so an append committing between two reads cannot make the state look ahead.
+    internal async Task<(TStreamRecord? Stream, TInlineStateRecord? State)> FindWithStreamAsync(
+        Guid id,
+        CancellationToken cancellationToken
+    )
+    {
+        var observation = await database
+            .Set<TStreamRecord>()
+            .AsNoTracking()
+            .Where(stream => stream.Id == id)
+            .SelectMany(MatchingState(), (stream, state) =>
+                new StreamWithState { Stream = stream, State = state }
+            )
+            .SingleOrDefaultAsync(cancellationToken);
+        return (observation?.Stream, observation?.State);
+    }
+
+    // stream => states.Where(complete key match).DefaultIfEmpty(), which EF translates to a LEFT
+    // JOIN on the key, so the header predicate also selects the one state row through its index.
+    private Expression<Func<TStreamRecord, IEnumerable<TInlineStateRecord>>> MatchingState()
+    {
+        var stream = Expression.Parameter(typeof(TStreamRecord), "stream");
+        var state = Expression.Parameter(typeof(TInlineStateRecord), "state");
+        Expression match = Expression.Constant(true);
+        for (int index = 0; index < streamForeignKey.Properties.Count; index++)
+        {
+            var foreign = streamForeignKey.Properties[index].PropertyInfo!;
+            var principal = streamForeignKey.PrincipalKey.Properties[index].PropertyInfo!;
+            Expression principalValue = Expression.Property(stream, principal);
+            if (principal.PropertyType != foreign.PropertyType)
+                principalValue = Expression.Convert(principalValue, foreign.PropertyType);
+            match = Expression.AndAlso(
+                match,
+                Expression.Equal(Expression.Property(state, foreign), principalValue)
+            );
+        }
+
+        var states = (
+            (IQueryable<TInlineStateRecord>)database.Set<TInlineStateRecord>()
+        ).Expression;
+        var filtered = Expression.Call(
+            typeof(Queryable),
+            nameof(Queryable.Where),
+            [typeof(TInlineStateRecord)],
+            states,
+            Expression.Quote(Expression.Lambda<Func<TInlineStateRecord, bool>>(match, state))
+        );
+        var optional = Expression.Call(
+            typeof(Queryable),
+            nameof(Queryable.DefaultIfEmpty),
+            [typeof(TInlineStateRecord)],
+            filtered
+        );
+        return Expression.Lambda<Func<TStreamRecord, IEnumerable<TInlineStateRecord>>>(
+            optional,
+            stream
+        );
+    }
+
+    // Validates a header and inline row read together in one statement. Ahead state cannot come
+    // from a concurrent append there, so it is corruption rather than a concurrency conflict.
+    internal void ValidateSnapshot(TStreamRecord observedStream, TInlineStateRecord? row)
+    {
+        if (row is null)
+            throw new InvalidDataException(
+                "A required inline state is missing or behind its stream."
+            );
+        if (row.Version > observedStream.Version)
+            throw new InvalidDataException("Inline state cannot be ahead of its stream.");
+        Validate(observedStream, row);
+    }
+
+    private sealed class StreamWithState
+    {
+        public TStreamRecord Stream { get; set; } = null!;
+        public TInlineStateRecord? State { get; set; }
     }
 
     /// <summary>Validates an already fetched native row without another database query.</summary>

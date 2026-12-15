@@ -4,6 +4,7 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
@@ -33,8 +34,8 @@ public sealed partial class AppendTests
             var database = Context(repair);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal((3, Changed), Rebuilt(await RebuildAsync(repair)));
-            Assert.Equal(2, database.ChangeTracker.Entries().Count());
-            await database.SaveChangesAsync(Token);
+            // The rebuild saved its header and state and stopped tracking them.
+            Assert.Empty(database.ChangeTracker.Entries());
             await transaction.CommitAsync(Token);
         }
 
@@ -82,7 +83,6 @@ public sealed partial class AppendTests
             var database = Context(repair);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Rebuilt(await RebuildAsync(repair));
-            await database.SaveChangesAsync(Token);
             await transaction.RollbackAsync(Token);
         }
 
@@ -93,7 +93,6 @@ public sealed partial class AppendTests
             Token
         );
         Rebuilt(await RebuildAsync(fresh));
-        await freshDatabase.SaveChangesAsync(Token);
         await freshTransaction.CommitAsync(Token);
         Assert.Equal(3, await EventCountAsync(connection));
     }
@@ -114,19 +113,19 @@ public sealed partial class AppendTests
         await using var repairTransaction = await repairDatabase.Database.BeginTransactionAsync(
             Token
         );
-        Assert.Equal((3, Changed), Rebuilt(await RebuildAsync(repair)));
+        // The writer's uncommitted append holds the header row, so the repair reads the old
+        // head and its own save waits on that lock until the writer commits.
         await writerDatabase.SaveChangesAsync(Token);
+        var repairing = RebuildAsync(repair);
+        await LockWaitAsync(connection);
         await writerTransaction.CommitAsync(Token);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            repairDatabase.SaveChangesAsync(Token)
-        );
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => repairing);
         await repairTransaction.RollbackAsync(Token);
         await using (var fresh = Scope(provider, Alpha))
         {
             var database = Context(fresh);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal((5, Changed), Rebuilt(await RebuildAsync(fresh)));
-            await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
 
@@ -219,7 +218,26 @@ public sealed partial class AppendTests
     ) =>
         result switch
         {
-            StockPositionRebuildResult.Changed staged => (staged.Version, staged.RecordedAt),
-            _ => throw new InvalidOperationException("Expected a staged rebuild."),
+            StockPositionRebuildResult.Changed saved => (saved.Version, saved.RecordedAt),
+            _ => throw new InvalidOperationException("Expected a saved rebuild."),
         };
+
+    // Waits until some backend of this test's database waits on a row lock.
+    private static async Task LockWaitAsync(string connection)
+    {
+        await using var observer = new NpgsqlConnection(connection);
+        await observer.OpenAsync(Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            await using var command = new NpgsqlCommand(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
+                observer
+            );
+            if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
+                return;
+            await Task.Delay(20, timeout.Token);
+        }
+    }
 }

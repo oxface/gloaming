@@ -168,7 +168,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task IssueRejectsAnAheadViewObservedAfterTheHeader()
+    public async Task IssueAgainstAStreamAdvancedJustBeforeItsReadIsAConflict()
     {
         string connection = await SeedAsync();
         await using var winner = Provider(connection);

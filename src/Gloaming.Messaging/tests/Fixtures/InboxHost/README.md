@@ -135,8 +135,9 @@ when the processed receipt is deleted. A changed envelope under that expired del
 can also be admitted under current decoding/business rules.
 
 Apply `--setup` using migration authority, then separately authorize the finite cleanup
-command. The Rendering migrations create `receipt_id` and Rendering's processed-row index;
-native migration locks apply. A column-restricted operator role needs receipt_id SELECT. No
+command. The Rendering migration creates `receipt_id` and the retention index that
+`ConfigurePostgresInbox` maps; native migration locks apply. A column-restricted operator role
+needs receipt_id SELECT. No
 intake/processing/operator role should receive DELETE just to use this command.
 
 Example dedicated role provisioning, run explicitly by the database owner and adapted to

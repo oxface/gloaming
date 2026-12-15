@@ -90,6 +90,6 @@ leave an uncertain outcome; inspect the current version before repeating. Stable
 operator authorization, scheduling and retries remain caller policy.
 
 The [stock-regeneration command](Maintenance/stock-regeneration.md) retains its explicit
-`--regenerate-stock <organization-key> <stock-position-id>` syntax, progress, cancellation and
+`--regenerate-stock <organization-key> <stock-position-id>` syntax, outcome, cancellation and
 exit codes. It uses `ConnectionStrings__Inventory`, the same restricted Inventory login, for its
 existing Inventory target and never provisions storage.
