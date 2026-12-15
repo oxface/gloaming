@@ -110,9 +110,6 @@
     <Project Path="src/Gloaming.Events/tests/EventsHistory.Tests/EventsHistory.Tests.csproj" />
     <Project Path="src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Events/Benchmarks/">
-    <Project Path="src/Gloaming.Events/benchmarks/EventsCodec.PerformanceTests/EventsCodec.PerformanceTests.csproj" />
-  </Folder>
   <Folder Name="/Libraries/EventSourcing/">
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/Gloaming.EventSourcing.EntityFrameworkCore.Postgres.csproj" />
     <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
@@ -134,7 +131,6 @@
     <Project Path="samples/Wholesale/Worker/Wholesale.Worker.csproj" />
     <Project Path="samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/samples/EventStorageDemo/EventStorageDemo.csproj" />
-    <Project Path="src/Gloaming.Events/samples/EventCodecDemo/EventCodecDemo.csproj" />
     <Project Path="samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj" />
     <Project Path="samples/Wholesale/AppHost/Wholesale.AppHost.csproj" />
     <Project Path="samples/Wholesale/ServiceDefaults/Wholesale.ServiceDefaults.csproj" />
@@ -158,10 +154,6 @@
     <Project Path="tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
     <Project Path="tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
-  </Folder>
-  <Folder Name="/Samples/EventReactionsDemo/">
-    <Project Path="src/Gloaming.EventReactions/samples/EventReactionsDemo/Model/EventReactionsDemo.Model.csproj" />
-    <Project Path="src/Gloaming.EventReactions/samples/EventReactionsDemo/Consumer/EventReactionsDemo.csproj" />
   </Folder>
   <Folder Name="/Samples/Messaging/">
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />

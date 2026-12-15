@@ -1,7 +1,5 @@
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
-using Gloaming.Samples.EventReactions;
-using Gloaming.Samples.EventReactions.Model;
 
 namespace Gloaming.ArchitectureTests;
 
@@ -34,43 +32,6 @@ public sealed class EventReactionBoundaryTests
                         ),
                     reference.Name
                 )
-        );
-    }
-
-    [Fact]
-    public void IndependentConsumerUsesReactionsWithoutWholesaleOrOtherGloamingFamilies()
-    {
-        var dependencies = typeof(ReactionExample).Assembly.GetReferencedAssemblies();
-        Assert.Contains(dependencies, reference =>
-            reference.Name is "Gloaming.EventReactions" or "Gloaming.EntityFrameworkCore"
-        );
-        Assert.Contains(dependencies, reference =>
-            reference.Name == "Gloaming.EventReactions.EntityFrameworkCore"
-        );
-        Assert.DoesNotContain(dependencies, reference =>
-            reference.Name is "Sales" or "Sales.Contracts" or "Inventory" or "Access"
-            || reference.Name!.StartsWith("Gloaming.", StringComparison.Ordinal)
-                && reference.Name
-                    is not "Gloaming.EventReactions"
-                        and not "Gloaming.EventReactions.EntityFrameworkCore"
-                        and not "Gloaming.EntityFrameworkCore"
-        );
-    }
-
-    [Fact]
-    public void ConsumerModelNeedsNoReactionMarkerBaseOrInfrastructureDependency()
-    {
-        var declaration = RepositoryProjects.Load(
-            "src/Gloaming.EventReactions/samples/EventReactionsDemo/Model/EventReactionsDemo.Model.csproj"
-        );
-        Assert.Empty(declaration.Packages);
-        Assert.Empty(declaration.Frameworks);
-        Assert.Empty(declaration.Projects);
-        Assert.All(typeof(QuoteDomain).Assembly.GetReferencedAssemblies(), reference =>
-            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
-        );
-        Assert.DoesNotContain(typeof(QuoteAccepted).GetInterfaces(), contract =>
-            contract.Assembly == typeof(PendingEvents).Assembly
         );
     }
 }

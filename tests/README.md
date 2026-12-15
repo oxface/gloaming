@@ -128,11 +128,10 @@ provisioning PostgreSQL connection. The Delivery suite proves the
 ## Opt-in performance baselines
 
 The root `perf` script asks Nx to run every `performance` target serially with fresh
-measurements; `perf:events`, `perf:messaging` and `perf:wholesale` run one.
+measurements; `perf:messaging` and `perf:wholesale` run one.
 
 | Suite | Command | Execution after Nx selects the target |
 | --- | --- | --- |
-| [Event codec](../src/Gloaming.Events/benchmarks/EventsCodec.PerformanceTests/README.md) | `npm run perf:events` | `dotnet run` → BenchmarkDotNet → decode and allocation measurements in an isolated .NET process. |
 | [Messaging PostgreSQL](../src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/README.md) | `npm run perf:messaging` | `dotnet run` → BenchmarkDotNet → disposable PostgreSQL via Testcontainers → inbox and outbox batch drain. |
 | [Wholesale HTTP load](../samples/Wholesale/AppHost/README.md#draft-order-performance) | `npm run perf:wholesale` | `dotnet test` → explicit xUnit performance case → Aspire Testing → Wholesale AppHost → Chromium sign-in and k6 HTTP load. |
 
@@ -149,8 +148,7 @@ export works in headless runs.
 
 | Performance suite | Local reports |
 | --- | --- |
-| Event codec | `event-codec/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
-| Messaging PostgreSQL | `messaging-postgres/results/`: the same BenchmarkDotNet exporters. |
+| Messaging PostgreSQL | `messaging-postgres/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
 | Wholesale HTTP load | `wholesale/`: k6 `measured.html` and `summary.json`, xUnit TRX and Markdown, and AppHost diagnostics. |
 
 CI jobs upload their reports from the run's **Artifacts** section for seven days.

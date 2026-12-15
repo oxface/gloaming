@@ -7,14 +7,6 @@ namespace Gloaming.ArchitectureTests;
 public sealed class AdoptionDependencyTests
 {
     [Fact]
-    public void CodecExampleDeclaresOnlySerializationWithoutHistoryOrInfrastructure() =>
-        Check(
-            "src/Gloaming.Events/samples/EventCodecDemo/EventCodecDemo.csproj",
-            projects: ["Gloaming.Events.Serialization"],
-            packages: []
-        );
-
-    [Fact]
     public void MessagingModulesDeclareOnlyUsedContractsAndNativeDependencies()
     {
         Check(
@@ -74,11 +66,7 @@ public sealed class AdoptionDependencyTests
         Check(
             "src/Gloaming.EventSourcing/samples/EventStorageDemo/EventStorageDemo.csproj",
             projects: ["Gloaming.EventSourcing", "Gloaming.EventSourcing.EntityFrameworkCore"],
-            packages:
-            [
-                "Microsoft.EntityFrameworkCore.Design",
-                "Npgsql.EntityFrameworkCore.PostgreSQL",
-            ]
+            packages: ["Npgsql.EntityFrameworkCore.PostgreSQL"]
         );
 
     private static void Check(string project, string[] projects, string[] packages)
