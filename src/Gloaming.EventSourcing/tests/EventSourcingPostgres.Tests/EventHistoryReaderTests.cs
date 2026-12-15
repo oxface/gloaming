@@ -3,12 +3,11 @@ using Gloaming.Events.History;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
 public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     [Fact]
     public async Task FullAndEarlierPrefixesDecodeInOrderWithoutTrackingOrWriting()

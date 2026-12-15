@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
+namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 
 public sealed partial class AppendTests
 {

@@ -5,11 +5,11 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
-public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class GuardTests(PostgreSqlFixture postgres)
 {
     [Fact]
     public async Task DirectAggregateStateMutationIsRejected()

@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using static Gloaming.EventSourcing.Postgres.IntegrationTests.FeedConsumer;
+using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
-public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class FeedTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);

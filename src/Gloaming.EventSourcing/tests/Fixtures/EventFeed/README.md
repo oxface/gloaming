@@ -15,6 +15,8 @@ cancellation of a genuinely blocked writer.
 killing that owned child and running a fresh turn verifies output and checkpoint recovery together.
 This host requires an explicitly supplied disposable `FEED_CONNECTION` and executes no startup DDL.
 
-The owning tests are [FeedTests](../../EventSourcingPostgres.IntegrationTests/FeedTests.cs) and
-[FeedRecoveryTests](../../EventSourcingPostgres.IntegrationTests/FeedRecoveryTests.cs). The
+The in-process owning tests are [FeedTests](../../EventSourcingPostgres.Tests/FeedTests.cs) and
+[FeedRecoveryTests](../../EventSourcingPostgres.Tests/FeedRecoveryTests.cs); the Library suite's
+[FeedProcessDeathTests](../../EventSourcingPostgres.IntegrationTests/FeedProcessDeathTests.cs)
+kill the child. The
 [public contract](../../../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md) owns limits.

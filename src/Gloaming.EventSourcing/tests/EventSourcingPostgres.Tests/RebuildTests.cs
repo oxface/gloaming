@@ -4,11 +4,11 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
+using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
-public sealed class RebuildTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class RebuildTests(PostgreSqlFixture postgres)
 {
     [Theory]
     [InlineData(false)]

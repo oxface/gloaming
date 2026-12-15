@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
-using Gloaming.EventSourcing.Postgres.IntegrationTests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;

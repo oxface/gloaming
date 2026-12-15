@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
-public sealed class KeyQueryTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class KeyQueryTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset RecordedAt = new(2026, 10, 23, 0, 0, 0, TimeSpan.Zero);

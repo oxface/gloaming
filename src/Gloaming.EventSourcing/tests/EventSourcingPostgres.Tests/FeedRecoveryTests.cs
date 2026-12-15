@@ -6,47 +6,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using static Gloaming.EventSourcing.Postgres.IntegrationTests.FeedConsumer;
+using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
+namespace Gloaming.EventSourcing.Postgres.Tests;
 
-public sealed class FeedRecoveryTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
-
-    [Theory]
-    [InlineData("staged", false)]
-    [InlineData("saved", false)]
-    [InlineData("committed", true)]
-    public async Task ProcessDeathRecoversProjectionRowsAndRetainedProgressTogether(
-        string phase,
-        bool committed
-    )
-    {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        await using var child = new ChildHost(
-            typeof(FeedProof.Application).Assembly,
-            Environment(connection),
-            phase
-        );
-        await child.WaitForOutputAsync(phase.ToUpperInvariant(), Token);
-        await child.KillAsync(Token);
-        await using var services = Services(connection);
-        var result = await Feed(services).ProjectNextAsync(Ledger(), Limits, Token);
-        Assert.Equal(committed ? ProjectionStatus.NoWork : ProjectionStatus.Applied, result.Status);
-        await using var scope = services.CreateAsyncScope();
-        Assert.Equal(
-            10,
-            (
-                await scope
-                    .ServiceProvider.GetRequiredService<Views>()
-                    .Set<LedgerView>()
-                    .SingleAsync(Token)
-            ).Amount
-        );
-    }
 
     // The unchanged statement of a native writer that has no Gloaming reference or feed awareness.
     private const string NativeLedgerInsert = """
@@ -536,9 +503,6 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres) : IClassFixtur
             await Task.Delay(20, deadline.Token);
         }
     }
-
-    private static Dictionary<string, string> Environment(string connection) =>
-        new() { ["FEED_CONNECTION"] = connection };
 
     [Theory]
     [InlineData(false)]

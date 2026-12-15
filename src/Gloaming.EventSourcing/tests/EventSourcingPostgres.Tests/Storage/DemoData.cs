@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.Samples.EventStorageDemo;
 
-namespace Gloaming.EventSourcing.Postgres.IntegrationTests.Storage;
+namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 
 // Finite authored setup, not an append or business-command API.
 public static class DemoData
