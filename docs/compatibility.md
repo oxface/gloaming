@@ -132,11 +132,11 @@ reading can miss:
 
 ### Save capabilities run through the save coordinator
 
-Since 0.4.0 a save capability's guard runs only through the
-[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). The public `Validate…Changes`
-methods that a context's save overrides called are gone, except the outbox, inbox and
-command-receipt validators, which
-[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. For each context:
+Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are
+gone, except the outbox, inbox and command-receipt validators, which
+[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. Every other save
+capability's guard runs only where the consumer installs the
+[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). For each context:
 
 1. Remove the `Validate…Changes` calls from its save overrides, including any remaining outbox,
    inbox or receipt call; the save coordinator runs those guards once the capability is
@@ -179,17 +179,20 @@ command-receipt validators, which
    Options used only to migrate, such as design-time factories and setup that calls
    `MigrateAsync`, need no save coordinator.
 
-A context's declared capabilities are the `Gloaming:Requires:` annotations in its model
-snapshot, plus any its current model adds. A save that misses one fails before anything runs with
-`Register the '<key>' capability for <context> with services.<registration>.` Options that omit
-the save coordinator fail nothing: their saves run no Gloaming guard, so check every place that
-builds options. Umbrine's ten contexts need:
+The installed save coordinator reads a context's declared capabilities from its current model:
+the `Gloaming:Requires:` annotations. The model snapshot shows them too, but it is only a clue,
+because it can lag the model. When a registration is missing, the save fails before any Gloaming
+capability runs with
+`Register the '<key>' capability for <context> with services.<registration>.` The context's own
+save override has already run by then. Options without the save coordinator get no coordinator
+validation: no registration check and no registered guard, so check every place that builds
+options. Umbrine's ten contexts need:
 
 | Context | Registrations | Options that save |
 | --- | --- | --- |
 | `AccessDbContext` | `AddAuditValidation`, `AddOutboxValidation` | `AddDbContextFactory` in `AddAccessPersistence` |
 | `OrganizationAvailabilityDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
-| `OrganizationOperationsDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
+| `OrganizationOperationsDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddOperationsPersistence`, which both `AddAccessModule` (Server) and `AddAccessOperations` (Operator) call; register beside it there |
 | `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddAgentCheckpointsValidation`, `AddAgentHistoryValidation` and `AddConversationTranscriptValidation`, each with `db => db.RequiredOrganizationKey` | `AddDbContext` in `GrowthRegistration` |
 | `HiringDbContext` | the five registrations in the example above | `AddDbContext` in `HiringRegistration` |
 | `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` | `AddDbContext` in `HandbookRegistration` |

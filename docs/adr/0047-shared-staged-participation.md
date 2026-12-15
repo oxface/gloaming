@@ -133,8 +133,10 @@ Each capability keeps:
 - its comparison overrides, such as structural `jsonb` text in contributions and audit's
   PostgreSQL normalization. Overrides that need relational metadata stay in the relational
   capability package;
-- its exception messages and its public registration, through which the save coordinator, the
-  capability's only save integration, runs its guard.
+- its exception messages and its public registration, through which the save coordinator runs
+  its guard. The save coordinator is the capability's only save integration, except for the
+  outbox, inbox and command-receipt validators: they keep public `Validate…Changes` methods
+  until [ADR 0050](0050-messaging-storage-seam.md) removes those capabilities from EF models.
 
 The interface is internal. The sketch shows signatures only; names settle in the pilot review:
 

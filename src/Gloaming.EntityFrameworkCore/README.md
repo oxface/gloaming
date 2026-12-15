@@ -7,10 +7,12 @@ this package depends on no feature family or provider.
 The save coordinator is Gloaming's installed integration with the consumer's `SaveChanges`.
 The consumer installs it per context, as a native EF interceptor, with
 `ConfigureGloamingCapabilities`. It discovers nothing: it runs only the capabilities the context's
-model declares, through the registrations the consumer added for that context. It fails closed:
-a save of a model that declares a capability with no registration throws before anything runs,
-and names the registration to add. A capability's save guard has no other public entry point,
-except the outbox, inbox and command-receipt validators: [ADR 0050](../../docs/adr/0050-messaging-storage-seam.md)
+current model declares, through the registrations the consumer added for that context. Where it is
+installed, it fails closed: a save on a context whose current model declares a capability with no
+registration throws before any Gloaming capability runs, and names the registration to add. The
+context's own `SaveChanges` override runs before the interceptor, and options without the save
+coordinator get no coordinator validation. A capability's save guard has no other public entry
+point, except the outbox, inbox and command-receipt validators: [ADR 0050](../../docs/adr/0050-messaging-storage-seam.md)
 removes those capabilities from EF models, and they keep their public `Validate…Changes`
 methods until that removal lands.
 
