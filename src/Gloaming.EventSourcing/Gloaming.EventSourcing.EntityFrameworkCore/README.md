@@ -81,7 +81,8 @@ events and business validation stay in the aggregate/consumer. AppendAsync encod
 batch and state before
 changing tracked rows, then advances the header and adds envelopes with the updated aggregate.
 One append per observation/context is supported. Empty/rejected decisions need no append.
-Final SaveChanges, commit/rollback and error classification are consumer-owned.
+Final SaveChanges, commit/rollback and retry are consumer-owned;
+[EventStreamConflicts](#classifying-a-lost-race) tells a lost race from other save failures.
 
 ### Append time
 
@@ -366,7 +367,31 @@ header the caller read separately for InlineStateReader.ReadAsync, use
 DbUpdateConcurrencyException.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
 constraint failures before the header UPDATE. Codec errors, overflow and cancellation propagate.
-Do not classify unrelated constraints as stream conflicts. Equal UTC recorded times are allowed.
+Equal UTC recorded times are allowed.
+
+### Classifying a lost race
+
+`EventStreamConflicts.IsStreamConflict(failure)` tells a retryable lost race from other save
+failures, without provider error codes or EF-generated constraint names. It returns true for
+a `DbUpdateConcurrencyException`, or a `DbUpdateException` whose inner `DbException.SqlState`
+is `23505` (unique violation), when every entry the failure names is a stream header, an event
+envelope or an inline-state row. That covers a stale header token, a lost event position and a
+lost stream creation. After true, dispose the context and aggregate, reload and decide again.
+
+```csharp
+catch (DbUpdateException failure) when (EventStreamConflicts.IsStreamConflict(failure))
+{
+    // Another writer won this stream: retry the command from a fresh context.
+}
+```
+
+The classifier needs no registration and reads nothing. A failure that names any other row,
+such as a unique violation in a table the same save writes, returns false. Npgsql can report
+every row of the failed command batch, so a lost race in a save that also writes other rows
+returns false as well (observed for both a lost creation and a lost event position). Any
+unique violation among stream rows counts, including a duplicate event id, which only a writer
+that bypasses the store can cause.
+Providers that leave `SqlState` empty report unique violations as not a conflict.
 
 Dispose the whole transaction/context and aggregate after faults or rollback; reload and decide
 again. Direct store/rebuilder calls have no automatic retry or completion; the optional executor

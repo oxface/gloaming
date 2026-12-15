@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -112,9 +113,68 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
         }
         await first.SaveChangesAsync(Token);
         await firstTransaction.CommitAsync(Token);
-        await Assert.ThrowsAnyAsync<DbUpdateException>(() => second.SaveChangesAsync(Token));
+        var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
+            second.SaveChangesAsync(Token)
+        );
+        Assert.True(EventStreamConflicts.IsStreamConflict(failure));
         await secondTransaction.RollbackAsync(Token);
         await AssertCommittedAsync(connection, id, rebuilding ? 15 : 16, rebuilding ? 2 : 3);
+    }
+
+    [Fact]
+    public async Task TheLosingCreatorOfAStreamIsAStreamConflict()
+    {
+        var (connection, _) = await SeedAsync(postgres);
+        Guid id = Guid.NewGuid();
+        await using var first = Open(connection);
+        await using var second = Open(connection);
+        await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
+        await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
+        foreach (var database in new[] { first, second })
+        {
+            var store = new LedgerStore(database);
+            Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
+            await store.AppendAsync(Ledger.Create(id), Token);
+        }
+
+        await first.SaveChangesAsync(Token);
+        await firstTransaction.CommitAsync(Token);
+        // The loser's header INSERT meets the winner's committed primary key.
+        var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
+            second.SaveChangesAsync(Token)
+        );
+        Assert.Equal(
+            "23505",
+            Assert.IsAssignableFrom<DbException>(failure.InnerException).SqlState
+        );
+        Assert.True(EventStreamConflicts.IsStreamConflict(failure));
+        await secondTransaction.RollbackAsync(Token);
+        await AssertCommittedAsync(connection, id, 10, 1);
+    }
+
+    [Fact]
+    public async Task AnotherConstraintFailureOfAStreamSaveIsNotAStreamConflict()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await ExecuteAsync(
+            connection,
+            "ALTER TABLE ledger.balances ADD CONSTRAINT conflict_probe CHECK (\"Version\" < 3) NOT VALID"
+        );
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var store = new LedgerStore(database);
+        var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+        ledger.Move(1);
+        await store.AppendAsync(ledger, Token);
+        var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
+            database.SaveChangesAsync(Token)
+        );
+        Assert.Equal(
+            "23514",
+            Assert.IsAssignableFrom<DbException>(failure.InnerException).SqlState
+        );
+        Assert.False(EventStreamConflicts.IsStreamConflict(failure));
+        Assert.Throws<ArgumentNullException>(() => EventStreamConflicts.IsStreamConflict(null!));
     }
 
     [Theory]

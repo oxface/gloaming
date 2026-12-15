@@ -243,7 +243,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
             database.SaveChangesAsync(Token)
         );
-        Assert.True(InventoryAppendFailures.IsVersionConflict(failure));
+        Assert.True(EventStreamConflicts.IsStreamConflict(failure));
         await transaction.RollbackAsync(Token);
         Assert.Equal((3L, 5m), await ReadAsync(connection));
         await ReceiveAsync(connection);
