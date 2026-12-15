@@ -159,7 +159,7 @@ CI jobs upload their reports from the run's **Artifacts** section for seven days
 
 ## Repository tooling
 
-[Reference-checker tests](../eng/repository/references.test.ts) exercise valid source links,
-missing/deleted/untracked targets, ignored build output, literal linked fixtures and CLI status.
+[Reference-checker tests](../eng/repository/references.test.ts) exercise valid Markdown links,
+missing, deleted, ignored and outside targets, code and comments, and CLI status.
 They run without .NET or containers. They do not replace native restore/build, package README
 rendering, provider/runtime proofs or independent code/architecture review.
