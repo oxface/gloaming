@@ -115,6 +115,8 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             if (row.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 throw new ArgumentException("Supply a nonnull JSON event payload.");
 
+            // A version 7 id carries the recorded millisecond; a recorded time before the Unix
+            // epoch throws here, before anything is tracked.
             row.EventId = Guid.CreateVersion7(recordedAt);
             row.StreamId = streamRecord.Id;
             row.StreamVersion = checked(streamRecord.Version + index + 1);

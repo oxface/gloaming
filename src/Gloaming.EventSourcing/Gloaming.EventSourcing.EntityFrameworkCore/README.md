@@ -89,6 +89,14 @@ recorded times never decrease within a stream and skewed writers need no clock a
 recorded time is the later of the writer's clock and the stream's previous append, not always
 the writer's clock reading. A clock returning a non-UTC offset throws InvalidOperationException.
 
+Event ids are version 7 GUIDs (`Guid.CreateVersion7`) that carry the recorded time's Unix
+millisecond, so new ids land near each other in the primary key index instead of at random
+positions. They are not an order: a batch shares one millisecond and writers of different
+streams can have different clocks, so order a stream's events by StreamVersion. A version 7 id
+can't carry a time before 1970-01-01 UTC. Only the recorded time counts: creating a stream with
+a clock before the epoch throws ArgumentOutOfRangeException before anything is tracked, while an
+append to an existing stream records its later UpdatedAt and succeeds.
+
 Raw streams omit required state and override LoadAggregateAsync with their existing captured
 history loading path. They can use the provided bounded history reader described below.
 This package does not provide a projection engine.

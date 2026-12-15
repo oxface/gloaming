@@ -99,6 +99,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         var (connection, id) = await SeedAsync(postgres);
         if (save == "rebuild")
             await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '[]'");
+
         await using var database = Open(connection);
         database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -115,6 +116,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         {
             await new LedgerRebuilder(database).RebuildAsync(id, Token);
         }
+
         Assert.Equal(1, database.GuardDetections);
 
         database.ChangeTracker.Clear();

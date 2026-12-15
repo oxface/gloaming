@@ -105,7 +105,8 @@ public static class RequiredInlineStateExtensions
             ?.Registration;
     }
 
-    // A finalized model cannot change, so its registrations and their metadata resolve once.
+    // A finalized model cannot change, so its registrations and their metadata are cached per
+    // model. Concurrent first lookups may each resolve them; every caller gets the cached array.
     private static Family[] Families(IModel model) => ResolvedFamilies.GetValue(model, Resolve);
 
     private static Family[] Resolve(IModel model) =>
@@ -150,6 +151,7 @@ public static class RequiredInlineStateExtensions
         ChangeTracker tracker = database.ChangeTracker;
         if (!tracker.AutoDetectChangesEnabled)
             tracker.DetectChanges();
+
         EntityEntry[] entries = tracker.Entries().ToArray();
         if (RebuildSave.Validate(database, entries))
             return;
