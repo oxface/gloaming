@@ -55,7 +55,8 @@ The private request feature records successful establishment: the published acto
 each holder it was published to, the principal that scope presented. Business code reads the
 actor only from the scoped accessor. Features are a type-keyed HTTP extension mechanism shared
 by servers and middleware, rather than general application storage. The two integration points
-use this marker to coordinate one publication without adding HTTP state to the core.
+use this marker to coordinate one successful resolution per request and one publication per
+request scope's holder, without adding HTTP state to the core.
 See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/request-features?view=aspnetcore-10.0).
 
 ## Guarantees and consumer obligations
@@ -63,7 +64,7 @@ See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fund
 | Effective request identity | Behavior |
 | --- | --- |
 | No authenticated identity | Establish explicit anonymity without calling the resolver; native authorization decides access. |
-| Authenticated, mapped | Publish the supplied context once, preserving explicit actor kind and optional initiator. |
+| Authenticated, mapped | Publish the context from one successful resolution into each request scope's holder, preserving explicit actor kind and optional initiator. |
 | Authenticated, unmapped or mapped to anonymity | Throw the typed mapping failure; do not invoke downstream authorization/business work. |
 | Resolution fault or cancellation | Propagate without retry or partial publication. |
 | Principal replaced after establishment in the same request scope | Reject reuse rather than retain a stale actor. |
@@ -79,11 +80,13 @@ into the adapter. Consumers validate external identity and decide how to map mul
 authenticated identities, application accounts and attribution. There is no default claim
 name, provider lookup, email mapping or inferred initiator.
 
-Use one scoped holder per request and establish before parallel business work. Initialize
-it through this adapter rather than pre-initializing it elsewhere in the same request.
+Use one scoped holder per request scope and establish before parallel business work. A fresh
+error scope has its own holder, which receives the first actor. Initialize holders through
+this adapter rather than pre-initializing them elsewhere in the same request.
 Do not mutate the principal in place, rebind identity, or introduce nested authentication
-after publication. Principal replacement is detected by reference; claim mutation is not
-inspected. Worker and message operations continue using their own core initialization directly.
+after publication; error-path re-execution, described below, is the supported exception.
+Principal replacement is detected by reference; claim mutation is not inspected. Worker and
+message operations continue using their own core initialization directly.
 
 Re-executing middleware registered before `UseRouting()`, such as `UseExceptionHandler()` or
 `UseStatusCodePagesWithReExecute()`, runs establishment again in the same request. When the
@@ -92,14 +95,21 @@ the same scope the principal check is unchanged, so a principal other than the o
 pass saw is rejected. That includes a policy whose authentication schemes replaced
 `HttpContext.User` in the first pass: the re-executed `UseAuthentication()` restores the
 default scheme's principal. With `CreateScopeForErrors` or `createScopeForStatusCodePages`, the
-fresh scope's holder receives the first actor. The fresh scope authenticates the request again
-and gets a new principal object, so the reference check there starts from the principal present
-at that scope's first establishment. A principal replaced in a fresh scope before that point is
-not detected; the scope still receives the first actor. Each scope keeps its own check, also
-when a fresh scope ends and an outer re-execution runs in the original scope. A request whose
-first pass established nothing, because establishment failed or did not run, goes through
-establishment again when it is re-executed, and the resolver runs again for an authenticated
-principal.
+fresh scope's holder receives the first actor, and the resolver is not invoked there (the
+scope may still construct its own scoped evaluator and resolver). The fresh scope authenticates
+the request again, so it may present the first pass's principal object (`UseAuthentication()`
+leaves `HttpContext.User` unchanged when the default scheme authenticates nobody), a new object
+for the same identity, or a different effective user. For example, when the first pass ran a
+policy whose schemes authenticated nobody and the error path authenticates the default scheme,
+the error handler sees an authenticated `HttpContext.User` while the actor stays anonymous.
+Attribution always stays with the first actor; keeping authentication schemes consistent
+between endpoints and their error paths is the consumer's responsibility. The reference check
+in a fresh scope therefore starts from the principal present at that scope's first
+establishment. A principal replaced in a fresh scope before that point is not detected; the
+scope still receives the first actor. Each scope keeps its own check, also when a fresh scope
+ends and an outer re-execution runs in the original scope. A request whose first pass
+established nothing, because establishment failed or did not run, goes through establishment
+again when it is re-executed, and the resolver runs again for an authenticated principal.
 
 ## Consumer and evidence
 

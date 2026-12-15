@@ -49,15 +49,14 @@ second container.
 
 | Suffix | Suite | Contents | Command | Runs in CI |
 | --- | --- | --- | --- | --- |
-| `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Affected on every ready PR and `main` push; all on the release PR and nightly. |
+| `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Every ready PR and `main` push. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:wholesale` | Release PR and nightly. |
 | `.PerformanceTests` | Performance | BenchmarkDotNet suites, plus the Wholesale load test; reports only, no threshold. | `npm run perf` | Manual nightly run. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
-packed archives on the release PR and nightly. `npm run test:affected` runs the Fast and
-Library tests affected by your working-tree changes, as CI does for a PR. Run one project
-with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
+packed archives on every ready PR and `main` push, and before a release publishes. Run one
+project with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
 preview its xUnit cases. Browser discovery also lists the explicit load case, which xUnit
 skips during ordinary test execution.
 
@@ -90,10 +89,10 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition and documented positional record parameters. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
-[Validate pull requests and main](../.github/workflows/ci.yml) runs the affected Fast and
-Library suites; the [full validation](../.github/workflows/full-validation.yml) on the
-release PR and in [nightly validation](../.github/workflows/nightly.yml) runs every suite
-plus PackageSmoke. The [development guide](../docs/development.md) documents native
+[Validate pull requests and main](../.github/workflows/ci.yml) runs every Fast and Library
+suite and PackageSmoke; the [Wholesale suite](../.github/workflows/wholesale.yml) runs on the
+release PR and in [nightly validation](../.github/workflows/nightly.yml). The
+[development guide](../docs/development.md) documents native
 local/container prerequisites.
 
 ## Test boundaries
@@ -158,7 +157,7 @@ CI jobs upload their reports from the run's **Artifacts** section for seven days
 
 | CI job | Uploaded artifact | Contents |
 | --- | --- | --- |
-| Affected or full Fast and Library tests | `test-reports-<attempt>` | TRX and Markdown for the selected .NET projects. |
+| Fast and Library tests | `test-reports-<attempt>` | TRX and Markdown for every Fast and Library project. |
 | Wholesale system tests | `wholesale-runtime-diagnostics-<attempt>` | TRX, test log, browser startup milestones, AppHost diagnostics and Playwright traces. |
 | Manual nightly run with a `performance` selection | `performance-reports-<attempt>` | `.artifacts/performance/` from the selected suites. |
 

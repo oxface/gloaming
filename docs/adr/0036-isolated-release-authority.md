@@ -16,7 +16,8 @@ authorization; its full validation runs on the PR. Keep deployment ref restricti
 publisher environment without a second per-release review; see
 [release operations](../releases.md) for the branch policy.
 
-The package smoke executes against archives packed on the release PR before merge. Immediate
+The package smoke runs in a read-only preparation job against the archives packed from the
+release tag, before the publisher job downloads them. Immediate
 hosted smoke checks are not a release gate because registry validation and propagation are
 asynchronous. A successful upload can precede public availability.
 

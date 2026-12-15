@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
-/// <summary>Supported PostgreSQL JSONB, database-clock and pending-index inbox mapping.</summary>
+/// <summary>Supported PostgreSQL JSONB, database-clock and indexed inbox mapping (pending, dead-letter and retention).</summary>
 public static class PostgresInboxModelExtensions
 {
     internal const string Annotation = "Gloaming:InboxProvider";
@@ -37,6 +37,15 @@ public static class PostgresInboxModelExtensions
                 item.MessageId,
             })
             .HasFilter("processed_at IS NULL AND dead_lettered_at IS NOT NULL");
+        // Retention deletes one lane's oldest processed receipts, so the batch can stop at its limit.
+        row.HasIndex(item => new
+            {
+                item.SubscriptionKey,
+                item.ProducerKey,
+                item.ProcessedAt,
+                item.MessageId,
+            })
+            .HasFilter("processed_at IS NOT NULL AND dead_lettered_at IS NULL");
         row.ToTable(table, schema, mapping =>
         {
             mapping.HasCheckConstraint("ck_inbox_schema", "schema_version > 0");

@@ -34,7 +34,7 @@ internal sealed class PostgresInboxStorage
         // Unlike the occurrence, contribution and recurrence tables, the inbox accepts consumer
         // query filters, including tenant ownership of its tenant key: its native SQL operations
         // ignore them and dead-letter reads respect them.
-        PostgresProvidedTable.RequireMapping<InboxMessageRecord>(
+        ProvidedTable.RequireMapping<InboxMessageRecord>(
             database,
             nameof(PostgresInboxModelExtensions.ConfigurePostgresInbox),
             model => model.ConfigurePostgresInbox(schema, table),
@@ -97,6 +97,8 @@ internal sealed class PostgresInboxStorage
         }
     }
 
+    // The stable statement clock bounds the pending index scan; volatile clock_timestamp() would
+    // read every delayed entry of the subscription on an idle poll.
     internal async Task<LockedDelivery?> LockNextAsync(
         IDbContextTransaction transaction,
         string subscriptionKey,
@@ -109,7 +111,7 @@ internal sealed class PostgresInboxStorage
             SELECT producer_key, message_id, failure_count, failures_since_redrive,
                 message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
             FROM {Table}
-            WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= clock_timestamp()
+            WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
             FOR UPDATE SKIP LOCKED LIMIT 1
             """

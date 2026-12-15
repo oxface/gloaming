@@ -24,7 +24,7 @@ internal static class TestApplication
         RequestObservations observations,
         bool fallbackPolicy = true,
         string? replacePrincipalAt = null,
-        ReExecutionTests.ReExecution reExecution = ReExecutionTests.ReExecution.None,
+        ReExecutionTests.ReExecution? reExecution = null,
         string reExecutionPath = ErrorPath
     )
     {
@@ -110,7 +110,7 @@ internal static class TestApplication
                 break;
         }
 
-        if (reExecution != ReExecutionTests.ReExecution.None)
+        if (reExecution is not null)
             // A failing error path makes the native exception handler rethrow the original
             // exception, so report the error path's own failure in the response instead.
             app.Use(
@@ -130,6 +130,7 @@ internal static class TestApplication
                     }
                 }
             );
+
         app.Use(
             async (context, next) =>
             {
@@ -181,9 +182,11 @@ internal static class TestApplication
                             new ClaimsIdentity([new Claim("sub", "external-beta")], "replacement")
                         );
                     }
+
                     await next(context);
                 }
             );
+
         app.UseHttpActorContext();
         app.MapGet("/protected", Read).RequireAuthorization();
         app.MapGet("/fallback", Read);

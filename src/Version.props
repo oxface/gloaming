@@ -1,7 +1,5 @@
 <Project>
-  <!-- The NuGet package version. Release Please bumps only the marked line. Nx leaves this
-       file out of test inputs, so a version-only change selects no tests. Keep only
-       VersionPrefix here: any other setting would change builds without selecting tests. -->
+  <!-- The NuGet package version. Release Please bumps only the marked line. -->
   <PropertyGroup>
     <!-- x-release-please-start-version -->
     <VersionPrefix>0.3.0</VersionPrefix>

@@ -16,6 +16,7 @@ public sealed class ProvidedTableTests
     [InlineData("code-length")]
     [InlineData("view")]
     [InlineData("dead-letter-index")]
+    [InlineData("retention-index")]
     [InlineData("check-constraint")]
     [InlineData("nullable-name")]
     [InlineData("required-processed-at")]
@@ -36,6 +37,7 @@ public sealed class ProvidedTableTests
     [Theory]
     [InlineData("none")]
     [InlineData("added-index")]
+    [InlineData("renamed-retention-index")]
     [InlineData("required-concurrent-tenant")]
     [InlineData("query-filter")]
     public void ContextAdditionsKeepTheProvidedInbox(string addition)
@@ -99,6 +101,17 @@ public sealed class ProvidedTableTests
                         })
                         .HasFilter(null);
                     break;
+                case "retention-index":
+                    inbox
+                        .HasIndex(row => new
+                        {
+                            row.SubscriptionKey,
+                            row.ProducerKey,
+                            row.ProcessedAt,
+                            row.MessageId,
+                        })
+                        .HasFilter(null);
+                    break;
                 case "check-constraint":
                     inbox.Metadata.RemoveCheckConstraint("ck_inbox_recovery_state");
                     break;
@@ -110,6 +123,17 @@ public sealed class ProvidedTableTests
                     break;
                 case "added-index":
                     inbox.HasIndex(row => new { row.SubscriptionKey, row.ProcessedAt });
+                    break;
+                case "renamed-retention-index":
+                    inbox
+                        .HasIndex(row => new
+                        {
+                            row.SubscriptionKey,
+                            row.ProducerKey,
+                            row.ProcessedAt,
+                            row.MessageId,
+                        })
+                        .HasDatabaseName("ix_inbox_processed_retention");
                     break;
                 case "required-concurrent-tenant":
                     inbox.Property(row => row.TenantKey).IsRequired().IsConcurrencyToken();

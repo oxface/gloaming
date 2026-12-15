@@ -1,7 +1,8 @@
 # 0035: Native package delivery
 
 Date: 2026-11-28. Status: Implemented. [ADR 0038](0038-publish-on-release-merge.md) supersedes
-post-merge NuGet qualification; native packaging and same-run artifact handoff remain in effect.
+the post-merge NuGet qualification before tagging; native packaging, same-run artifact handoff
+and the release run's smoke of the archives it packs remain in effect.
 Its [2026-12-12 amendment](0038-publish-on-release-merge.md#amendment-2026-12-12-fail-closed-on-published-versions)
 makes native duplicate handling fail closed: a version a registry already holds fails the run.
 
@@ -10,8 +11,8 @@ and GitHub Actions job dependencies and artifacts. Native project and package me
 versions and package selection. For publication, a read-only preparation job packs the
 libraries from the release tag. An isolated publisher uses that run's artifact.
 
-Full validation runs NuGet PackageSmoke on the release PR and nightly. The release run packs
-NuGet packages without rerunning PackageSmoke.
+NuGet PackageSmoke runs on every ready PR and `main` push, and the release run runs it on the
+archives it packs from the tag before publishing them.
 
 Consumer proofs take a package directory and version. A temporary package folder supports
 prepublication testing; it is not a persistent local distribution service. Keep actual

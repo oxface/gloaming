@@ -8,7 +8,6 @@ public sealed class ReExecutionTests
 {
     public enum ReExecution
     {
-        None = 0,
         StatusCodePages = 1,
         StatusCodePagesInNewScope = 2,
         ExceptionHandler = 3,
@@ -37,6 +36,7 @@ public sealed class ReExecutionTests
                 }
             )
                 cases.Add(reExecution, subject, observedFirstPass, target);
+
             return cases;
         }
     }
@@ -88,6 +88,7 @@ public sealed class ReExecutionTests
             Assert.Empty(observations.MappingCalls);
         else
             Assert.Equal((first, 1), Single(observations.MappingCalls));
+
         int observedPasses =
             (observedFirstPass ? 1 : 0) + (target == TestApplication.ObservedErrorPath ? 1 : 0);
         Assert.Equal(
@@ -173,6 +174,34 @@ public sealed class ReExecutionTests
         Assert.Equal((null, Anonymous), Assert.Single(observations.AuthorizationActors));
         Assert.Empty(observations.EndpointCalls);
         Assert.Empty(observations.MappingCalls);
+    }
+
+    // The same first pass in a fresh scope: the error path authenticates the default scheme and
+    // sees the cookie user, while attribution keeps the first pass's anonymous actor. The
+    // fresh scope constructs its own evaluator, and with it the resolver, but never invokes it.
+    [Fact]
+    public async Task FreshScopeReExecutionKeepsTheFirstActorWhenAuthenticationDiffers()
+    {
+        var observations = new RequestObservations();
+        await using var app = await TestApplication.StartAsync(
+            observations,
+            fallbackPolicy: false,
+            reExecution: ReExecution.StatusCodePagesInNewScope,
+            reExecutionPath: TestApplication.ObservedErrorPath
+        );
+        using var client = app.GetTestClient();
+        using var request = TestApplication.Request(app, "/selected", "external-alpha");
+        using var response = await client.SendAsync(request, Token);
+
+        Assert.Equal(Anonymous, await response.Content.ReadAsStringAsync(Token));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(
+            [(null, Anonymous), ("external-alpha", Anonymous)],
+            observations.AuthorizationActors
+        );
+        Assert.Equal((TestApplication.ObservedErrorPath, 1), Single(observations.EndpointCalls));
+        Assert.Empty(observations.MappingCalls);
+        Assert.Equal(2, observations.ResolverInstances);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;

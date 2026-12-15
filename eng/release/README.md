@@ -44,7 +44,8 @@ small PostgreSQL round trip.
 The [reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml) packs
 candidates once, fails unless the pack produced exactly each
 `src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the committed version,
-and, on the release PR, runs PackageSmoke against those archives. After the
-release PR merges, the release workflow packs the tag again and an isolated publisher executes
+and runs PackageSmoke against those archives on every ready PR and `main` push. After the
+release PR merges, the release workflow packs the tag again, runs PackageSmoke on those
+archives, and an isolated publisher executes
 `dotnet nuget push`. See [release operations](../../docs/releases.md) for Release Please,
 registry identities and ordinary retry behavior.

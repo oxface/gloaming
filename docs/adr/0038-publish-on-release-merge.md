@@ -9,11 +9,13 @@ before any tag existed. When the second run failed, Release Please kept the merg
 `autorelease: pending` and stopped proposing releases. The source had already passed the
 same proofs on the PR.
 
-Run the full validation once, on the same-repository release PR: the ordinary native suite,
-the Wholesale system/browser suite and the NuGet package smoke. Merging that green PR is the publication decision. One `release.yml` workflow runs
-Release Please on every `main` push. Release Please creates the tag immediately and a draft
-GitHub Release (`draft` with `force-tag-creation`). The same run packs the libraries
-from the tag, publishes them with trusted publishing and then publishes the draft. A published
+Validate once, on the same-repository release PR: every check an ordinary PR runs, including
+the native suites and the NuGet package smoke, plus the Wholesale system/browser suite. Merging
+that green PR is the publication decision. One `release.yml` workflow runs Release Please on
+every `main` push. Release Please creates the tag immediately and a draft GitHub Release
+(`draft` with `force-tag-creation`). The same run packs the libraries from the tag, runs the
+NuGet package smoke on those archives, publishes them with trusted publishing and then
+publishes the draft. A published
 GitHub Release therefore means its registry accepted the version.
 
 Tagging before upload keeps Release Please consistent when an upload fails. Recovery reruns
@@ -26,8 +28,10 @@ Link records the packed commit. Packaged README links use the release tag instea
 a rebuild keeps them stable. Preparation and publication stay in separate jobs as in
 [authority isolation](0036-isolated-release-authority.md). There is no per-release environment
 approval; the release PR is the only review gate. This supersedes the post-merge NuGet
-qualification in [0035](0035-native-package-delivery.md) and
-[0036](0036-isolated-release-authority.md). The release run does not rerun NuGet PackageSmoke.
+qualification before tagging in [0035](0035-native-package-delivery.md) and
+[0036](0036-isolated-release-authority.md). The release run smokes the NuGet archives it
+publishes. A failed smoke leaves the tag and a draft GitHub Release, the same state as a
+failed upload, so it does not stall Release Please.
 This establishes no public library mechanism. See [release operations](../releases.md).
 
 ## Amendment 2026-12-12: fail closed on published versions

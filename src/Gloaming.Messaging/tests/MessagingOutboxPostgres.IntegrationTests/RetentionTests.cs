@@ -1,5 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -103,6 +104,53 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         );
         await EnqueueAsync(connection, Message(ids[0]));
         Assert.Equal(1, await database.Set<OutboxMessageRecord>().CountAsync(Token));
+    }
+
+    // The batch filters one route by completion time and takes the oldest rows first.
+    // ConfigurePostgresOutbox maps the partial index that can serve exactly that, so an index
+    // scan returns those rows in order and can stop at the batch limit.
+    [Fact]
+    public async Task BatchStatementIsServedByTheMappedRetentionIndex()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO messages.pending (message_id, destination, message_name, schema_version, payload, attempts, dispatched_at)
+            SELECT gen_random_uuid(), CASE WHEN g % 2 = 0 THEN 'exports' ELSE 'other' END, 'exports.render', 2,
+                '{}'::jsonb, 1, timestamptz '2020-01-01Z' - g * interval '1 second'
+            FROM generate_series(1, 2000) AS g;
+            ANALYZE messages.pending;
+            """
+        );
+        using var statements = new PostgresStatements(connection);
+        await using (var database = Context(connection))
+            Assert.Equal(
+                1,
+                await database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
+            );
+
+        var plan = await PostgresStatements.PlanAsync(
+            connection,
+            statements.Sent("DELETE FROM"),
+            new Dictionary<string, object>
+            {
+                ["route"] = "exports",
+                ["cutoff"] = Cutoff,
+                ["batch"] = 10,
+            },
+            Token
+        );
+        // The DELETE then joins its candidates by primary key; only the candidate scan bounds
+        // the completion time.
+        var scan = Assert.Single(plan, node =>
+            node.IndexCondition?.Contains("dispatched_at <", StringComparison.Ordinal) == true
+        );
+        Assert.EndsWith(
+            "ON messages.pending USING btree (destination, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
+            scan.IndexDefinition
+        );
+        Assert.Contains("destination = 'exports'", scan.IndexCondition, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -29,4 +29,5 @@ NUGET_PACKAGES="$(mktemp -d)" dotnet run --project tests/PackageSmoke/PackageSmo
 
 It prints `PASS package smoke` and exits with a non-zero status on any failure. The project is
 excluded from the Nx graph and the solution; the
-[NuGet package workflow](../../.github/workflows/nuget-packages.yml) runs it on the release PR.
+[NuGet package workflow](../../.github/workflows/nuget-packages.yml) runs it on every ready PR
+and `main` push, and on the release tag before publishing.
