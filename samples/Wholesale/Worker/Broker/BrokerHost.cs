@@ -138,31 +138,76 @@ internal static class BrokerHost
             return;
         }
 
+        var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
         string sales = Required("ConnectionStrings:Sales");
         string inventory = Required("ConnectionStrings:Inventory");
-        var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
-        builder.Services.AddWorkflowDemo(sales, inventory, admitted);
+        if (role == "setup")
+        {
+            // Of the workflow roles, only finite setup holds the table owners' connections. It
+            // migrates with them and creates the restricted logins the other workflow roles run on.
+            string salesSetup = Required("ConnectionStrings:SalesSetup");
+            string inventorySetup = Required("ConnectionStrings:InventorySetup");
+            builder.Services.AddWorkflowDemo(salesSetup, inventorySetup, admitted);
+            await using var setupBroker = await WorkflowBroker.OpenAsync(
+                Required("ConnectionStrings:RabbitMq"),
+                builder.Configuration["QueuePrefix"] ?? "wf1",
+                startup.Token
+            );
+            builder.Services.AddSingleton(setupBroker);
+            using var setup = builder.Build();
+            await using (var scope = setup.Services.CreateAsyncScope())
+            {
+                await scope
+                    .ServiceProvider.GetRequiredService<SalesDbContext>()
+                    .Database.MigrateAsync(startup.Token);
+                await scope
+                    .ServiceProvider.GetRequiredService<InventoryDbContext>()
+                    .Database.MigrateAsync(startup.Token);
+            }
 
-        if (
+            await setupBroker.SetupAsync(startup.Token);
+            await WorkerLogins.CreateSalesAsync(salesSetup, sales, startup.Token);
+            await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, startup.Token);
+            Console.WriteLine("Workflow schemas, queues and logins ready.");
+            return;
+        }
+
+        // Every other workflow role runs on the two restricted logins, verified before any
+        // business work and after the operator roles have admitted their Organization without a
+        // connection.
+        HostCredentials.RequireOnly(
+            builder.Configuration,
+            "workflow",
+            "Sales",
+            "Inventory",
+            "RabbitMq"
+        );
+        bool operatorRole =
             role
             is "start"
                 or "read"
                 or "seed"
                 or "reserve-order"
                 or "read-order"
-                or "retry-compensation"
-        )
-        {
-            var organization = new TenantId(
+                or "retry-compensation";
+        TenantId? organization = operatorRole
+            ? new TenantId(
                 AdmittedOrganizationsConfiguration
                     .SelectOrganization(builder.Configuration, admitted)
                     .Value
-            );
+            )
+            : null;
+        await WorkerLogins.VerifySalesAsync(sales, startup.Token);
+        await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
+        builder.Services.AddWorkflowDemo(sales, inventory, admitted);
+
+        if (organization is { } selected)
+        {
             using var operations = builder.Build();
             await using var scope = operations.Services.CreateAsyncScope();
             scope
                 .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.ForTenant(organization));
+                .Initialize(TenantContext.ForTenant(selected));
             scope
                 .ServiceProvider.GetRequiredService<IActorContextInitializer>()
                 .Initialize(new ActorContext(Actor.System(new ActorId("sales.workflow-demo"))));
@@ -218,7 +263,7 @@ internal static class BrokerHost
                 await using var receiptScope = operations.Services.CreateAsyncScope();
                 receiptScope
                     .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                    .Initialize(TenantContext.ForTenant(organization));
+                    .Initialize(TenantContext.ForTenant(selected));
                 var receiptDatabase =
                     receiptScope.ServiceProvider.GetRequiredService<InventoryDbContext>();
                 await using var receipt = await receiptDatabase.Database.BeginTransactionAsync(
@@ -259,34 +304,19 @@ internal static class BrokerHost
             return;
         }
 
+        if (role != "run")
+            throw new InvalidOperationException(
+                "Choose --role setup, seed, start, read, reserve-order, read-order, retry-compensation or run."
+            );
+
         await using var broker = await WorkflowBroker.OpenAsync(
             Required("ConnectionStrings:RabbitMq"),
             builder.Configuration["QueuePrefix"] ?? "wf1",
             startup.Token
         );
         builder.Services.AddSingleton(broker);
-        if (role == "setup")
-        {
-            using var setup = builder.Build();
-            await using var scope = setup.Services.CreateAsyncScope();
-            await scope
-                .ServiceProvider.GetRequiredService<SalesDbContext>()
-                .Database.MigrateAsync(startup.Token);
-            await scope
-                .ServiceProvider.GetRequiredService<InventoryDbContext>()
-                .Database.MigrateAsync(startup.Token);
-            await broker.SetupAsync(startup.Token);
-            Console.WriteLine("Workflow schemas and queues ready.");
-            return;
-        }
-
-        if (role != "run")
-            throw new InvalidOperationException(
-                "Choose --role setup, seed, start, read, reserve-order, read-order, retry-compensation or run."
-            );
-
-        // Fail before hosting if explicit setup has not installed the required storage/topology.
-        // These privileged probes check structure only; they do not expose tenant business data.
+        // Fail before hosting if explicit setup has not installed the queues. The login checks
+        // above already refused missing tables.
         await broker.RequireQueuesAsync(startup.Token);
         builder.AddServiceDefaults();
         builder
@@ -328,42 +358,6 @@ internal static class BrokerHost
         builder.Services.AddHostedService<WorkflowIntakeWorker>();
         builder.Services.AddHostedService<StockIssueDeadlineWorker>();
         using var host = builder.Build();
-        await using (var scope = host.Services.CreateAsyncScope())
-        {
-            var salesDatabase = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-            var inventoryDatabase = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            _ = await salesDatabase
-                .Set<InboxMessageRecord>()
-                .IgnoreQueryFilters()
-                .AnyAsync(startup.Token);
-            _ = await salesDatabase
-                .Set<OutboxMessageRecord>()
-                .IgnoreQueryFilters()
-                .AnyAsync(startup.Token);
-            _ = await inventoryDatabase
-                .Set<InboxMessageRecord>()
-                .IgnoreQueryFilters()
-                .AnyAsync(startup.Token);
-            _ = await inventoryDatabase
-                .Set<OutboxMessageRecord>()
-                .IgnoreQueryFilters()
-                .AnyAsync(startup.Token);
-            _ = await salesDatabase
-                .Database.SqlQueryRaw<int>("SELECT 1 AS \"Value\" FROM sales.stock_issue_requests")
-                .Take(1)
-                .ToArrayAsync(startup.Token);
-            _ = await salesDatabase
-                .Database.SqlQueryRaw<int>("SELECT 1 AS \"Value\" FROM sales.workflow_instances")
-                .Take(1)
-                .ToArrayAsync(startup.Token);
-            _ = await inventoryDatabase
-                .Database.SqlQueryRaw<int>(
-                    "SELECT 1 AS \"Value\" FROM inventory.stock_reservations"
-                )
-                .Take(1)
-                .ToArrayAsync(startup.Token);
-        }
-
         await host.RunAsync();
 
         string Required(string key) =>

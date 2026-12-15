@@ -6,13 +6,17 @@ entry and the current full-prefix rebuilder. The existing `IStockPositionRebuild
 a caller-saves staging Contract. Ordinary reads and commands
 keep their strict inline-state contract; they do not invoke this command or repair state.
 
-Use an already migrated PostgreSQL database and the corrected deployed reducer/codec. The
+Use an already migrated PostgreSQL database and the corrected deployed reducer/codec, with the
+worker's restricted Inventory login that a worker `--role setup` created
+([Wholesale worker](../README.md#module-operations)). The command refuses any other connection
+string and verifies that the login is not a superuser and holds exactly its
+[declared grants](../WorkerLogins.cs) before it reads any history. The
 local operator supplies an authorized Organization key and stream GUID. This console trusts
 that selection and its database credentials: initializing tenant context is not authorization.
 There is no HTTP endpoint or worker admission change.
 
 ```sh
-export WHOLESALE_DEMO_CONNECTION_STRING='<existing PostgreSQL connection string>'
+export ConnectionStrings__Inventory='Host=localhost;Database=wholesale;Username=wholesale_worker_inventory;Password=local'
 dotnet run --project samples/Wholesale/Worker -- \
   --regenerate-stock rebuild-demo e5020000-0000-0000-0000-000000000001
 ```
@@ -41,7 +45,9 @@ persist jobs or claim that its output is a transactional completion ledger.
 | `indeterminate` | Commit began but its acknowledgment failed/cancelled. The repair may have committed. Inspect/repeat explicitly. |
 
 Exit status is 0 for completed, 1 for failed, 2 for not-found, 4 for indeterminate, 64 for
-invalid command arguments/missing connection, and 130 for pre-commit cancellation. Command
+invalid command arguments, a missing connection or a login the startup check refuses (another
+connection string, a superuser, or grants other than declared), and 130 for pre-commit
+cancellation. A login that cannot connect fails as an unhandled provider error. Command
 syntax failures go to stderr before opening a database. Progress is per attempt/full replay;
 there is no per-event percentage, resumable prefix checkpoint or duration estimate.
 Gloaming returns typed terminal results; the host formats these JSON lines and exit codes.

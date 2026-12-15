@@ -404,7 +404,7 @@ failures still produce server errors.
 | Sales: `draft_order_grants` | SELECT/INSERT, tenant equality; creating a draft grants Edit to its creator. |
 | Sales: `customer_order_allowances` | SELECT/UPDATE, tenant equality; submission reserves an existing allowance. |
 | Sales: `audit_entries`, `command_receipts` | SELECT/INSERT, tenant equality; accepted audits and receipts commit with their business rows and are never changed. |
-| Sales: other tables, including inbox/outbox/workflows | No privileges and no HTTP tenant policy. The stock dispatch and reply workers use their own logins; the reply processor deploys its own policies on these tables. |
+| Sales: other tables, including inbox/outbox/workflows | No privileges and no HTTP tenant policy. The workflow workers, the stock dispatch worker and the reply processor use their own logins; the reply processor deploys its own policies on these tables. |
 | Access: `external_identities`, `organizations`, `memberships`, `audit_entries` | SELECT; UPDATE on `organizations (id)` for the membership administration `SELECT ... FOR UPDATE` lock and on `memberships (status, revision)`; INSERT on `audit_entries`. |
 | Access: `inventory.stock_availability` | SELECT for the catalog. No Sales privileges and no RLS policy. |
 

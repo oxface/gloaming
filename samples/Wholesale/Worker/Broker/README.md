@@ -11,7 +11,7 @@ routing, publication budgets, retrying intake and process policy.
 
 For an independent Sales dispatcher with a database login limited to the existing outbox,
 use the optional [restricted dispatch role](sales-outbox-dispatch.md). Inbox processing and
-the ordinary combined `run` role retain their existing composition.
+the ordinary combined `run` role keep their composition, on the worker's restricted logins.
 
 The optional [RLS reservation-reply processor](sales-inbox-rls.md) assigns one admitted
 Organization to each worker instance, establishes fresh operation contexts automatically and
@@ -46,9 +46,10 @@ sequenceDiagram
 
 ## Run the executable
 
-Use .NET from `global.json`, PostgreSQL and RabbitMQ. Configure
-`ConnectionStrings__Sales`, `ConnectionStrings__Inventory` and `ConnectionStrings__RabbitMq`
-in your environment. Separate databases demonstrate that private persistence is not shared.
+Use .NET from `global.json`, PostgreSQL and RabbitMQ. Configure `ConnectionStrings__RabbitMq`
+and the worker's two restricted logins, `ConnectionStrings__Sales` and
+`ConnectionStrings__Inventory`, in your environment. Separate databases demonstrate that private
+persistence is not shared.
 `QueuePrefix` selects a deployment's physical queue namespace; the default is `wf1`.
 Configure the [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
 for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
@@ -58,15 +59,24 @@ Organization.
 Run from the repository root:
 
 ```sh
-dotnet run --project samples/Wholesale/Worker -- --role setup
+ConnectionStrings__SalesSetup='Host=localhost;Database=sales;Username=postgres;Password=local' \
+ConnectionStrings__InventorySetup='Host=localhost;Database=inventory;Username=postgres;Password=local' \
+  dotnet run --project samples/Wholesale/Worker -- --role setup
 dotnet run --project samples/Wholesale/Worker -- --role seed --StockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd
 dotnet run --project samples/Wholesale/Worker -- --role run
 ```
 
-Setup applies each module's own migrations and creates five durable workflow queues. Seed explicitly
+Of the workflow roles, only setup holds the databases' owner connections. It applies each
+module's own migrations, creates five durable workflow queues, then creates the two logins that
+`ConnectionStrings__Sales` and `ConnectionStrings__Inventory` name, with the
+[declared grants](../WorkerLogins.cs). The owner needs role-creation authority, and the logins
+must not exist yet. The other workflow roles (`seed`, `start`, `read`, `reserve-order`,
+`read-order`, `retry-compensation` and `run`) refuse any connection string besides those two and
+RabbitMQ, then verify that neither login is a superuser or holds more or less than its declared
+grants, before any business work. Seed explicitly
 opens a new stock position and receives quantity 5, producing version 2. It is a demonstration
-seed for a fresh identity, not an idempotent provisioning API. `run` validates existing storage
-and queues, then hosts the provided outbox and inbox workers for each module, native intake,
+seed for a fresh identity, not an idempotent provisioning API. `run` validates the logins and
+queues, then hosts the provided outbox and inbox workers for each module, native intake,
 and a small Sales deadline poller. Startup never migrates, seeds or creates queues.
 
 In another terminal, submit a request with a deadline of your choosing, then read it:

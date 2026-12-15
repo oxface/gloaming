@@ -14,6 +14,7 @@ public static class HostCredentials
     )
     {
         ArgumentNullException.ThrowIfNull(configuration);
+
         bool foreign =
             configuration
                 .GetSection("ConnectionStrings")

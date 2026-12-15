@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.ServiceDefaults;
 using Gloaming.Samples.Wholesale.Worker.Local;
 using Gloaming.Tenancy;
 using Microsoft.Extensions.Configuration;
@@ -16,40 +17,54 @@ internal static class LocalHost
         var builder = Host.CreateApplicationBuilder(args);
         string role = builder.Configuration["role"] ?? "run";
         var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
-        builder.Services.AddLocalReservationDemo(
-            Required("ConnectionStrings:Sales"),
-            Required("ConnectionStrings:Inventory"),
-            admitted,
-            TimeSpan.FromSeconds(builder.Configuration.GetValue("LeaseSeconds", 10))
-        );
+        var lease = TimeSpan.FromSeconds(builder.Configuration.GetValue("LeaseSeconds", 10));
+        string sales = Required("ConnectionStrings:Sales");
+        string inventory = Required("ConnectionStrings:Inventory");
+        using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        if (role == "setup")
+        {
+            // Only finite setup holds the table owners' connections. It migrates with them and
+            // creates the restricted logins that every other local role runs on.
+            string salesSetup = Required("ConnectionStrings:SalesSetup");
+            string inventorySetup = Required("ConnectionStrings:InventorySetup");
+            builder.Services.AddLocalReservationDemo(salesSetup, inventorySetup, admitted, lease);
+            using var setup = builder.Build();
+            await LocalWorkflowSetup.MigrateAsync(setup.Services, startup.Token);
+            await WorkerLogins.CreateSalesAsync(salesSetup, sales, startup.Token);
+            await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, startup.Token);
+            Console.WriteLine("Local workflow schemas and logins ready.");
+            return;
+        }
+
+        // Every other local role runs on the two restricted logins, verified before any
+        // business work. A missing login or missing tables fail here, after the operator roles
+        // have admitted their Organization without a connection.
+        HostCredentials.RequireOnly(builder.Configuration, "local workflow", "Sales", "Inventory");
+        string? organization =
+            role == "run"
+                ? null
+                : AdmittedOrganizationsConfiguration
+                    .SelectOrganization(builder.Configuration, admitted)
+                    .Value;
+        await WorkerLogins.VerifySalesAsync(sales, startup.Token);
+        await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
+        builder.Services.AddLocalReservationDemo(sales, inventory, admitted, lease);
         if (role == "run")
             builder.Services.AddLocalReservationWorkers();
 
         using var host = builder.Build();
-        using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        if (role == "setup")
-        {
-            await LocalWorkflowSetup.MigrateAsync(host.Services, startup.Token);
-            Console.WriteLine("Local workflow schemas ready.");
-            return;
-        }
-
         if (role == "run")
         {
-            await LocalWorkflowSetup.RequireStorageAsync(host.Services, startup.Token);
             await host.RunAsync();
             return;
         }
 
-        string organization = AdmittedOrganizationsConfiguration
-            .SelectOrganization(builder.Configuration, admitted)
-            .Value;
         if (role == "seed")
         {
             await LocalWorkflowSetup.SeedAsync(
                 host.Services,
                 Guid.Parse(Required("StockId")),
-                organization,
+                organization!,
                 startup.Token
             );
             return;
@@ -63,7 +78,7 @@ internal static class LocalHost
         await using var operation = host.Services.CreateAsyncScope();
         operation
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new TenantId(organization)));
+            .Initialize(TenantContext.ForTenant(new TenantId(organization!)));
         operation
             .ServiceProvider.GetRequiredService<IActorContextInitializer>()
             .Initialize(new ActorContext(Actor.System(new ActorId("sales.local-workflow-demo"))));

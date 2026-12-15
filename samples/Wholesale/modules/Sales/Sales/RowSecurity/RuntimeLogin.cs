@@ -38,6 +38,7 @@ public static class RuntimeLogin
     {
         ArgumentNullException.ThrowIfNull(setup);
         ArgumentNullException.ThrowIfNull(grants);
+
         var runtime = new NpgsqlConnectionStringBuilder(runtimeConnection);
         ArgumentException.ThrowIfNullOrWhiteSpace(runtime.Username);
         ArgumentException.ThrowIfNullOrEmpty(runtime.Password);
@@ -100,6 +101,7 @@ public static class RuntimeLogin
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeConnection);
         ArgumentNullException.ThrowIfNull(grants);
+
         // One row per privilege and column; a table-wide privilege has no column.
         (string Table, string Privilege, string? Column)[] declared =
         [

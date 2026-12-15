@@ -4,6 +4,7 @@ using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
+using Gloaming.Samples.Wholesale.Worker;
 using Gloaming.Samples.Wholesale.Worker.Maintenance;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
@@ -265,6 +266,9 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SeedAsync();
+        // The executable runs on the worker's restricted Inventory login.
+        string runtime = TestLogins.New(connection, "regeneration_");
+        await WorkerLogins.CreateInventoryAsync(connection, runtime, Token);
         await SqlAsync(
             connection,
             "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
@@ -285,7 +289,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         )
             await command.ExecuteScalarAsync(Token);
 
-        var child = StartProcess(connection);
+        var child = StartProcess(runtime);
         await using (child)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -354,7 +358,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         );
         for (int repeat = 0; repeat < 2; repeat++)
         {
-            await using var restarted = StartProcess(connection);
+            await using var restarted = StartProcess(runtime);
             Assert.True(await restarted.WaitForExitAsync(Token) == 0, restarted.Output);
             Assert.Contains(
                 "\"phase\":\"completed\"",
@@ -364,6 +368,41 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         }
 
         Assert.Equal((3L, 5m), await ReadAsync(connection));
+    }
+
+    [Fact]
+    public async Task RegenerationRefusesTheSetupLoginBeforeReadingHistory()
+    {
+        string connection = await SeedAsync();
+        await SqlAsync(
+            connection,
+            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+        );
+        string facts = await FactsAsync(connection);
+        // The database owner, which is the container's superuser.
+        await using var child = new ChildHost(
+            typeof(StockRegeneration).Assembly,
+            new() { ["ConnectionStrings__Inventory"] = connection },
+            "--regenerate-stock",
+            Owner,
+            Id.ToString()
+        );
+        Assert.Equal(64, await child.WaitForExitAsync(Token));
+        Assert.Contains(
+            "login is not restricted to its declared privileges",
+            child.StandardError,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("superuser", child.StandardError, StringComparison.Ordinal);
+        Assert.True(child.StandardOutput.Trim().Length == 0, child.StandardOutput);
+        Assert.Equal(facts, await FactsAsync(connection));
+        Assert.Equal(
+            "[]",
+            await ScalarAsync(
+                connection,
+                "SELECT state::text FROM inventory.stock_position_current"
+            )
+        );
     }
 
     [Theory]
@@ -633,7 +672,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             typeof(StockRegeneration).Assembly,
             new()
             {
-                ["WHOLESALE_DEMO_CONNECTION_STRING"] = new NpgsqlConnectionStringBuilder(connection)
+                ["ConnectionStrings__Inventory"] = new NpgsqlConnectionStringBuilder(connection)
                 {
                     ApplicationName = "es3-child",
                 }.ConnectionString,

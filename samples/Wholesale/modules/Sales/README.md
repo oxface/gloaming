@@ -70,7 +70,8 @@ This composition requires caller-owned transactions for all EF commands, includi
 authorization checks. Its finite host installer applies the module's HTTP policies and
 grants restricted credentials; it does not enable grant administration, allowance creation,
 transport or workflow rights. Draft grants, audit entries and receipts are append-only.
-`AddSalesDatabase` without row security remains for trusted hosts (the workflow workers and the
+`AddSalesDatabase` without row security remains for trusted hosts (the workflow workers, on their
+own [restricted login](../../Worker/WorkerLogins.cs), and the
 scenario proofs) that rely on EF filters and save validation, without database tenant enforcement. Database tenant equality supplies no within-tenant permission,
 authentication or protection from tenant-setting forgery by the credential holder.
 
@@ -87,7 +88,8 @@ worker bootstrap.
 Both selected models use one setting, `SalesRowSecurityPolicies.TenantSetting`.
 `SalesRowSecurityPolicies` applies each model's tenant policies with the library's
 [`ApplyAsync`](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify):
-the seven profile/draft tables for HTTP, and the workflow and inbox tables for reservation
+the eight HTTP tables (profiles, addresses, drafts, draft lines, draft grants, order allowances,
+audit entries and command receipts), and the workflow and inbox tables for reservation
 replies. The two models select different tables, so applying one never touches the other's
 policies. The reply deployment's command-specific outbox policies are not tenant policies; they
 are a hand-written

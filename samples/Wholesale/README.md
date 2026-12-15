@@ -22,7 +22,7 @@ The solution builds the application and its suites for adoption coverage. The
 The normal API's finite `--initialize-demo` applies the Access, Sales and Inventory migrations and
 seeds known Access/catalog/customer/draft data plus a EUR 1000 allowance for each sample customer.
 Setup supports a disposable database, not repeatable reconciliation of production data. Inventory
-operator commands use their Inventory connection string to that existing storage;
+operator commands use the worker's restricted Inventory login on that existing storage;
 they neither migrate nor seed. See [worker operations](Worker/README.md#module-operations).
 
 Each module context and the Sales outbox policy context have one migration. Before 1.0, a schema
@@ -40,8 +40,11 @@ administration product or general permission engine.
 The HTTP host runs only on two [restricted logins](Api/README.md#restricted-logins-and-sales-row-security),
 never as the database owner, and every Sales profile and draft operation, including create and
 submit, runs under PostgreSQL row security. Finite setup creates the logins; every startup
-verifies them. Broker dispatch and reply processing use their own restricted logins, created and
-verified by the [same helper](modules/Sales/Sales/RowSecurity/RuntimeLogin.cs).
+verifies them. The worker's workflow roles, Inventory operator commands and stock regeneration run
+on the [worker's two logins](Worker/README.md), which its finite `--role setup` creates; broker
+dispatch and reply processing use their own. Every Wholesale login is created and verified by the
+[same helper](modules/Sales/Sales/RowSecurity/RuntimeLogin.cs), and every Wholesale runtime path
+refuses to proceed on a superuser or table-owner login.
 
 [Wholesale.IntegrationTests](IntegrationTests/README.md) owns application integration and
 capability scenarios. Finite child processes preserve crash/recovery assertions; the product

@@ -7,6 +7,7 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Worker;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
@@ -30,23 +31,44 @@ internal sealed class WorkflowProof(
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal ServiceProvider Services => services;
     internal WorkflowBroker Broker => broker;
+
+    // The databases' owner, for setup and test observation only.
     internal string SalesConnection => salesConnection;
     internal string InventoryConnection => inventoryConnection;
+
+    // The worker's restricted logins, which every non-setup child host runs on.
+    internal string SalesLogin { get; } = TestLogins.New(salesConnection, "workflow_sales_");
+    internal string InventoryLogin { get; } =
+        TestLogins.New(inventoryConnection, "workflow_inventory_");
+
     internal Dictionary<string, string> Environment =>
         DemoOrganizations.Admit(
             new()
             {
-                ["ConnectionStrings__Sales"] = salesConnection,
-                ["ConnectionStrings__Inventory"] = inventoryConnection,
+                ["ConnectionStrings__Sales"] = SalesLogin,
+                ["ConnectionStrings__Inventory"] = InventoryLogin,
                 ["ConnectionStrings__RabbitMq"] = brokerConnection,
                 ["QueuePrefix"] = queuePrefix,
             }
         );
 
+    internal Dictionary<string, string> SetupEnvironment
+    {
+        get
+        {
+            var environment = Environment;
+            environment["ConnectionStrings__SalesSetup"] = salesConnection;
+            environment["ConnectionStrings__InventorySetup"] = inventoryConnection;
+            return environment;
+        }
+    }
+
+    // Without setUp, the databases and queues stay empty for the worker's own --role setup.
     internal static async Task<WorkflowProof> CreateAsync(
         PostgreSqlFixture postgres,
         RabbitMqFixture rabbit,
-        CancellationToken token
+        CancellationToken token,
+        bool setUp = true
     )
     {
         string sales = await postgres.CreateDatabaseAsync(token);
@@ -76,14 +98,22 @@ internal sealed class WorkflowProof(
         );
         try
         {
-            await using var setup = provider.CreateAsyncScope();
-            await setup
-                .ServiceProvider.GetRequiredService<SalesDbContext>()
-                .Database.MigrateAsync(token);
-            await setup
-                .ServiceProvider.GetRequiredService<InventoryDbContext>()
-                .Database.MigrateAsync(token);
+            if (!setUp)
+                return proof;
+
+            await using (var setup = provider.CreateAsyncScope())
+            {
+                await setup
+                    .ServiceProvider.GetRequiredService<SalesDbContext>()
+                    .Database.MigrateAsync(token);
+                await setup
+                    .ServiceProvider.GetRequiredService<InventoryDbContext>()
+                    .Database.MigrateAsync(token);
+            }
+
             await broker.SetupAsync(token);
+            await WorkerLogins.CreateSalesAsync(sales, proof.SalesLogin, token);
+            await WorkerLogins.CreateInventoryAsync(inventory, proof.InventoryLogin, token);
             return proof;
         }
         catch

@@ -76,7 +76,11 @@ never creates tables, queues or runtime roles.
 Broker intake and starting new workflows remain separate authorities. The real-broker proof
 retains an Inventory reply through the existing receiver, then processes it in this restricted
 child process. It does not provide a new restricted broker intake host or production broker ACLs.
-The ordinary combined `run` role retains its wiring; it is not the selected RLS processor.
+The ordinary combined `run` role, like the Sales operator roles `start`, `reserve-order` and
+`retry-compensation`, runs on the worker's restricted Sales login without `.UseRls()`, so it
+establishes no tenant setting; it is not the selected RLS processor. Once the reply policies are
+applied, those roles see no Sales workflow or inbox rows and their workflow and outbox writes fail
+the policies, so run them only against Sales storage without the reply policies.
 
 ## Selected persistence and permissions
 
@@ -85,8 +89,10 @@ scoped established contexts, `AddSalesReservationReplyDatabase` and `AddAdmitted
 Program then adds the existing inbox worker. There is no per-message manual database-context call,
 new transaction owner, adopted transaction or Gloaming interface.
 
-Native EF `ConfigureDbContext` selects a stateless model customizer after ordinary capability
-registration. It adds `HasTenantOwnership(...).WithRls(SalesRowSecurityPolicies.TenantSetting)`
+Native EF `ReplaceService<IModelCustomizer, …>` selects a stateless model customizer: the
+reply registration calls `SalesDatabase.AddRowSecurity`, which adds the ordinary capability
+registrations, replaces the model customizer and installs `.UseRls()`. The customizer adds
+`HasTenantOwnership(...).WithRls(SalesRowSecurityPolicies.TenantSetting)`
 (`app.tenant_key`) to workflow rows and
 selects the inbox's existing ownership mapping. Existing query filters, save guards and workflow
 concurrency remain. This model is separate from the HTTP eight-table profile and ordinary Sales.
