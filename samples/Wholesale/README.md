@@ -1,53 +1,36 @@
 # Wholesale reference application
 
-Wholesale composes Access, Sales and Inventory through their public Contracts and
-separate module-owned persistence. Run its [Api](Api/README.md), [Worker](Worker/README.md) and
-finite setup/maintenance roles. [AppHost](AppHost/README.md) orchestrates local PostgreSQL,
-optional Keycloak and the API; it never runs migrations/seeds as an API startup side effect.
+Wholesale is the reference application for Gloaming. Its three [modules](modules/README.md),
+Access, Sales and Inventory, each have a Contracts project and their own PostgreSQL schema and
+migrations.
 
-Wholesale projects are not packable: no solution project packs unless
-[`src/Directory.Build.props`](../../src/Directory.Build.props) opts in a Gloaming library.
-The solution builds the application and its suites for adoption coverage. The
-[local NuGet pack command](../../eng/release/README.md) delivers the library projects under `src/`.
-
-| Product path | Supported behavior |
+| Project | Role |
 | --- | --- |
-| API authentication and Organization routes | Native cookie/OIDC identity mapping, current membership admission, public catalog, scoped identity and protected profile changes with accepted-change audit. |
-| API Sales drafts | Private permitted lists/reads, creation, add/change/remove lines, root-version concurrency and submission with required local allowance reservation. |
-| Worker `--transport broker` | Durable stock issues, compensating two-line reservations, broker intake, inbox/outbox processing, deadlines, operator compensation retry and restricted Sales dispatch/reply roles. |
-| Worker `--transport local` | The same reservation business policy using public module intake Contracts and independent native transactions, without connecting to a broker. |
-| Worker `--role inventory` | Open, receive, issue and read stock positions through the existing Inventory commands/inline queries. |
-| Worker `--regenerate-stock` | Explicit existing-target stock regeneration, terminal outcome, cancellation and indeterminate-commit outcomes. |
+| [Api](Api/README.md) | HTTP host: OIDC login, Organization admission, public catalog, customer profiles, membership administration and private draft orders. Also runs finite demo setup. |
+| [Worker](Worker/README.md) | Worker and operations executable: stock-issue and reservation workflows over a broker (default), reservations over a local transport, Inventory operator commands and stock regeneration. |
+| [AppHost](AppHost/README.md) | Aspire local runtime: PostgreSQL, the API, optional Keycloak and explicit demo setup. |
+| [ServiceDefaults](ServiceDefaults/README.md) | Native telemetry and liveness wiring shared by the API and Worker. |
+| [IntegrationTests](IntegrationTests/README.md) | Application integration and capability scenarios. |
+| SystemTests | Aspire, Keycloak and Chromium runtime and browser tests. |
 
-The normal API's finite `--initialize-demo` applies the Access, Sales and Inventory migrations and
-seeds known Access/catalog/customer/draft data plus a EUR 1000 allowance for each sample customer.
-Setup supports a disposable database, not repeatable reconciliation of production data. Inventory
-operator commands use their Inventory connection string to that existing storage;
-they neither migrate nor seed. See [worker operations](Worker/README.md#module-operations).
+## Run
 
-Each module context and the Sales outbox policy context have one migration. Before 1.0, a schema
-change regenerates that migration, or edits the hand-written policy migration, instead of adding a
-forward one, so recreate sample databases after an update.
+Start with the [AppHost](AppHost/README.md), or run the API on its own against a disposable
+PostgreSQL database:
 
-All new draft writes require authentication, active Organization admission and actor-bound
-antiforgery. Creation grants the creating human its native module Edit permission; changes and
-submission use late resource authorization plus the module's own predicates. A failed allowance
-reaction rolls back both draft and allowance. Changing a draft is a proposal until save/commit.
-The sample supplies initial allowances through finite setup; it supplies no allowance
-administration product or general permission engine.
+```bash
+dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-demo
+```
 
-The optional restricted **Sales HTTP RLS** composition deliberately covers a narrower scope:
-profile reads/edits, private existing-draft reads and line changes. It does not register the
-create/submit routes or widen grant/allowance authority. Its separate role, provisioning and
-transaction-local setup remain explicit. This is a supported alternative composition, not the
-full Sales lifecycle deployment. Broker dispatch and reply processing retain their separate
-restricted credentials and startup rejection checks.
+`--initialize-demo` applies the Access, Sales and Inventory migrations and seeds users,
+Organizations, catalog stock, customers, a private draft per Organization and an EUR 1000
+allowance per customer. It is not repeatable. The API's HTTP startup never migrates or seeds.
+The [API guide](Api/README.md) lists the configuration and the seeded data.
 
-[Wholesale.IntegrationTests](IntegrationTests/README.md) owns application integration and
-capability scenarios. Finite child processes preserve crash/recovery assertions; the product
-does not reference this support code. Modules retain their owned migrations and literal payloads.
-Runtime/browser proofs stay in Wholesale.SystemTests because they own actual
-Aspire/Keycloak/Chromium lifetimes.
+## Packaging and proofs
 
-Independent technical examples live beside their Gloaming families under src/ and do not
-depend on Wholesale. See the [test map](../../tests/README.md) for proof ownership.
+Wholesale projects are not packable: only libraries under `src/` opt in through
+[`src/Directory.Build.props`](../../src/Directory.Build.props), and the
+[local pack command](../../eng/release/README.md) delivers them. Independent technical examples
+live beside their Gloaming families under `src/` and do not depend on Wholesale. See the
+[test map](../../tests/README.md) for proof ownership.

@@ -1,107 +1,72 @@
-# Sales consumer capabilities
+# Sales module
 
-Sales owns customer profiles, drafts, customer allowances and its durable stock workflows.
-Business Contracts contain ordinary intent/result/query types. Native module persistence,
-grants, business rules and transactions remain consumer-owned.
+Sales owns customer profiles, private draft orders, customer order allowances, stock-issue
+requests and compensating stock reservations. Its tables live in the tenant-owned `sales`
+schema. Hosts register each capability explicitly and apply the module's migrations in their
+setup modes.
 
-The [command-receipt consumer](command-receipts.md) adds safe equal retries for explicitly
-selected draft submissions and operator compensation retries. Gloaming's independently selected
-CommandReceipts package owns the technical protocol; Sales owns permissions, logical identities,
-input/result meaning and native transaction composition.
+| Registration | Capability | Gloaming library |
+| --- | --- | --- |
+| `AddSalesDatabase` | Sales context, tenant ownership and save validation | [Persistence](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md) |
+| `AddCustomerProfiles` | Versioned profile edits with an audit entry | [Auditing](../../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) |
+| `AddDraftOrderQueries`, `AddDraftOrderCommands` | Private drafts and submission with an allowance reaction | [Event reactions](../../../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md), [command receipts](command-receipts.md) |
+| `AddStockIssueRequests`, `AddStockReservationOrders` | Durable stock-issue requests and the compensating reservation workflow with Inventory | [Inbox](../../../../src/Gloaming.Messaging/docs/inbox.md), [workflows](../../../../src/Gloaming.Messaging/docs/workflows.md), [command receipts](command-receipts.md) |
 
 ## Customer profiles
 
-`AddCustomerProfiles` registers the native profile service and its explicit accepted-change
-audit. It does not register an outbox publisher or a directory export/listing service.
-Profile name, address and audit commit in the existing service-owned transaction. Failed
-saves roll back the operation; a retry uses a fresh scope. The profile version remains the
-native concurrency token for profile changes.
+`ICustomerProfiles.ChangeAsync` replaces a customer's display name and address line as one
+versioned edit. It requires a human actor. The service begins its own transaction and commits
+the profile change with its audit entry. A stale version returns Conflict and leaves the
+accepted profile unchanged.
 
-Sales publishes no customer directory and has no listing/publication policy. The
-stock/reservation compositions register and dispatch their workflow outbox explicitly.
+## Private drafts
 
-## Private draft access
+Sales grants Read or Edit on one draft to a human or system actor; Edit includes Read. Queries
+and existing-draft commands require an identified actor and a selected Organization, and they
+filter by grant before loading details, counts, totals and pages. A missing draft and an
+inaccessible draft both return NotFound. The grant table's foreign key includes the Organization,
+so a grant cannot point at another Organization's draft. Sales has no grant administration API;
+`DraftOrderAccessDemoSeed` stages the demo grants.
 
-Register `AddSalesDatabase`, `AddDraftOrderQueries` and/or `AddDraftOrderCommands` with trusted
-scoped actor/tenant accessors. Both draft registrations install the focused
-`IDraftOrderAuthorization` implementation. The core Gloaming identity/tenancy libraries gain
-no dependency on Access, EF permissions or FGA. Apply module migrations explicitly.
+Draft commands require a human actor and a Sales transaction that the caller began. Creating a
+draft also stages an Edit grant for its creator. `Changed` is a proposal until the caller saves
+and commits. Submission raises `DraftSubmitted`, and the `ReserveCustomerAllowance` reaction
+reserves the customer's allowance when the caller saves. A missing or exceeded allowance fails
+the save; rolling back leaves the draft unsubmitted.
 
-Sales grants Read or Edit for an Organization/draft and a human/system kind+key. Edit includes
-Read. Query entry points require an identified actor and selected Organization and intersect
-grants with tenant/business filters before detail/line loading, counts, totals and paging.
-The grant table's tenant-inclusive FK prevents pointing at a draft in another Organization.
-Overlapping grants use SQL EXISTS and do not duplicate resource results.
+`IDraftOrderAuthorization.IsAllowedAsync` lets a host check a permission itself; the API's
+draft authorization handler uses it. The query and command entry points still check grants.
+Actor and Organization come from the established operation context, never from arguments.
 
-Existing-resource commands require a human, selected tenant and caller-owned native Sales
-transaction, then select the target under Edit permission. Inaccessible/missing targets both
-return NotFound. Edit permits submission subject to the existing aggregate/allowance rules.
-Creation remains available to a trusted admitted human and stages an Edit grant for that
-creator alongside the new draft. `Changed` is a proposal until the caller saves and commits;
-rollback removes draft and creator grant together. Queries use database state, not unsaved
-tracked grants/proposals.
+## Optional row security
 
-`IDraftOrderAuthorization.IsAllowedAsync` supports late host checks, but does not substitute
-for the checks already inside query/command entry points. Actor and tenant come from the
-immutable operation, never method arguments controlled by a request. The host admits current
-membership for fresh human operations and supplies explicit mandates for system work.
-Membership administration and human initiator attribution confer no draft permission.
+`AddSalesDatabase(connection, useRowSecurity: true)` selects PostgreSQL row security for seven
+tables: customer profiles and addresses, drafts, draft lines, draft grants, audit entries and
+command receipts. In this mode every EF command, including queries, needs a transaction that the
+caller began. The [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
+uses it with a restricted runtime role.
 
-Grant checks follow native statement/transaction snapshots. Count and page use the same
-predicate in two statements; choose a caller-owned RepeatableRead transaction for a common
-snapshot, accepting older grant facts until it ends. A command decision is not a permission
-fence at commit. Do not share a DbContext between concurrent branches or rebind contexts.
+`AddSalesReservationReplyDatabase` selects row security on the workflow and inbox tables
+instead. The [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses it with
+`AddAdmittedStockReservationReplies`: the host establishes the Organization and system actor
+before the inbox processor starts its transaction, and the handler checks that context.
 
-Migration creates an empty grant table and preserves old drafts without granting anyone
-access. `DraftOrderAccessDemoSeed` is finite explicit setup for the HTTP demo, not a grant
-editor, production backfill or reconciliation API. There is no runtime grant administration,
-grant-change audit, role/group model, export/AI endpoint or automatic retry.
-Privileged/raw/bulk writes and code bypassing these Contracts can bypass business protocols.
-Draft visibility governs the lines/customer display fields returned here; independently
-protected fields need their own selected capability and proof.
-
-The separate [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
-calls `AddSalesDatabase(connection, useRowSecurity: true)`. A stateless native EF model
-customizer selects seven existing ownership mappings with `.WithRls`, including profile audit
-and append-only command receipts;
-EF caches this model separately from ordinary Sales options. No relational table/column or
-snapshot changes. Registration installs the optional capability and `UseRls` once.
-This mode requires caller-owned transactions for all EF commands, including queries and
-authorization checks. Its finite host installer applies the module's HTTP policies and
-grants restricted credentials; it does not enable grant administration, draft creation,
-recording new submissions, transport or workflow rights. Receipts are read-only, so an already
-recorded submission replays its retained result. The normal registration remains
-filter/save-validation based. Database tenant equality supplies no within-tenant permission,
-authentication or protection from tenant-setting forgery by the credential holder.
-
-The separate [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses
-`AddSalesReservationReplyDatabase` and `AddAdmittedStockReservationReplies` with a host-established
-immutable Organization/system-actor scope. The inbox processor still owns its native transaction,
-saves and commit. A different stateless model selects workflow/inbox RLS and keeps named ownership
-filters; the admitted handler checks existing context rather than initializing it again. The
-original handler continues to establish context from an admitted message before the same workflow
-continuation logic. Its existing `AddStockReservationOrders` registration remains available.
-This consumer profile adds no Gloaming interface, ordinary Sales schema migration or general
-worker bootstrap.
-
-Both selected models use one setting, `SalesRowSecurityPolicies.TenantSetting`.
-`SalesRowSecurityPolicies` applies each model's tenant policies with the library's
-[`ApplyAsync`](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify):
-the seven profile/draft tables for HTTP, and the workflow and inbox tables for reservation
-replies. The two models select different tables, so applying one never touches the other's
-policies. The reply deployment's command-specific outbox policies are not tenant policies; they
-are a hand-written
-[reply policy migration](Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs)
-with its own context and history table in the `sales` schema. Only the deployment that selects a
-set applies it, with the table owner after the ordinary migrations, so the ordinary Sales
-migrations stay policy-free for hosts that don't select row security. `SalesRowSecurityPolicies`
-also runs the library's deployed-policy verifier against the matching selected model, rejecting
-restrictive policies Sales doesn't deploy; hosts add their own grant checks. Apply the ordinary
-history with `--context SalesDbContext` when using `dotnet ef`, because the assembly also
-contains the reply policy context.
+`SalesRowSecurityPolicies` deploys and checks each set, using the `TenantSetting` setting.
+`ApplyHttpAsync` and `ApplyReplyAsync` run the library's
+[`ApplyAsync`](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)
+as the Sales table owner after the ordinary migrations. `ApplyReplyAsync` also applies the reply
+deployment's outbox policies from their own
+[migration](Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs) and history
+table; the ordinary Sales migrations contain no policies. `VerifyHttpAsync` and
+`VerifyReplyAsync` run the library verifier against the matching model and also fail on any
+restrictive policy. Because the assembly has two migration contexts, pass
+`--context SalesDbContext` to `dotnet ef` for the ordinary Sales migrations.
 
 ## Executable usage and evidence
 
-- [HTTP identity/admission](../../Api/README.md#private-draft-permissions) composes late resource checks, queries and antiforgery-protected versioned edits.
-- [CQRS consumer](../../IntegrationTests/Scenarios/Cqrs/README.md) exercises complete permitted selection and native snapshot timing.
-- [HTTP RLS proofs](../../IntegrationTests/Api/RowSecurityTests.cs) exercise restricted-role enforcement through `UseRls`, including receipt replay.
+- [HTTP draft permissions](../../Api/README.md#private-draft-permissions) composes admission,
+  late resource checks, queries and antiforgery-protected versioned edits.
+- The [CQRS scenario](../../IntegrationTests/Scenarios/Cqrs/README.md) exercises permitted
+  selection and snapshot timing.
+- [HTTP RLS proofs](../../IntegrationTests/Api/RowSecurityTests.cs) exercise the restricted role
+  through `UseRls`, including receipt replay.

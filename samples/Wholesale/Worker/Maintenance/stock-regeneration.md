@@ -1,103 +1,57 @@
-# Explicit stock-position regeneration
+# Stock-position regeneration
 
-This finite maintenance operation repairs one existing Inventory aggregate. It uses
-the provided `AggregateRegenerator` through Inventory's technical `StockPositionMaintenance`
-entry and the current full-prefix rebuilder. The existing `IStockPositionRebuilding` remains
-a Contract that saves inside its caller's transaction, which the caller commits. Ordinary reads and commands
-keep their strict inline-state contract; they do not invoke this command or repair state.
+This finite maintenance command rebuilds the inline state of one existing Inventory stock
+position from its event history and commits it. It shows the library's
+[complete regeneration operation](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations),
+called through Inventory's
+[StockPositionMaintenance](../../modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs).
+Ordinary Inventory reads and commands never invoke it.
 
-Use an already migrated PostgreSQL database and the corrected deployed reducer/codec. The
-local operator supplies an authorized Organization key and stream GUID. This console trusts
-that selection and its database credentials: initializing tenant context is not authorization.
-There is no HTTP endpoint or worker admission change.
+The local operator supplies the Organization key and stock-position ID. The command trusts that
+selection and its database credentials; establishing the tenant grants no permission. Use an
+already migrated Inventory database; the command never migrates, seeds or creates a stream.
 
 ```sh
-export WHOLESALE_DEMO_CONNECTION_STRING='<existing PostgreSQL connection string>'
+export WHOLESALE_DEMO_CONNECTION_STRING='<existing Inventory connection string>'
 dotnet run --project samples/Wholesale/Worker -- \
-  --regenerate-stock rebuild-demo e5020000-0000-0000-0000-000000000001
+  --regenerate-stock wholesale-alpha 8c6e282e-d9ec-455a-8fab-d114c176a7cd
 ```
 
-Supply an existing stock-position identity created through the Inventory product operations. Maintenance does not migrate, seed, open a
-missing stream or register ordinary command/query services. It selects one Inventory context;
-Wrong Organization/unknown GUID returns not-found.
+## Outcome and exit codes
 
-## Outcome
-
-The command writes one flushed JSON line to stdout when the operation ends, with
+When the operation ends, the command writes one flushed JSON line to stdout with
 `organizationKey`, `stockPositionId`, `attempts`, `outcome`, nullable `version` and nullable
-`reason`. Output contains exception types, not provider messages or connection strings.
-Redirect stdout to retain an operator log; the application does not persist jobs or claim that
-its output is a transactional completion ledger.
+`reason`. `reason` is `writer-conflict`, `cancellation` or an exception type name, never a
+provider message or connection string. Redirect stdout to keep a log; the output is not a
+completion ledger.
 
-| Outcome | Meaning |
-| --- | --- |
-| `completed` | Save and commit were acknowledged. `version` is the repaired head at that commit, and can advance again immediately through ordinary writers. `attempts` above 1 means known native stream conflicts were retried with a fresh scope and replay. |
-| `not-found` | No stream exists within the selected Organization filter. |
-| `failed` | A nonretryable pre-commit error, or three conflicting attempts. `reason` distinguishes writer conflict from exception type. |
-| `cancelled` | Cancellation before commit; the attempt's native transaction/context have been disposed. |
-| `indeterminate` | Commit began but its acknowledgment failed/cancelled. The repair may have committed. Inspect/repeat explicitly. |
+| Outcome | Exit code | Meaning |
+| --- | --- | --- |
+| `completed` | 0 | The commit was acknowledged. `version` is the repaired head; `attempts` above 1 means writer conflicts were retried with a fresh replay. |
+| `failed` | 1 | A nonretryable error, or three conflicting attempts (`reason` is `writer-conflict`). |
+| `not-found` | 2 | No stream exists for that ID in the selected Organization. |
+| `indeterminate` | 4 | The commit acknowledgment failed or was cancelled; the repair may have committed. |
+| `cancelled` | 130 | Cancellation before commit. |
 
-Exit status is 0 for completed, 1 for failed, 2 for not-found, 4 for indeterminate, 64 for
-invalid command arguments/missing connection, and 130 for pre-commit cancellation. Command
-syntax failures go to stderr before opening a database. There is no per-attempt or per-event
-progress, resumable prefix checkpoint or duration estimate. Gloaming returns a typed terminal
-result; the host formats this JSON line and exit code from it. Completed can carry a cleanup
-diagnostic reason while retaining the acknowledged commit.
+Invalid arguments or a missing `WHOLESALE_DEMO_CONNECTION_STRING` print a message to stderr and
+exit with 64 before opening a database. Ctrl+C requests cancellation. A hard kill writes no line.
 
-## Cancellation, restart and writers
+## Host choices
 
-Ctrl+C passes cancellation through replay, SQL/save and retry waits. If cancellation arrives
-during commit, the outcome is indeterminate. An acknowledged commit wins over a later signal.
-A hard process kill leaves no line in the log; absence of `completed`
-does not establish rollback. PostgreSQL releases an abandoned transaction when its connection
-ends. Rerun the same command after cancellation, process death, correction of a failure, or an
-uncertain acknowledgment. It reconstructs the entire current retained stream again. A repeat
-can change the technical concurrency stamp even when business state was already correct.
-No event or business effect is emitted by replay; facts/head/recorded times are retained.
-
-At most three attempts run, separated by cancellation-aware constant delays of 100 ms. Gloaming
-owns fresh scopes/native read-committed transactions, replay and its save, commit, disposal and
-recognized conflict retry. The host selects the retry values and establishes the already-authorized tenant
-in each scope. Replay reads the header and state in one statement: a writer that commits
-before that read is part of the captured head, and one that commits after it makes the
-attempt's save conflict, which is retried, as is a competing repair that inserts missing state
-first. State ahead of its header, unrelated concurrency and history/schema/SQL constraint
-failures stop; inspect/restart explicitly.
-Cancellation reaches IO/stage boundaries; synchronous evolution runs to its next stage boundary.
-
-Inventory's native scope-factory decorator publishes the selected tenant before returning each
-fresh scope to the executor. It disposes the scope if establishment fails, retaining both
-initialization and cleanup errors when needed. Such failure produces a `failed` outcome
-that counts one attempt. Context-establishment services on this path are
-synchronous; asynchronous admission completes before selecting the maintenance operation.
-
-Online maintenance uses existing header Version/ConcurrencyStamp concurrency. A writer can
-invalidate a captured repair; a committed same-version repair invalidates already-decided
-writers. Continuous writes can exhaust this finite budget. The operator owns any pause/drain
-window and consistent reducer deployment. This command does not exclude all writers before
-read, fence raw SQL, repair bad retained events, undo previously committed bad decisions or
-make mixed reducer versions safe. No scheduler, queue, lease, aggregate discovery, async view
-engine or new-service bootstrap is supplied.
+The host allows at most three attempts, 100 ms apart. Inventory's scope factory establishes the
+selected tenant in each fresh scope. After cancellation, process death, a failure or an
+indeterminate outcome, rerun the same command; it replays the full current history again. The
+library contract owns cancellation, conflict classification and the limits on concurrent
+writers.
 
 ## Executable proofs
 
-`StockRegenerationTests` is part of the existing EventSourcing CI consumer suite. It uses
-PostgreSQL 18.6 Testcontainers, consumer Contracts for reads/writes and native interceptors/SQL
-barriers for faults. Linux child-process cases exercise SIGINT, hard kill and explicit restart.
-The independent [ledger executor proofs](../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/RegenerationTests.cs)
-exercise initialization order, narrow classification, the not-found and indeterminate-commit
-outcomes, native completion and cleanup without Inventory, tenancy or codec assumptions. Their
-commit-acknowledgment case injects an exception after a real commit; it is not a network
-partition test. See the [package contract](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations).
+`StockRegenerationTests` runs this command against PostgreSQL, including Ctrl+C and hard-kill
+child processes on Linux. Use a reachable Docker-compatible runtime; see
+[native provider and process tests](../../../../docs/development.md#native-provider-and-process-tests).
 
 ```sh
 dotnet build samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj \
   --no-build --no-restore --filter-class '*StockRegenerationTests'
 ```
-
-Use a reachable Docker-compatible runtime; see
-[native provider and process tests](../../../../docs/development.md#native-provider-and-process-tests).
-See the
-[current regeneration contract](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
-for retry and uncertain-commit limits.

@@ -1,91 +1,59 @@
-# Inventory event persistence proofs
+# Inventory event persistence scenarios
 
-This directory owns test setup and finite child-process journeys for
-[Wholesale integration tests](../../README.md). The public product uses the
-[Worker](../../../Worker/README.md) and its native Inventory commands. The focused
-[EventStorageDemo](../../../../../src/Gloaming.EventSourcing/samples/EventStorageDemo/README.md)
-shows independent Gloaming adoption without Wholesale.
+These helpers set up Inventory stock positions for the
+[Wholesale integration tests](../../README.md). Inventory stores stock as event streams with
+inline current state. See
+[Gloaming.EventSourcing](../../../../../src/Gloaming.EventSourcing/README.md) and
+[Gloaming.Messaging](../../../../../src/Gloaming.Messaging/README.md) for the mechanisms.
 
-## Explicit composition and history
+## Composition and fixtures
 
-[DemoComposition](DemoComposition.cs) selects Inventory services, a scoped deterministic clock
-and tenancy. [DemoJourneys](DemoJourneys.cs) migrates Inventory and imports the unchanged
-[Inventory literals](../../Fixtures/Inventory/README.md)
-in separate admitted Organization scopes. The same stock-position GUID exists for Alpha and
-Beta; Beta quantities are doubled by consumer-owned fixture policy.
+[`DemoComposition`](DemoComposition.cs) registers a scoped `DemoClock` as the `TimeProvider`, a
+scoped tenant accessor, `AddInventoryDatabase`, `AddStockPositionHistory`,
+`AddStockPositionCommands` and `AddStockPositionQueries`. [`DemoClock`](DemoClock.cs)'s
+`WithClock` extension sets the scope's time.
 
-[HistoryReadTests](../../EventPersistence/HistoryReadTests.cs) checks current/version/as-of
-reads, actual SQL predicates, tenant isolation, captured-head consistency, malformed histories
-and native schema constraints.
-The `--scenario history` child executes fixture import, append, issue and repair through
-live module Contracts; its expected six lines are asserted by the native process test.
-The test executable copies these JSON envelopes from its own fixture directory.
+[`FixtureHistories`](FixtureHistories.cs) builds a three-event history from the
+[Inventory literals](../../Fixtures/Inventory/README.md) with a fixed stream ID and timestamps.
+An optional multiplier scales the receipt quantities.
 
-## Commands and inline state
+## Journeys
 
-[AppendJourneys](AppendJourneys.cs) opens a separate position and commits a two-receipt batch.
-The caller explicitly begins the native transaction, stages commands, saves and commits.
-`Changed` is a proposed state until commit; rejected commands do not track partial candidates.
-Inventory owns quantity validation, stock eligibility and the recorded business facts.
+- [`DemoJourneys`](DemoJourneys.cs) imports the fixture history for `wholesale-alpha` and
+  `wholesale-beta` under one stream ID, with Beta quantities doubled. It reads current,
+  version 2, as-of and before-open state.
+- [`AppendJourneys`](AppendJourneys.cs) opens a position, commits receipts of 10.125 and 2.875
+  in one command, and reads history and inline state.
+- [`StockIssueJourney`](StockIssueJourney.cs) receives 7 and 6, issues 4 and 3, and checks the
+  availability filter. Inventory rejects a further issue of 7 as insufficient stock.
+- [`RebuildJourney`](RebuildJourney.cs) rebuilds one position's inline state in a caller
+  transaction, then receives 1 more.
+- [`SchemaEvolutionJourney`](SchemaEvolutionJourney.cs) imports the v1 history, appends a
+  current receipt of 2 and rebuilds. It fails if the stored event rows change.
+- [`OutboxJourney`](OutboxJourney.cs) handles an admitted stock-issue command and dispatches its
+  reply to RabbitMQ through [`InventoryRabbitMqPublisher`](InventoryRabbitMqPublisher.cs).
+- [`InboxJourney`](InboxJourney.cs) publishes a stock-issue command to RabbitMQ, receives it and
+  processes the inbox.
 
-[AppendTests](../../EventPersistence/AppendTests.cs) retains commit visibility, complete-winner
-concurrency, tenant isolation, invalid staging, rollback across multiple saves and native error
-classification. [Inline state proofs](../../EventPersistence/AppendTests.InlineViews.cs) cover
-editing with event reads denied, damaged/missing state, a racing head/state read and invalid or
-overflowing complete batches. [Required state proofs](../../EventPersistence/AppendTests.RequiredInlineState.cs)
-check the model/save protocol. [Stock decisions](../../EventPersistence/AppendTests.StateDependent.cs)
-check complete-batch issue acceptance/rejection and fresh-context redecision.
-
-[The library contract](../../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
-owns event-store guarantees. Caller admission, transactions, retries and ambiguous-commit
-reconciliation remain consumer responsibilities. The availability catalog is separate
-state-stored data, not an event projection.
-
-## Explicit single-stream maintenance
-
-[RebuildJourney](RebuildJourney.cs) invokes Inventory rebuilding inside an explicit caller
-transaction, then makes a fresh stock decision. [Rebuilding tests](../../EventPersistence/AppendTests.Rebuilding.cs)
-retain rollback, foreign-tenant, concurrent-owner and replay-fault proofs. The independent
-library [ledger tests](../../../../../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/RebuildTests.cs)
-cover missing, behind and corrupt state, a competing append, JSONB replacement failure and
-fresh repair without Wholesale.
-
-The real [stock-regeneration command](../../../Worker/Maintenance/stock-regeneration.md) owns
-existing-target maintenance, terminal outcomes, cancellation and restart. Its
-[tests](../../EventPersistence/StockRegenerationTests.cs) retain actual process death,
-not-found and failure outcomes. Rebuilding is not a general projection engine.
-
-## Mixed historical and current schemas
-
-[SchemaEvolutionJourney](SchemaEvolutionJourney.cs) and
-[upcasting tests](../../EventPersistence/AppendTests.Upcasting.cs) combine retained v1 receipts
-with current writes, live history, inline reads and repair without rewriting stored envelopes.
-The `--scenario schema-evolution` child remains a bounded process proof. Alias/schema mappings
-and receipt evolution belong to Inventory; Gloaming supplies explicit codec/upcaster composition.
-
-## Transactional stock-issue reply
-
-Only an admitted stock-issue command receives a reply. A direct or operator issue is not a
-workflow request: it commits stock facts and stages no outgoing message.
-[Outbox proofs](../../EventPersistence/AppendTests.Outbox.cs) check that direct issues and
-rejections stage nothing, failures roll back events and state, and outbox rows keep the trusted
-ownership policy. [Inbox tests](../../EventPersistence/InboxDispatchTests.cs) check that the
-accepted command's facts, audit and reply commit together.
-[Outbox dispatch tests](../../EventPersistence/OutboxDispatchTests.cs) exercise native claims and
-broker delivery of that reply. [Gloaming messaging](../../../../../src/Gloaming.Messaging/README.md)
-records the protocol and its delivery limits.
+`TestEntryPoint` runs two journey sets as child processes. `--scenario history` runs
+`DemoJourneys`, `AppendJourneys`, `StockIssueJourney` and `RebuildJourney`;
+[`HistoryReadTests`](../../EventPersistence/HistoryReadTests.cs) asserts their six output
+lines. `--scenario schema-evolution` runs `SchemaEvolutionJourney`;
+[`AppendTests.Upcasting`](../../EventPersistence/AppendTests.Upcasting.cs) runs it twice
+against one database.
 
 ## Durable stock-issue command intake
 
-[Inbox tests](../../EventPersistence/InboxDispatchTests.cs) retain committed intake, duplicate
-receipt, refusal replies, native failures and retry/recovery. Inventory explicitly admits its
-producer and Organization before business access; inbox identity supplies deduplication, not
-authorization. [Reservation workers](../../../Worker/README.md) compose independent Sales and
-Inventory commits through public Contracts over local or broker transport.
+[`InventoryRabbitMqReceiver`](InventoryRabbitMqReceiver.cs) parses a delivery and validates it
+through Inventory's `StockIssueMessageAdmission` against the admitted Organizations. It
+commits the inbox row, then acknowledges the delivery.
+[`InboxDispatchTests`](../../EventPersistence/InboxDispatchTests.cs) runs
+`InboxJourney` and covers intake, processing, refusal and recovery.
 
-## Scope
+## Tests that use these helpers
 
-Inventory tests cover sample business decisions; independent library ledger/raw-storage tests
-cover reusable persistence guarantees. Literal payload fixtures are owned
-compatibility inputs. Full historical replay remains unbounded in stream length;
-these proofs make no production capacity, snapshot or external-pooler guarantee.
+- [`AppendTests`](../../EventPersistence/AppendTests.cs) and its partial classes use
+  `DemoComposition` and the fixture timestamps. `AppendTests.Rebuilding` runs `RebuildJourney`.
+- [`HistoryReadTests`](../../EventPersistence/HistoryReadTests.cs) uses `FixtureHistories`.
+- [`OutboxDispatchTests`](../../EventPersistence/OutboxDispatchTests.cs) runs `OutboxJourney`
+  and uses the RabbitMQ publisher.

@@ -1,54 +1,21 @@
-> This directory owns fixtures and journeys for [Wholesale integration tests](../../README.md).
-> Use the [Wholesale application](../../../README.md) for API, worker and maintenance commands.
-> Run tests with `dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj`.
+# Draft submission with a required allowance reaction
 
-# Registered local domain reactions
+This scenario submits Sales drafts against a customer allowance. Submitting a draft raises
+`DraftSubmitted`, and the Sales `ReserveCustomerAllowance` reaction reserves the total during
+the same save. [Gloaming.EventReactions](../../../../../src/Gloaming.EventReactions/README.md)
+describes the dispatch mechanism.
 
-The consumer submits immutable Sales drafts and reserves their totals against a separate customer
-allowance in one native Sales transaction. Sales owns DraftSubmitted, domain rules, mapping and
-ReserveCustomerAllowance. Gloaming supplies local dispatch and shared save composition.
+[`DomainEventComposition`](DomainEventComposition.cs) registers scoped tenant and actor
+accessors, the Sales and Inventory databases, `AddInventoryQueries`, `AddCustomerProfiles`,
+`AddDraftOrderCommands`, `AddDraftOrderQueries` and `AddCustomerOrderAllowances`. `CreateScope`
+uses an Organization (`wholesale-alpha` by default) and the human actor `draft-demo-human`.
+`SetupAsync` applies migrations and stages the Sales and Inventory demo seeds.
 
-The journey opens allowance 100 EUR and drafts 40/70 EUR, submits the first, rejects the second,
-then edits the second to 50 in a fresh operation and submits it. Final reservation is 90 at version 3.
+[`DomainEventJourney`](DomainEventJourney.cs) opens a 100 EUR allowance and creates drafts of
+40 and 70 EUR. It submits the first draft. Submitting the second makes `SaveChangesAsync` throw
+`OrderAllowanceExceededException` for 110, and the journey rolls back. In a fresh scope it
+changes the second draft to 50, saves, submits and saves again in one transaction. The allowance
+ends with 90 reserved at version 3. `Request` and the fixed IDs are reused by the tests.
 
-```bash
-dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
-```
-
-Tests apply migrations in PostgreSQL 18.6/Testcontainers; see [development setup](../../../../../docs/development.md).
-No broker, HTTP host or background worker is required.
-
-## Composition
-
-[AddSalesDatabase](../../../modules/Sales/Sales/SalesDatabase.cs) registers native context options with
-ConfigureGloamingCapabilities, domain handlers and the tenant/audit/inbox/outbox/workflow validators.
-The model declares mapped requirements. All Sales compositions use the same database integration,
-including profile-only hosts; handler construction remains deferred until a fact needs handling.
-AddDraftOrderCommands registers application commands. SalesDbContext has no event dependency,
-save override or module-local interceptor.
-
-DraftOrderCommands maps accepted immutable decisions to tracked rows and raises their facts through
-IEventSink<SalesModule>. The domain has no queue or readiness checks. The required handler
-loads allowance, decides and maps without saving. Shared preparation drains downstream waves,
-detects changes and runs validators before one native save. Tenant/actor presence remains sample policy.
-
-## Saving and recovery
-
-Callers begin transactions, execute commands, save, then commit. Both native paths exist; no EF Stage,
-owned transaction, acknowledgment or alternate tracker is provided. Each batch clears before handling.
-Repeated saves handle only new facts. SaveChanges(false) requires native AcceptAllChanges after success.
-Any failure requires rollback/disposal and a fresh decision in a fresh scope. Native write/commit errors
-have no universal same-object reuse guard; successful save does not prove subsequent caller commit.
-
-DraftOrderFailures.IsVersionConflict identifies native concurrency on drafts or allowances.
-OrderAllowanceExceededException represents a rejected domain reserve decision. Unrelated constraints
-remain native faults.
-
-Domain methods enforce invariants and native version predicates arbitrate legitimate competing writes.
-Arbitrary row changes, child-only writes and direct SQL bypass decisions; no automatic root-version
-advancement or fact/row mirror is inferred. Existing tenant validation still checks handler-created
-writes. Late persistence facts, external effects, same-context retries and uncertain commit recovery
-are outside local dispatch. Durable delivery is separately selected through Messaging.
-
-
-See the [package contract](../../../../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md) for current preparation/validation ordering.
+[`ReactionTests`](../../Reactions/ReactionTests.cs) runs the journey, and its partial classes
+use the composition. [`DomainTests`](../../Reactions/DomainTests.cs) uses `Request` and the IDs.

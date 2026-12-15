@@ -1,38 +1,31 @@
-# Local durable reservation workflow
+# Local reservation workflow
 
-The Worker local-delivery mode runs the Sales-owned reservation workflow and Inventory decisions without
-a broker. Sales and Inventory keep separate databases and transactions. Four standard Gloaming
-workers relay each module's outbox and process each module's inbox; the sample adds no scheduler
-or library delivery engine. The [broker mode](../Broker/compensating-reservations.md) runs another explicit transport topology
-from the same Worker assembly.
+With `--transport local`, the Worker runs the Sales [reservation saga](../Broker/compensating-reservations.md)
+and Inventory reservation decisions without a broker. Sales and Inventory keep separate
+databases and transactions. Four standard Gloaming workers relay each module's outbox and
+process each module's inbox; the [workflow contract](../../../../src/Gloaming.Messaging/docs/workflows.md)
+states what in-process delivery must preserve.
 
-## Handoff and ownership
+## Handoff
 
-The [command publisher](Delivery/ReservationPublishers.cs) calls Inventory's public
-[IStockReservationIntake](../../modules/Inventory/Inventory.Contracts/IStockReservationIntake.cs).
-The reply publisher calls Sales'
+The [command publisher](Delivery/ReservationPublishers.cs) delivers Sales outbox messages to
+Inventory's [IStockReservationIntake](../../modules/Inventory/Inventory.Contracts/IStockReservationIntake.cs).
+The reply publisher delivers Inventory outbox messages to Sales'
 [IStockReservationOutcomeIntake](../../modules/Sales/Sales.Contracts/IStockReservationOutcomeIntake.cs).
-Neither relay accesses a receiver DbContext or table. Composition and finite setup own infrastructure
-wiring; Sales continues to own the saga, states and compensation rules.
+Neither publisher opens a receiver's DbContext or tables. These intakes are trusted in-process
+entry points, not authenticated APIs.
 
-The typed V1 Contracts carry delivery identity, Organization, order/cause IDs and diagnostic context.
-Sales.Contracts references Inventory.Contracts for its outcome types. Both Contracts
-remain free of EF and Gloaming dependencies. These are trusted in-process integration entry points,
-not externally authenticated APIs. The module binds producer identity and validates its existing
-business admission rules. Transport wiring controls which components receive these capabilities.
-
-Each intake opens a fresh native scope and transaction, calls the existing inbox and returns only
-after commit. It does not execute the business operation. The receiver's inbox worker later commits
-its decision, business idempotency receipt, completion and outgoing reply together. Delivery retries
-retain message identity; business retries also preserve reservation identity and original inputs.
-The public intake does not reuse the sender's initialized tenant/actor scope.
+Each intake validates the delivery, opens a fresh scope and transaction, retains the message in
+the receiver's inbox and returns after commit. The receiver's inbox worker later commits the
+business change, inbox completion and any outgoing message together. A successful intake means
+receipt, not a confirmed order; read the order for its progress.
 
 ```mermaid
 sequenceDiagram
     participant S as Sales transaction
-    participant R as Existing outbox relay
-    participant I as Inventory public intake
-    participant W as Existing Inventory inbox worker
+    participant R as Sales outbox relay
+    participant I as Inventory intake
+    participant W as Inventory inbox worker
     S->>S: Save process and outgoing command; commit
     R->>I: Typed reservation delivery
     I->>I: Retain inbox row; commit
@@ -42,20 +35,16 @@ sequenceDiagram
     Note over S,W: Reply follows the same durable handoff to Sales
 ```
 
-Successful intake means receipt, not a confirmed order. Read the Sales contract for final progress.
-One reservation refusal may decline the order or request compensation. A compensation refusal remains
-NeedsAttention and requires explicit operator policy. Repeated delivery does not guarantee eventual
-business success, and a timeout does not prove a participant made no change.
-
 ## Run
 
-Use two disposable PostgreSQL databases and configure both connection strings and the
-[admitted Organizations](../../modules/Access/README.md#admitted-organizations). No RabbitMQ setting
-or broker is required. Setup applies existing module migrations; worker startup never migrates or seeds.
+Use two PostgreSQL databases and configure both connection strings and the
+[admitted Organizations](../../modules/Access/README.md#admitted-organizations). No RabbitMQ
+setting is needed. `setup` applies the module migrations; `run` refuses to start while
+migrations are pending.
 
 ```sh
-export ConnectionStrings__Sales='Host=localhost;Database=local_sales;Username=postgres;Password=local'
-export ConnectionStrings__Inventory='Host=localhost;Database=local_inventory;Username=postgres;Password=local'
+export ConnectionStrings__Sales='Host=localhost;Database=local_sales;Username=postgres;Password=***'
+export ConnectionStrings__Inventory='Host=localhost;Database=local_inventory;Username=postgres;Password=***'
 export AdmittedOrganizations__0=wholesale-alpha AdmittedOrganizations__1=wholesale-beta
 dotnet run --project samples/Wholesale/Worker -- --transport local --role setup
 dotnet run --project samples/Wholesale/Worker -- --transport local --role seed --StockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd
@@ -64,36 +53,17 @@ dotnet run --project samples/Wholesale/Worker -- --transport local --role start 
 dotnet run --project samples/Wholesale/Worker -- --transport local --role run
 ```
 
-In another terminal with the same environment, use `--role read --OrderId ...`, or explicitly invoke
-`--role retry-compensation --OrderId ... --OperationId ...` after a refused compensation.
-Retain/reuse that operation ID for equal retries; a new operator decision needs a new ID.
-Sales retains the original result through its [receipt adoption](../../modules/Sales/command-receipts.md),
-so a repeated old retry cannot signal a later pause. Operator roles select `Organization`, which
-must be admitted; the default is the first admitted Organization. Seed creates five units at
-version 2. The example
-requests two first-line units and six second-line units, reaching Compensated. Quantities of two on
-both lines reach Reserved. Stock IDs must be new. LeaseSeconds controls the native publication lease
-and defaults to 10; no forced-expiry or process-fault switches are supplied.
+Seed opens a new position with five units at version 2. Here, `start` requests two units on
+the first line by default and six on the second, so the order reaches Compensated. Two units on
+both lines reach Reserved. In another terminal with the same environment, use
+`--transport local --role read --OrderId ...`, or `--transport local --role retry-compensation
+--OrderId ... --OperationId ...` after a refused release. Operator roles act in `Organization`,
+which must be admitted and defaults to the first one. `LeaseSeconds` sets the outbox lease and
+defaults to 10.
 
-## Verification and limits
+The integration suite's local proofs use PostgreSQL only and launch the Worker executable to show
+recovery after process death:
 
 ```sh
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
-
-Tests use PostgreSQL only and launch the actual executable for process-death proofs. Disposable
-database triggers hold intake before commit, command completion after Inventory's effect, and reply
-completion after Sales intake. Killing and replacing the host demonstrates native lease recovery,
-deduplicated receipt and one set of business effects. Further cases cover commit-time intake failure,
-concurrent intake, semantic retries, stale/equal outcomes, competing processors, admission, refusal,
-compensation and explicit setup. The compensation-refusal case deliberately simulates an admitted
-Inventory business outcome; it does not claim to reproduce every cause of a real release refusal.
-
-Routing and schema support are the fixed reservation V1 messages above; this is typed consumer
-mapping, not a transparent general transport. Delivery and processing remain separate commits,
-and in-process placement does not create cross-module atomicity. Existing inbox retention/retry,
-outbox lease, workflow version and operator-signal limitations still apply. Poison work requires
-consumer intervention policy. Parallel workflow branches, expiry, cancellation and shared native
-transactions are outside this example.
-
-See the [workflow contract](../../../../src/Gloaming.Messaging/docs/workflows.md) for transaction ownership and supported local delivery composition.
