@@ -112,9 +112,10 @@ maintenance authority. The library installs no policies, roles, bypass or grant 
 
 Retention relies on the nonnull `receipt_id` with a `gen_random_uuid()` default and a nonempty
 constraint, which `ConfigurePostgresInbox` maps and the Rendering, Inventory and Sales migrations
-create. Migrations take native locks; no online rollout is certified. Rendering alone opts into
-a partial `(subscription_key, producer_key, processed_at, message_id)` processed-row index.
-Other contexts choose their own index when adopting cleanup.
+create. `ConfigurePostgresInbox` also maps a partial
+`(subscription_key, producer_key, processed_at, message_id)` index on processed, not
+dead-lettered rows, which serves the batch's lane, cutoff and order; every processed receipt
+writes it. Migrations take native locks; no online rollout is certified.
 
 Column-restricted inspection/retry roles need explicit receipt_id SELECT; full inbox SELECT
 grants cover it. Generation defaults require no sequence privilege. Intake, operator retry and

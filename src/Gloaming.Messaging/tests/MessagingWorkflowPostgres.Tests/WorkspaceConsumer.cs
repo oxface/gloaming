@@ -275,9 +275,7 @@ internal static class WorkflowProof
         services.AddPostgresOutbox<WorkflowDatabase>();
         services.AddPostgresInbox<WorkflowDatabase>();
         services.AddPostgresInboxProcessor<WorkflowDatabase>(new(TimeSpan.FromMilliseconds(1)));
-        services.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(_ =>
-            methods.Define()
-        );
+        services.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(methods.Define());
         services.AddInboxHandler<WorkflowDatabase, WorkspaceReplies>("workspace-replies");
         return services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }

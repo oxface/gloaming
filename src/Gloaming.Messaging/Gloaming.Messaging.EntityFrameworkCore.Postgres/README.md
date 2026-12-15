@@ -112,8 +112,9 @@ health/metrics](../docs/outbox-observability.md).
 is separately authorized maintenance on a fresh context. It deletes at most 1–1000 completed
 rows strictly before an admitted, nonfuture database-clock cutoff. Native DELETE locking can
 wait; a missing commit response may leave deletion committed. It requires DELETE plus six-column
-metadata SELECT, with no UPDATE or payload read. Dispatcher grants remain unchanged. Consumers
-own retention windows, index/migration choice and repetition. See [retention, identity history
+metadata SELECT, with no UPDATE or payload read. Dispatcher grants remain unchanged. The mapped
+retention index serves the batch. Consumers own retention windows, migration rollout and
+repetition. See [retention, identity history
 and maintenance authority](../docs/outbox-retention.md).
 
 Inbox-only consumers configure/register the inbox independently and need no outbox table or
@@ -152,7 +153,8 @@ See [full inbox setup/errors/limits](../docs/inbox.md).
 `await database.DeleteProcessedPostgresInboxBatchAsync(subscriptionKey, producerKey, processedBefore, batchSize, token)`
 owns one separately authorized, bounded ReadCommitted cleanup transaction on a fresh context.
 Only processed, non-dead-lettered receipts strictly before a nonfuture cutoff qualify; batch
-size is 1–1000. DELETE plus six-column metadata SELECT suffices; no UPDATE or payload read is
+size is 1–1000. A mapped partial index on processed, non-dead-lettered receipts serves it.
+DELETE plus six-column metadata SELECT suffices; no UPDATE or payload read is
 required. Native grants/RLS apply. Missing commit responses remain ambiguous. Old delivery can
 queue and execute again after evidence deletion. See [inbox retention, authority,
 deduplication expiry and executable adoption](../docs/inbox-retention.md).
@@ -160,25 +162,9 @@ deduplication expiry and executable adoption](../docs/inbox-retention.md).
 ## Provided tables
 
 Every table this package and the recurrence package provide keeps what its `Configure*` method
-maps. Constructing an operation, or resolving a registered one, applies the same method to an
-empty model built with the context's provider conventions and compares the context's
-design-time model with it, once per model and without opening a connection. These must match:
-
-- the table, schema and key;
-- each property's column name, store type, length, precision, scale, Unicode and fixed-length
-  facets, collation, default, computed SQL, value generation, save behavior, nullability and
-  concurrency token, with no value converter;
-- the foreign keys, exactly;
-- each declared index's uniqueness, filter and columns, and each declared check constraint's
-  SQL.
-
-A context may add indexes, check constraints, annotations, grants and RLS policies. Extra or
-shadow properties, added foreign keys, inheritance, owned, split, view or shared-table mappings
-and any other change above fail with `InvalidOperationException`. Index names, key and
-foreign-key constraint names, index methods and sort order, and column comments are not
-compared. The comparison model does
-not apply the context's `ConfigureConventions`, so a pre-convention setting that changes one of
-these columns, such as a default string length, fails the same way.
+maps. Constructing an operation, or resolving a registered one, applies the
+[provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check)
+to it, once per model and without opening a connection.
 
 Tenant ownership and query filters are the deliberate difference. Inbox and outbox records
 accept query filters: their native SQL operations ignore them, and their dead-letter reads
@@ -186,22 +172,6 @@ respect them. Tenant ownership of their `TenantKey`, which makes that column req
 concurrency token, is the one accepted column change. Occurrence, contribution and recurrence
 records reject query filters, and the contribution and recurrence operations also require
 unfiltered occurrence and outbox records.
-
-A package that provides its own Messaging table applies the same check with
-`PostgresProvidedTable.RequireMapping`, as the recurrence package does when it constructs its
-operations. It passes its `Configure*` method with the schema and table names the context maps,
-and the tenant property it accepts tenant ownership of, if any. Each caller checks query filters
-itself.
-
-```csharp
-PostgresProvidedTable.RequireMapping<RecurringIntentRecord>(
-    database,
-    nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
-    model => model.ConfigurePostgresRecurrence(schema, table));
-```
-
-The check lives in this package rather than `Gloaming.EntityFrameworkCore` because it compares
-relational table, column and constraint metadata, which needs EF Core Relational.
 
 ## Identifiers
 

@@ -1,6 +1,5 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
-  "defaultBase": "origin/main",
   "cli": { "packageManager": "npm" },
   "neverConnectToCloud": true,
   "plugins": [
@@ -27,9 +26,5 @@
       }
     }
   ],
-  "parallel": 2,
-  "namedInputs": {
-    "projectFiles": ["{projectRoot}/**/*"],
-    "default": ["projectFiles", "!{workspaceRoot}/src/Version.props"]
-  }
+  "parallel": 2
 }

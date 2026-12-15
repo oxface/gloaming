@@ -4,25 +4,29 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 
-namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
+namespace Gloaming.Messaging.EntityFrameworkCore;
 
 /// <summary>
-/// Holds a provided table to the mapping its <c>Configure*</c> method declares. Every Messaging
-/// PostgreSQL operation uses this check; a package that provides its own Messaging table calls it
-/// when it constructs its operations.
+/// Holds a provided table to the mapping its <c>Configure*</c> method declares, whatever the EF
+/// provider. The PostgreSQL, recurrence and workflow packages run it when they construct their
+/// operations (the provider-neutral <see cref="EfOutbox{TDbContext}"/> checks only that the
+/// outbox model is configured); a package that provides its own Messaging table calls it the
+/// same way.
 /// </summary>
 /// <remarks>
 /// The check applies the <c>Configure*</c> method to an empty model built with the context's
 /// provider conventions, without the context's <c>ConfigureConventions</c>, and compares the
 /// context's design-time model with it. The context must keep the table, schema and key; each
-/// column's name, facets, nullability and concurrency token, with no value converter; exactly the
+/// column's name, facets, nullability and concurrency token, and its value converter's type and
+/// provider CLR type (the converter's delegates are not compared, so a <c>Configure*</c> method
+/// that needs a particular conversion declares a converter type of its own); exactly the
 /// declared foreign keys; and each declared index and check constraint. It may add indexes, check
 /// constraints and annotations, and tenant ownership of the named tenant property. The record
 /// must not map to a view, be owned or inherited, or share its table with another entity type.
 /// Query filters are not compared: each caller decides whether its record accepts them. No
 /// connection is opened.
 /// </remarks>
-public static class PostgresProvidedTable
+public static class ProvidedTable
 {
     private static readonly ConditionalWeakTable<
         IModel,

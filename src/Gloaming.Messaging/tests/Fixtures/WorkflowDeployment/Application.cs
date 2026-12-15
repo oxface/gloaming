@@ -36,7 +36,7 @@ public static class Application
             services.AddPostgresInboxProcessor<DeploymentDatabase>(
                 new(TimeSpan.FromMilliseconds(1))
             );
-            services.AddWorkflow<DeploymentDatabase, ExportInput, ExportState>(_ => Define(mode));
+            services.AddWorkflow<DeploymentDatabase, ExportInput, ExportState>(Define(mode));
             services.AddInboxHandler<DeploymentDatabase, ExportReplies>(Subscription);
             await using var provider = services.BuildServiceProvider(
                 new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }

@@ -81,7 +81,7 @@ public static class SalesRegistration
             SalesDbContext,
             StartStockReservationOrder,
             ReservationOrders.ReservationState
-        >(_ => ReservationOrders.ReservationWorkflow.Define());
+        >(ReservationOrders.ReservationWorkflow.Define());
     }
 
     /// <summary>Registers Sales requests and reply processing without starting workers or configuring transport.</summary>

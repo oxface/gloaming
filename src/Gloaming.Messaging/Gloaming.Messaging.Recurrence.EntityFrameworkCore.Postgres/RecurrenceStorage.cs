@@ -1,3 +1,4 @@
+using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -25,7 +26,7 @@ internal sealed class RecurrenceStorage
         PostgresRecurrenceConfiguration.Identifier(schema, nameof(schema));
         PostgresRecurrenceConfiguration.Identifier(table, nameof(table));
 
-        PostgresProvidedTable.RequireMapping<RecurringIntentRecord>(
+        ProvidedTable.RequireMapping<RecurringIntentRecord>(
             database,
             nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
             model => model.ConfigurePostgresRecurrence(schema, table)

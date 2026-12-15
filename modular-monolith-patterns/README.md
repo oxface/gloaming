@@ -5,34 +5,24 @@ structure and implementation process, not a generated template or required Gloam
 The documents can be read in place or copied as one folder; implementation instructions
 use sibling documents and public library contracts.
 
-## Install the skill
+## Copy the skill
 
-The npm distribution is `@oxface/modular-monolith-patterns`. Select a published version, then
-run from the consuming repository:
+The documents version with the Gloaming packages. Copy them from the release tag of the Gloaming
+version the application uses (`gloaming-v0.4.0` or later). Run from the consuming repository's
+root, with `curl` and `tar`:
 
 ```sh
-npx --yes @oxface/modular-monolith-patterns@VERSION install --dry-run
-npx --yes @oxface/modular-monolith-patterns@VERSION install
+version=0.4.0
+skill=.agents/skills/modular-monolith-patterns
+mkdir -p "$skill"
+curl -fsSL "https://github.com/oxface/gloaming/archive/refs/tags/gloaming-v$version.tar.gz" |
+  tar -xz -C "$skill" --strip-components=2 "gloaming-gloaming-v$version/modular-monolith-patterns"
 ```
 
-Installation creates `.agents/skills/modular-monolith-patterns/` with `SKILL.md` and all
-supporting documents. `--target PATH` selects another explicit skill directory. `--update`
-replaces an unchanged managed installation after review; edited, unmanaged or additional files
-are preserved through a conflict. Symlink destinations/ancestors are rejected. Installs and dry
-runs alike first refuse a destination ancestor that is not a directory. On Linux and macOS they
-also refuse an ancestor owned by another user (root may own it) or writable by other users without
-the sticky bit; group write is accepted only for the user's primary group, such as a per-user
-private group. The check reads permission bits only, not access control lists. Missing parent
-folders are then created one at a time without group or world write, and each is checked. Where
-the primary group is shared, keep the destination's ancestors free of group write. Dry runs
-create no destination folders. The installer changes no project manifests, agent instructions or
-Git index. Reload the consuming agent's skill discovery when needed.
-
-The bundle is built from these source documents, with repository links pinned to its source
-revision. Installation performs no network fetch; npm obtains the package first. Node24 is
-the supported runtime, and the packed-package installation proofs currently run on Linux.
-See [release delivery](https://github.com/oxface/gloaming/blob/main/docs/releases.md) for
-publication and [local checks](#develop-the-distribution) for validating package candidates.
+This creates the skill folder with `SKILL.md` and every supporting document. The copy overwrites
+documents with the same name and keeps any others, so delete the folder before copying a newer
+version. Review the difference and commit the folder; the patterns have no separate changelog.
+Reload the consuming agent's skill discovery when needed.
 
 A request can be as small as:
 
@@ -92,22 +82,3 @@ prove accepted/rejected work, isolation and rollback. The report names commands 
 remaining configuration and unsupported behavior. An empty project graph alone is not completion.
 The browser stack profile adds tooling, generated-client and isolated browser acceptance checks;
 these documents remain implementation guidance, not an installable template.
-
-## Develop the distribution
-
-```sh
-npm ci --prefix modular-monolith-patterns --ignore-scripts
-npm --prefix modular-monolith-patterns run check
-```
-
-Run from the Gloaming checkout. The checks compile the installer, build the reference bundle,
-pack an actual tarball, and install/test that tarball in separate temporary consumer repositories.
-To keep the tested tarball, run `npm --prefix modular-monolith-patterns run pack:check -- DIRECTORY`
-with an absolute, empty output directory. This is also the release workflow's preparation command.
-It refuses an output path containing a symbolic link, a directory owned by another user (root may
-own ancestors) or a directory that other users can write without the sticky bit, and it checks
-the output directory again before copying the tested tarball into it. The build reads
-only regular files as package documents and license, and replaces the copied `LICENSE` instead of
-writing through an existing link.
-The package contains no runtime npm dependencies or install lifecycle hooks. Local bundles
-record dirty-source status; hosted release preparation requires the clean, exact candidate commit.

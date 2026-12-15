@@ -12,8 +12,10 @@ npm --prefix eng/repository run check
 `check` verifies TypeScript types, tooling formatting, [local Markdown links](#local-references), that every
 third-party action in a workflow is pinned to a full commit SHA, that every workflow and test
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection,
-registry publication and announcement, that `Repository integrity` requires the full
-validation for every Release Please PR, that the NuGet pack accepts exactly the shipping
+registry publication and announcement, that the tests job runs every Fast and Library test
+without a comparison base, that validated runs and releases smoke-test the NuGet archives
+they pack, that `Repository integrity` requires the Wholesale system tests for
+every Release Please PR, that the NuGet pack accepts exactly the shipping
 packages and their symbols, and the pull-request [title check](#commit-messages).
 It also checks that every test project in `Gloaming.slnx` is an Nx project with a `test`
 target that matches exactly one suite name pattern; that case needs the root Nx install
@@ -22,8 +24,8 @@ namespace names, that a Fast suite declares each xUnit fixture type once, and th
 Please's [changelog exclusions](../../docs/releases.md#changelog-selection) list every family
 directory that holds no package. `Repository integrity` includes the check, including for
 documentation-only PRs. The release cases run [`release.sh`](../release/release.sh) and the
-inline shell of the NuGet pack and publishing steps with Bash and coreutils against stub `gh`,
-`dotnet` and `npm` commands; they do not publish, reach a registry or execute GitHub's
+inline shell of the NuGet pack and publishing steps with Bash and coreutils against stub `gh`
+and `dotnet` commands; they do not publish, reach a registry or execute GitHub's
 expression engine. The `Repository integrity` case evaluates its job conditions with a small
 stand-in that covers only the syntax those conditions use.
 
@@ -68,12 +70,12 @@ The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` de
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support
 libraries reference those two directly, so all three central pins must move as one.
 
-One npm update entry covers the root Nx manifest, the repository tool package and the
-published skill package. Nx packages update together; other minor and patch updates share one PR, and
+One npm update entry covers the root Nx manifest and the repository tool package. Nx
+packages update together; other minor and patch updates share one PR, and
 `@types/node` stays on the supported Node 24 line.
 
-Dependabot ignores CSharpier. A formatter version bump reformats sources, which selects
-affected tests, so upgrade it deliberately with the reformat in the same PR. CI checks
+Dependabot ignores CSharpier. A formatter version bump reformats sources, so upgrade it
+deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
 
 Dependabot does not update container images, so one rule covers every image that the workflows
@@ -154,38 +156,21 @@ npm ci --ignore-scripts
 dotnet restore Gloaming.slnx
 npm run nx -- show projects -t test
 npm run graph
-npm run test:affected -- --base=origin/main
 npm run nx -- run repository-tools:check
 ```
 
 Suites are selected by project name: Fast `*.Tests`, Library `*.IntegrationTests` and
-Wholesale `*.SystemTests` (see the [test guide](../../tests/README.md#suites)). Nx selects
-affected work by task: a test runs when one of its inputs, or an input of a task it depends
-on, changed. Local affected commands include staged and unstaged changes when `--head` is
-omitted; CI supplies explicit comparison SHAs. Preview a change with
-`npm run nx -- show projects --affected -t test --files=<path>`; without `-t`, Nx reports
-projects that own or depend on the file rather than affected tasks.
-
-Test inputs are deliberately narrow:
-
-- `default` is the project's own files plus the files `@nx/dotnet` reports from MSBuild
-  evaluation: imported props/targets, central package versions, `global.json` and
-  `.editorconfig`. Shared test code, such as `tests/Support/PostgreSql`, is an ordinary
-  referenced project, so its changes reach consumers through the build graph.
-- [`src/Version.props`](../../src/Version.props) is excluded, so the version-only commit
-  after a release merge selects no tests.
-- The plugin does not report files a project reads from outside its root. Such projects
-  declare them in their `project.json`, such as the project declarations Architecture.Tests
-  reads and the Wholesale AppHost inputs of the system tests. Projects do not link files
-  from other projects; a data fixture belongs to one project and reaches its consumers as
-  that project's copied content.
+Wholesale `*.SystemTests` (see the [test guide](../../tests/README.md#suites)). CI does not
+select tests by change: [Validate pull requests and main](../../.github/workflows/ci.yml)
+runs every Fast and Library project on each ready PR and `main` push, so a test that reads
+files outside its project needs no input declaration. Nx builds a test project and the
+projects it references before running it. Architecture.Tests references every shipping
+package, so its build compiles them all, and it reads their project files in place from the
+checkout. Projects do not link files from other projects; a data
+fixture belongs to one project and reaches its consumers as that project's copied content.
 
 Tests always execute freshly (`cache: false`); inferred build outputs may be reused from
 the local `.nx` cache. Nx runs up to two tasks concurrently by default; CI runs three.
 Nx Cloud connections are disabled and no remote cache or distributed execution is configured.
-
-[Validate pull requests and main](../../.github/workflows/ci.yml) compares a PR with its base
-SHA and a `main` push with the last successful `main` push of that workflow, so a failed or
-cancelled run does not drop pending changes. Without a usable base it runs every Fast and
-Library test. See the [development guide](../../docs/development.md#build) for the workflows
-and the [test guide](../../tests/README.md#reports) for report locations.
+See the [development guide](../../docs/development.md#build) for the workflows and the
+[test guide](../../tests/README.md#reports) for report locations.

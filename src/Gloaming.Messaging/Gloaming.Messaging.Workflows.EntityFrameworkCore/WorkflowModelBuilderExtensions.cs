@@ -31,10 +31,11 @@ public static class WorkflowModelBuilderExtensions
         row.Property(value => value.InitialInput).HasColumnType(jsonColumnType);
         row.Property(value => value.State).HasColumnType(jsonColumnType);
         // Keep the same native JSON column/representation while bypassing a provider's
-        // default 64-level JsonElement codec for the technical ledger's wrappers.
+        // default 64-level JsonElement codec for the technical ledger's wrappers. The converter
+        // has its own type, so the mapping check rejects any other ledger reader.
         row.Property(value => value.Operations)
             .HasColumnType(jsonColumnType)
-            .HasConversion(value => value.GetRawText(), text => WorkflowLedger.Read(text));
+            .HasConversion(new WorkflowLedger.Converter());
         return model;
     }
 }

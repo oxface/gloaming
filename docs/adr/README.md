@@ -49,9 +49,9 @@ reuses it.
 | [0032 Typed evaluations](0032-typed-evaluation-execution.md) | Independent execution targets, native metrics and bounded attempt execution. |
 | [0033 Compatible library assembly identities](0033-compatible-library-assembly-identities.md) | Stable CLR binding identity, independent package versions and retained-reader obligations. |
 | [0034 Durable JSON depth](0034-durable-json-depth.md) | Admission and technical wrappers agree with retained readers; native feeds enforce independent byte and depth budgets. |
-| [0035 Native package delivery](0035-native-package-delivery.md) | Native pack/publish tools and same-run artifact handoff; 0038 supersedes post-merge NuGet qualification. |
+| [0035 Native package delivery](0035-native-package-delivery.md) | Native pack/publish tools and same-run artifact handoff; 0038 supersedes post-merge NuGet qualification before tagging. |
 | [0036 Isolated release authority](0036-isolated-release-authority.md) | Separate runners keep consumer execution away from publishing identity. |
-| [0037 Pre-1.0 distribution](0037-pre-1.0-distribution.md) | Independent NuGet and npm release components start at 0.1.0; skills are optional application guidance. |
+| [0037 Pre-1.0 distribution](0037-pre-1.0-distribution.md) | The NuGet train starts at 0.1.0; consumers copy the application patterns from a release tag. |
 | [0038 Publish on release PR merge](0038-publish-on-release-merge.md) | Full validation once on the release PR; merging tags drafts, publishes from the tag, then publishes the GitHub Release; an already-published version fails the run. |
 | [0039 Test suites and CI layers](0039-test-suites-and-ci-layers.md) | Suite selection by project name and validation workflows; suites are named `<Family>[Area].<Suite>`; each Fast project shares at most one PostgreSQL container and declares each fixture type once. |
 | [0040 Canonical message payload budget](0040-canonical-message-payload-budget.md) | Envelope admission bounds the PostgreSQL JSONB rendering at 1 MiB before intake and staging write it; readback admission is a consistency check after the read; no retained-data migration pre-1.0. |
