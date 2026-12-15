@@ -6,13 +6,12 @@ and checkpoint serialization; consumers compose their own native graphs.
 
 ## Pre-1.0 versions
 
-The first public release is 0.1.0. The 0.x line is under active development: minor releases
-may change public interfaces or supported native dependencies. Patch releases are intended
-for compatible repairs. Review the [changelog](../CHANGELOG.md) for every upgrade: its breaking
-changes describe each change, and no separate migration notes exist. Pin
-exact package versions and retain dependency locks. Version 0.1.0 starts a public baseline;
-it does not claim compatibility with unpublished development snapshots. CLR AssemblyVersion
-remains 1.0.0.0 for the reasons below; it does not promise product maturity.
+The 0.x line is under active development: minor releases may change public interfaces or
+supported native dependencies. Patch releases are intended for compatible repairs. Review the
+[changelog](../CHANGELOG.md) for every upgrade: its breaking changes describe each change, and
+no separate migration notes exist. Pin exact package versions and retain dependency locks.
+Published versions claim no compatibility with unpublished development snapshots. CLR
+AssemblyVersion remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 
 Before 1.0, Gloaming does not guarantee that a release reads data stored by an earlier Gloaming
 version. Gloaming-owned stored formats (technical rows, columns, JSON envelopes and ledgers,

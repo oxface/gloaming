@@ -35,7 +35,7 @@ EF mappings avoid provider-specific SQL. PostgreSQL is the verified provider; ot
 their own proofs. Persist native payloads as text without JSON reordering.
 Full snapshots trade storage for exact historical restoration. Retention/pruning, incremental
 history, background scheduling, durable hosting, automatic retries and exactly-once external
-effects are outside this contract. Pre-v1 data conversion/backfills are not supplied.
+effects are outside this contract. Data conversions and backfills are not supplied.
 
 See the [compatibility contract](../../docs/compatibility.md) for the pinned MAF and EF versions,
 the verified PostgreSQL version, assembly identities and separate native-checkpoint, payload and

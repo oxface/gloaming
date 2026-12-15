@@ -92,11 +92,10 @@ that describe what consumers need to know.
      Gloaming packages with environment `nuget`, covering the released packages. Before merging
      a release PR that adds a new package ID, verify the policy allows first-time publishing
      for that ID. The first release containing [`Gloaming.Json`](../src/Gloaming.Json/README.md)
-     needs this scope because Messaging and EF event storage depend on it.
+     needs this scope because Messaging, EF event storage and EF auditing depend on it.
    - **npmjs.com → `@oxface/modular-monolith-patterns` → Settings → Trusted Publisher**:
      use GitHub Actions with environment `npm` and allow direct `npm publish`.
 
-   Remove bindings to earlier workflow files once the first release from `release.yml` succeeds.
    The workflow does not use registry tokens or repository secrets for publishing.
 
 ## Package smoke
