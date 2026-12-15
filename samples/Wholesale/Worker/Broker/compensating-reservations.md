@@ -18,8 +18,9 @@ flowchart LR
 ## Run it
 
 Use the connection strings, QueuePrefix and admitted Organizations from [host setup](README.md).
-Run `--role setup` explicitly after updating: additive module migrations and three additional
-queues are required. Startup checks storage/topology and never creates them.
+After updating, recreate the sample databases ([Wholesale](../../README.md)) and run
+`--role setup` explicitly: it applies the module migrations and creates three additional queues.
+Startup checks storage/topology and never creates them.
 
 Seed two distinct positions (five units at version 2), then start the workers:
 
