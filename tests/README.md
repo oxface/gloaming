@@ -52,13 +52,12 @@ second container.
 | `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Every ready PR and `main` push. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:wholesale` | Release PR and nightly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites, plus the Wholesale load test; reports only, no threshold. | `npm run perf` | Manual nightly run. |
+| `.PerformanceTests` | Performance | BenchmarkDotNet suites; reports only, no threshold. | `npm run perf` | Manual nightly run. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
 packed archives on every ready PR and `main` push, and before a release publishes. Run one
 project with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
-preview its xUnit cases. Browser discovery also lists the explicit load case, which xUnit
-skips during ordinary test execution.
+preview its xUnit cases.
 
 The coordinator suite uses native EF/Npgsql model-only probes without opening a database.
 Core identity, codec and history suites also need no running infrastructure. The reaction suite
@@ -128,13 +127,12 @@ provisioning PostgreSQL connection. The Delivery suite proves the
 ## Opt-in performance baselines
 
 The root `perf` script asks Nx to run every `performance` target serially with fresh
-measurements; `perf:events`, `perf:messaging` and `perf:wholesale` run one.
+measurements; `perf:events` and `perf:messaging` run one.
 
 | Suite | Command | Execution after Nx selects the target |
 | --- | --- | --- |
 | [Event codec](../src/Gloaming.Events/benchmarks/EventsCodec.PerformanceTests/README.md) | `npm run perf:events` | `dotnet run` → BenchmarkDotNet → decode and allocation measurements in an isolated .NET process. |
 | [Messaging PostgreSQL](../src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/README.md) | `npm run perf:messaging` | `dotnet run` → BenchmarkDotNet → disposable PostgreSQL via Testcontainers → inbox and outbox batch drain. |
-| [Wholesale HTTP load](../samples/Wholesale/AppHost/README.md#draft-order-performance) | `npm run perf:wholesale` | `dotnet test` → explicit xUnit performance case → Aspire Testing → Wholesale AppHost → Chromium sign-in and k6 HTTP load. |
 
 ## Reports
 
@@ -144,14 +142,12 @@ to save the console run's results. For Wholesale runtime diagnostics, set
 `WHOLESALE_RUNTIME_RESULTS` to the same absolute path before running the tests.
 
 Each performance suite writes to its own directory under `.artifacts/performance/`, and a new
-run replaces that suite's earlier reports. The live k6 dashboard is optional and the HTML
-export works in headless runs.
+run replaces that suite's earlier reports.
 
 | Performance suite | Local reports |
 | --- | --- |
 | Event codec | `event-codec/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
 | Messaging PostgreSQL | `messaging-postgres/results/`: the same BenchmarkDotNet exporters. |
-| Wholesale HTTP load | `wholesale/`: k6 `measured.html` and `summary.json`, xUnit TRX and Markdown, and AppHost diagnostics. |
 
 CI jobs upload their reports from the run's **Artifacts** section for seven days.
 

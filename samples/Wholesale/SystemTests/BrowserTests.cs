@@ -238,8 +238,7 @@ public sealed partial class BrowserTests : PageTest
 
     private static async Task<DistributedApplication> StartAndInitializeAsync(
         IDistributedApplicationTestingBuilder builder,
-        string scenario,
-        string? resultsDirectory = null
+        string scenario
     )
     {
         var elapsed = Stopwatch.StartNew();
@@ -280,7 +279,7 @@ public sealed partial class BrowserTests : PageTest
         }
         catch
         {
-            await new RuntimeEvidence(app, scenario, resultsDirectory).DisposeAsync();
+            await new RuntimeEvidence(app, scenario).DisposeAsync();
             await app.DisposeAsync();
             throw;
         }

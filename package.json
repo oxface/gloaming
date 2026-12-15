@@ -14,7 +14,6 @@
     "perf": "nx run-many -t performance --parallel=1",
     "perf:events": "nx run EventsCodec.PerformanceTests:performance",
     "perf:messaging": "nx run MessagingPostgres.PerformanceTests:performance",
-    "perf:wholesale": "nx run Wholesale.SystemTests:performance",
     "verify": "npm test && npm --prefix eng/repository run check",
     "lint:commits": "npm exec --prefix eng/repository -- commitlint --config eng/repository/commitlint.config.mjs"
   },
