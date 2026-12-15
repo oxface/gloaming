@@ -130,11 +130,10 @@ refuses a nonempty authorizing baseline and verifies the returned tenant. If set
 fails/cancels, it disposes the unpublished native transaction, rolling it back before the
 failed attempt returns.
 Setup and the [adoption check](#opt-in-same-tenant-adoption) call `pg_catalog.current_setting`
-and `pg_catalog.set_config` by schema-qualified name, and the check compares under
-`pg_catalog."C"`, so a function or collation of the same name earlier on the search path can't
-take their place; the [search-path proofs](../tests/PersistencePostgres.Tests/SearchPathTests.cs) shadow
-each. Their comparison operators still resolve through the search path, so keep schemas where
-untrusted roles can create objects off the runtime role's search path.
+and `pg_catalog.set_config` by schema-qualified name, compare with `OPERATOR(pg_catalog.=)`,
+and the check compares under `pg_catalog."C"`, so a function, operator or collation of the same
+name earlier on the search path can't take their place; the
+[search-path proofs](../tests/PersistencePostgres.Tests/SearchPathTests.cs) shadow each.
 The command guard checks transaction presence and exact connection/transaction identity; it
 performs no setup and rewrites no SQL/results. The existing save capability rejects saves
 without a caller transaction before EF can choose an implicit save-only transaction.
@@ -163,7 +162,7 @@ verify the returned tenant, but they are separate implementations with different
 | --- | --- | --- |
 | Setting name | Must contain a dot; PostgreSQL checks the rest, so `App.Tenant` is accepted. | Qualified lowercase name, checked by `WithRls`, `WithRlsPolicy` and the migration helpers; `App.Tenant` is rejected. |
 | Existing setting value | Replaced for the transaction without a check. | A non-empty baseline is refused, except the session value connection scope set for the same tenant. |
-| Function lookup | Unqualified `set_config`, resolved through the search path. | Schema-qualified `pg_catalog` functions. |
+| Function lookup | Unqualified `set_config`, resolved through the search path. | Schema-qualified `pg_catalog` functions and `OPERATOR(pg_catalog.=)`. |
 | `Multiplexing`, `NoResetOnClose`, ambient transactions | Not checked. | Rejected. |
 | When setup runs | When the caller invokes it after beginning the transaction. | In EF's `TransactionStarted` callback, before `CurrentTransaction` is assigned; with connection scope, also at `ConnectionOpened`. |
 | Setup failure | The caller rolls back and disposes the transaction. | The interceptor disposes the unpublished transaction. |
