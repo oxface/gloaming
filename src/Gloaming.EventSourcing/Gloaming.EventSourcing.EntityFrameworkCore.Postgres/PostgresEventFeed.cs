@@ -50,7 +50,8 @@ public sealed class PostgresEventFeed<TContext>
     }
 
     /// <summary>
-    /// Applies one page and checkpoint in one transaction. The cooperative callback stages only
+    /// Applies one page and checkpoint in one transaction; a turn with no events and unchanged
+    /// progress updates and commits nothing. The cooperative callback stages only
     /// generation-qualified native projection writes; it must not save, commit, append source facts
     /// or perform external effects. Failed scopes are discarded and no retry is automatic.
     /// </summary>
@@ -67,7 +68,7 @@ public sealed class PostgresEventFeed<TContext>
             async (database, transaction, token) =>
             {
                 if (!await TryLockAsync(database, generation.Name, generation.Generation, token))
-                    return new(ProjectionStatus.Busy);
+                    return (new(ProjectionStatus.Busy), false);
 
                 await using (
                     var insert = FeedStorage.Command(
@@ -103,6 +104,10 @@ public sealed class PostgresEventFeed<TContext>
                     );
 
                 var page = await FeedStorage.ReadAsync(database, location, after, limits, token);
+                // An idle turn has nothing to retain, so it updates and commits nothing.
+                if (page.Events.Count == 0 && page.Next.Value == after.Value)
+                    return (new(ProjectionStatus.NoWork, page), false);
+
                 if (page.Events.Count > 0)
                 {
                     database.SavingChanges += RejectCallbackSave;
@@ -140,9 +145,12 @@ public sealed class PostgresEventFeed<TContext>
                         "The original checkpoint was changed outside this turn."
                     );
 
-                return new(
-                    page.Events.Count > 0 ? ProjectionStatus.Applied : ProjectionStatus.NoWork,
-                    page
+                return (
+                    new(
+                        page.Events.Count > 0 ? ProjectionStatus.Applied : ProjectionStatus.NoWork,
+                        page
+                    ),
+                    true
                 );
             },
             cancellationToken
@@ -166,7 +174,7 @@ public sealed class PostgresEventFeed<TContext>
             async (database, _, token) =>
             {
                 if (!await TryLockAsync(database, name, generation, token))
-                    return new(ProjectionStatus.Busy);
+                    return (new(ProjectionStatus.Busy), false);
 
                 var (_, cursor) = await CheckpointAsync(database, name, generation, token);
                 await using (
@@ -201,10 +209,10 @@ public sealed class PostgresEventFeed<TContext>
                 }
 
                 if (StringComparer.Ordinal.Equals(active, generation))
-                    return new(ProjectionStatus.AlreadyActive);
+                    return (new(ProjectionStatus.AlreadyActive), false);
 
                 if (!StringComparer.Ordinal.Equals(active, expectedActiveGeneration))
-                    return new(ProjectionStatus.Conflict);
+                    return (new(ProjectionStatus.Conflict), false);
 
                 // A bounded metadata query avoids transferring an oversized poison envelope at activation.
                 await using (
@@ -236,7 +244,7 @@ public sealed class PostgresEventFeed<TContext>
                     );
                     remaining.Parameters.AddWithValue("version", cursor.Data.Version);
                     if ((bool)(await remaining.ExecuteScalarAsync(token))!)
-                        return new(ProjectionStatus.NotCaughtUp);
+                        return (new(ProjectionStatus.NotCaughtUp), false);
                 }
 
                 await using var write = FeedStorage.Command(
@@ -251,7 +259,7 @@ public sealed class PostgresEventFeed<TContext>
                 write.Parameters.AddWithValue("name", name);
                 write.Parameters.AddWithValue("generation", generation);
                 await write.ExecuteNonQueryAsync(token);
-                return new(ProjectionStatus.Activated);
+                return (new(ProjectionStatus.Activated), true);
             },
             cancellationToken
         );
@@ -302,7 +310,12 @@ public sealed class PostgresEventFeed<TContext>
     }
 
     private async Task<ProjectionResult> ExecuteAsync(
-        Func<TContext, IDbContextTransaction, CancellationToken, Task<ProjectionResult>> action,
+        Func<
+            TContext,
+            IDbContextTransaction,
+            CancellationToken,
+            Task<(ProjectionResult Result, bool Commit)>
+        > action,
         CancellationToken token
     )
     {
@@ -321,14 +334,9 @@ public sealed class PostgresEventFeed<TContext>
                 IsolationLevel.ReadCommitted,
                 token
             );
-            result = await action(database, transaction, token);
+            (result, bool commit) = await action(database, transaction, token);
             RequireTransaction(database, transaction);
-            if (
-                result.Status
-                is ProjectionStatus.Applied
-                    or ProjectionStatus.NoWork
-                    or ProjectionStatus.Activated
-            )
+            if (commit)
             {
                 token.ThrowIfCancellationRequested();
                 committing = true;

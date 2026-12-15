@@ -22,8 +22,8 @@ Select only the packages needed by the consumer:
 
 - [Gloaming.Persistence.EntityFrameworkCore](../Gloaming.Persistence.EntityFrameworkCore/README.md)
 - [Gloaming.Persistence.EntityFrameworkCore.Postgres](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md):
-  explicit `.WithRls(settingName)` and policy-only `WithRlsPolicy` selection, reviewed
-  read/write policy migration helpers or model-derived scaffolding, a deployed-policy verifier,
+  explicit `.WithRls(settingName)` and policy-only `WithRlsPolicy` selection, read/write
+  policies applied from the model with a deployed-policy verifier,
   automatic admitted-tenant context using native EF interceptors (transaction-local by default,
   with opt-in connection scope and same-tenant adoption) and tenantless lanes with exempt-role
   policies.
@@ -42,9 +42,10 @@ Package selection, wiring and deferred features follow the
 [rules shared by every family](../../../docs/design.md#dependencies-and-optional-execution).
 
 An optional [Sales HTTP composition](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
-exercises the PostgreSQL capability against six finite tables, including accepted profile
-audit. The RLS adapter supports unconverted `string` ownership on PostgreSQL `text`/`varchar`
-and unconverted `Guid` ownership on `uuid`; blank-padded character keys remain rejected.
+exercises the PostgreSQL capability against seven finite tables, including accepted profile
+audit and command-receipt replay. The RLS adapter supports unconverted `string` ownership on
+PostgreSQL `text`/`varchar` and unconverted `Guid` ownership on `uuid`; blank-padded character
+keys remain rejected.
 Ownership validation uses one key type per context, so a context can't mix `string` and `Guid`
 ownership; a `uuid`-owned context can still protect text tables, such as audit history, with
 policy-only selection. Default HTTP/AppHost/transport rollout remains separate.
@@ -52,14 +53,16 @@ policy-only selection. Default HTTP/AppHost/transport rollout remains separate.
 ## Deferred context
 
 Automatic stamping, tenant transfer, additional providers and shared/inherited/split entity
-mappings remain unsupported. The optional PostgreSQL adapter supplies explicit policy operations,
-opt-in policy scaffolding in EF migrations and bounded read/write isolation; it requires
+mappings remain unsupported. The optional PostgreSQL adapter supplies policy deployment from the
+model and bounded read/write isolation; it requires
 restricted runtime credentials and deployed policies. An interceptor alone does not provide
 database enforcement.
 
 ## Consumer composition
 
-[Sales isolation tests](../../../samples/Wholesale/IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
-and [HTTP setup](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
-exercise finite native policy deployment and setting-forgery limits. Tenant equality is not
+The [HTTP setup](../../../samples/Wholesale/Api/README.md#optional-sales-http-row-security)
+exercises finite native policy deployment under restricted credentials. Tenant equality is not
 within-tenant permission; application authorization and default rollout remain consumer-owned.
+PostgreSQL checks unique, primary-key and foreign-key constraints against every row, whatever
+the policies, so a write can reveal that a hidden row with the same key exists. It also refuses
+`COPY FROM` into a table with row security in effect.

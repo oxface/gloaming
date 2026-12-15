@@ -164,6 +164,8 @@ and retain control of other filtering options and proxy trust. The utility neith
 tenant admission nor constrains wildcard matching to one label; tenant candidate extraction
 enforces that stricter boundary. Ensure native host filtering runs before selection (the
 default native web host supplies it; alternate hosts can explicitly use `UseHostFiltering`).
+[Host-selection tests](../tests/TenancyAspNetCore.Tests/HostSelectionTests.cs) run the replaced
+list through native host filtering in a test web host.
 
 `HttpTenantCandidates.FromRoute(context, routeValueName)` reads one named route value.
 Missing/null means no candidate; present values must be nonblank strings. Accepted text is

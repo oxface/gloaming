@@ -183,6 +183,50 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         await AssertCommittedAsync(connection, id, 16, 3);
     }
 
+    [Fact]
+    public async Task MissingAggregateIsNotFoundWithoutSaveCommitOrRetry()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '{\"Amount\":99}'");
+        var native = new SaveObservation();
+        var transactions = new TransactionObservation();
+        await using var provider = Services(connection, native, transactions)
+            .BuildServiceProvider();
+        var result = await Executor(provider)
+            .RegenerateAsync(Guid.NewGuid(), new() { MaxAttempts = 3 }, cancellationToken: Token);
+        Assert.Equal(AggregateRegenerationStatus.NotFound, result.Status);
+        Assert.Equal(1, result.Attempts);
+        Assert.Null(result.CapturedHead);
+        Assert.Null(result.Error);
+        Assert.Empty(native.Contexts);
+        Assert.Equal(0, transactions.Commits);
+        await AssertCommittedAsync(connection, id, 99);
+    }
+
+    [Fact]
+    public async Task LostCommitAcknowledgmentIsIndeterminateAndIsNotRetried()
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '{\"Amount\":99}'");
+        var transactions = new TransactionObservation { LoseAcknowledgment = true };
+        await using var provider = Services(connection, transactions).BuildServiceProvider();
+        var result = await Executor(provider)
+            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
+        Assert.Equal(AggregateRegenerationStatus.Indeterminate, result.Status);
+        Assert.Equal(1, result.Attempts);
+        Assert.Equal(2, result.CapturedHead!.Version);
+        Assert.IsType<IOException>(result.Error);
+        Assert.Equal(1, transactions.Commits);
+        // PostgreSQL really committed; only the acknowledgment was lost.
+        await AssertCommittedAsync(connection, id);
+
+        transactions.LoseAcknowledgment = false;
+        var replayed = await Executor(provider)
+            .RegenerateAsync(id, new(), cancellationToken: Token);
+        Assert.Equal(AggregateRegenerationStatus.Completed, replayed.Status);
+        await AssertCommittedAsync(connection, id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -500,6 +544,24 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
                 await AfterSave();
 
             return result;
+        }
+    }
+
+    private sealed class TransactionObservation : DbTransactionInterceptor
+    {
+        internal bool LoseAcknowledgment { get; set; }
+        internal int Commits { get; private set; }
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction,
+            TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Commits++;
+            return LoseAcknowledgment
+                ? throw new IOException("Injected acknowledgment loss after the real commit.")
+                : Task.CompletedTask;
         }
     }
 }

@@ -43,17 +43,11 @@
     <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/Gloaming.Tenancy.EntityFrameworkCore.Postgres.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Gloaming.EventReactions/samples/EventReactionsDemo/Consumer/EventReactionsDemo.csproj" />
-    <ProjectReference Include="../../src/Gloaming.EventSourcing/samples/EventStorageDemo/EventStorageDemo.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Events/samples/EventCodecDemo/EventCodecDemo.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Producer/Messaging.Producer.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Persistence/samples/PersistenceDemo/PersistenceDemo.csproj" />
     <ProjectReference Include="../../samples/Wholesale/Api/Wholesale.Api.csproj" />
     <ProjectReference Include="../../samples/Wholesale/Worker/Wholesale.Worker.csproj" />
     <PackageReference Include="TngTech.ArchUnitNET.xUnitV3" />

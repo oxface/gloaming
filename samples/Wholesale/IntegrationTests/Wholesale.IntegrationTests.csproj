@@ -12,7 +12,6 @@
     <PackageReference Include="OpenTelemetry.Exporter.InMemory" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
-    <ProjectReference Include="../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/Gloaming.Tenancy.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../Api/Wholesale.Api.csproj" ChildHost="true" />
     <ProjectReference Include="../Worker/Wholesale.Worker.csproj" ChildHost="true" />
     <ProjectReference Include="../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />

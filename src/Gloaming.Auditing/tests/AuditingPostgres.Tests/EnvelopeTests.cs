@@ -78,6 +78,99 @@ public sealed class EnvelopeTests
         );
     }
 
+    // Audit text is bound to PostgreSQL text columns, three of them in the subject-timeline
+    // B-tree index, so each value follows the envelope text rule of Gloaming.Json. Cases are
+    // named so the theory data itself stays well-formed.
+    private static readonly Dictionary<string, string> UnstorableText = new()
+    {
+        ["NUL"] = "subject\0key",
+        ["lone high surrogate"] = "ab\ud800cd",
+        ["lone low surrogate"] = "ab\udc00cd",
+        ["257 code units"] = new('k', 257),
+    };
+
+    private static readonly string[] TextFields =
+    [
+        "source",
+        "action",
+        "subjectType",
+        "subjectKey",
+        "outcome",
+        "reasonCode",
+        "tenantKey",
+    ];
+
+    public static TheoryData<string, string> UnstorableTextCases()
+    {
+        var cases = new TheoryData<string, string>();
+        foreach (string field in TextFields)
+        foreach (string text in UnstorableText.Keys)
+            cases.Add(field, text);
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(UnstorableTextCases))]
+    public void TextPostgresCannotStoreOrLongerThan256CodeUnitsFailsBeforeStaging(
+        string field,
+        string text
+    )
+    {
+        var rejection = Assert.Throws<ArgumentException>(() => Text(field, UnstorableText[text]));
+
+        Assert.Equal(field, rejection.ParamName);
+        Assert.StartsWith(
+            text switch
+            {
+                "NUL" => "Text cannot contain NUL characters",
+                "257 code units" => "Text cannot exceed 256 UTF-16 code units.",
+                _ => "Text cannot contain an unpaired surrogate",
+            },
+            rejection.Message
+        );
+    }
+
+    public static TheoryData<string> TextFieldCases() => [.. TextFields];
+
+    [Theory]
+    [MemberData(nameof(TextFieldCases))]
+    public void TextOf256CodeUnitsWithSurrogatePairsIsRetainedUnchanged(string field)
+    {
+        // 127 pairs and two other characters: a surrogate pair counts as two code units.
+        string longest = "a" + string.Concat(Enumerable.Repeat("\ud83d\ude00", 127)) + "b";
+        var entry = Text(field, longest);
+
+        Assert.Equal(
+            longest,
+            field switch
+            {
+                "source" => entry.Source,
+                "action" => entry.Action,
+                "subjectType" => entry.SubjectType,
+                "subjectKey" => entry.SubjectKey,
+                "outcome" => entry.Outcome,
+                "reasonCode" => entry.ReasonCode,
+                _ => entry.TenantKey,
+            }
+        );
+    }
+
+    private static AuditEntry Text(string field, string value) =>
+        new(
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow,
+            new ActorContext(Actor.Anonymous),
+            field == "source" ? value : "module",
+            field == "action" ? value : "accepted",
+            field == "subjectType" ? value : "subject",
+            field == "subjectKey" ? value : "key",
+            field == "outcome" ? value : "outcome",
+            1,
+            JsonSerializer.SerializeToElement(new { version = 1 }),
+            field == "reasonCode" ? value : "reason",
+            field == "tenantKey" ? value : "tenant"
+        );
+
     [Theory]
     [InlineData("depth")]
     [InlineData("size")]

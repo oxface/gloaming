@@ -67,8 +67,11 @@ immutable finite work. A separate selected caller releases finite work into the 
 Register and planning are separate transactions: registration retains the generation but arms no
 occurrence. Call Plan at the selected initial observation to arm its first occurrence. The anchor
 is exclusive. Interval schedules measure elapsed UTC; a local calendar uses `RecurrenceDefinition.Cron`
-with explicit five/six-field syntax, `TimeZoneInfo`, rules version and missed policy. No ambient
-local zone or wall clock is read. UTC instants/intervals require microsecond precision. Cronos
+with explicit five/six-field syntax, `TimeZoneInfo`, rules version and missed policy. `Every` adds
+a fixed `TimeSpan`, so it cannot express calendar months, whose lengths differ: a monthly cadence
+needs the cron form, for example `0 9 1 * *` with `RecurrenceCronFormat.FiveFields` for 09:00 on
+the first of each month in the selected zone. No ambient local zone or wall clock is read. UTC
+instants/intervals require microsecond precision. Cronos
 forward semantics adjust spring gaps, run daily autumn times once and preserve interval occurrences
 across both autumn offsets; see the pinned [Cronos DST contract](https://github.com/HangfireIO/Cronos/blob/v0.13.0/README.md#daylight-saving-time).
 Business holidays, calendars, anchors, recipients and relevance remain consumer-owned.
@@ -107,51 +110,34 @@ evidence. Do not reinterpret them as sortable IDs or regenerate them after evide
 ## Calendar compatibility, cancellation and deployment
 
 Definitions retain consumer version, anchor, expression/syntax or interval, missed policy/bound,
-zone ID, caller-attested rule-data version, actual immutable zone object's serialized-text hash,
-native runtime version and Cronos informational version. Planning requires an exact match before
-progress changes. This intentionally refuses runtime/evaluator/rules upgrades, including conservative
-serialization differences. Pin deployment inputs and explicitly replace a generation after review.
-There is no automatic "compatible" upgrade or silent recomputation of committed UTC occurrences.
+zone ID, caller-attested rule-data version and the actual immutable zone object's serialized-text
+hash. A cron definition also retains the Cronos informational version, because Cronos computes its
+occurrences. An interval definition is UTC tick arithmetic, so it retains no evaluator version. No
+definition retains the .NET runtime version: a servicing patch, or a rolling deployment across one,
+leaves interval generations planning, and cron generations too unless it changes the serialized
+zone. Planning requires an exact match before progress changes. A changed zone, rules version or
+Cronos version therefore refuses a cron generation, including conservative serialization
+differences. There is no automatic "compatible" upgrade or silent recomputation of committed UTC
+occurrences.
 
-### Runtime and Cronos upgrades
-
-The retained runtime is `RuntimeInformation.FrameworkDescription`, which includes the .NET
-patch number (for example `.NET 10.0.1`). The retained evaluator is the loaded Cronos assembly's
-full informational version. Every definition records both, including `Every` intervals that
-never call Cronos. Any .NET servicing patch, including one selected by SDK/runtime roll-forward
-or a new host image, and any Gloaming release that changes Cronos therefore makes `PlanAsync`
-throw InvalidOperationException for every existing generation, before progress changes. In a
-rolling deployment, patched and unpatched planners each refuse generations registered by the
-other. Existing generations cannot continue planning across such a change; retained definitions
-are compared ordinally and are never rewritten.
-
-Treat a runtime or Cronos change as a calendar deployment:
-
-1. Pin the runtime (host image, runtime roll-forward policy) and the Gloaming package version,
-   so the change is deliberate rather than picked up by a rebuild.
-2. Before rollout, verify each affected definition: review the .NET and Cronos changes for
-   calendar or time-zone behavior, and compare occurrences that the current and new builds
-   compute for the same definitions and observation range.
-3. Pause planners, then upgrade all of them together; do not run mixed versions against the
-   same generations.
-4. For each active generation, stop it (repeat `StopAsync` until MoreWork is false), switch the
-   consumer's relevance row to a new complete generation key and register it with the verified
-   inputs, in the consumer's own transactions. Choose the new anchor and missed policy so the new
-   generation does not repeat occurrences the old one already released.
-5. Resume planning on the new generations. Released finite work of the old generation is
-   unaffected; receivers check current generation relevance as for any replacement.
-
-New generations derive new occurrence and delivery identities. Plan rollback the same way: a
-downgraded planner also refuses generations registered by the newer build.
+To change such an input, pin it first (the zone data source and the Gloaming or Cronos package
+version), so the change is deliberate rather than picked up by a rebuild. Then stop each affected
+generation (repeat `StopAsync` until MoreWork is false), switch the consumer's relevance row to a
+new complete generation key and register it with the verified inputs, in the consumer's own
+transactions. Choose the new anchor and missed policy so the new generation does not repeat
+occurrences the old one already released. New generations derive new occurrence and delivery
+identities; released finite work of the old generation is unaffected.
 
 The serialized-zone hash is a conservative mismatch check, **not** a portable complete semantic
 fingerprint or a restorable frozen rules snapshot. The consumer verifies/pins the actual time-zone
 data source loaded by its host and passes its immutable artifact identity as `rulesVersion`.
 Include configured TZDIR or the platform's actual source in that attestation. The library does not
 modify process-wide zone settings, load arbitrary rule files or infer a trusted tzdata version.
-Cross-platform/runtime moves require an explicit deployment decision. The provider tests change
-a zone's rules under the same zone ID and rules version and prove refusal before stored progress
-or occurrences change.
+A move to another platform can load different rules under the same zone ID; attest it as a rules
+change. The provider tests change a zone's rules under the same zone ID and rules version and
+prove refusal before stored progress or occurrences change. They also prove that a stored
+definition carries no runtime version, that an interval's carries no Cronos version, and that a
+cron generation still refuses another Cronos version.
 
 `StopAsync(key, maximum, token)` locks the generation, disables planning and suppresses at most
 1..100 pending finite occurrences in the same transaction. Repeat fresh decisions until MoreWork

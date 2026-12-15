@@ -11,7 +11,8 @@ public sealed partial class CompositionTests
     private async Task<RowSecurityHost> StartRowSecurityAsync(
         Action<WebApplication>? endpoints = null,
         bool commandSetup = false,
-        bool prepareMemberships = false
+        bool prepareMemberships = false,
+        Func<WebApplication, Task>? prepare = null
     )
     {
         string admin = await postgres.CreateDatabaseAsync(Token);
@@ -27,6 +28,9 @@ public sealed partial class CompositionTests
             {
                 if (prepareMemberships)
                     await PrepareMembershipsAsync(setup);
+
+                if (prepare is not null)
+                    await prepare(setup);
             }
 
             await proof.SqlAsync(

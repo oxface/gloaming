@@ -2,7 +2,7 @@
 
 Transport-independent .NET 10 incoming/outgoing envelopes, `IMessagePublisher` and native
 messaging trace/metric instrumentation for transports and providers. The only dependency is
-[Gloaming.Json](../../Gloaming.Json/README.md) for payload admission. No EF, hosting,
+[Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission. No EF, hosting,
 transport, tenancy, actor identity or event-sourcing dependency.
 
 ```csharp
@@ -14,9 +14,9 @@ var message = OutgoingMessage.FromPayload(
 Consumers choose stable delivery IDs, logical RouteKey values, exact durable names/schema
 versions, explicit JSON policy and optional opaque TenantKey/CorrelationId/CausationId. IDs must be nonempty, names/routes
 nonblank, schema positive and payload defined/non-null. Optional metadata must be nonblank
-when supplied. Names, routes, producer keys and optional metadata cannot contain NUL or an
-unpaired UTF-16 surrogate, which PostgreSQL text cannot store; constructors reject them with
-`ArgumentException`.
+when supplied. Names, routes, producer keys and optional metadata have at most 256 UTF-16 code
+units and cannot contain NUL or an unpaired UTF-16 surrogate, which PostgreSQL text cannot
+store; constructors reject them with `ArgumentException`.
 Accepted strings are preserved. The constructor clones JSON; the source JsonDocument may
 then be disposed. Both envelopes are sealed classes with get-only properties.
 
@@ -65,10 +65,14 @@ Typed and pre-serialized payloads follow the same rule. Raw input whitespace is 
 so consumers still bound raw transport bodies and collection sizes.
 Transport adapters that parse a body into `IncomingMessage` see the same `JsonException` as
 for excess depth, and `ArgumentException` for invalid metadata; classify both as an invalid
-envelope before acknowledging. An admitted envelope's payload and text are storable by the
-PostgreSQL inbox in a UTF-8 database. Admission does not check column or index sizes, so the
-receiving adapter bounds the length of the producer keys it assigns; a remaining intake failure
-then reflects storage, transaction or receipt-conflict state rather than invalid input.
+envelope before acknowledging. Producer keys, route keys, message names, tenant keys and
+correlation and causation IDs are admitted by
+[`TextAdmission`](../../Gloaming.Json/README.md#text-admission): each is at most 256 UTF-16
+code units with no NUL character or unpaired surrogate, so a peer-supplied header cannot make a
+retained row, the producer key in the inbox primary key or a span attribute unbounded. An
+admitted envelope's payload and text are storable by the PostgreSQL inbox in a UTF-8 database,
+so a remaining intake failure reflects storage, transaction or receipt-conflict state rather
+than invalid input. The subscription key is the consumer's configuration and is not admitted.
 
 Inbox intake, outbox and due-intent staging and contribution registration receive envelopes
 constructed, and so admitted, before any SQL runs, and contribution values are admitted when

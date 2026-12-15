@@ -2,8 +2,6 @@ using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
@@ -114,31 +112,31 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
             }
         );
         await database.SaveChangesAsync(token); // Provisioning lane, no runtime interceptors.
-        await proof.PoliciesAsync(true, token);
+        await TenantRowSecurityInventory.ApplyAsync(database, token);
     }
 
+    // Deploys the notes policy from the model, or removes it and the table's RLS as a consumer
+    // migration would.
     internal async Task PoliciesAsync(bool enable, CancellationToken token)
     {
-        // These are explicit, reviewable migration operations, not request-time DDL or an
-        // automatic model-diff generator. Quoted mapped names deliberately exercise SQL generation.
-        var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
         if (enable)
-            migration.EnableTenantRowSecurity(
-                "Owned Notes",
-                "Partition\"Key",
-                Setting,
-                "workspace"
+        {
+            using var tenancy = new TenantContextAccessor();
+            await using var database = new ConsumerDatabase(
+                new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(Admin).Options,
+                tenancy
             );
+            await TenantRowSecurityInventory.ApplyAsync(database, token);
+        }
         else
-            migration.DisableTenantRowSecurity("Owned Notes", "workspace");
-
-        await ApplyAsync(migration, token);
-    }
-
-    internal async Task ApplyAsync(MigrationBuilder migration, CancellationToken token)
-    {
-        foreach (var operation in migration.Operations.Cast<SqlOperation>())
-            await AdminSqlAsync(operation.Sql, token);
+            await AdminSqlAsync(
+                """
+                DROP POLICY gloaming_tenant ON workspace."Owned Notes";
+                ALTER TABLE workspace."Owned Notes" NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE workspace."Owned Notes" DISABLE ROW LEVEL SECURITY;
+                """,
+                token
+            );
     }
 
     internal async Task AdminSqlAsync(string sql, CancellationToken token)

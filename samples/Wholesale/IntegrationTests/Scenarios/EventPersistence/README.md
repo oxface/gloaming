@@ -51,8 +51,8 @@ cover JSONB replacement failure and fresh repair without Wholesale.
 
 The real [stock-regeneration command](../../../Worker/Maintenance/stock-regeneration.md) owns
 existing-target maintenance, terminal outcomes, cancellation and restart. Its
-[tests](../../EventPersistence/StockRegenerationTests.cs) retain actual process death,
-conflict and indeterminate-commit outcomes. Rebuilding is not a general projection engine.
+[tests](../../EventPersistence/StockRegenerationTests.cs) retain actual process death and
+conflict outcomes. Rebuilding is not a general projection engine.
 
 ## Mixed historical and current schemas
 

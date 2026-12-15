@@ -4,7 +4,6 @@ using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
@@ -34,7 +33,6 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 ("workspace.\"Owned Notes\"", "Partition\"Key", ProofDatabase.Setting),
                 (table.Table, table.Column, table.Setting)
             );
-            Assert.Equal(TenantColumnType.Text, table.ColumnType);
             Assert.Empty(table.RestrictivePolicies);
         }
 
@@ -43,11 +41,8 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             await using var model = Ledger(proof);
             var tables = await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
             Assert.Equal(
-                [
-                    (Entries, "Owner\"Id", TenantColumnType.Uuid),
-                    (Audit, "tenant_key", TenantColumnType.Text),
-                ],
-                tables.Select(table => (table.Table, table.Column, table.ColumnType)).Order()
+                [(Entries, "Owner\"Id"), (Audit, "tenant_key")],
+                tables.Select(table => (table.Table, table.Column)).Order()
             );
         }
 
@@ -74,7 +69,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         Assert.Equal(["narrow"], tables.Single(table => table.Table == Audit).RestrictivePolicies);
     }
 
-    // PostgreSQL renders the migration's own predicate on a temporary copy of each column; the
+    // PostgreSQL renders the predicate ApplyAsync deploys on a temporary copy of each column; the
     // deployed clauses must equal it exactly. The text column's case-insensitive collation and
     // the varchar length modifier are copied too.
     [Fact]
@@ -90,11 +85,11 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         var tables = await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(
             [
-                ("workspace.\"Varchar Keys\"", "Tenant Key", TenantColumnType.Text),
-                ("workspace.text_keys", "tenant_key", TenantColumnType.Text),
-                ("workspace.uuid_keys", "Tenant\"Id", TenantColumnType.Uuid),
+                ("workspace.\"Varchar Keys\"", "Tenant Key"),
+                ("workspace.text_keys", "tenant_key"),
+                ("workspace.uuid_keys", "Tenant\"Id"),
             ],
-            tables.Select(table => (table.Table, table.Column, table.ColumnType)).Order()
+            tables.Select(table => (table.Table, table.Column)).Order()
         );
         Assert.Equal(
             "character varying(200) COLLATE default, uuid, text COLLATE case_insensitive",
@@ -829,17 +824,8 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 """,
                 token
             );
-            var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-            migration.EnableTenantRowSecurity("Varchar Keys", "Tenant Key", Setting, "workspace");
-            migration.EnableTenantRowSecurity("text_keys", "tenant_key", Setting, "workspace");
-            migration.EnableTenantRowSecurity(
-                "uuid_keys",
-                "Tenant\"Id",
-                Setting,
-                "workspace",
-                TenantColumnType.Uuid
-            );
-            await proof.ApplyAsync(migration, token);
+            await using var database = Create(proof.Admin);
+            await TenantRowSecurityInventory.ApplyAsync(database, token);
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

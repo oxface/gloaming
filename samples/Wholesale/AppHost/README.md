@@ -150,8 +150,9 @@ their built configuration.
 ## Optional Sales RLS graph
 
 Set `LocalDevelopment:UseSalesRowSecurity=true` and supply the two runtime password parameters.
-This selects the [six-table Sales HTTP composition](../Api/README.md#optional-sales-http-row-security)
-for profile/draft reads and writes, including accepted profile audit. Access/Inventory uses
+This selects the [seven-table Sales HTTP composition](../Api/README.md#optional-sales-http-row-security)
+for profile/draft reads and writes, including accepted profile audit and read-only submission
+receipts. Access/Inventory uses
 `wholesale_access`; Sales uses `wholesale_sales`. Both are non-owner logins without superuser,
 BYPASSRLS, role-creation or database-creation rights. Transport and other Sales tables remain
 outside this HTTP lane; within-tenant resource predicates remain necessary.
@@ -175,7 +176,7 @@ aspire wait api --apphost samples/Wholesale/AppHost/Wholesale.AppHost.csproj --n
 
 The finite `--initialize-rls-demo` command creates the two named logins, migrates/seeds the
 ordinary modules using its separate `ConnectionStrings:Setup` authority, grants Access/catalog
-rights, then applies the Sales HTTP policy migration, grants the Sales runtime role and checks
+rights, then applies the Sales HTTP policies, grants the Sales runtime role and checks
 both runtime roles.
 Role creation uses PostgreSQL identifier/literal formatting. Existing roles are never altered.
 This is one-shot disposable-demo provisioning, not production role management, password rotation,

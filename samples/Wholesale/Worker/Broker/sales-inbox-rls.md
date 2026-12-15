@@ -40,16 +40,19 @@ ConnectionStrings__SalesReplies='Host=localhost;Database=sales;Username=wholesal
   dotnet run --project samples/Wholesale/Worker -- --role setup-sales-replies
 ```
 
-The table owner needs role-creation authority. Setup first applies the
-[Sales reply policy migration](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs),
-including its tenant-scoped producer reads. It has its own history table,
-`sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary Sales migration stays policy-free.
+The table owner needs role-creation authority. Setup first applies the workflow and inbox tenant
+policies from the reply model and the
+[Sales reply policy migration](../../modules/Sales/Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs)
+of outbox policies, including its tenant-scoped producer reads. The migration has its own history
+table, `sales."__EFReplyPolicyMigrationsHistory"`, so the ordinary Sales migration stays
+policy-free.
 One native transaction then creates a new LOGIN with its
 grants and commits. Separate actual-runtime connections verify the finite role/policy
 inventory afterward. A later failure can leave the applied policies, or the whole setup,
-installed. An existing role, or policies installed outside that history, fail setup or its
-verification rather than being reconciled; there is no password rotation, grant upgrade,
-backfill or automatic repair protocol.
+installed. An existing role, or policies installed outside these sets, fail setup or its
+verification rather than being reconciled: `ApplyAsync` replaces only the reserved tenant
+policies, and the outbox migration refuses existing policies of its names. There is no password
+rotation, grant upgrade, backfill or automatic repair protocol.
 
 Start each worker with its runtime connection, the admitted Organizations and its Organization:
 
@@ -85,7 +88,7 @@ Native EF `ConfigureDbContext` selects a stateless model customizer after ordina
 registration. It adds `HasTenantOwnership(...).WithRls(SalesRowSecurityPolicies.TenantSetting)`
 (`app.tenant_key`) to workflow rows and
 selects the inbox's existing ownership mapping. Existing query filters, save guards and workflow
-concurrency remain. This model is separate from the HTTP six-table profile and ordinary Sales.
+concurrency remain. This model is separate from the HTTP seven-table profile and ordinary Sales.
 The workflow table's physical nullable `TenantKey` column is not migrated: tenantless stored
 rows are denied by the policies, and this selected model requires a tenant.
 

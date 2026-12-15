@@ -394,6 +394,7 @@ another operation scope. Native command failures still produce server errors.
 | `customer_profiles`, `customer_addresses`, `draft_orders`, `draft_order_lines` | SELECT/INSERT/UPDATE/DELETE, tenant equality through USING and WITH CHECK. |
 | `draft_order_grants` | SELECT only, tenant equality; this HTTP composition edits existing drafts and does not create grants. |
 | `audit_entries` | SELECT/INSERT, tenant equality; accepted profile audit commits with its business rows. |
+| `command_receipts` | SELECT only, tenant equality; replaying an already recorded draft submission reads its retained result. No receipt writes are granted, so this composition cannot record a new submission. |
 | Other Sales tables, including inbox/outbox/workflows | No runtime table privileges; no RLS policy claim. Stock dispatch/reply workers use separate credentials. |
 | Access/Inventory | Separate restricted connection for global admission and catalog work; no Sales table privileges. No RLS policy. |
 
@@ -442,23 +443,16 @@ parameter credentials; empty overrides are used to remove known inherited AppHos
 4. Remove the migration credential from HTTP configuration and start HTTP normally.
 
 The finite [installer](SalesHttpRowSecurity.cs) checks the owner and runtime roles and applies
-the Sales
-[HTTP policy migration](../modules/Sales/Sales/RowSecurity/HttpPolicies/20261211033834_EnableHttpPolicies.cs).
-It then grants only the listed Sales privileges in a separate transaction. EF commits the migration
+the Sales HTTP policies from the seven-table model with
+[`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify).
+It then grants only the listed Sales privileges in a separate transaction. `ApplyAsync` commits
 on its own, so a failed grant leaves the policies applied and the runtime role without access.
-The migration uses the explicit `EnableTenantRowSecurity` helpers and has its own history table,
-`sales."__EFHttpPolicyMigrationsHistory"`, so only this optional deployment applies it and the
-ordinary Sales migrations stay policy-free. It does not reconcile policies installed outside
-that history. Keep this database separate from the [restricted-role CQRS test fixture](../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md).
-A policy change edits this single migration rather than adding one, as for every
-[sample context](../../../docs/conventions/repository.md#validation-and-compatibility).
-Model declarations do not scaffold it:
-the ordinary Sales migrations are generated from the model without row security and must stay
-policy-free for hosts that don't select it.
+Only this optional deployment applies the policies, so the ordinary Sales migrations stay
+policy-free for hosts that don't select them.
 
 Startup runs the library's
 [deployed-policy verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-against the same six-table model with the Sales runtime credential. It certifies RLS flags, the
+against the same seven-table model with the Sales runtime credential. It certifies RLS flags, the
 exact policy expressions, the login's role attributes and ownership, schema `CREATE` and the
 tenantless baseline. Its probe needs a writable endpoint and `TEMPORARY` on the database, which
 PostgreSQL grants to `PUBLIC` by default. Sales also rejects any restrictive policy on these
@@ -482,5 +476,6 @@ own native Sales transaction around reads, resource checks and writes.
 [HTTP/PostgreSQL proofs](../IntegrationTests/Api/RowSecurityTests.cs) exercise native HTTP
 admission, restricted roles, backend reuse, unfiltered SQL, exact varchar keys, resource
 permissions, raw write rejection and profile/audit rollback. The
-[policy migration proof](../IntegrationTests/Api/RowSecurityTests.Migrations.cs) applies both
-Sales policy histories to ordinarily migrated storage and reverts them to policy-free tables.
+[policy deployment proof](../IntegrationTests/Api/RowSecurityTests.Migrations.cs) applies both
+Sales policy sets to ordinarily migrated storage, shows that applying them again leaves the same
+policies, and reverts the outbox policy history.
