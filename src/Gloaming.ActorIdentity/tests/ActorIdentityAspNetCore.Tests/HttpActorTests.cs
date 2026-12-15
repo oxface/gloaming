@@ -252,7 +252,7 @@ public sealed class HttpActorTests
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(
             observations,
-            replacePrincipal: true
+            replacePrincipalAt: "/protected"
         );
         using var client = app.GetTestClient();
         using var request = TestApplication.Request(app, "/protected", "external-alpha");
