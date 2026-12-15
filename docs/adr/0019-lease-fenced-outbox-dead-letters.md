@@ -34,8 +34,10 @@ is known.
 Expose one context-typed IOutboxDeadLetters for bounded metadata List/Get and route/message/
 revision-conditional Retry. Retry changes eligibility and preserves the complete envelope,
 Attempts and lifetime failure evidence. Keep the existing IInboxDeadLetters/public DTOs and
-inbox storage intact. Share only the private timestamp/UUID position codec, retaining inbox
-token compatibility. No generic queue protocol or duplicate recovery interface is introduced.
+inbox storage intact. Inbox and outbox share one private keyset pager; each continuation is bound
+to its store, mapped schema and table, lane and failure-code filter, so a position from another
+table, lane or filter is rejected. No generic queue protocol or duplicate recovery interface is
+introduced.
 
 OutboxFailureAccountingException preserves publication/accounting errors. The optional worker
 faults without another poll; native host supervision and consumer repair/restart govern
