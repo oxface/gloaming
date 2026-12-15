@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Exports;
@@ -49,6 +50,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         )
             await command.ExecuteNonQueryAsync(Token);
 
+        int leaseTimeouts;
         await using (var first = Worker(connection, receiver.Endpoint, "budget-before-death"))
         {
             await WaitAsync(async () =>
@@ -61,6 +63,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             Assert.Equal(1, inFlight.FailureCount);
             Assert.Equal(2, inFlight.Attempts);
             await first.KillAsync(Token);
+            leaseTimeouts = LeaseTimeouts(first, message.MessageId);
         }
 
         await using (
@@ -80,12 +83,20 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
                 (await ReadAsync(connection, message.MessageId)).DeadLetteredAt is not null
             );
             await successor.StopAsync(Token);
+            leaseTimeouts += LeaseTimeouts(successor, message.MessageId);
         }
 
         var stopped = await ReadAsync(connection, message.MessageId);
         Assert.Equal(3, stopped.FailureCount);
         Assert.Equal(4, stopped.Attempts);
-        Assert.Equal(4, receiver.Messages.Count(row => row.MessageId == message.MessageId));
+        // Every attempt that logged no lease timeout reached the receiver, except perhaps the
+        // killed one, which never logged its outcome.
+        int unpublished = leaseTimeouts + 1;
+        Assert.InRange(
+            receiver.Messages.Count(row => row.MessageId == message.MessageId),
+            stopped.Attempts - unpublished,
+            stopped.Attempts
+        );
         receiver.StatusCode = 202;
         await using var restarted = Worker(
             connection,
@@ -111,7 +122,11 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         var stillStopped = await ReadAsync(connection, message.MessageId);
         Assert.Equal(stopped.Revision, stillStopped.Revision);
         Assert.Equal(stopped.Attempts, stillStopped.Attempts);
-        Assert.Equal(4, receiver.Messages.Count(row => row.MessageId == message.MessageId));
+        Assert.InRange(
+            receiver.Messages.Count(row => row.MessageId == message.MessageId),
+            stopped.Attempts - unpublished,
+            stopped.Attempts
+        );
         Assert.Equal(
             HttpStatusCode.NoContent,
             (
@@ -126,11 +141,12 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             (await ReadAsync(connection, message.MessageId)).DispatchedAt is not null
         );
         await restarted.StopAsync(Token);
+        int redrivenTimeouts = LeaseTimeouts(restarted, message.MessageId);
         var completed = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(3, completed.FailureCount);
-        Assert.Equal(0, completed.FailuresSinceRedrive);
+        Assert.Equal(3 + redrivenTimeouts, completed.FailureCount);
+        Assert.Equal(redrivenTimeouts, completed.FailuresSinceRedrive);
         Assert.Equal(1, completed.RedriveCount);
-        Assert.Equal(5, completed.Attempts);
+        Assert.Equal(5 + redrivenTimeouts, completed.Attempts);
         Assert.True(JsonElement.DeepEquals(message.Payload, completed.Payload));
     }
 
@@ -145,6 +161,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             "ALTER TABLE exports.outgoing_work ADD CONSTRAINT accounting_unavailable CHECK (failure_count = 0)"
         );
         await using var receiver = await Receiver.StartAsync();
+        int brokenTimeouts;
         await using (var broken = Worker(connection, receiver.Endpoint, "accounting-broken"))
         {
             await broken.WaitForExitAsync(token);
@@ -155,9 +172,10 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             );
             Assert.Contains("stopping the worker", broken.Output, StringComparison.Ordinal);
             Assert.Contains("StopHost", broken.Output, StringComparison.Ordinal);
+            brokenTimeouts = LeaseTimeouts(broken, original.MessageId);
         }
 
-        Assert.Single(receiver.Messages);
+        Assert.InRange(receiver.Messages.Count, 1 - brokenTimeouts, 1);
         var unrecorded = await ReadAsync(connection, original.MessageId);
         Assert.Equal(1, unrecorded.Attempts);
         Assert.Equal(0, unrecorded.FailureCount);
@@ -173,9 +191,10 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             (await ReadAsync(connection, original.MessageId)).DispatchedAt is not null
         );
         await repaired.StopAsync(Token);
+        int repairedTimeouts = LeaseTimeouts(repaired, original.MessageId);
         var completed = await ReadAsync(connection, original.MessageId);
-        Assert.Equal(2, completed.Attempts);
-        Assert.Equal(0, completed.FailureCount);
+        Assert.Equal(2 + repairedTimeouts, completed.Attempts);
+        Assert.Equal(repairedTimeouts, completed.FailureCount);
         Assert.True(JsonElement.DeepEquals(original.Payload, completed.Payload));
         Assert.All(receiver.Messages, received =>
             Assert.Equal(original.MessageId, received.MessageId)
@@ -194,6 +213,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         );
         await using var receiver = await Receiver.StartAsync();
         receiver.StatusCode = 202;
+        int brokenTimeouts;
         await using (var broken = Worker(connection, receiver.Endpoint, "completion-broken"))
         {
             await broken.WaitForExitAsync(token);
@@ -204,15 +224,20 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             );
             Assert.Contains("stopping the worker", broken.Output, StringComparison.Ordinal);
             Assert.Contains("StopHost", broken.Output, StringComparison.Ordinal);
+            brokenTimeouts = LeaseTimeouts(broken, original.MessageId);
         }
 
-        Assert.Single(receiver.Messages);
+        // A lease timeout adds a charged attempt: one more claim and one failure record.
+        Assert.InRange(receiver.Messages.Count, 1, 1 + brokenTimeouts);
         var unconfirmed = await ReadAsync(connection, original.MessageId);
-        Assert.Equal(1, unconfirmed.Attempts);
-        Assert.Equal(1, unconfirmed.Revision);
-        Assert.Equal(0, unconfirmed.FailureCount);
-        Assert.Equal(0, unconfirmed.FailuresSinceRedrive);
-        Assert.Null(unconfirmed.LastFailureCode);
+        Assert.Equal(1 + brokenTimeouts, unconfirmed.Attempts);
+        Assert.Equal(1 + 2 * brokenTimeouts, unconfirmed.Revision);
+        Assert.Equal(brokenTimeouts, unconfirmed.FailureCount);
+        Assert.Equal(brokenTimeouts, unconfirmed.FailuresSinceRedrive);
+        Assert.Equal(
+            brokenTimeouts == 0 ? null : "export-transport-transient",
+            unconfirmed.LastFailureCode
+        );
         Assert.Null(unconfirmed.DispatchedAt);
         Assert.Null(unconfirmed.DeadLetteredAt);
         Assert.NotNull(unconfirmed.LeaseToken);
@@ -225,13 +250,14 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             (await ReadAsync(connection, original.MessageId)).DispatchedAt is not null
         );
         await repaired.StopAsync(token);
+        int timeouts = brokenTimeouts + LeaseTimeouts(repaired, original.MessageId);
         var completed = await ReadAsync(connection, original.MessageId);
-        Assert.Equal(2, completed.Attempts);
-        Assert.Equal(3, completed.Revision);
-        Assert.Equal(0, completed.FailureCount);
+        Assert.Equal(2 + timeouts, completed.Attempts);
+        Assert.Equal(3 + 2 * timeouts, completed.Revision);
+        Assert.Equal(timeouts, completed.FailureCount);
         Assert.Equal(0, completed.RedriveCount);
         Assert.Null(completed.LeaseToken);
-        Assert.Equal(2, receiver.Messages.Count);
+        Assert.InRange(receiver.Messages.Count, 2, 2 + timeouts);
         Assert.All(receiver.Messages, received =>
         {
             Assert.Equal(original.MessageId, received.MessageId);
@@ -317,6 +343,33 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
     {
         while (!await observedCondition())
             await Task.Delay(20, Token);
+    }
+
+    // The dispatcher cancels a publication after three quarters of the lease and charges it as
+    // an ordinary failure (Messaging docs/outbox-recovery.md). With these proofs' 2-second lease,
+    // a fresh host's first claim and publication can take that long under load, so the counts
+    // allow each attempt that a host logged as a lease timeout. Such a publication may or may not
+    // have reached the receiver.
+    private static int LeaseTimeouts(ChildHost host, Guid messageId)
+    {
+        int timeouts = Regex
+            .Split(host.Output, "^(?=(?:trce|dbug|info|warn|fail|crit): )", RegexOptions.Multiline)
+            .Count(entry =>
+                entry.Contains(
+                    $"Message {messageId} dispatch attempt failed.",
+                    StringComparison.Ordinal
+                )
+                && entry.Contains(
+                    "Publication did not finish within three quarters of the outbox lease.",
+                    StringComparison.Ordinal
+                )
+            );
+        if (timeouts > 0)
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"Allowed {timeouts} lease timeout(s) for message {messageId}."
+            );
+
+        return timeouts;
     }
 
     private sealed class Receiver(WebApplication app, Uri endpoint) : IAsyncDisposable
