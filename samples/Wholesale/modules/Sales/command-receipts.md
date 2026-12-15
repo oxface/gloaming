@@ -102,5 +102,5 @@ invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecu
 replays a receipt under actual PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
 exercise create replay, rollback, admission, creator scoping, permission checks and 409 mapping.
 
-These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj)
+These are Sales integration proofs. The [independent family suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj)
 protects the public [receipt contract](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md).

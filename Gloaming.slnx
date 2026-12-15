@@ -24,8 +24,7 @@
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/Tests/">
-    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceipts.IntegrationTests/CommandReceipts.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.CommandReceipts/tests/Fixtures/ReceiptHost/CommandReceipts.ReceiptHost.csproj" />
+    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/EntityFrameworkCore/">
     <Project Path="src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
