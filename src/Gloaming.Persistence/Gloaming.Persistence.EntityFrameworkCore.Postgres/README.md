@@ -118,7 +118,7 @@ await database.SaveChangesAsync(cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```
 
-No explicit `EstablishTenantDatabaseContextAsync` call, additional DI scope or RLS-specific
+No explicit tenant-context call, additional DI scope or RLS-specific
 scope is needed per query/transaction. Existing HTTP middleware admits and initializes tenancy
 once per request; worker hosts do so once per operation. The existing request/operation owner
 still begins and ends the native transaction. This package adds no request transaction owner.
@@ -689,7 +689,9 @@ permissions, ownership stamping, tenant transfer or relationship enforcement. Gl
 work needs a separately authorized [lane](#tenantless-lanes).
 
 Both capability registration and `UseRls` installation are required. Missing registration fails
-at options installation; a selected save detects missing `UseRls`. Omitting all interception can
+at options installation. The save check that detects missing `UseRls` runs through the shared
+save coordinator, which `UseRls` itself installs, so it detects the omission only on a context
+that calls `ConfigureGloamingCapabilities` itself. Omitting all interception can
 bypass application checks, so it is unsupported setup rather than a certified failure mode.
 
 ## Consumer and proofs
