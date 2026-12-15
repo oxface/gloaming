@@ -1,6 +1,10 @@
+using System.Data.Common;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.Postgres.IntegrationTests.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
@@ -87,6 +91,86 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         );
         Assert.False(database.ChangeTracker.HasChanges());
         await AssertCommittedAsync(connection, id);
+    }
+
+    [Theory]
+    [InlineData("sync")]
+    [InlineData("async")]
+    [InlineData("registered")]
+    public async Task AnAppendSaveReadsNothingBeforeItsWrites(string guard)
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        var reads = new SaveReads();
+        var services = new ServiceCollection();
+        services.AddEventStreamValidation<LedgerDatabase>();
+        services.AddDbContext<LedgerDatabase>(
+            (dependencies, options) =>
+            {
+                options.UseNpgsql(connection).AddInterceptors(reads);
+                if (guard == "registered")
+                    options.ConfigureGloamingCapabilities<LedgerDatabase>(dependencies);
+            }
+        );
+        services.AddScoped(dependencies => new LedgerDatabase(
+            dependencies.GetRequiredService<DbContextOptions<LedgerDatabase>>(),
+            useCoordinator: guard == "registered"
+        ));
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LedgerDatabase>();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        // The test clock repeats the stream's last time, so the append leaves both timestamps
+        // unmodified: the case the guard once confirmed with a stored read.
+        var store = new LedgerStore(database);
+        var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+        ledger.Move(5);
+        await store.AppendAsync(ledger, Token);
+        reads.Observe = true;
+        if (guard == "sync")
+            database.SaveChanges();
+        else
+            await database.SaveChangesAsync(Token);
+        reads.Observe = false;
+        await transaction.CommitAsync(Token);
+
+        Assert.Empty(reads.Selects);
+        await AssertCommittedAsync(connection, id, 20, 3);
+    }
+
+    private sealed class SaveReads : DbCommandInterceptor
+    {
+        internal bool Observe { get; set; }
+        internal List<string> Selects { get; } = [];
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result
+        )
+        {
+            Record(command);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Record(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Record(DbCommand command)
+        {
+            if (
+                Observe
+                && command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.Ordinal)
+            )
+                Selects.Add(command.CommandText);
+        }
     }
 
     [Fact]

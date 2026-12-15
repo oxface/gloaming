@@ -36,9 +36,9 @@ model difference in them alone produces an empty migration. Call ValidateEventSt
 **both** native SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken) overrides before
 calling base.
 It validates complete event/state/header metadata participation before SQL and admits each
-inserted event payload (see [payload admission](#payload-admission)). An omitted append
-timestamp must already match its proposed stored value; this conditional native read preserves
-valid equal-time appends. Body semantics remain consumer-owned outside the maintenance proposal.
+inserted event payload (see [payload admission](#payload-admission)). An append save reads
+nothing from the database: the guard checks tracked values only, and trusts the context's own
+EF original values. Body semantics remain consumer-owned outside the maintenance proposal.
 It does not install itself
 or protect raw SQL, bulk updates, external writers or consumers which omit the save guard.
 For maintenance, modified header/state entries must preserve their complete observed original

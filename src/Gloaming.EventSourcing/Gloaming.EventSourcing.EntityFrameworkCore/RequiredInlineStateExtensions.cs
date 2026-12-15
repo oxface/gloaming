@@ -111,7 +111,7 @@ public static class RequiredInlineStateExtensions
             ))
             .ToArray();
 
-    /// <summary>Validates tracked writes, reading native values for omitted append timestamps and unchanged maintenance participants; call from both save overrides.</summary>
+    /// <summary>Validates tracked writes, reading native values only for unchanged maintenance participants; call from both save overrides.</summary>
     /// <remarks>Inserted rows of a registered envelope type need a payload that <c>AppendAsync</c> would admit; an inadmissible one throws <see cref="JsonException"/>.</remarks>
     public static void ValidateEventStreamChanges(this DbContext database)
     {
@@ -122,9 +122,7 @@ public static class RequiredInlineStateExtensions
         if (MaintenanceScope.For(database).Validate(database))
             return;
 
-        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
-        foreach (var entry in ValidateAppends(database, entries))
-            ValidateStoredTimestamp(entry, entry.GetDatabaseValues());
+        ValidateAppends(database, database.ChangeTracker.Entries().ToArray());
     }
 
     internal static async Task ValidateEventStreamChangesAsync(
@@ -138,14 +136,11 @@ public static class RequiredInlineStateExtensions
         if (await MaintenanceScope.For(database).ValidateAsync(database, cancellationToken))
             return;
 
-        EntityEntry[] entries = database.ChangeTracker.Entries().ToArray();
-        foreach (var entry in ValidateAppends(database, entries))
-            ValidateStoredTimestamp(entry, await entry.GetDatabaseValuesAsync(cancellationToken));
+        ValidateAppends(database, database.ChangeTracker.Entries().ToArray());
     }
 
-    private static List<EntityEntry> ValidateAppends(DbContext database, EntityEntry[] entries)
+    private static void ValidateAppends(DbContext database, EntityEntry[] entries)
     {
-        List<EntityEntry> timestampWrites = [];
         HashSet<IEntityType> admittedEnvelopes = [];
         foreach (var registration in Registrations(database.Model))
         {
@@ -184,46 +179,10 @@ public static class RequiredInlineStateExtensions
                     streamKey,
                     eventReference,
                     stateReference,
-                    family,
-                    timestampWrites
+                    family
                 );
             ValidateStateWrites(headers, states, streamKey, stateReference, family);
         }
-
-        return timestampWrites;
-    }
-
-    private static void ValidateStoredTimestamp(EntityEntry entry, PropertyValues? stored)
-    {
-        // Let native concurrency predicates classify a missing or concurrently advanced row.
-        if (
-            stored is null
-            || !Equals(
-                stored[nameof(IEventStreamRecord.Version)],
-                entry.Property(nameof(IEventStreamRecord.Version)).OriginalValue
-            )
-        )
-            return;
-
-        bool header = entry.Entity is IEventStreamRecord;
-        if (
-            header
-            && !Equals(
-                stored[nameof(IEventStreamRecord.ConcurrencyStamp)],
-                entry.Property(nameof(IEventStreamRecord.ConcurrencyStamp)).OriginalValue
-            )
-        )
-            return;
-
-        string timestamp = header
-            ? nameof(IEventStreamRecord.UpdatedAt)
-            : nameof(IInlineStateRecord.RecordedAt);
-        if (
-            stored[timestamp] is not DateTimeOffset time
-            || entry.Property(timestamp).CurrentValue is not DateTimeOffset proposed
-            || !time.EqualsExact(proposed)
-        )
-            Fail("An omitted append timestamp must already match its proposed stored metadata.");
     }
 
     private static void ValidateInsertedEvents(
@@ -268,8 +227,7 @@ public static class RequiredInlineStateExtensions
         IKey streamKey,
         IForeignKey eventReference,
         IForeignKey stateReference,
-        string family,
-        List<EntityEntry> timestampWrites
+        string family
     )
     {
         var stream = (IEventStreamRecord)header.Entity;
@@ -328,18 +286,11 @@ public static class RequiredInlineStateExtensions
         )
             Fail("Preserve the stream key, creation time and original version token.");
         object?[] key = InlineStateMetadata.Values(header, streamKey.Properties);
-        var state = ValidateRequiredState(header, stream, previous, key, states, stateReference);
+        ValidateRequiredState(header, stream, previous, key, states, stateReference);
         ValidateEventRange(header, stream, previous, key, events, eventReference);
-        if (header.State == EntityState.Modified)
-        {
-            if (!header.Property(nameof(IEventStreamRecord.UpdatedAt)).IsModified)
-                timestampWrites.Add(header);
-            if (!state.Property(nameof(IInlineStateRecord.RecordedAt)).IsModified)
-                timestampWrites.Add(state);
-        }
     }
 
-    private static EntityEntry ValidateRequiredState(
+    private static void ValidateRequiredState(
         EntityEntry header,
         IEventStreamRecord stream,
         long previous,
@@ -367,8 +318,6 @@ public static class RequiredInlineStateExtensions
             )
         )
             Fail("Preserve the observed inline key/version token.");
-
-        return state;
     }
 
     private static void ValidateEventRange(

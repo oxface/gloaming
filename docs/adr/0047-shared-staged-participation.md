@@ -72,7 +72,7 @@ The differences that change a guarantee:
 Related verifiers stay outside this decision. The committed feed's projection writes verify
 rows after a save the feed itself owns, so no staged evidence crosses a caller's save. Inbox,
 tenant ownership, event-stream append and event-reaction guards validate tracked state without
-staged evidence; the append guard reads stored timestamps only for omitted append times. The
+staged evidence and read nothing from the database. The
 Agents and Conversations EF stores (`EfChatHistoryProvider`, `EfCheckpointStore`,
 `EfConversationTranscript`) require the caller's transaction and save their own rows inside
 it, so they keep no staged evidence.
