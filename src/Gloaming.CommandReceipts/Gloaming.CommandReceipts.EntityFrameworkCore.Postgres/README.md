@@ -149,7 +149,7 @@ must fail without making the business decision again. Restoring a compatible rea
 the same result. A changed operation name/scope/table would reopen identities; changing the lock
 protocol can stop old/new writers coordinating. The library's current storage/locking protocol is
 V1. Before 1.0, a release may change it without reading receipts stored by an earlier Gloaming
-version; its migration notes then state the required drain or consumer migration.
+version; the changelog's breaking changes then state the required drain or consumer migration.
 
 The V1 advisory-lock frame is SHA-256 over UTF-8 prefix
 `Gloaming.CommandReceipts/PostgreSQL/v1` followed by one NUL byte, then five strings in order:

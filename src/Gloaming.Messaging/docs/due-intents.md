@@ -181,7 +181,7 @@ including query filters, and release under row security.
 [Unreadable-row proofs](../tests/MessagingOutboxPostgres.IntegrationTests/DueIntentUnreadableTests.cs)
 cover progress past invalid envelopes, cancellation by key and transaction rollback.
 Before 1.0, a release may change this protocol without reading rows stored by an earlier
-Gloaming version; its migration notes then state the consumer's migration or drain.
+Gloaming version; the changelog's breaking changes then state the consumer's migration or drain.
 
 The optional [recurrence module](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
 adds calendar planning over this finite mechanism. Calendar/recipient policy, supplied scheduling
