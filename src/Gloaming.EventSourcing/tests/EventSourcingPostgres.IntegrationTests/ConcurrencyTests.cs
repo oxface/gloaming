@@ -118,6 +118,59 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
     }
 
     [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public async Task AppendTimeIsTheWriterClockClampedToTheStreamsLastAppend(int skewSeconds)
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        DateTimeOffset last;
+        await using (var read = Open(connection))
+            last = (await read.Set<LedgerStream>().AsNoTracking().SingleAsync(Token)).UpdatedAt;
+        DateTimeOffset expected = skewSeconds < 0 ? last : last.AddSeconds(skewSeconds);
+
+        await using (var writer = Open(connection))
+        {
+            await using var transaction = await writer.Database.BeginTransactionAsync(Token);
+            var store = new LedgerStore(
+                writer,
+                clock: new FixedClock(last.AddSeconds(skewSeconds))
+            );
+            var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+            ledger.Move(1);
+            var append = await store.AppendAsync(ledger, Token);
+            Assert.Equal(expected, append.RecordedAt);
+            await writer.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await AssertCommittedAsync(connection, id, 16, 3);
+        await using var fresh = Open(connection);
+        Assert.Equal(
+            expected,
+            (await fresh.Set<LedgerStream>().AsNoTracking().SingleAsync(Token)).UpdatedAt
+        );
+        Assert.Equal(
+            expected,
+            (
+                await fresh
+                    .Set<StoredEventRecord>()
+                    .AsNoTracking()
+                    .SingleAsync(row => row.StreamVersion == 3, Token)
+            ).RecordedAt
+        );
+        var history = await new LedgerHistoryReader(fresh).ReadAsync(
+            await fresh.Set<LedgerStream>().AsNoTracking().SingleAsync(Token),
+            cancellationToken: Token
+        );
+        Assert.Equal(3, history.Count);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SavedRepairIncludingSecondSaveCanRollbackThenRecoverFresh(bool missing)

@@ -23,7 +23,8 @@ The core also holds the storage-neutral `IEventStore<TAggregate>` and
 storage type, so application code that loads, decides and appends depends on the core only.
 
 The native EF segment provides a configured EventStore with direct header/event/required-state
-staging. It assigns GUIDs, contiguous positions and one configured-clock timestamp, owns payload
+staging. It assigns GUIDs, contiguous positions and one configured-clock timestamp per batch,
+which is clamped to the stream's last append time when the writer's clock trails it, owns payload
 lifetime and validates complete mapped keys/native lifecycle. Consumer mappings supply domain
 encoding and reconstruction. [ADR 0006](0006-transactional-main-inline-state.md) requires the
 one registered inline aggregate; ADR 0008 removes prepared handles and pre-read admission.

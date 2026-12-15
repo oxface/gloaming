@@ -145,7 +145,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     [InlineData("quantity")]
     [InlineData("negative-version")]
     [InlineData("creation-version")]
-    [InlineData("regression")]
     [InlineData("non-utc")]
     public async Task InvalidWriteCannotTrackChanges(string fault)
     {
@@ -170,13 +169,11 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
                     fault == "empty" ? []
                         : fault == "quantity" ? [0]
                         : InitialBatch,
-                    time: fault == "regression" ? Opened
-                        : fault == "non-utc" ? Changed.ToOffset(TimeSpan.FromHours(2))
-                        : Changed
+                    time: fault == "non-utc" ? Changed.ToOffset(TimeSpan.FromHours(2)) : Changed
                 );
         if (fault == "tenantless")
             await Assert.ThrowsAsync<TenantRequiredException>(action);
-        else if (fault is "missing" or "transaction" or "regression" or "non-utc")
+        else if (fault is "missing" or "transaction" or "non-utc")
             await Assert.ThrowsAsync<InvalidOperationException>(action);
         else
             await Assert.ThrowsAnyAsync<ArgumentException>(action);
