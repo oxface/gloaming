@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,10 +9,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { load } from "js-yaml";
 
+const root = resolve(import.meta.dirname, "../..");
 const workflows = new URL("../../.github/workflows/", import.meta.url);
 
 type Step = {
@@ -79,7 +80,11 @@ test("every workflow pins third-party actions to a full commit SHA", () => {
     }
 });
 
-test("every workflow pins job and service container images to a digest", () => {
+// One rule for every container image that a workflow or a test starts: a readable tag plus the
+// image index digest, so the runtime pulls the same image even if the tag moves.
+test("workflows and tests pin every container image to a digest", () => {
+  const pinned = /^[^\s@]+:[^\s@]+@sha256:[0-9a-f]{64}$/;
+  const references: { where: string; reference: string }[] = [];
   const image = (container: Container) =>
     typeof container === "string" ? container : container.image;
   const files = readdirSync(workflows).filter((file) => file.endsWith(".yml"));
@@ -88,14 +93,53 @@ test("every workflow pins job and service container images to a digest", () => {
       const containers = [job.container, ...Object.values(job.services ?? {})];
       for (const container of containers) {
         const reference = container && image(container);
-        if (reference)
-          assert.match(
-            reference,
-            /^[^\s@]+:[^\s@]+@sha256:[0-9a-f]{64}$/,
-            `${file} ${id}: ${reference}`,
-          );
+        if (reference) references.push({ where: `${file} ${id}`, reference });
       }
     }
+
+  // Testcontainers module builders take the image as their first argument and a generic
+  // container names it with WithImage; an Aspire resource's tag must be followed by its digest.
+  // Arguments must be literals, so that this check can read them.
+  const violations: string[] = [];
+  const sources = execFileSync("git", ["ls-files", "-z", "*.cs"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  for (const file of sources.split("\0").filter(Boolean)) {
+    const text = readFileSync(join(root, file), "utf8");
+    const calls = [...text.matchAll(/^using Testcontainers\.(\w+);/gm)].map(
+      ([, module]) => [`new ${module}Builder`, `new\\s+${module}Builder`],
+    );
+    calls.push(["WithImage", "\\.WithImage"]);
+    for (const [call, pattern] of calls)
+      for (const [, literal] of text.matchAll(
+        new RegExp(`${pattern}\\s*\\(\\s*(?:"([^"]*)")?`, "g"),
+      ))
+        if (literal === undefined)
+          violations.push(`${file} ${call}: no literal image reference`);
+        else references.push({ where: `${file} ${call}`, reference: literal });
+    for (const [, tag, digest] of text.matchAll(
+      /\.WithImageTag\(\s*(?:"([^"]*)"\s*\))?(?:\s*\.WithImageSHA256\(\s*"([^"]*)"\s*\))?/g,
+    ))
+      if (tag === undefined || !/^[0-9a-f]{64}$/.test(digest ?? ""))
+        violations.push(
+          `${file} WithImageTag("${tag}"): no literal tag followed by WithImageSHA256`,
+        );
+  }
+
+  const versions = new Map<string, Set<string>>();
+  for (const { where, reference } of references) {
+    if (!pinned.test(reference)) violations.push(`${where}: ${reference}`);
+    const name = reference.split(/[:@]/)[0]!;
+    versions.set(name, (versions.get(name) ?? new Set()).add(reference));
+  }
+  for (const [name, set] of versions)
+    if (set.size > 1)
+      violations.push(
+        `${name} has ${set.size} references: ${[...set].join(", ")}`,
+      );
+  assert(references.length > 0);
+  assert.deepEqual(violations, []);
 });
 
 test("release selection and announcement run the release script", () => {

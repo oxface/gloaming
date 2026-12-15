@@ -52,7 +52,9 @@ public class PostgresDeliveryBenchmarks
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var cancellation = deadline.Token;
         // Testcontainers tunes PostgreSQL for fast tests. Use server defaults for the baseline.
-        _postgres = new PostgreSqlBuilder("postgres:18.6")
+        _postgres = new PostgreSqlBuilder(
+            "postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+        )
             .WithCommand(new OverwriteEnumerable<string>(["postgres"]))
             .Build();
         try
