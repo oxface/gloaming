@@ -78,7 +78,8 @@ public static class TenantRowSecurityInventory
     /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline, and it must
     /// hold no <c>TRUNCATE</c>, <c>REFERENCES</c> or <c>TRIGGER</c> on a selected table, which row
     /// security doesn't govern. Run it after
-    /// migrations, at deployment or startup. Tables the model doesn't select are not checked.
+    /// <see cref="ApplyAsync"/>, at deployment or startup. Tables the model doesn't select are
+    /// not checked.
     /// <para>Catalog checks run in a read-only transaction. To compare policy expressions exactly,
     /// PostgreSQL then renders the expected policies on temporary probe tables in a separate
     /// read-write transaction that is always rolled back. Use a writable endpoint, not a hot
@@ -206,7 +207,7 @@ public static class TenantRowSecurityInventory
     }
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a
-    // separate transaction that is always rolled back, create the migration's own policy on a
+    // separate transaction that is always rolled back, create the policy ApplyAsync deploys on a
     // temporary copy of each policy column and let PostgreSQL deparse it, under the same
     // pg_catalog-only search path as the deployed policies. Deparse output then compares exactly,
     // whatever grouping, casts and quoting a server version adds.
@@ -232,7 +233,7 @@ public static class TenantRowSecurityInventory
             ),
         ];
         // The only dynamic fragments are generated table names, separately quoted column and
-        // collation names, the allow-listed type, and the predicate from the migration helper.
+        // collation names, the allow-listed type, and the predicate ApplyAsync deploys.
         for (int index = 0; index < probes.Count; index++)
         {
             var probe = probes[index];
@@ -672,10 +673,7 @@ public static class TenantRowSecurityInventory
                 Exempt = true,
             };
 
-        return (
-            new(table, target.Column, target.Setting, target.ColumnType, restrictive, exemptRoles),
-            probe
-        );
+        return (new(table, target.Column, target.Setting, restrictive, exemptRoles), probe);
     }
 
     // The types the column check admits, as format_type renders them with their modifier.

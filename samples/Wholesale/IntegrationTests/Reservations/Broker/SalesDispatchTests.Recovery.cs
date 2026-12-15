@@ -20,7 +20,7 @@ public sealed partial class SalesDispatchTests
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
         await proof.Workflow.StartAsync(Request(), token);
         await proof.Workflow.StartAsync(Request(), token, WorkflowProof.Beta);
-        await SalesRowSecurityPolicies.MigrateReplyAsync(proof.Workflow.SalesConnection, token);
+        await SalesRowSecurityPolicies.ApplyReplyAsync(proof.Workflow.SalesConnection, token);
         var services = new ServiceCollection();
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(proof.Runtime));
         services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, FailingPublisher>(

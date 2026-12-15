@@ -75,6 +75,9 @@ native-interceptor registry or connection-lease state machine. The operation sco
 the open transactions its selected contexts began, for adoption, and the process records each
 such transaction's owner, so that no other context carrying the interceptor ends it.
 
+Registration protects nothing in the database by itself: deploy the selected tables' policies
+with [apply, then verify](#deploy-policies-apply-then-verify).
+
 ## Policy-only tables
 
 Some tables in a selected context are scoped only by their deployed policy, without EF tenant
@@ -96,12 +99,12 @@ nullable. The entity must be an ordinary, unshared single-table mapping, the sha
 table uses the context's one setting and,
 like `WithRls`, selects the context for runtime setup, so a context whose only selected tables
 are policy-only also fails closed on reads without a transaction unless it opts in to
-[connection scope](#opt-in-connection-scope). Deploy its policy like any
-other, with the column type the property maps to.
+[connection scope](#opt-in-connection-scope). `ApplyAsync` [deploys its policy](#deploy-policies-apply-then-verify)
+for the column type the property maps to.
 
 Under the policy, rows whose column is NULL are invisible, and inserting NULL is rejected:
 existing audit rows with a NULL `tenant_key` disappear when the policy is deployed. Backfill or
-remove those rows before the policy migration runs; afterwards the runtime login reaches them
+remove those rows before the policy is applied; afterwards the runtime login reaches them
 only through a [tenantless lane](#tenantless-lanes). Gloaming treats agent and conversation
 `PartitionKey` as opaque and can't check it, so the consumer must write exactly the string the
 setting carries, the current `TenantId.Value`, in every context that uses the setting, for
@@ -318,20 +321,30 @@ owner or caller transaction, and show
 that the retained adopting context's saves, queries, savepoints, commit and rollback are
 rejected while the replacement stays usable.
 
-## Versioned policies protect reads and writes
+## Deploy policies: apply, then verify
 
-Add explicit reviewed migration operations using the actual mapped table/column and setting:
+Policies are deployed from the model, not written into migrations. Deployment is one step of
+two calls, after the migrations are applied: `ApplyAsync` on a context connected as the migration
+authority, then the [verifier](#verify-the-deployment) with the restricted runtime login.
 
 ```csharp
-// Up
-migrationBuilder.EnableTenantRowSecurity(
-    table: "notes", tenantColumn: "partition",
-    settingName: "consumer.partition_key", schema: "workspace");
-// Down
-migrationBuilder.DisableTenantRowSecurity(table: "notes", schema: "workspace");
+await using var migrations = new NotesContext(ownerOptions, tenancy);
+await migrations.Database.MigrateAsync(cancellationToken);
+await TenantRowSecurityInventory.ApplyAsync(migrations, cancellationToken);
+await TenantRowSecurityInventory.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 ```
 
-These quote identifiers and emit ENABLE/FORCE plus a `FOR ALL` policy with both clauses:
+Run both together. The tenant interceptor reads no policy catalog: a selected context sets its
+tenant whether or not the policies exist, so a database that was migrated but never applied runs
+with only the EF filters, and policy-only tables with no protection, while every runtime check
+passes. The verifier is the check that the policies are deployed. A host can also run it at
+startup, to refuse a database whose policies changed since.
+
+For each table selected with `WithRls` or `WithRlsPolicy`, `ApplyAsync` drops the reserved
+`gloaming_tenant` and `gloaming_tenant_exempt` policies if they exist, enables and forces RLS, and
+creates the policies again from the model's policy column, setting, column type and
+[exempt roles](#tenantless-lanes). It quotes identifiers and creates one `FOR ALL TO PUBLIC`
+policy with both clauses. For a `text` or `character varying` column:
 
 ```sql
 USING ("partition" COLLATE "C" = NULLIF(current_setting('consumer.partition_key', true), ''))
@@ -343,18 +356,8 @@ inserts and ownership changes. Exact `C` comparison preserves opaque tenant dist
 on case-insensitive columns. These policies apply to bulk/raw SQL and native commands using
 the same transaction, including when EF filters are disabled. Ownership stays consumer-populated.
 
-For a `uuid` ownership column, pass `TenantColumnType.Uuid`; the helper cannot infer the type
-from the model and defaults to `TenantColumnType.Text`:
-
-```csharp
-migrationBuilder.EnableTenantRowSecurity(
-    table: "ledger", tenantColumn: "tenant_id",
-    settingName: "consumer.tenant_id", schema: "workspace",
-    columnType: TenantColumnType.Uuid);
-```
-
-Both clauses then cast the setting, not the column, so the column's index stays usable, and
-omit `COLLATE`, which PostgreSQL rejects on `uuid`:
+For a column the model maps to `uuid`, both clauses cast the setting, not the column, so the
+column's index stays usable, and omit `COLLATE`, which PostgreSQL rejects on `uuid`:
 
 ```sql
 USING ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid)
@@ -362,7 +365,6 @@ USING ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uu
 
 A missing or empty setting denies every row and rejects writes. A tenant that is not a `Guid`
 fails the cast on the first protected statement, which aborts the transaction.
-`DisableTenantRowSecurity` reverses either shape.
 
 One setting may protect both `uuid`-owned tables and `text`-policy tables, such as an audit
 `tenant_key`. The `uuid` policy matches any spelling of the same `Guid`; the `text` policy
@@ -372,114 +374,63 @@ text-policy columns. The ownership save validator takes one key type per context
 (`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables declared with
 `WithRlsPolicy` rely on their deployed policies, not `HasTenantOwnership`.
 
-`WithRls` and `WithRlsPolicy` select runtime setup. Migrations enable table RLS permanently; the
-interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
-Deploy policies with these explicit helpers or [scaffold them](#scaffold-policies-from-the-model).
-EnsureCreated policy creation remains unsupported. The Down helper disables table RLS and drops
-the [lane's exempt policy](#tenantless-lanes) if present, so review any additional policies
-before using it.
-
-## Scaffold policies from the model
-
-Instead of writing the helpers per table, install the migrations extension in the options that
-generate migrations and in the options that apply them:
-
-```csharp
-// Design-time factory, and the host or tool that runs Migrate or scripts migrations.
-options.UseNpgsql(migrationConnection).UseTenantRowSecurityMigrations();
-```
-
-Every table selected with `WithRls` or `WithRlsPolicy` then carries a
-`Gloaming:TenantRowSecurity` table annotation with its policy column, setting, column type and,
-when the selection declares them, its [exempt roles](#tenantless-lanes). EF's model differ
-records it in the snapshot and in the `CreateTable` and `AlterTable` operations of generated
-migrations, like Npgsql's own table annotations:
-
-```csharp
-migrationBuilder.CreateTable(name: "ledger", schema: "workspace", columns: ..., constraints: ...)
-    .Annotation("Gloaming:TenantRowSecurity",
-        "{\"column\":\"owner_id\",\"setting\":\"consumer.tenant_id\",\"columnType\":\"uuid\"}");
-```
-
-A selection with exempt roles adds an `exemptRoles` array in ordinal order, for example
-`"exemptRoles":["ledger_auditor","ledger_lane"]`. A selection without exempt roles stores no
-`exemptRoles` property, so its annotation is unchanged.
-
-When the migration is applied or scripted, the extension's migrations SQL generator turns these
-operations into the same SQL as the explicit helpers. Npgsql generates every other operation
-unchanged:
-
-- A created table, including in a squashed initial migration, gets ENABLE, FORCE and the
-  `gloaming_tenant` policy after the migration's other commands, followed by the
-  `gloaming_tenant_exempt` policy when it declares exempt roles.
-- Adding the annotation to an existing table drops any `gloaming_tenant_exempt` and
-  `gloaming_tenant` policies before the migration's other commands and creates the policies
-  afterwards. A table whose policies came from the explicit helpers adopts scaffolding this way.
-- Changing the column, setting, column type or exempt roles drops both policies before the
-  migration's other commands, under the table's name before any rename, and recreates them
-  afterwards. This also covers a dropped, renamed or replaced policy column. Removing the last
-  exempt role leaves only `gloaming_tenant`.
-- Altering the policy column, such as `varchar(64)` to `varchar(200)`, drops and recreates the
-  policies around it: PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses. The
-  generator finds the column in the migration's target model; a migration without one gets no
-  recreation, and PostgreSQL refuses the change.
-- Removing the annotation runs `DROP POLICY IF EXISTS` for both policies, NO FORCE and DISABLE.
-  Dropping a table needs no policy SQL.
-
-Exempt roles must exist when the migration is applied, as for the explicit helper. Provisioning
-them and the lane login stays with the consumer.
-
-Tables the model doesn't select get no policy SQL; the extension never selects a table itself.
-Keep event-feed source tables unselected: a
+`ApplyAsync` runs on the context's own connection: in the context's current transaction, or else
+in one transaction of its own through the context's execution strategy. A refused statement
+therefore leaves every table unchanged. Because it drops and creates the reserved policies, a
+second run leaves the same catalog state. Each statement locks its table exclusively until that
+transaction ends, so run it at deployment, not on every startup under load. Run it with the
+tables' owner after `Migrate`, `EnsureCreated` or a hand-written schema; the tables, policy
+columns and exempt roles must exist. It touches no table
+the model doesn't select, no other policy on a selected table and no grant. A context that
+selects no tables changes nothing. The `gloaming_tenant` and `gloaming_tenant_exempt` policy
+names are reserved for the library. Keep event-feed source tables unselected: a
 [feed source](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
 must be a table without RLS.
-Data seeded by the migration that creates a table is inserted before its policy exists. Reverting
-a migration that adopted a helper-deployed policy removes that policy; add the explicit helper
-to that migration's `Down` to restore it, as the
-[adoption proof migration](../tests/PersistencePostgres.Tests/ScaffoldedMigrations/20261210081524_AdoptArchivePolicy.cs)
-does.
 
-The SQL is generated when the migration is applied, not when it is scaffolded. If the options
-that apply migrations omit `UseTenantRowSecurityMigrations()`, Npgsql ignores the annotation
-and the tables are created or changed without policies, silently. The
-[verifier](#verify-the-deployment) is the gate for that failure: it reports
-`ROW LEVEL SECURITY is not enabled` or a missing policy for each affected table. If the
-design-time options omit it, generated migrations carry no annotation and the regenerated
-snapshot loses it. A table created by such a migration gets no policy until a migration
-generated with the extension adds the annotation back, which replaces the policies of every
-selected table in place.
+`WithRls` and `WithRlsPolicy` select both runtime setup and the tables `ApplyAsync` deploys. The
+interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
 
-The extension adds a model convention and replaces EF's `IRelationalAnnotationProvider` and
-`IMigrationsSqlGenerator` with implementations derived from Npgsql's; don't replace those
-services again. Npgsql's annotation provider and the generator's constructor dependency are in
-Npgsql's internal namespace, so the [scaffolding proofs](../tests/PersistencePostgres.Tests/ScaffoldingTests.cs)
-cover the pinned Npgsql version. A migration whose annotation value this version doesn't fully
-understand, such as one with properties a later version adds, fails instead of creating a
-partial policy.
+**What deploying from the model costs:**
 
-## Apply policies from the model
+- Policies are not in migration scripts. A script from `dotnet ef migrations script` creates the
+  tables but not their policies; this section and the
+  [apply proofs](../tests/PersistencePostgres.Tests/ApplyTests.cs) show the policies `ApplyAsync`
+  creates.
+- A table that a migration creates has no RLS until `ApplyAsync` runs, so data that migration
+  seeds is written without a policy. A table that already has its policies keeps them while
+  `ApplyAsync` replaces them in its transaction.
+- PostgreSQL refuses to retype or drop a column that a policy uses. A migration that retypes the
+  policy column, or moves the policy to another column and drops the old one, drops the policy
+  first; RLS stays enabled and forced, so until `ApplyAsync` creates the policy again only
+  exempt-role and RLS-bypassing sessions see rows:
 
-Instead of writing migration operations, a context connected as the migration authority can
-deploy the policies of every selected table from its model, after the migrations are applied and
-before the [verifier](#verify-the-deployment) runs:
+  ```csharp
+  migrationBuilder.Sql("DROP POLICY gloaming_tenant ON workspace.notes;");
+  migrationBuilder.AlterColumn<string>(name: "partition", table: "notes", schema: "workspace",
+      maxLength: 200, oldMaxLength: 64);
+  ```
 
-```csharp
-await using var migrations = new NotesContext(ownerOptions, tenancy);
-await migrations.Database.MigrateAsync(cancellationToken);
-await TenantRowSecurityInventory.ApplyAsync(migrations, cancellationToken);
-await TenantRowSecurityInventory.VerifyAsync(migrations, runtimeConnection, cancellationToken);
-```
+- A table the model stops selecting keeps its policies. Two contexts may select different tables
+  of one schema, as the two optional Wholesale Sales profiles do, so `ApplyAsync` never removes
+  the policies of a table its model doesn't select. Remove them in a migration of your own:
 
-For each table selected with `WithRls` or `WithRlsPolicy`, `ApplyAsync` drops the reserved
-`gloaming_tenant` and `gloaming_tenant_exempt` policies if they exist, enables and forces RLS, and
-creates the policies again for the model's column, setting, column type and exempt roles. A second
-run leaves the same catalog state. It runs in the context's current transaction, or else in one
-transaction of its own, so a refused statement leaves every table unchanged. The
-[apply proofs](../tests/PersistencePostgres.Tests/ApplyTests.cs) verify what it deploys.
+  ```sql
+  DROP POLICY IF EXISTS gloaming_tenant_exempt ON workspace.notes;
+  DROP POLICY gloaming_tenant ON workspace.notes;
+  ALTER TABLE workspace.notes NO FORCE ROW LEVEL SECURITY;
+  ALTER TABLE workspace.notes DISABLE ROW LEVEL SECURITY;
+  ```
+
+The [apply proofs](../tests/PersistencePostgres.Tests/ApplyTests.cs) deploy text, `uuid`,
+policy-only, exempt-role and unqualified tables that the verifier then certifies. They show that
+a second run changes nothing, that drifted reserved policies are rebuilt while the consumer's own
+policies stay, that a model change moves each selected table's policies, that the context's
+transaction is used, that a refused statement leaves every table unchanged and that retyping a
+policy column needs its policy dropped first.
 
 ## Verify the deployment
 
-After migrations are applied, at deployment or startup, run the verifier with the restricted
+After `ApplyAsync`, at deployment or startup, run the verifier with the restricted
 runtime login, once for each context type that selects tables. Each run checks only its own
 context's selected tables and declared exempt roles. The context supplies only the model; build it
 however the host does:
@@ -495,7 +446,7 @@ exactly one `gloaming_tenant` policy is permissive `FOR ALL TO PUBLIC` with USIN
 matching the model's column, setting and policy shape. Catalog checks run in a read-only
 transaction. In a separate read-write transaction on the same connection, the verifier creates
 temporary tables with each supported policy column's deployed name, type (including length)
-and collation. It applies the same predicate as the migration helper and rolls back all
+and collation. It applies the same predicate as `ApplyAsync` and rolls back all
 probe DDL. Both phases use `pg_get_expr` under `SET LOCAL search_path = pg_catalog`, so
 non-built-in functions, operators and collations stay qualified. The resulting expressions
 must match exactly for both clauses. The verifier also checks policy catalog dependencies for
@@ -555,18 +506,9 @@ accounts.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantSc
 
 `WithRlsPolicy` takes the same optional `exemptRoles`. Exempt roles are unquoted lowercase
 PostgreSQL role names, each listed once; `public`, `none` and `pg_` roles are refused, because
-PostgreSQL treats even a quoted `"public"` in a policy's role list as `PUBLIC`. **Deploy the
-exempt policy** with the same roles, either by [scaffolding](#scaffold-policies-from-the-model),
-which adds it from the declaration, or with the explicit helper:
-
-```csharp
-migrationBuilder.EnableTenantRowSecurity(
-    table: "accounts", tenantColumn: "tenant_id", settingName: "consumer.tenant_id",
-    schema: "workspace", columnType: TenantColumnType.Uuid,
-    exemptRoles: ["accounts_lane"]);
-```
-
-Besides `gloaming_tenant`, the helper creates a second permissive policy:
+PostgreSQL treats even a quoted `"public"` in a policy's role list as `PUBLIC`. Besides
+`gloaming_tenant`, [`ApplyAsync`](#deploy-policies-apply-then-verify) then creates a second
+permissive policy from the declaration:
 
 ```sql
 CREATE POLICY gloaming_tenant_exempt ON "workspace"."accounts" FOR ALL TO "accounts_lane"
@@ -575,9 +517,8 @@ CREATE POLICY gloaming_tenant_exempt ON "workspace"."accounts" FOR ALL TO "accou
 
 PostgreSQL combines permissive policies with OR, so a session that holds the exempt role's
 privileges reads and writes every row, and every other session still gets only
-`gloaming_tenant`. The roles must exist when the migration runs. `DisableTenantRowSecurity`
-drops the exempt policy too, if present. The `gloaming_tenant` and `gloaming_tenant_exempt`
-policy names are reserved for the library.
+`gloaming_tenant`. The roles must exist when `ApplyAsync` runs. Removing the declaration's last
+exempt role drops the exempt policy on the next run.
 
 **Map the lane** as a distinct context type over the same tables, without ownership or tenant
 selection, and exclude its tables from migrations so the tenant context stays the only schema
@@ -667,9 +608,10 @@ don't change that.
 ## Limits and consumer obligations
 
 Use separate migration authority and a restricted runtime login: no owner/superuser/BYPASSRLS,
-privileged memberships, schema CREATE or policy-altering rights. Run the
-[verifier](#verify-the-deployment) with that login after every migration; runtime setup alone
-does not certify deployed policies/roles. Audit the tables the model doesn't select yourself.
+privileged memberships, schema CREATE or policy-altering rights. After every migration,
+[apply and verify](#deploy-policies-apply-then-verify) with those two logins; runtime setup alone
+neither deploys nor certifies policies and roles. Audit the tables the model doesn't select
+yourself.
 Missing/empty settings deny rows and reject inserts under the matching policies.
 Permission/grant checks within a tenant remain consumer-owned.
 
@@ -701,14 +643,12 @@ bypass application checks, so it is unsupported setup rather than a certified fa
 [mixed uuid/text consumer](../tests/PersistencePostgres.Tests/LedgerDatabase.cs),
 [adopting consumer](../tests/PersistencePostgres.Tests/JournalDatabase.cs),
 [audit history consumer](../tests/PersistencePostgres.Tests/AuditHistoryDatabase.cs),
-[scaffolding consumer](../tests/PersistencePostgres.Tests/ScaffoldedDatabase.cs) with its
-[generated migrations](../tests/PersistencePostgres.Tests/ScaffoldedMigrations),
 [lane consumer](../tests/PersistencePostgres.Tests/LaneDatabase.cs),
 [policy/role provisioning](../tests/PersistencePostgres.Tests/ProofDatabase.cs) and PostgreSQL proofs for
 [text](../tests/PersistencePostgres.Tests/RowSecurityTests.cs) and
 [uuid](../tests/PersistencePostgres.Tests/UuidRowSecurityTests.cs) ownership,
 [connection scope](../tests/PersistencePostgres.Tests/ConnectionScopeTests.cs),
-[scaffolding](../tests/PersistencePostgres.Tests/ScaffoldingTests.cs),
+[policy deployment](../tests/PersistencePostgres.Tests/ApplyTests.cs),
 [same-tenant adoption](../tests/PersistencePostgres.Tests/AdoptionTests.cs),
 [lanes](../tests/PersistencePostgres.Tests/LaneTests.cs) and the
 [verifier](../tests/PersistencePostgres.Tests/InventoryTests.cs) exercise this without

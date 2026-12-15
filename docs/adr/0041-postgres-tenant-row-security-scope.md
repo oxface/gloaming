@@ -32,8 +32,9 @@ describes the supported setup and limits.
 - By default the package rejects adopted transactions (`TransactionUsed`);
   [same-tenant adoption](#same-setting-same-tenant-adoption) adds an opt-in.
   It also rejects ambient transactions, `Multiplexing` and `NoResetOnClose`.
-- Policies are explicit migration operations. They enable and force RLS and create one
-  `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
+- Policies are deployed from the model by
+  [`ApplyAsync`](#policy-deployment-from-the-model), not by migrations. They enable and force
+  RLS and create one `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
   `"col" COLLATE "C" = NULLIF(current_setting('<setting>', true), '')`. A missing or empty
   setting denies rows and rejects writes.
 - RLS provides tenant isolation, not authentication. A credential holder can forge the custom
@@ -49,8 +50,8 @@ Transaction-local setup remains the default for every option below.
 The concurrency-token and `ValueGenerated.Never` rules are unchanged. Nullable `Guid`,
 `Guid`↔`string` converters and `Guid` on non-uuid columns stay rejected.
 
-The migration helpers gain `TenantColumnType columnType = TenantColumnType.Text`. A helper can't
-infer the column type from the model. `Uuid` emits:
+The policy shape follows the PostgreSQL type the model maps the column to. For `uuid` the
+deployed policy compares:
 
 ```sql
 "col" = NULLIF(current_setting('<setting>', true), '')::uuid
@@ -230,7 +231,7 @@ table selected or declared policy-only it checks:
 - no other permissive policy except a [lane's](#tenantless-lanes-with-exempt-role-policies)
   exempt policy. Restrictive policies only narrow access, so it reports them without failing.
 
-PostgreSQL deparses the deployed clauses and the migration helper's expected predicate with
+PostgreSQL deparses the deployed clauses and the predicate `ApplyAsync` deploys with
 `pg_get_expr` under `SET LOCAL search_path = pg_catalog`. It renders the expected predicate by
 creating policies on temporary tables with the deployed columns' exact names, types and
 collations. That probe runs in one separate read-write transaction on the same connection and
@@ -277,41 +278,56 @@ row security governs.
 Rejected alternative: hard-coding one reference expression per column type. That avoids
 `TEMPORARY` but ties verification to one version's deparser output.
 
-### Model-derived policy scaffolding
+### Policy deployment from the model
 
-The opt-in `UseTenantRowSecurityMigrations()` scaffolds policies from the model. Selection
-stores one Gloaming table annotation carrying the column, setting, column type and the lane's
-exempt roles. An `NpgsqlAnnotationProvider` override exposes it on the relational table. EF's
-own model differ then emits `CreateTable`, `AlterTable` and `DropTable` operations carrying the
-old and new annotation, and the snapshot records it. An `NpgsqlMigrationsSqlGenerator` override
-turns those operations into policy SQL. This is the mechanism Npgsql uses for its own table
-features.
+`TenantRowSecurityInventory.ApplyAsync<TContext>(context, cancellationToken)` deploys the
+policies of every table the context's model selects. For each table it drops `gloaming_tenant`
+and `gloaming_tenant_exempt` if they exist, enables and forces RLS, and creates the policies
+again for the model's policy column, setting, column type and exempt roles. It runs on the
+context's own connection: in the context's current transaction, or else in one transaction of
+its own through the context's execution strategy. Dropping and creating the reserved policies
+makes a second run leave the same catalog state, and the single transaction makes a refused
+statement leave every table unchanged. It touches no table the model doesn't select, no other
+policy and no grant. It needs no EF provider service replacement, migration or snapshot
+annotation, or provider-internal type, and works after `Migrate`, `EnsureCreated` or a
+hand-written schema.
 
-- Adding a table, or adding the annotation, emits ENABLE, FORCE and the policies. This also
-  works in a squashed initial migration.
-- Changing the column, type, setting or exempt roles drops and recreates the policies.
-- Removing the annotation drops the policies, NO FORCE, then DISABLE. Dropping a table needs no
-  extra SQL.
-- PostgreSQL refuses `ALTER COLUMN TYPE` on a column a policy uses, so the generator drops the
-  policies, alters the column, and recreates them.
-- `HasPendingModelChanges()` is false after migrations are applied.
+Deployment is one step: after the migrations, the consumer runs `ApplyAsync` with the migration
+authority and then `VerifyAsync` with the runtime login. The tenant interceptor reads no policy
+catalog, so runtime setup succeeds on a database whose policies were never deployed; the
+verifier in the same step is the check. The interceptor gets no catalog check of its own.
 
 The `gloaming_tenant` and `gloaming_tenant_exempt` policy names are reserved for the library.
-Scaffolded SQL replaces them in place, so tables whose policies came from the explicit helpers
-can adopt scaffolding. The explicit helpers remain for hand-written migrations. `EnsureCreated`
-policy creation stays unsupported unless proven.
 
-The SQL is generated when a migration is applied, not when it is scaffolded. A design-time or
-migration-applying host that omits `UseTenantRowSecurityMigrations()` applies the table changes
-silently, without policies. The verifier is the deployment gate for that failure.
+Costs:
+
+- Policies are not in migration scripts. A reviewed SQL script creates the tables, not their
+  policies.
+- A table a migration creates has no RLS until `ApplyAsync` runs, so data that migration seeds is
+  written without a policy. Existing policies stay in place until `ApplyAsync` replaces them in
+  one transaction.
+- PostgreSQL refuses to retype or drop a column a policy uses. A migration that does either drops
+  the policy first; RLS stays forced, so until `ApplyAsync` creates the policy again only
+  exempt-role and RLS-bypassing sessions see rows.
+- A table the model stops selecting keeps its policies, and the consumer's own migration removes
+  them. `ApplyAsync` can't: two models may select different tables of one schema, as the two
+  optional Wholesale Sales profiles do.
 
 Rejected alternatives:
 
-- Replacing EF's internal `IMigrationsModelDiffer`: it is internal and would couple the package
-  to EF's diff implementation.
-- Generating explicit helper calls into migration files through a design-time code generator:
-  migrations would no longer need the override, but snapshot diffing would still need the
-  annotation, so the design-time surface doubles.
+- Scaffolding policies into EF migrations: a table annotation in the snapshot and migration
+  operations, an `NpgsqlAnnotationProvider` override and an `NpgsqlMigrationsSqlGenerator`
+  override. It replaced two EF provider services in the options of every host that generated or
+  applied migrations, derived from a type in Npgsql's internal namespace, and applied table
+  changes without policies, silently, when the options that applied migrations omitted it.
+- Explicit migration helpers that emit the policy SQL per table: a helper can't read the column
+  type from the model, so every `uuid` table needed a hand-written flag, and a consumer with many
+  selected tables writes one call per table.
+- Comparing the deployed policies and changing only those that differ: dropping and recreating
+  them in one transaction reaches the same state with less code, and the verifier already
+  compares exactly.
+- A one-time catalog check in the runtime interceptor: the library would inspect the consumer's
+  deployed catalog on its own initiative and cache the result process-wide.
 
 ### Tenantless lanes with exempt-role policies
 
@@ -319,7 +335,7 @@ A lane is a distinct DbContext type for deliberate
 [tenantless execution](../../CONTEXT.md). It uses a separate login that belongs to an exempt
 role.
 
-- `exemptRoles` on `WithRls`, `WithRlsPolicy` and the migration helpers adds one more permissive
+- `exemptRoles` on `WithRls` and `WithRlsPolicy` makes `ApplyAsync` add one more permissive
   policy, `gloaming_tenant_exempt ... FOR ALL TO <roles> USING (true) WITH CHECK (true)`. The
   verifier reports every exempt role per table and fails when the ordinary runtime login is a
   role the model declares exempt or a member (`pg_has_role(..., 'MEMBER')`) of one. A login
@@ -349,7 +365,7 @@ schema owner. Tenant contexts are unchanged. Their filters and validators still 
 **No core Persistence or Tenancy change is required.** The exclusivity check uses an existing
 public API, and `TenantContext.Tenantless()` already exists.
 
-**Role names, lane state, verification and scaffolding:**
+**Role names, lane state, verification and deployment:**
 
 - Exempt roles are unquoted lowercase role names, each listed once. `public`, `none` and `pg_`
   names are refused everywhere a role is accepted: PostgreSQL reads even a quoted `"public"` in
@@ -358,16 +374,11 @@ public API, and `TenantContext.Tenantless()` already exists.
   record, and drops it when the connection leaves the Open state. A caller-supplied open
   connection is verified only when the lane begins a transaction on it.
 - The verifier renders the expected exempt clauses on the same temporary probe tables as
-  `gloaming_tenant`, with no hard-coded expression. `DisableTenantRowSecurity` also drops the
-  exempt policy if it exists, so it reverses either form of `EnableTenantRowSecurity`.
+  `gloaming_tenant`, with no hard-coded expression.
 - An ownership filter on a lane model throws `TenantRequiredException` before the lane sees a
   connection. That is still fail-closed; the lane's own model check covers unfiltered paths.
-- The scaffolding annotation's `exemptRoles` array is optional, in ordinal order and written
-  only when the selection declares roles, so annotations of tables without roles are
-  unchanged. The strict parser accepts it as the only optional property and applies the
-  declaration's role rules. Every scaffolded drop also runs
-  `DROP POLICY IF EXISTS gloaming_tenant_exempt`, so a role change, an adoption of
-  helper-deployed policies and a deselection replace or remove both reserved policies.
+- `ApplyAsync` drops `gloaming_tenant_exempt` if it exists before creating the policies, so a
+  role change replaces it and removing the last exempt role removes it.
 
 Rejected alternatives:
 
@@ -382,9 +393,10 @@ Rejected alternatives:
 
 ## Consumer obligations
 
-- Deploy policies, and provision the restricted runtime login, migration authority, exempt
-  roles, the lane login and grants. Run `VerifyAsync` with the runtime login after migrations
-  are applied, at deployment or startup.
+- Provision the restricted runtime login, migration authority, exempt roles, the lane login and
+  grants. After migrations are applied, at deployment, run `ApplyAsync` with the migration
+  authority and `VerifyAsync` with the runtime login, together; a host may also verify at
+  startup.
 - Forcing row security keeps an owning login under the policy if verification is skipped. It
   also covers the owner itself, so data migrations after the policies exist need a role that
   bypasses row security (superuser or `BYPASSRLS`), a migration role declared exempt, or the
@@ -400,17 +412,17 @@ Rejected alternatives:
   which Gloaming can't detect. Budget the extra round trip per EF-opened connection.
 - Build adopting contexts with `UseRls(..., adoption: ...)` on the shared connection, in the
   owner's operation scope. End the transaction only through the owner.
-- With scaffolding, install `UseTenantRowSecurityMigrations()` in both design-time and
-  migration-applying options. Avoid other `ReplaceService` registrations for the same EF
-  services.
+- A migration that retypes or drops a policy column drops the policy first. A table the model
+  stops selecting has its policies removed by the consumer's own migration.
 - Lane code is privileged maintenance. Lanes don't validate ownership, so lane code must set
   ownership explicitly and is the only place a tenant transfer can happen. Map lane tables
   without ownership, exclude them from migrations, and establish a tenantless context.
 
 ## Consequences
 
-The package contract states connection scope, adoption, policy-only selection, scaffolding and
-lanes as optional modes over the unchanged transaction-local default. The new runtime state is
+The package contract states connection scope, adoption, policy-only selection and lanes as
+optional modes over the unchanged transaction-local default, and deployment as one apply-and-verify
+step. The new runtime state is
 the per-open-connection record of connection scope, the per-owner transaction lifetime record of
 adoption and the lane's per-connection verification record. Tenancy and base Persistence keep
 their interfaces. A consumer can adopt RLS without wrapping every read in a transaction, while

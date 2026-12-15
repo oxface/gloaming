@@ -37,7 +37,7 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
         try
         {
             // Apply the HTTP business policies without granting dispatch any access.
-            await SalesRowSecurityPolicies.MigrateHttpAsync(workflow.SalesConnection, token);
+            await SalesRowSecurityPolicies.ApplyHttpAsync(workflow.SalesConnection, token);
 
             await using var setup = new ChildHost(
                 typeof(WorkflowComposition).Assembly,
