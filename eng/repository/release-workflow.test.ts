@@ -124,7 +124,6 @@ test("release selection accepts only created or requested tags on main", (contex
         GITHUB_EVENT_NAME: "push",
         REQUESTED_TAG: "",
         NUGET_CREATED_TAG: "",
-        NPM_CREATED_TAG: "",
         TAG_SHA: sha,
         COMPARE: "identical",
         ...env,
@@ -136,32 +135,36 @@ test("release selection accepts only created or requested tags on main", (contex
   assert.equal(quiet.status, 0, quiet.stderr);
   assert.equal(quiet.output, "");
 
-  const grouped = run({
-    NUGET_CREATED_TAG: "gloaming-v0.1.3",
-    NPM_CREATED_TAG: "modular-monolith-patterns-v0.2.0",
-  });
-  assert.equal(grouped.status, 0, grouped.stderr);
+  const created = run({ NUGET_CREATED_TAG: "gloaming-v0.1.3" });
+  assert.equal(created.status, 0, created.stderr);
   assert.equal(
-    grouped.output,
-    `nuget_tag=gloaming-v0.1.3\nnuget_version=0.1.3\nnuget_sha=${sha}\n` +
-      `npm_tag=modular-monolith-patterns-v0.2.0\nnpm_version=0.2.0\nnpm_sha=${sha}\n`,
+    created.output,
+    `nuget_tag=gloaming-v0.1.3\nnuget_version=0.1.3\nnuget_sha=${sha}\n`,
   );
 
   const recovery = run({
     GITHUB_EVENT_NAME: "workflow_dispatch",
-    REQUESTED_TAG: "modular-monolith-patterns-v0.2.0",
+    REQUESTED_TAG: "gloaming-v0.1.2",
     NUGET_CREATED_TAG: "gloaming-v9.9.9",
     COMPARE: "behind",
   });
   assert.equal(recovery.status, 0, recovery.stderr);
   assert.equal(
     recovery.output,
-    `npm_tag=modular-monolith-patterns-v0.2.0\nnpm_version=0.2.0\nnpm_sha=${sha}\n`,
+    `nuget_tag=gloaming-v0.1.2\nnuget_version=0.1.2\nnuget_sha=${sha}\n`,
   );
 
   for (const [env, message] of [
     [
       { GITHUB_EVENT_NAME: "workflow_dispatch", REQUESTED_TAG: "v0.1.3" },
+      "is not a Gloaming release tag",
+    ],
+    // The retired npm component's tags stay in the repository but are no longer published.
+    [
+      {
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        REQUESTED_TAG: "modular-monolith-patterns-v0.2.0",
+      },
       "is not a Gloaming release tag",
     ],
     [
@@ -251,80 +254,32 @@ test("NuGet publishing pushes each package and fails on a duplicate", (context) 
   assert.equal(duplicate.calls, push("Gloaming.A"));
 });
 
-test("npm publishing fails on a listed version and publishes an absent one", (context) => {
-  const { packages, run } = publishing(context, "publish-npm", [
-    "oxface-modular-monolith-patterns-0.2.0.tgz",
+test("the release publishes only the NuGet packages", () => {
+  assert.deepEqual(Object.keys(release.jobs), [
+    "release-please",
+    "select",
+    "nuget",
+    "publish-nuget",
+    "announce",
   ]);
-  // npm view prints a listed version and fails with E404 for an absent one.
-  const npm = `npm() {
-  printf '%s\\n' "$*" >> "$CALLS"
-  case "$1" in
-    view) [[ -n "$LISTED" ]] || { printf 'npm error code E404\\n' >&2; return 1; }; printf '%s\\n' "$LISTED" ;;
-    publish) ;;
-    *) return 97 ;;
-  esac
-}
-`;
-  const sha = "a".repeat(40);
-  const env = { VERSION: "0.2.0", RELEASE_SHA: sha, GITHUB_SHA: sha };
-  const view = "view @oxface/modular-monolith-patterns@0.2.0 version\n";
-
-  const published = run(npm, { ...env, LISTED: "" });
-  assert.equal(published.status, 0, published.stderr);
-  assert.equal(
-    published.calls,
-    view +
-      `publish ${packages}/oxface-modular-monolith-patterns-0.2.0.tgz ` +
-      "--access public --provenance --ignore-scripts --registry https://registry.npmjs.org\n",
-  );
-
-  const listed = run(npm, { ...env, LISTED: "0.2.0" });
-  assert.equal(listed.status, 1, listed.stderr);
-  assert.match(listed.stdout, /0\.2\.0 is already published/);
-  assert.equal(listed.calls, view);
-
-  // Provenance would name this run's commit rather than the tag commit.
-  const later = run(npm, { ...env, LISTED: "", GITHUB_SHA: "b".repeat(40) });
-  assert.equal(later.status, 1, later.stderr);
-  assert.match(later.stdout, /not the tag commit/);
-  assert.equal(later.calls, view);
 });
 
 test("a GitHub Release leaves draft only after its publishing job succeeded", (context) => {
-  assert.deepEqual(release.jobs.announce?.needs, [
-    "select",
-    "publish-nuget",
-    "publish-npm",
-  ]);
+  assert.deepEqual(release.jobs.announce?.needs, ["select", "publish-nuget"]);
   const { run } = publishing(context, "announce", []);
   const gh = `gh() { printf '%s\\n' "$*" >> "$CALLS"; }\n`;
-  const env = {
-    NUGET_TAG: "gloaming-v0.1.3",
-    NPM_TAG: "modular-monolith-patterns-v0.2.0",
-  };
+  const env = { NUGET_TAG: "gloaming-v0.1.3" };
   const edit = (tag: string, latest: boolean) =>
     `release edit ${tag} --repo oxface/gloaming --draft=false --latest=${latest}\n`;
 
-  const both = run(gh, {
-    ...env,
-    NUGET_RESULT: "success",
-    NPM_RESULT: "success",
-  });
-  assert.equal(both.status, 0, both.stderr);
-  assert.equal(
-    both.calls,
-    edit("modular-monolith-patterns-v0.2.0", false) +
-      edit("gloaming-v0.1.3", true),
-  );
+  const published = run(gh, { ...env, NUGET_RESULT: "success" });
+  assert.equal(published.status, 0, published.stderr);
+  assert.equal(published.calls, edit("gloaming-v0.1.3", true));
 
-  const failed = run(gh, {
-    ...env,
-    NUGET_RESULT: "failure",
-    NPM_RESULT: "success",
-  });
+  const failed = run(gh, { ...env, NUGET_RESULT: "failure" });
   assert.equal(failed.status, 1, failed.stderr);
   assert.match(failed.stdout, /gloaming-v0\.1\.3 stays a draft/);
-  assert.equal(failed.calls, edit("modular-monolith-patterns-v0.2.0", false));
+  assert.equal(failed.calls, "");
 });
 
 const ci = read("ci.yml");

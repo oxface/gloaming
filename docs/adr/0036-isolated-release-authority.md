@@ -11,10 +11,10 @@ Use separate runner jobs for preparation and registry publication.
 Preparation jobs are read-only and receive no publishing environment or OIDC
 permission. Native publishing jobs depend on successful preparation, download its artifact,
 and use only the SDK/registry tools. NuGet receives its short-lived key immediately before
-push; npm publishes the prepared tarball with lifecycle scripts disabled. Squash-merging the
-green Release Please PR is the maintainer's publication authorization; its full validation
-runs on the PR. Keep deployment ref restrictions on the publisher environments without a
-second per-release review; see [release operations](../releases.md) for the branch policies.
+push. Squash-merging the green Release Please PR is the maintainer's publication
+authorization; its full validation runs on the PR. Keep deployment ref restrictions on the
+publisher environment without a second per-release review; see
+[release operations](../releases.md) for the branch policy.
 
 The package smoke executes against archives packed on the release PR before merge. Immediate
 hosted smoke checks are not a release gate because registry validation and propagation are

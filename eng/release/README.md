@@ -44,4 +44,4 @@ candidates once, fails unless the pack produced exactly each
 and, on the release PR, runs PackageSmoke against those archives. After the
 release PR merges, the release workflow packs the tag again and an isolated publisher executes
 `dotnet nuget push`. See [release operations](../../docs/releases.md) for Release Please,
-registry identities, npm publication and ordinary retry behavior.
+registry identities and ordinary retry behavior.

@@ -18,7 +18,7 @@ Use an actually published version in an application.
 ### Distribution boundary
 
 [Release operations](https://github.com/oxface/gloaming/blob/main/docs/releases.md) describes
-hosted NuGet/npm delivery. Applications own their package pins, locks, migrations and upgrade
+hosted NuGet delivery. Applications own their package pins, locks, migrations and upgrade
 acceptance. A temporary candidate folder is useful for testing unpublished changes; it is not
 required application infrastructure. Rebuilding source need not reproduce an existing archive's
 bytes. Never replace an already published version with changed source.
@@ -27,9 +27,9 @@ bytes. Never replace an already published version with changed source.
 
 Start with the README included in the chosen package. Its nuspec repository commit identifies
 the corresponding source revision. The source links in these patterns point to main for
-navigation; inspect the selected revision when applying an older package's contract. A built
-skill pins those links to its own source revision. Later changes on main do not change the
-package or the consuming application's selected version.
+navigation, also in a copy taken from a release tag; inspect the selected revision when applying
+an older package's contract. Later changes on main do not change the package or the consuming
+application's selected version.
 
 For one protected EF/PostgreSQL operation, the [first-module walkthrough](first-module.md)
 identifies the selected packages and executable examples.

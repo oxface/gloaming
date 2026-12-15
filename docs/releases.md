@@ -1,8 +1,8 @@
 # Release operations
 
-Gloaming publishes its .NET libraries together on NuGet. The optional
-`@oxface/modular-monolith-patterns` package has its own version on npm. Each component
-has its own changelog, tag and GitHub Release. Read [compatibility](compatibility.md)
+Gloaming publishes its .NET libraries together on NuGet, with one changelog, tag and GitHub
+Release per version. The [modular monolith patterns](../modular-monolith-patterns/README.md)
+are not published; consumers copy them from a release tag. Read [compatibility](compatibility.md)
 and the changelog's breaking changes before upgrading, and retain exact versions and locks.
 
 ## From PR to publish
@@ -22,7 +22,7 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for a
    Release Please PR (any `release-please--` branch), **Repository integrity** requires the
-   repository checks, including the npm skill check, and the
+   repository checks and the
    [full validation](../.github/workflows/full-validation.yml): every Fast and Library test,
    the Wholesale system/browser suite and the NuGet package smoke. Wait for it to pass on the
    current PR head.
@@ -33,23 +33,22 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
    Please to refresh the proposal and validate it again. The refresh is asynchronous and
    branch protection does not require PRs to be up to date.
 4. Squash-merge the release PR. The **Release** run for that merge then:
-   - tags the merge commit and creates a **draft** GitHub Release for each released component;
-   - packs each component from its tag, in a read-only job without registry identity;
-   - publishes the archive from that same run in a separate job, with trusted publishing, and
+   - tags the merge commit and creates a **draft** GitHub Release;
+   - packs the libraries from the tag, in a read-only job without registry identity;
+   - publishes the archives from that same run in a separate job, with trusted publishing, and
      fails if the registry already has that version;
-   - publishes the draft GitHub Release only after its registry upload succeeded.
+   - publishes the draft GitHub Release only after the registry upload succeeded.
 
-Verify the registry versions and that each GitHub Release is no longer a draft. The release
-PR is labeled `autorelease: tagged` as soon as its tags exist.
+Verify the registry versions and that the GitHub Release is no longer a draft. The release
+PR is labeled `autorelease: tagged` as soon as its tag exists.
 
-Release Please updates the shared [manifest](../.release-please-manifest.json) and the
-component's own version: `VersionPrefix` in [src/Version.props](../src/Version.props)
-and the marked install command in the root [README](../README.md), or the npm
-[package.json](../modular-monolith-patterns/package.json) and lockfile.
-The grouped PR title names the release branch (`chore: release main`); the PR body lists
-the selected component versions. One grouped PR can contain two different versions.
+Release Please updates the [manifest](../.release-please-manifest.json), `VersionPrefix` in
+[src/Version.props](../src/Version.props) and the marked install command in the root
+[README](../README.md).
+The PR title names the release branch (`chore: release main`); the PR body lists
+the selected version.
 The .NET version marker preserves XML formatting and the independent CLR AssemblyVersion.
-Packaged README links resolve against the component's release tag, `gloaming-v<version>`.
+Packaged README links resolve against the release tag, `gloaming-v<version>`.
 Before 1.0, features advance the minor version and compatible fixes advance the patch.
 For a deliberate next version, use Release Please's `Release-As` override. The default GitHub
 Actions token can open release PRs and create tags when allowed by repository settings. An
@@ -58,12 +57,12 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 ## Changelog selection
 
 The [NuGet changelog](../CHANGELOG.md) describes changes relevant to package consumers.
-The root component in [Release Please's config](../release-please-config.json) excludes
+The [Release Please config](../release-please-config.json) excludes
 GitHub automation, repository checks, application patterns, and standalone sample, test, and
 benchmark directories. The repository checks fail until every tracked directory in a
 `src/Gloaming.<Family>/` folder, other than its `Gloaming.*` package projects and `docs`, is on
-the exclusion list, and until every listed path exists. The npm component has its own
-selection.
+the exclusion list, and until every listed path exists. A commit that changes only the
+application patterns therefore appears in no changelog; compare the folder between release tags.
 
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
@@ -85,18 +84,16 @@ that describe what consumers need to know.
 
 ## Configure publishing
 
-1. In GitHub, open **Settings → Environments**. For `nuget` and `npm`, set **Deployment
+1. In GitHub, open **Settings → Environments**. For `nuget`, set **Deployment
    branches and tags** to **Selected branches and tags** with one rule: ref type **Branch**,
-   name `main`. Neither needs **Required reviewers**. Keep the `NUGET_USER` variable in `nuget`.
-2. Configure trusted publishing on both registries for GitHub owner `oxface`, repository
+   name `main`. It needs no **Required reviewers**. Keep the `NUGET_USER` variable in `nuget`.
+2. Configure trusted publishing for GitHub owner `oxface`, repository
    `gloaming`, and workflow filename `release.yml` (not the Actions display name).
    - **NuGet.org → account menu → Trusted Publishing**: add the policy under the owner of the
      Gloaming packages with environment `nuget`, covering the released packages. Before merging
      a release PR that adds a new package ID, verify the policy allows first-time publishing
      for that ID. The first release containing [`Gloaming.Json`](../src/Gloaming.Json/README.md)
      needs this scope because Messaging, EF event storage and EF auditing depend on it.
-   - **npmjs.com → `@oxface/modular-monolith-patterns` → Settings → Trusted Publisher**:
-     use GitHub Actions with environment `npm` and allow direct `npm publish`.
 
    The workflow does not use registry tokens or repository secrets for publishing.
 
@@ -106,37 +103,31 @@ The [NuGet package workflow](../.github/workflows/nuget-packages.yml) packs the 
 symbols once. In the full validation on the release PR and nightly it also runs the
 [PackageSmoke consumer](../tests/PackageSmoke/README.md) against those archives. Ordinary PRs
 do not pack. The
-[package guide](../eng/release/README.md) covers local packing. For npm, the release job packs
-the skill from its tag and runs the installer suite against the tarball it hands to the
-publisher. Release runs retain the package artifacts for 30 days.
-
-To install a selected published skill version, see the [guidance package](../modular-monolith-patterns/README.md).
+[package guide](../eng/release/README.md) covers local packing. Release runs retain the
+package artifacts for 30 days.
 
 ## Failures and retries
 
 - A failure after the merge leaves the tag and a draft GitHub Release. When the failed job
   uploaded nothing, rerun the failed jobs on that **Release** run; jobs that succeeded keep
   their result.
-- Publishing fails closed on a version the registry already has. NuGet refuses each package
-  version it already has, and the npm job fails when npm lists the version. The GitHub
-  Release then stays a draft, so a release announces only what its own run published.
-  Rerunning a version that already reached a registry fails by design.
+- Publishing fails closed on a version the registry already has: NuGet refuses each package
+  version it already has. The GitHub Release then stays a draft, so a release announces only
+  what its own run published. Rerunning a version that already reached the registry fails by
+  design.
 - After a partial publish, for example when some NuGet packages were pushed before a failure,
   release the next patch version with a new release PR. If no releasable commit has merged
   since the tag, use the `Release-As` override. The partly published version keeps its tag
   and its draft GitHub Release; never move or delete a tag that a registry has accepted.
-- If the run can no longer be rerun, or its Release Please job failed after creating the tags,
+- If the run can no longer be rerun, or its Release Please job failed after creating the tag,
   open **Actions → Release → Run workflow** on `main` and enter the tag, such as
   `gloaming-v0.1.3`. Recovery packs that tag, publishes it and then publishes the draft. It
-  only accepts a lightweight tag of a commit on `main`. npm provenance names the commit of
-  the run that publishes, so npm recovery publishes only from a run of the tag commit; once
-  `main` has advanced, release a new version instead.
+  only accepts a lightweight tag of a commit on `main`.
 - For a source failure in a tagged release, fix forward with a new version. Never overwrite a
   published version.
 - Uploads are not an atomic transaction. After a partial or ambiguous result, inspect the
   registries against the exact version. Public install/restore can lag registry acceptance.
 
 References: [GitHub environment setup](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments),
-[NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing),
-[npm trusted publishers](https://docs.npmjs.com/trusted-publishers/), and
+[NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing), and
 [Release Please manifest options](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md).

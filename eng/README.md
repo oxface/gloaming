@@ -14,5 +14,5 @@ Library and application scenarios run through their native test projects. The
 restoring every packed library through exact NuGet references. See the
 [test map](../tests/README.md) and [development guide](../docs/development.md).
 
-One [release workflow](../.github/workflows/release.yml) packs and publishes both the NuGet
-packages and the npm skill package; [release operations](../docs/releases.md) describes it.
+One [release workflow](../.github/workflows/release.yml) packs and publishes the NuGet
+packages; [release operations](../docs/releases.md) describes it.

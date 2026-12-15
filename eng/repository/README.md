@@ -24,7 +24,7 @@ each xUnit fixture type once, and that Release Please's
 that holds no package. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
 workflow and tooling inputs. The release cases run the workflow's shell with Bash and
-coreutils against stub `gh`, `dotnet` and `npm` commands; they do not publish, reach a
+coreutils against stub `gh` and `dotnet` commands; they do not publish, reach a
 registry or execute GitHub's expression engine. The `Repository integrity` case evaluates its
 job conditions with a small stand-in that covers only the syntax those conditions use.
 
@@ -77,8 +77,8 @@ The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` de
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support
 libraries reference those two directly, so all three central pins must move as one.
 
-One npm update entry covers the root Nx manifest, the repository tool package and the
-published skill package. Nx packages update together; other minor and patch updates share one PR, and
+One npm update entry covers the root Nx manifest and the repository tool package. Nx
+packages update together; other minor and patch updates share one PR, and
 `@types/node` stays on the supported Node 24 line.
 
 Dependabot ignores CSharpier. A formatter version bump reformats sources, which selects

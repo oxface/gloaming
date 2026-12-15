@@ -33,7 +33,7 @@ There are five workflows:
 
 - [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and `main` pushes: repository checks
   (formatting, style and analyzers, warnings-as-errors build, tooling checks including action
-  SHA pins and local references, the skill package check and commitlint) and
+  SHA pins and local references, and commitlint) and
   `nx affected -t test` for the Fast and Library suites. A PR compares with its base, a
   `main` push with the last successful `main` push; without a usable base every Fast and
   Library test runs. A same-repository Release Please PR (any `release-please--` branch) runs

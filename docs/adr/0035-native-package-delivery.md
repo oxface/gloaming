@@ -5,14 +5,13 @@ post-merge NuGet qualification; native packaging and same-run artifact handoff r
 Its [2026-12-12 amendment](0038-publish-on-release-merge.md#amendment-2026-12-12-fail-closed-on-published-versions)
 makes native duplicate handling fail closed: a version a registry already holds fails the run.
 
-Use native .NET/npm packaging and registry commands, Release Please for tags and draft releases,
+Use native .NET packaging and registry commands, Release Please for tags and draft releases,
 and GitHub Actions job dependencies and artifacts. Native project and package metadata own
-versions and package selection. For publication, a read-only preparation job packs each released
-component from its tag. An isolated publisher uses that run's artifact.
+versions and package selection. For publication, a read-only preparation job packs the
+libraries from the release tag. An isolated publisher uses that run's artifact.
 
 Full validation runs NuGet PackageSmoke on the release PR and nightly. The release run packs
-NuGet packages without rerunning PackageSmoke. The npm preparation job still runs the installer
-suite against the tarball it hands to the publisher.
+NuGet packages without rerunning PackageSmoke.
 
 Consumer proofs take a package directory and version. A temporary package folder supports
 prepublication testing; it is not a persistent local distribution service. Keep actual
@@ -21,8 +20,8 @@ custom source-set hashes, package-set receipts, remote-state reconciliation or a
 bundles to publish the first version.
 
 Use native duplicate handling and ordinary failed-job retries. NuGet duplicates do not prove
-content equivalence, publication is not atomic, and symbol/registry indexing may lag. npm
-publication is immutable by name/version. Inspect actual failures and add handling when needed.
+content equivalence, publication is not atomic, and symbol/registry indexing may lag.
+Inspect actual failures and add handling when needed.
 These are repository delivery choices, not a new Gloaming runtime or consumer business policy.
 See [release operations](../releases.md) and [authority isolation](0036-isolated-release-authority.md).
 
