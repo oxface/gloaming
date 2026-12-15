@@ -1,11 +1,10 @@
 # Recurrence native fixture
 
-Test-owned executable host for PostgreSQL recurrence process recovery and pinned time-zone data
-replacement. `MessagingOutboxPostgres.IntegrationTests/RecurrenceTests` launches only its own child and kills it after
-staging, native save or commit. Fresh planning observes the durable result. The same host loads
-an explicitly isolated TZDIR dataset in separate processes; replacing actual UTC TZif bytes with
-offset-one-hour bytes refuses planning without changing progress or retained UTC occurrences.
-No library code changes process-global time-zone configuration.
+Test-owned executable host for PostgreSQL recurrence process recovery.
+`MessagingOutboxPostgres.IntegrationTests/RecurrenceTests` launches only its own child and kills it after
+staging, native save or commit. Fresh planning observes the durable result. Changed zone rules
+are proven in process: the provider tests change a zone's offset under the same ID and rules
+version, and planning refuses without changing progress or retained occurrences.
 
 The provider suite also executes elapsed UTC maintenance and explicitly zoned recurring indication
 payload adapters through spring gaps and both interval autumn offsets. Their payloads, recipients,
