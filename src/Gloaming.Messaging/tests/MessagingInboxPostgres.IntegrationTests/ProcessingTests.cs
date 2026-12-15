@@ -371,4 +371,48 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(0, (await recovered.Set<SharedState>().SingleAsync(Token)).Value);
         Assert.Equal(2, await recovered.Set<OutboxMessageRecord>().CountAsync(Token));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandlerThatEndsTheProcessorTransactionFailsAccountingAndLeavesTheDeliveryPending(
+        bool commit
+    )
+    {
+        string connection = await DatabaseAsync(fixture);
+        var scenario = new HandlerScenario
+        {
+            OnHandle = async (database, message, token) =>
+            {
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                await database.SaveChangesAsync(token);
+                if (commit)
+                    await database.Database.CommitTransactionAsync(token);
+                else
+                    await database.Database.RollbackTransactionAsync(token);
+            },
+        };
+        await using var provider = Provider(connection, scenario);
+        var message = Message();
+        await ReceiveAsync(provider, message);
+        // The association check fails the attempt; the savepoint went with the handler's
+        // transaction, so accounting fails too and the worker stops on the typed exception.
+        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+            ProcessAsync(provider)
+        );
+        Assert.Equal(message.MessageId, failure.MessageId);
+        var association = Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
+        Assert.Equal(
+            "Inbox handlers must retain the processor's native transaction.",
+            association.Message
+        );
+        await using var observer = Context(connection);
+        var row = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+        Assert.Null(row.ProcessedAt);
+        Assert.Null(row.DeadLetteredAt);
+        Assert.Equal(0, row.Revision);
+        Assert.Equal(0, row.FailureCount);
+        // Whatever the handler committed itself stays committed.
+        Assert.Equal(commit ? 1 : 0, await observer.Set<HandledItem>().CountAsync(Token));
+    }
 }
