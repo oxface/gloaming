@@ -63,6 +63,11 @@ owns its failure budget and classification; dispatch keeps indefinite publisher 
 Broker sessions disable automatic recovery and stop their host after terminal failure.
 The deployment owns restart/backoff, credentials/TLS, admission and shutdown deadlines.
 
+The receive role polls the queue with `BasicGet` as a deliberate simplification. A production
+consumer would normally subscribe with `BasicConsume` and a prefetch of 1, as
+[RabbitMQ recommends](https://www.rabbitmq.com/docs/consumers). That keeps the same
+commit-before-acknowledgement order without idle polling.
+
 The receive role rejects a permanently inadmissible delivery without requeue: invalid
 transport metadata, a foreign producer, an unsupported schema, a malformed body or a render
 command that fails validation. It logs only the parsed message ID and continues with later
