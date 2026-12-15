@@ -1,9 +1,6 @@
 # ADR 0012: durable diagnostic context and native telemetry
 
-Date: 2026-10-10. Status: Implemented. [0049](0049-package-boundaries-without-friend-access.md)
-replaced the PostgreSQL assembly's friend access to the internal instrumentation with public
-instrumentation in the messaging core (`MessagingInstrumentation`); the friend-access sentence
-in the Decision describes the original placement.
+Date: 2026-10-10. Status: Implemented.
 
 ## Context
 
@@ -32,11 +29,12 @@ metrics. Optional native ILogger logging occurs while the attempt activity remai
 SDKs, subscriptions, exporters, sampling, transport headers and monitoring policy belong to
 editable hosts/adapters. No shared Gloaming host/telemetry framework is selected.
 
-The internal native trace/metric mechanism resides in the package-free messaging core.
-Explicit friend access lets the PostgreSQL assembly use it without exposing a new public
-API. The operation implementations own generated failure logging and the placement of
-attempt boundaries. ILogger dependencies stay with those operations/hosted workers rather
-than the core. Operation failures and native Npgsql/EF database diagnostics are distinct.
+The trace and metric mechanism is public in the package-free messaging core
+(`MessagingInstrumentation`), for transports and providers; the PostgreSQL inbox processor and
+outbox dispatcher use it ([0049](0049-package-boundaries-without-friend-access.md)). The
+operation implementations own generated failure logging and the placement of attempt
+boundaries. ILogger dependencies stay with those operations/hosted workers rather than the core.
+Operation failures and native Npgsql/EF database diagnostics are distinct.
 
 Consumers subscribe with native AddSource("Gloaming.Messaging") and AddMeter("Gloaming.Messaging")
 calls. SDKs, exporters and sampling remain host configuration.
