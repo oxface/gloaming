@@ -204,6 +204,20 @@ public sealed class PackageDependencyTests
         ),
     };
 
+    // Packages whose compiled references may name only the .NET runtime (System.*) and the
+    // listed assemblies. A declared package can bring others transitively (logging brings the
+    // dependency injection abstractions), and a declared Gloaming project would satisfy the
+    // closure check, so these leaves are checked against what the compiler referenced.
+    private static readonly Dictionary<string, string[]> ReferenceAllowlists = new(
+        StringComparer.Ordinal
+    )
+    {
+        // Several library packages share this one, so it stays a runtime-only leaf.
+        ["Gloaming.Json"] = [],
+        // The broker lifecycle uses no dependency injection or hosting.
+        ["Gloaming.Messaging.RabbitMQ"] = [Logging, "RabbitMQ.Client"],
+    };
+
     // Optional packages: no other package depends on them.
     private static readonly string[] OptionalPackages =
     [
@@ -222,6 +236,9 @@ public sealed class PackageDependencyTests
 
     public static TheoryData<string> BoundedPackages =>
         new(PackageBoundaries.Keys.Order(StringComparer.Ordinal).ToArray());
+
+    public static TheoryData<string> AllowlistedPackages =>
+        new(ReferenceAllowlists.Keys.Order(StringComparer.Ordinal).ToArray());
 
     public static TheoryData<string> Optional => new(OptionalPackages);
 
@@ -308,6 +325,26 @@ public sealed class PackageDependencyTests
         );
     }
 
+    [Theory]
+    [MemberData(nameof(AllowlistedPackages))]
+    public void PackageAssemblyReferencesOnlyTheRuntimeAndItsAllowlist(string package)
+    {
+        string[] allowed = ReferenceAllowlists[package];
+        string[] unexpected = Compiled(package)
+            .GetReferencedAssemblies()
+            .Select(reference => reference.Name!)
+            .Where(reference =>
+                !reference.StartsWith("System.", StringComparison.Ordinal)
+                && !allowed.Contains(reference)
+            )
+            .ToArray();
+
+        Assert.True(
+            unexpected.Length == 0,
+            $"{package} references {string.Join(", ", unexpected)} outside its allowlist."
+        );
+    }
+
     [Fact]
     public void ActorIdentityAndTenancyCoresDeclareNoDependencies()
     {
@@ -337,8 +374,10 @@ public sealed class PackageDependencyTests
         var boundary = PackageBoundaries[package];
         foreach (string family in boundary.Families)
             AssertNoFamilyInClosure(package, family);
+
         foreach (string forbidden in boundary.Packages)
             AssertNoPackageInClosure(package, forbidden);
+
         foreach (string prefix in boundary.Prefixes)
             AssertNoDependencyInClosure(package, prefix);
     }
