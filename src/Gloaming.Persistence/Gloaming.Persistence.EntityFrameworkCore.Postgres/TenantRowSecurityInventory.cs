@@ -12,7 +12,8 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 public static class TenantRowSecurityInventory
 {
     /// <summary>Connects with the restricted runtime login and certifies every table the context
-    /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: RLS enabled and forced, exactly the
+    /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: an ordinary table outside any
+    /// partition or inheritance tree, RLS enabled and forced, exactly the
     /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
     /// permissive policy except, where the model declares exempt roles, a
     /// <c>gloaming_tenant_exempt</c> policy <c>FOR ALL TO</c> exactly those roles with
@@ -399,7 +400,9 @@ public static class TenantRowSecurityInventory
                                     THEN has_any_column_privilege(g.oid, c.oid, privilege.name)
                                     ELSE has_table_privilege(g.oid, c.oid, privilege.name) END)
                         ORDER BY privilege.position
-                    )
+                    ),
+                    c.relkind = 'p' OR EXISTS (SELECT 1 FROM pg_inherits i
+                        WHERE i.inhparent = c.oid OR i.inhrelid = c.oid)
                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                 JOIN pg_roles schema_owner ON schema_owner.oid = n.nspowner
                 JOIN pg_roles r ON r.rolname = current_user
@@ -432,6 +435,17 @@ public static class TenantRowSecurityInventory
             if (!reader.GetBoolean(6))
             {
                 violations.Add($"{table}: the resolved relation is not a table.");
+                return (null, null);
+            }
+
+            // A query that names a partition or an inheritance parent or child applies only
+            // that relation's own policies, so rows of the selected table could be read without
+            // its policy. Only ordinary tables outside any such tree are supported.
+            if (reader.GetBoolean(16))
+            {
+                violations.Add(
+                    $"{table}: partitioned tables, partitions and inheritance parents or children are unsupported for tenant row security."
+                );
                 return (null, null);
             }
 

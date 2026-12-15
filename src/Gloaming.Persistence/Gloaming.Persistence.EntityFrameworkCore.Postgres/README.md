@@ -503,6 +503,13 @@ whose model declares [exempt roles](#tenantless-lanes); restrictive policies are
 Unqualified tables resolve in the runtime connection's original search path. Use the same
 database, login and search path that the application uses.
 
+A selected table must be an ordinary table outside any partition or inheritance tree. A query
+that names a partition, or an inheritance parent or child, applies only that relation's own
+policies, and default privileges often grant the runtime login every new table, so the
+selected table's rows could be read without its policy. The verifier therefore fails a
+partitioned table, a partition, and a table with an inheritance parent or child, naming the
+table.
+
 Verify against a writable endpoint, not a hot standby: the probe requires a read-write
 transaction even though it only creates temporary objects and rolls them back. The restricted
 runtime login must have `TEMPORARY` on the connected database. If the host revokes it from
