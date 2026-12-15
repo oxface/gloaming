@@ -14,11 +14,31 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset Due = new(2026, 11, 4, 12, 0, 0, TimeSpan.Zero);
 
+    // Locked occurrence reads track their rows whatever the context's query tracking default, so
+    // release and suppression save under NoTracking defaults too.
+    private static readonly QueryTrackingBehavior[] TrackingDefaults =
+    [
+        QueryTrackingBehavior.TrackAll,
+        QueryTrackingBehavior.NoTracking,
+        QueryTrackingBehavior.NoTrackingWithIdentityResolution,
+    ];
+
+    public static TheoryData<string, QueryTrackingBehavior> Defects()
+    {
+        var rows = new TheoryData<string, QueryTrackingBehavior>();
+        foreach (string defect in new[] { "depth", "budget", "name" })
+        foreach (var tracking in TrackingDefaults)
+            rows.Add(defect, tracking);
+
+        return rows;
+    }
+
     [Theory]
-    [InlineData("depth")]
-    [InlineData("budget")]
-    [InlineData("name")]
-    public async Task UnreleasableOccurrencesStayPendingWithoutBlockingTheirScope(string defect)
+    [MemberData(nameof(Defects))]
+    public async Task UnreleasableOccurrencesStayPendingWithoutBlockingTheirScope(
+        string defect,
+        QueryTrackingBehavior tracking
+    )
     {
         string connection = await SetupAsync();
         var first = await SeedAsync(connection, 1);
@@ -29,7 +49,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         await CorruptAsync(connection, second.Key, defect);
         var retained = await RetainedAsync(connection, first.Key);
 
-        await using (var releaser = Open(connection))
+        await using (var releaser = Open(connection, tracking))
         {
             await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
             // Unreleasable rows neither fail the call nor count toward the maximum.
@@ -78,7 +98,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             );
 
         // With only unreleasable rows left, release fails visibly and names the first.
-        await using (var releaser = Open(connection))
+        await using (var releaser = Open(connection, tracking))
         {
             await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
             var failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
@@ -94,17 +114,23 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         }
 
         // Suppression cancels by identity without rebuilding the envelope.
-        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(connection, first.Key));
-        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(connection, second.Key));
+        Assert.Equal(
+            DueIntentSuppression.Suppressed,
+            await SuppressAsync(connection, first.Key, tracking)
+        );
+        Assert.Equal(
+            DueIntentSuppression.Suppressed,
+            await SuppressAsync(connection, second.Key, tracking)
+        );
         Assert.Equal(
             DueIntentSuppression.AlreadyCancelled,
-            await SuppressAsync(connection, first.Key)
+            await SuppressAsync(connection, first.Key, tracking)
         );
         Assert.Equal(DueIntentState.Cancelled, await StateAsync(connection, first.Key));
         Assert.Equal(DueIntentState.Cancelled, await StateAsync(connection, second.Key));
         Assert.Equal(retained, await RetainedAsync(connection, first.Key));
 
-        await using (var releaser = Open(connection))
+        await using (var releaser = Open(connection, tracking))
         {
             await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
             Assert.Empty(
@@ -144,16 +170,50 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
     // Suppression leaves every loaded occurrence tracked, whatever its state or payload, so a
     // later suppression of that key or release of that scope in the same context is refused.
     // Before the payload was mapped as text, a terminal occurrence the provider could not read
-    // returned before tracking anything, and both later calls were accepted.
-    public static TheoryData<string, DueIntentState, DueIntentSuppression, string> Suppressions()
+    // returned before tracking anything, and both later calls were accepted. Under a NoTracking
+    // default the locked read used to leave every occurrence detached: suppression of a Pending
+    // occurrence then failed at save, and every later call was accepted.
+    public static TheoryData<
+        string,
+        DueIntentState,
+        DueIntentSuppression,
+        string,
+        QueryTrackingBehavior
+    > Suppressions()
     {
-        var rows = new TheoryData<string, DueIntentState, DueIntentSuppression, string>();
+        var rows =
+            new TheoryData<
+                string,
+                DueIntentState,
+                DueIntentSuppression,
+                string,
+                QueryTrackingBehavior
+            >();
         foreach (string defect in new[] { "none", "depth" })
         foreach (string then in new[] { "release", "suppress" })
+        foreach (var tracking in TrackingDefaults)
         {
-            rows.Add(defect, DueIntentState.Pending, DueIntentSuppression.Suppressed, then);
-            rows.Add(defect, DueIntentState.Released, DueIntentSuppression.AlreadyReleased, then);
-            rows.Add(defect, DueIntentState.Cancelled, DueIntentSuppression.AlreadyCancelled, then);
+            rows.Add(
+                defect,
+                DueIntentState.Pending,
+                DueIntentSuppression.Suppressed,
+                then,
+                tracking
+            );
+            rows.Add(
+                defect,
+                DueIntentState.Released,
+                DueIntentSuppression.AlreadyReleased,
+                then,
+                tracking
+            );
+            rows.Add(
+                defect,
+                DueIntentState.Cancelled,
+                DueIntentSuppression.AlreadyCancelled,
+                then,
+                tracking
+            );
         }
 
         return rows;
@@ -165,7 +225,8 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         string defect,
         DueIntentState state,
         DueIntentSuppression expected,
-        string then
+        string then,
+        QueryTrackingBehavior tracking
     )
     {
         string connection = await SetupAsync();
@@ -177,7 +238,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             $"UPDATE timers.due_intents SET state = {(int)state} WHERE occurrence_id = '{occurrence.Key.OccurrenceId}'"
         );
 
-        await using var database = Open(connection);
+        await using var database = Open(connection, tracking);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var intents = new PostgresDueIntents<TimerDatabase>(database);
         Assert.Equal(expected, await intents.SuppressAsync(occurrence.Key, Token));
@@ -279,10 +340,11 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
 
     private static async Task<DueIntentSuppression> SuppressAsync(
         string connection,
-        DueIntentKey key
+        DueIntentKey key,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
     )
     {
-        await using var database = Open(connection);
+        await using var database = Open(connection, tracking);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var result = await new PostgresDueIntents<TimerDatabase>(database).SuppressAsync(
             key,
@@ -330,8 +392,16 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         await command.ExecuteNonQueryAsync(Token);
     }
 
-    private static TimerDatabase Open(string connection) =>
-        new(new DbContextOptionsBuilder<TimerDatabase>().UseNpgsql(connection).Options);
+    private static TimerDatabase Open(
+        string connection,
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
+    ) =>
+        new(
+            new DbContextOptionsBuilder<TimerDatabase>()
+                .UseNpgsql(connection)
+                .UseQueryTrackingBehavior(tracking)
+                .Options
+        );
 
     private sealed class TimerDatabase(DbContextOptions<TimerDatabase> options) : DbContext(options)
     {

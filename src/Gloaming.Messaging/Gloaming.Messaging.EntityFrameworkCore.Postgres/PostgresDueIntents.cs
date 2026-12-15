@@ -51,7 +51,7 @@ public sealed partial class PostgresDueIntents<TContext>
     /// <remarks>
     /// Use each complete key once per fresh operation context. A matching tracked occurrence, including an unsaved Stage, is rejected.
     /// Suppression never rebuilds the retained envelope, so it also cancels an occurrence that release cannot rebuild.
-    /// A found occurrence stays tracked whatever the result, so a later release of its scope needs a fresh context.
+    /// A found occurrence stays tracked whatever the result or the context's query tracking default, so a later release of its scope needs a fresh context.
     /// </remarks>
     public async Task<DueIntentSuppression> SuppressAsync(
         DueIntentKey key,
@@ -88,6 +88,8 @@ public sealed partial class PostgresDueIntents<TContext>
         }
     }
 
+    // Locked reads track their rows whatever the context's default: the transitions they stage,
+    // and the same-context refusals, depend on it.
     private IQueryable<DueIntentRecord> Locked(DueIntentKey key) =>
         database
             .Set<DueIntentRecord>()
@@ -98,7 +100,8 @@ public sealed partial class PostgresDueIntents<TContext>
                     key.ScheduleId,
                     key.OccurrenceId
                 )
-            );
+            )
+            .AsTracking();
 
     /// <summary>Locks eligible occurrences and stages at most 1..100 original envelopes in the same outbox. The caller saves and commits both.</summary>
     /// <remarks>
@@ -238,6 +241,7 @@ public sealed partial class PostgresDueIntents<TContext>
         return database
             .Set<DueIntentRecord>()
             .FromSql(FormattableStringFactory.Create(sql, arguments))
+            .AsTracking()
             .ToArrayAsync(cancellationToken);
     }
 
