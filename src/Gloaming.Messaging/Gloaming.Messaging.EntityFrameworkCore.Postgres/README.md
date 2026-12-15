@@ -34,7 +34,8 @@ services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryPublisher>(
 ```
 
 Producer and dispatcher registrations are independent and scoped. The publisher/options
-are bound to the specified context, not a global IMessagePublisher. Each context owns one
+are bound to the specified context, not a global IMessagePublisher; a second dispatcher
+registration for the same context throws. Each context owns one
 outbox table; modules can use separate schemas/table names. Existing tenant ownership/filter
 utilities can protect TenantKey explicitly; tenantless rows are also supported.
 
