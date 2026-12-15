@@ -108,7 +108,7 @@ never inherits a previous tenant. The session value does stay on the idle backen
 Gloaming sends no `RESET` in `ConnectionClosing`; it would only be defense in depth, not the
 guarantee. No supported Npgsql API is known that discards a specific physical connection after a
 failed reset, so Gloaming makes no physical-disconnect promise. Proofs assert `pg_backend_pid`
-reuse and `current_setting` after reuse.
+reuse and `current_setting` after reuse on both reset paths.
 
 This adds one record per open connection lifetime. It is not a general connection-lease state
 machine. Cost: one extra round trip per EF-opened connection. In autocommit, EF opens a

@@ -21,6 +21,8 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             NULLIF(current_setting('consumer.partition_key', true), '') AS "Setting"
         """;
 
+    private const string ResetMarker = "gloaming_reset_marker";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static Operation Open(
@@ -37,11 +39,17 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             scope: RlsScope.TransactionOrConnection
         );
 
-    [Fact]
-    public async Task InterleavedTenantsTenantlessAndUnselectedContextsOnOnePooledBackendNeverSeeAnotherTenant()
+    // Run once on each branch of Npgsql's reset on close: DISCARD ALL, the default, and the
+    // reset that keeps automatically prepared statements. Each probe shows which one ran.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterleavedTenantsTenantlessAndUnselectedContextsOnOnePooledBackendNeverSeeAnotherTenant(
+        bool autoPrepare
+    )
     {
-        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        var (backend, baseline) = await PoolProbeAsync(proof);
+        await using var proof = await ProofDatabase.CreateAsync(postgres, autoPrepare, Token);
+        var (backend, baseline, _) = await PoolProbeAsync(proof);
         Assert.Null(baseline);
 
         foreach (
@@ -94,9 +102,10 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 Assert.Null(database.Database.CurrentTransaction);
             }
 
-            var (reused, setting) = await PoolProbeAsync(proof);
+            var (reused, setting, kept) = await PoolProbeAsync(proof);
             Assert.Equal(backend, reused);
             Assert.Null(setting);
+            Assert.Equal(autoPrepare, kept);
         }
     }
 
@@ -169,11 +178,14 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         Assert.Null(database.Database.CurrentTransaction);
     }
 
-    [Fact]
-    public async Task TheSettingIsClearedAfterCloseAndAfterCancelledCommands()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheSettingIsClearedAfterCloseAndAfterCancelledCommands(bool autoPrepare)
     {
-        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        var (backend, _) = await PoolProbeAsync(proof);
+        await using var proof = await ProofDatabase.CreateAsync(postgres, autoPrepare, Token);
+        var (backend, _, _) = await PoolProbeAsync(proof);
+        var cleared = (backend, (string?)null, autoPrepare);
         await using (var operation = Open(proof, ProofDatabase.Alpha))
         {
             var database = operation.Database;
@@ -183,7 +195,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 (await database.Database.SqlQueryRaw<Probe>(ProbeSql).SingleAsync(Token)).Setting
             );
             await database.Database.CloseConnectionAsync();
-            Assert.Equal((backend, (string?)null), await PoolProbeAsync(proof));
+            Assert.Equal(cleared, await PoolProbeAsync(proof));
 
             // A connection reopened outside EF has no record, so the guard rejects it.
             await database.Database.GetDbConnection().OpenAsync(Token);
@@ -202,7 +214,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             Assert.Equal(ConnectionState.Closed, database.Database.GetDbConnection().State);
         }
 
-        Assert.Equal((backend, (string?)null), await PoolProbeAsync(proof));
+        Assert.Equal(cleared, await PoolProbeAsync(proof));
 
         // Cancellation of the setup itself closes the opened connection before EF uses it.
         using var source = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -223,7 +235,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             );
         }
 
-        Assert.Equal((backend, (string?)null), await PoolProbeAsync(proof));
+        Assert.Equal(cleared, await PoolProbeAsync(proof));
     }
 
     [Fact]
@@ -440,14 +452,46 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static async Task<(int Pid, string? Setting)> PoolProbeAsync(ProofDatabase proof)
+    // Reads the backend and its setting, and whether a SQL-level prepared statement from an
+    // earlier lease survived the reset: DISCARD ALL deallocates it, the reset that keeps
+    // Npgsql's prepared statements doesn't. Marks the backend again when it didn't survive.
+    private static async Task<(int Pid, string? Setting, bool Kept)> PoolProbeAsync(
+        ProofDatabase proof
+    )
     {
         await using var connection = new NpgsqlConnection(proof.Runtime);
         await connection.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(ProbeSql, connection);
-        await using var reader = await command.ExecuteReaderAsync(Token);
-        Assert.True(await reader.ReadAsync(Token));
-        return (reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetString(1));
+        (int Pid, string? Setting, bool Kept) seen;
+        await using (
+            var command = new NpgsqlCommand(
+                $"""
+                SELECT probe."Pid", probe."Setting", EXISTS (
+                    SELECT 1 FROM pg_prepared_statements WHERE name = '{ResetMarker}')
+                FROM ({ProbeSql}) AS probe
+                """,
+                connection
+            )
+        )
+        {
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            Assert.True(await reader.ReadAsync(Token));
+            seen = (
+                reader.GetInt32(0),
+                reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.GetBoolean(2)
+            );
+        }
+
+        if (!seen.Kept)
+        {
+            await using var mark = new NpgsqlCommand(
+                $"PREPARE {ResetMarker} AS SELECT 1",
+                connection
+            );
+            await mark.ExecuteNonQueryAsync(Token);
+        }
+
+        return seen;
     }
 
     private sealed record Probe

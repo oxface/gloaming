@@ -24,12 +24,30 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         CancellationToken token
     ) => CreateAsync(postgres, ProvisionNotesAsync, "workspace.\"Owned Notes\"", token);
 
-    // Provisioning lane: the admin creates and seeds tables and deploys policies, then grants
-    // only data privileges on `tables` to a separate restricted runtime login.
-    internal static async Task<ProofDatabase> CreateAsync(
+    // Npgsql's reset on close is DISCARD ALL unless the physical connection holds statements it
+    // prepared; then it is a reset that keeps them. Automatic preparation off, Npgsql's default,
+    // takes the first branch; on, the second. Other proofs run with it on.
+    internal static Task<ProofDatabase> CreateAsync(
+        PostgreSqlFixture postgres,
+        bool autoPrepare,
+        CancellationToken token
+    ) =>
+        CreateAsync(postgres, ProvisionNotesAsync, "workspace.\"Owned Notes\"", autoPrepare, token);
+
+    internal static Task<ProofDatabase> CreateAsync(
         PostgreSqlFixture postgres,
         Func<ProofDatabase, CancellationToken, Task> provision,
         string tables,
+        CancellationToken token
+    ) => CreateAsync(postgres, provision, tables, autoPrepare: true, token);
+
+    // Provisioning lane: the admin creates and seeds tables and deploys policies, then grants
+    // only data privileges on `tables` to a separate restricted runtime login.
+    private static async Task<ProofDatabase> CreateAsync(
+        PostgreSqlFixture postgres,
+        Func<ProofDatabase, CancellationToken, Task> provision,
+        string tables,
+        bool autoPrepare,
         CancellationToken token
     )
     {
@@ -43,9 +61,13 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
             Pooling = true,
             MaxPoolSize = 1,
             Timeout = 10,
-            MaxAutoPrepare = 8,
-            AutoPrepareMinUsages = 1,
         };
+        if (autoPrepare)
+        {
+            runtime.MaxAutoPrepare = 8;
+            runtime.AutoPrepareMinUsages = 1;
+        }
+
         var proof = new ProofDatabase(admin, role, runtime.ConnectionString);
         try
         {
