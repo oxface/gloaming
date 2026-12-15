@@ -32,8 +32,8 @@ business work. `QueuePrefix` names the queues
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
 for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
 Workflow operator roles use `Organization`, which must be admitted. It defaults to the first
-admitted Organization except for `process-sales-replies`, which requires it explicitly. `start`,
-`read`, `reserve-order`, `read-order` and `retry-compensation` register Sales with
+admitted Organization except for `process-sales-replies`, which requires it explicitly. `seed`,
+`start`, `read`, `reserve-order`, `read-order` and `retry-compensation` register Sales with
 `AddSalesOperatorDatabase`, so every Sales transaction carries that Organization and they also
 work where the API's HTTP policies or the [reply policies](sales-inbox-rls.md) apply.
 

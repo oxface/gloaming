@@ -43,16 +43,17 @@ aspire resource demo-setup start
 aspire wait demo-setup --status down
 aspire describe demo-setup
 aspire resource api start
-aspire wait api --status up
+aspire wait api
 aspire describe
 ```
 
 `describe` lists the `demo-setup` exit code, which must be 0, and the API and dashboard addresses.
 Starting the graph neither migrates, seeds nor starts the API. `demo-setup` runs the API's
 `--initialize-demo` as the administrator: it migrates and seeds, applies the Sales policies and
-creates both logins. It never alters an existing role, so keep the passwords unchanged. Rerunning
-it on seeded rows fails; after a failure start from a fresh volume, because login names are
-server-wide. On retained storage start only the API, which refuses a database whose logins or
+creates both logins. It never alters an existing role, so keep the passwords unchanged. Its
+migrations, seeds and policies commit separately, so a failed run can leave partial setup that
+rerunning cannot repair; start again from a fresh volume. On retained storage start only the API,
+which refuses a database whose logins or
 policies differ from the declared ones. The public `/organizations/north-supply/catalog` then
 returns 42 available units. Readiness
 (`/health/ready`) checks connectivity and required tables, not seed completion. `aspire stop`

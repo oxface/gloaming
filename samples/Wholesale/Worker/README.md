@@ -33,7 +33,7 @@ refuses any other connection string and the PostgreSQL administrator password, a
 grants are verified before any business work. `dispatch-sales` and `process-sales-replies` keep
 their own logins and setup roles.
 
-The workflow operator roles (`start`, `read`, `retry-compensation`, and the broker's
+The workflow operator roles (`seed`, `start`, `read`, `retry-compensation`, and the broker's
 `reserve-order` and `read-order`) serve one Organization. They register Sales with
 `AddSalesOperatorDatabase`, which puts that Organization in `app.tenant_key` for every Sales
 transaction and every connection EF opens for a read outside one, so they also work where the
@@ -46,9 +46,9 @@ policies.
 `--role inventory` runs one Inventory command or read and exits. It is a trusted local operator
 entry point: OS and database access control who can run it and which Organization it selects.
 It establishes that tenant and the `wholesale.operations` system actor, and needs only
-`ConnectionStrings__Inventory`: the Inventory login that a worker `--role setup` creates after the
-API's finite setup has migrated the modules. A refused login exits nonzero before any business
-work.
+`ConnectionStrings__Inventory`: the worker's restricted Inventory login, which a worker
+`--role setup` creates after migrating the module schemas. A refused login exits nonzero before
+any business work.
 
 ```bash
 dotnet run --project samples/Wholesale/Worker -- --role inventory --Organization wholesale-alpha --Operation open --Input /absolute/path/open-stock.json

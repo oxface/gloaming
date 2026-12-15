@@ -158,8 +158,8 @@ draft currency." Both roll back. Grants, queries and limits are described in the
 The HTTP host runs only on the Access and Sales logins. Neither is a superuser, has BYPASSRLS,
 CREATEROLE, CREATEDB or REPLICATION, or belongs to another role; neither owns a table, a schema
 or the database, or holds `CREATE` on the database or its schemas. Both keep `PUBLIC`'s
-`TEMPORARY`, which the deployment verifier's probe needs. Sales is registered with
-[PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
+`TEMPORARY`; the Sales login needs it for the deployment verifier's probe. Sales is registered
+with [PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
 which supplies the admitted tenant before the first protected statement; its eight tables below
 each have a tenant-equality policy.
 

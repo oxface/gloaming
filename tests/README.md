@@ -52,7 +52,7 @@ second container.
 | `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Every ready PR and `main` push. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:wholesale` | Release PR and nightly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites; reports only, no threshold. | `npm run perf` | Manual nightly run. |
+| `.PerformanceTests` | Performance | BenchmarkDotNet suites, currently only Messaging PostgreSQL; reports only, no threshold. | `npm run perf` | Manual nightly run. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
 packed archives on every ready PR and `main` push, and before a release publishes. Run one
