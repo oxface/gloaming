@@ -8,7 +8,11 @@ namespace Gloaming.Auditing.EntityFrameworkCore;
 public sealed class AuditEntry
 {
     /// <summary>Captures immutable attribution and owned JSON before staging. Observation time is not commit time.</summary>
-    /// <exception cref="ArgumentException">An envelope value is missing, blank, out of range or JSON <c>null</c>.</exception>
+    /// <exception cref="ArgumentException">
+    /// An envelope value is missing, blank, out of range or JSON <c>null</c>, or envelope text
+    /// fails <c>Gloaming.Json.TextAdmission</c>: it is longer than 256 UTF-16 code units, or
+    /// contains NUL or an unpaired surrogate, which PostgreSQL text cannot store.
+    /// </exception>
     /// <exception cref="JsonException">
     /// <paramref name="details"/> fails <c>Gloaming.Json.JsonAdmission</c>: it nests more than 64
     /// JSON containers, exceeds 1 MiB (1,048,576 bytes) of canonical JSON, contains a number or
@@ -48,6 +52,16 @@ public sealed class AuditEntry
             ArgumentException.ThrowIfNullOrWhiteSpace(reasonCode);
         if (tenantKey is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(tenantKey);
+
+        // Envelope text follows the message envelope rule: PostgreSQL text must store it, and
+        // the length bound keeps the subject-timeline index entry within the B-tree limit.
+        TextAdmission.Admit(source, nameof(source));
+        TextAdmission.Admit(action, nameof(action));
+        TextAdmission.Admit(subjectType, nameof(subjectType));
+        TextAdmission.Admit(subjectKey, nameof(subjectKey));
+        TextAdmission.Admit(outcome, nameof(outcome));
+        TextAdmission.Admit(reasonCode, nameof(reasonCode));
+        TextAdmission.Admit(tenantKey, nameof(tenantKey));
 
         // Apply the message and event payload rule. The native provider's default JSON codec
         // handles at most 64 containers, and the canonical size budget bounds each retained row.

@@ -20,16 +20,26 @@ bytes) of canonical JSON, measured as the PostgreSQL JSONB text rendering. A vio
 `JsonException` before the entry exists, so nothing is staged. JSON `null` remains an
 `ArgumentException`. The limits are the package's fixed constants, not audit options.
 
+The constructor also admits its text with `TextAdmission.Admit` from the same package
+([0046](0046-postgresql-storable-message-admission.md)), the rule message envelopes apply: the
+source, action, subject type, subject key, outcome, reason code and tenant key each have at most
+256 UTF-16 code units and no NUL character or unpaired surrogate, or the constructor throws
+`ArgumentException` naming the parameter. Without it, text PostgreSQL cannot store was staged and
+failed the business transaction's save with a storage error, and a long tenant key, subject type
+or subject key could exceed PostgreSQL's B-tree entry limit in the subject-timeline index. Three
+admitted values take at most 2,304 bytes of that 2,704-byte entry. Actor and initiator keys come
+from `ActorId` values and are not admitted by this rule.
+
 The admitted copy keeps the original JSON text, so the pending-envelope guard's exact text
 comparison and the stored-value comparison are unchanged. `Gloaming.Auditing.EntityFrameworkCore`
 references `Gloaming.Json`; architecture tests enforce the declaration.
 
 ## Consequences
 
-This is a breaking admission change: details beyond either limit fail at construction rather
-than at save or not at all. Before 1.0 no retained-data compatibility or migration is supplied,
-and stored rows are not re-admitted when read. Rows written by native SQL or other sessions are
-not admitted. The budget bounds storage and reads; it does not classify sensitive fields, which
+This is a breaking admission change: details beyond either limit, and text the text rule
+rejects, fail at construction rather than at save or not at all. Before 1.0 no retained-data
+compatibility or migration is supplied, and stored rows are not re-admitted when read. Rows
+written by native SQL or other sessions are not admitted. The budget bounds storage and reads; it does not classify sensitive fields, which
 remain consumer policy. See the
 [package contract](../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
 and the [transactional contract](../../src/Gloaming.Auditing/docs/transactional-audit.md#details-admission).
