@@ -123,7 +123,8 @@ Use executable adoption tests to verify a fixture's behavior.
 
 The [package guide](../eng/release/README.md) packs candidates with the native SDK and the
 [PackageSmoke consumer](PackageSmoke/README.md) restores and runs them. It needs a disposable
-provisioning PostgreSQL connection. The [Kafka recipe](../modular-monolith-patterns/kafka.md) is an untested example.
+provisioning PostgreSQL connection. The Delivery suite proves the
+[Kafka recipe](../modular-monolith-patterns/kafka.md)'s adapters against a real broker.
 
 ## Opt-in performance baselines
 

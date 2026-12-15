@@ -95,9 +95,9 @@ owns it, and packages grant internal access only to their own test assemblies
 ([ADR 0049](adr/0049-package-boundaries-without-friend-access.md)). PostgreSQL and RabbitMQ
 guarantees have real provider proofs; those results do not certify other providers or a
 transport matrix. The
-[native Kafka application recipe](../modular-monolith-patterns/kafka.md) is an untested
-example over the same inbox/outbox interfaces; it adds no Kafka runtime/package or general
-transport matrix.
+[native Kafka application recipe](../modular-monolith-patterns/kafka.md) links the Delivery
+sample's compiled Kafka adapters over the same inbox/outbox interfaces, proven against a real
+broker; it adds no Kafka runtime/package or general transport matrix.
 
 Callable messaging persistence/delivery remains usable without Hosting abstractions. The
 explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md)
