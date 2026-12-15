@@ -52,7 +52,7 @@ public static class SalesHttpRowSecurity
                 );
         }
 
-        await SalesRowSecurityPolicies.MigrateHttpAsync(migrationConnection, cancellationToken);
+        await SalesRowSecurityPolicies.ApplyHttpAsync(migrationConnection, cancellationToken);
 
         await using (var connection = new NpgsqlConnection(migrationConnection))
         {

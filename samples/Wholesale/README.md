@@ -25,9 +25,9 @@ Setup supports a disposable database, not repeatable reconciliation of productio
 operator commands use their Inventory connection string to that existing storage;
 they neither migrate nor seed. See [worker operations](Worker/README.md#module-operations).
 
-Each module context and each Sales policy context has one migration. Before 1.0, a schema change
-regenerates that migration, or edits the hand-written policy migration, instead of adding a forward
-one, so recreate sample databases after an update.
+Each module context and the Sales outbox policy context have one migration. Before 1.0, a schema
+change regenerates that migration, or edits the hand-written policy migration, instead of adding a
+forward one, so recreate sample databases after an update.
 
 All new draft writes require authentication, active Organization admission and actor-bound
 antiforgery. Creation grants the creating human its native module Edit permission; changes and

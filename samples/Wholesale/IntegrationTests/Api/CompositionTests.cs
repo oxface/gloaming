@@ -173,15 +173,12 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
         );
     }
 
+    // Native host filtering through UseTenantSubdomainHosts is proven in TenancyAspNetCore.Tests.
     [Theory]
     [InlineData("wholesale.example.test", 400)]
     [InlineData("unknown.wholesale.example.test", 404)]
     [InlineData("nested.north-supply.wholesale.example.test", 404)]
-    [InlineData("north-supply.other.example.test", 400)]
-    public async Task SubdomainSelectionAndNativeHostFilteringRejectUnsafeCatalogRequests(
-        string host,
-        int status
-    )
+    public async Task SubdomainSelectionRejectsUnsafeCatalogRequests(string host, int status)
     {
         await using var app = await StartAsync(subdomain: true);
         using var client = app.GetTestClient();
@@ -189,15 +186,12 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
         request.Headers.Host = host;
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(status, (int)response.StatusCode);
-        if (host != "north-supply.other.example.test")
-        {
-            var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(Token);
-            Assert.Equal(status, problem!.Status);
-            Assert.Equal(
-                status == 400 ? "Select an Organization." : "Organization selection failed.",
-                problem.Title
-            );
-        }
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(Token);
+        Assert.Equal(status, problem!.Status);
+        Assert.Equal(
+            status == 400 ? "Select an Organization." : "Organization selection failed.",
+            problem.Title
+        );
     }
 
     [Fact]

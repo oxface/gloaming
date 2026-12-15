@@ -52,7 +52,10 @@ public enum ProjectionStatus
     /// <summary>Page writes and progress committed with acknowledgment.</summary>
     Applied = 1,
 
-    /// <summary>No events remained through the observed head; progress committed.</summary>
+    /// <summary>
+    /// No events remained through the observed head. A first or advancing fence committed the new
+    /// progress; a turn whose progress was already at that fence updated and committed nothing.
+    /// </summary>
     NoWork = 2,
 
     /// <summary>Another turn holds this generation's cooperative native lock; no callback ran.</summary>
