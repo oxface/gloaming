@@ -81,9 +81,9 @@ public sealed class GuardTests(PostgreSqlFixture postgres) : IClassFixture<Postg
         await AssertCommittedAsync(connection, id, 20, 3);
     }
 
-    // The save coordinator scans the tracker once per save and its guards add no scan. With
-    // automatic detection off, that one scan is what makes a property edit visible; with it on, EF
-    // scans once more after the save coordinator.
+    // The save coordinator scans the tracker once per save and the event-stream guards add no
+    // scan of their own. With automatic detection off, that one scan is what makes a property
+    // edit visible; with it on, EF scans once more after the save coordinator.
     [Theory]
     [InlineData("append", true)]
     [InlineData("append", false)]

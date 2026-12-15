@@ -351,7 +351,10 @@ public sealed class CompositionTests
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(true, false)]
-    public async Task OneSaveScansTheTrackerOnceForEveryValidator(bool synchronous, bool autoDetect)
+    public async Task SaveCoordinatorAddsOneScanForValidatorsReadingEntries(
+        bool synchronous,
+        bool autoDetect
+    )
     {
         var services = new ServiceCollection();
         var scans = new List<string>();

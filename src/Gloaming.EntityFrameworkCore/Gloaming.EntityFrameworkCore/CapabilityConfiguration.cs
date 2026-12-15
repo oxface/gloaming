@@ -23,7 +23,7 @@ public enum CapabilityPhase
 /// callbacks per context type, and installs the native EF interceptor that runs them.
 /// </summary>
 /// <remarks>
-/// The save coordinator is the one place where Gloaming takes part in the consumer's
+/// The save coordinator is Gloaming's installed integration with the consumer's
 /// <c>SaveChanges</c>. It runs only on a context whose options call
 /// <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>, discovers nothing and fails closed: a
 /// save of a model that declares a capability with no registration for that context throws
@@ -315,8 +315,9 @@ public static class CapabilityConfiguration
             }
         }
 
-        // One full scan for every validator: they inspect the detected proposal with automatic
-        // detection suspended, and EF's own pass runs after the interceptor as usual.
+        // The save coordinator's one full scan. Validators then read the detected proposal with
+        // automatic detection suspended, so Entries() adds none; a guard that calls DetectChanges
+        // itself still scans. EF's own pass runs after the interceptor as usual.
         private static bool Detect(ChangeTracker tracker)
         {
             bool autoDetect = tracker.AutoDetectChangesEnabled;
