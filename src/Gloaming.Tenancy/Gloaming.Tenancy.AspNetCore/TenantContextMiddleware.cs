@@ -63,8 +63,22 @@ public sealed class TenantContextMiddleware
         CancellationToken cancellationToken = context.RequestAborted;
         cancellationToken.ThrowIfCancellationRequested();
 
-        ClaimsPrincipal principal = context.User;
         TenantRequirement requirement = _routingPolicy.RequirementOf(endpoint);
+        // Error handling re-executes the pipeline within the same request. Keep the context
+        // the first pass admitted rather than resolving again; the re-executed endpoint's
+        // requirement still applies to it.
+        if (context.Features.Get<EstablishedTenant>() is { } established)
+        {
+            if (requirement == TenantRequirement.Required)
+                established.Context.RequireTenant();
+
+            // A fresh error scope (CreateScopeForErrors) has its own empty holder.
+            if (!ReferenceEquals(established.Initializer, initializer))
+                initializer.Initialize(established.Context);
+            return;
+        }
+
+        ClaimsPrincipal principal = context.User;
         TenantContext? resolved = await resolver.ResolveAsync(context, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -83,5 +97,11 @@ public sealed class TenantContextMiddleware
             tenant.RequireTenant();
 
         initializer.Initialize(tenant);
+        context.Features.Set(new EstablishedTenant(tenant, initializer));
     }
+
+    private sealed record EstablishedTenant(
+        TenantContext Context,
+        ITenantContextInitializer Initializer
+    );
 }
