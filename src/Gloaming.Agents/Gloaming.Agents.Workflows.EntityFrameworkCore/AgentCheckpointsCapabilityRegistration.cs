@@ -1,10 +1,11 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
-/// <summary>Registers model-selected tracked-save validation for agent checkpoints.</summary>
+/// <summary>Registers the save guard for agent checkpoints with the save coordinator.</summary>
 public static class AgentCheckpointsCapabilityRegistration
 {
     /// <summary>Registers validation for one context; the scoped context installs ConfigureGloamingCapabilities.</summary>
@@ -20,10 +21,14 @@ public static class AgentCheckpointsCapabilityRegistration
         ArgumentNullException.ThrowIfNull(partitionKey);
 
         return services.TryAddGloamingCapability<TContext>(
-            AgentCheckpointRules.CapabilityKey,
+            AgentCheckpointsModelExtensions.CapabilityKey,
             CapabilityPhase.Validate,
             (_, context) =>
-                AgentCheckpointRules.ValidateTracked(context, () => partitionKey(context))
+                PartitionedRecords.ValidateTracked<AgentCheckpoint>(
+                    context,
+                    record => record.PartitionKey,
+                    () => partitionKey(context)
+                )
         );
     }
 }

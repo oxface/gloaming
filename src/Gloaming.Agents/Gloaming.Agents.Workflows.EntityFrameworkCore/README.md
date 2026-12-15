@@ -2,7 +2,7 @@
 
 `EfCheckpointStore<TContext>` implements MAF's native `ICheckpointStore<JsonElement>`. It depends
 on MAF Workflows, EF Relational ([pinned versions](../../../docs/compatibility.md#dependency-baseline))
-and the [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md), with no vendor or Npgsql
+and the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md), with no vendor or Npgsql
 integration. MAF owns checkpoint serialization/restoration; this store retains its opaque JSON
 without rewriting it.
 
@@ -11,13 +11,10 @@ without rewriting it.
 ```csharp
 modelBuilder.ConfigureAgentCheckpoints("documents");
 
-// Either register the guard with the EF save coordinator for this context:
+// Register the guard with the save coordinator for this context:
 services.AddAgentCheckpointsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
-// Or, in a context without the coordinator, call it from both native save paths:
-this.ValidateAgentCheckpointsChanges(admittedPartitionKey);
-
 var store = new EfCheckpointStore<DocumentsDbContext>(
     db, partitionKey, conversationKey,
     maxCheckpointBytes: 2 * 1024 * 1024, // Optional; the default budget is 8 MiB.
@@ -26,9 +23,8 @@ var store = new EfCheckpointStore<DocumentsDbContext>(
 
 The module owns the context, schema/table, migrations, admission and native runtime grants.
 The returned entity builder supports consumer-owned filters. The mapping declares the
-`agent-checkpoints` save capability: a context that installs `ConfigureGloamingCapabilities`
-must register it, and a context without the coordinator calls the manual validator. The
-registered guard resolves the partition key only when a save inserts a checkpoint.
+`agent-checkpoints` save capability: the context installs the save coordinator with
+`ConfigureGloamingCapabilities` and registers the capability, or every save fails. The guard resolves the partition key only when a save inserts a checkpoint.
 
 Partition, conversation and native session keys are trusted opaque strings: non-blank and at
 most 200 characters. The store rejects a blank or longer key with an `ArgumentException` naming

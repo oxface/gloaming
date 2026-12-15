@@ -312,7 +312,7 @@ Costs:
   creates the policy again only exempt-role and RLS-bypassing sessions see rows.
 - A table the model stops selecting keeps its policies, and the consumer's own migration removes
   them, again only if they exist. `ApplyAsync` can't: two models may select different tables of
-  one schema, as the two optional Wholesale Sales profiles do.
+  one schema, as the two Wholesale Sales profiles (HTTP and reply processing) do.
 
 Rejected alternatives:
 

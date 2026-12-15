@@ -23,7 +23,7 @@ public static class CommandReceiptConfiguration
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(Capability, nameof(AddPostgresCommandReceipts));
         var row = model.Entity<CommandReceiptRecord>();
         row.HasAnnotation(Capability, true);
         row.ToTable(table, schema, mapping =>

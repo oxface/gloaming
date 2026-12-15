@@ -2,18 +2,15 @@
 
 `EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
 EF context. This .NET 11 EF Relational package has no agent framework or model vendor;
-its one Gloaming dependency is the [EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
+its one Gloaming dependency is the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 
 ```csharp
 modelBuilder.ConfigureConversationTranscript("documents");
 
-// Either register the guard with the EF save coordinator for this context:
+// Register the guard with the save coordinator for this context:
 services.AddConversationTranscriptValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
-// Or, in a context without the coordinator, call it from both native save paths:
-this.ValidateConversationTranscriptChanges(admittedPartitionKey);
-
 var transcript = new EfConversationTranscript<DocumentsDbContext>(db, partition, conversation);
 // Existing caller transaction and serialized conversation write already established.
 var entry = await transcript.AppendAsync(entryId, "document.proposed", 2,
@@ -50,9 +47,9 @@ own logical-command deduplication/reconciliation when required. After failure, d
 state and recover from committed rows. No automatic retry is performed.
 
 Tracked-save validation rejects retained modifications/deletions and foreign-partition inserts.
-The mapping declares the `conversation-transcript` save capability: a context that installs
-`ConfigureGloamingCapabilities` must register it, and a context without the coordinator calls
-the manual validator. The registered guard resolves the partition key only when a save inserts
+The mapping declares the `conversation-transcript` save capability: the context installs the save
+coordinator with `ConfigureGloamingCapabilities` and registers the capability, or every save
+fails. The guard resolves the partition key only when a save inserts
 an entry.
 Raw SQL, bulk writes, privileged writers and schema changes require database permissions and
 consumer controls. There is no retention/pruning or latest-message/model-context API. Reducing

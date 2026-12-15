@@ -10,6 +10,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
 {
     private readonly IServiceCollection _services;
     private readonly List<Action<EventReactionRegistry<TModule>, IServiceProvider>> _bindings = [];
+    private readonly HashSet<(Type Event, Type Handler)> _reactions = [];
     private Func<IServiceProvider, TContext, IEnumerable<PendingEvents>>? _collect;
 
     internal EventReactionRegistration(IServiceCollection services) => _services = services;
@@ -17,16 +18,17 @@ public sealed class EventReactionRegistration<TContext, TModule>
     /// <summary>Positive maximum reaction invocations across all waves of one save dispatch.</summary>
     public int MaxReactionInvocations { get; set; } = 128;
 
-    /// <summary>Adds one exact-type reaction to this context/module before bindings are frozen; consumer registration order is retained.</summary>
+    /// <summary>Adds one exact-type reaction to this context/module before bindings are frozen; consumer registration order is retained, and a repeated event/handler pair is rejected.</summary>
     public EventReactionRegistration<TContext, TModule> AddReaction<TEvent, THandler>()
         where TEvent : notnull
         where THandler : class, IEventReaction<TEvent>
     {
+        Claim<TEvent, THandler>();
         _services.TryAddScoped<THandler>();
-        return AddReaction<TEvent, THandler>(provider => provider.GetRequiredService<THandler>());
+        return Bind<TEvent, THandler>(provider => provider.GetRequiredService<THandler>());
     }
 
-    /// <summary>Adds one exact-type reaction to this context/module before bindings are frozen; consumer registration order is retained.</summary>
+    /// <summary>Adds one exact-type reaction to this context/module before bindings are frozen; consumer registration order is retained, and a repeated event/handler pair is rejected.</summary>
     public EventReactionRegistration<TContext, TModule> AddReaction<TEvent, THandler>(
         Func<IServiceProvider, THandler> factory
     )
@@ -34,7 +36,25 @@ public sealed class EventReactionRegistration<TContext, TModule>
         where THandler : class, IEventReaction<TEvent>
     {
         ArgumentNullException.ThrowIfNull(factory);
+        Claim<TEvent, THandler>();
+        return Bind<TEvent, THandler>(factory);
+    }
 
+    // A repeated pair would wrap the handler in a second deferred binding and run it twice.
+    private void Claim<TEvent, THandler>()
+    {
+        if (!_reactions.Add((typeof(TEvent), typeof(THandler))))
+            throw new InvalidOperationException(
+                $"{typeof(THandler).Name} already reacts to {typeof(TEvent).Name} in this registration."
+            );
+    }
+
+    private EventReactionRegistration<TContext, TModule> Bind<TEvent, THandler>(
+        Func<IServiceProvider, THandler> factory
+    )
+        where TEvent : notnull
+        where THandler : class, IEventReaction<TEvent>
+    {
         _bindings.Add(
             (registry, provider) =>
             {

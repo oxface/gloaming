@@ -321,7 +321,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             .UseNpgsql(connection)
             .AddInterceptors(interceptor);
         options.ConfigureGloamingCapabilities<ContractDatabase>(provider);
-        await using var database = new ContractDatabase(options.Options, manual: false);
+        await using var database = new ContractDatabase(options.Options);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await new PostgresDueIntents<ContractDatabase>(database).ReleaseAsync(
             "global",
@@ -421,7 +421,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             return new(options.Options, fault);
         }
 
-        await using var manual = Faulty(registered: false);
+        await using var unregistered = Faulty(registered: false);
         // A failed save latches its coordinator, so each save path installs its own.
         await using var synchronous = Faulty(registered: true);
         await using var asynchronous = Faulty(registered: true);
@@ -430,23 +430,9 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             message,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    new PostgresDueIntents<FaultyDatabase>(manual)
+                    new PostgresDueIntents<FaultyDatabase>(unregistered)
                 )
                 .Message
-        );
-        Assert.Equal(
-            message,
-            Assert
-                .Throws<InvalidOperationException>(() => manual.ValidateDueIntentChanges())
-                .Message
-        );
-        Assert.Equal(
-            message,
-            (
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    manual.ValidateDueIntentChangesAsync(Token)
-                )
-            ).Message
         );
         Assert.Equal(
             message,
@@ -553,8 +539,19 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         _ = new PostgresDueIntents<ContractDatabase>(database);
     }
 
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresDueIntents<ContractDatabase>()
+        .BuildServiceProvider();
+
+    // Each context gets its own options, and so its own save coordinator.
     private static ContractDatabase Open(string connection) =>
-        new(new DbContextOptionsBuilder<ContractDatabase>().UseNpgsql(connection).Options);
+        new(
+            new DbContextOptionsBuilder<ContractDatabase>()
+                .UseNpgsql(connection)
+                .ConfigureGloamingCapabilities<ContractDatabase>(Capabilities)
+                .Options
+        );
 
     private static DueIntentKey Key() =>
         new(
@@ -611,35 +608,14 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             Assert.Equal(state, (await database.Set<DueIntentRecord>().SingleAsync(Token)).State);
     }
 
-    private sealed class ContractDatabase(
-        DbContextOptions<ContractDatabase> options,
-        bool manual = true
-    ) : DbContext(options)
+    private sealed class ContractDatabase(DbContextOptions<ContractDatabase> options)
+        : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
             model.ConfigurePostgresOutbox("timers", "outbox");
             model.ConfigurePostgresDueIntents("timers");
             model.Entity<Effect>().ToTable("effects", "timers").HasKey(row => row.Id);
-        }
-
-        public override int SaveChanges(bool acceptAllChangesOnSuccess)
-        {
-            if (manual)
-                this.ValidateDueIntentChanges();
-
-            return base.SaveChanges(acceptAllChangesOnSuccess);
-        }
-
-        public override async Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (manual)
-                await this.ValidateDueIntentChangesAsync(cancellationToken);
-
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
     }
 

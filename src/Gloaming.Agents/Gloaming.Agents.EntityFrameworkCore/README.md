@@ -3,7 +3,7 @@
 `EfChatHistoryProvider<TContext>` implements MAF's native `ChatHistoryProvider` with immutable
 full-message snapshots. It depends on MAF abstractions, EF Core Relational
 ([pinned versions](../../../docs/compatibility.md#dependency-baseline)) and the
-[EF save coordinator](../../Gloaming.EntityFrameworkCore/README.md); workflow execution, Npgsql
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md); workflow execution, Npgsql
 and model-provider clients are not selected by this package.
 
 ## Explicit setup
@@ -12,13 +12,10 @@ and model-provider clients are not selected by this package.
 // The consuming module's OnModelCreating; schema/table stay module-owned.
 modelBuilder.ConfigureAgentHistory("documents");
 
-// Either register the guard with the EF save coordinator for this context:
+// Register the guard with the save coordinator for this context:
 services.AddAgentHistoryValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
-// Or, in a context without the coordinator, call it from both native SaveChanges overrides:
-this.ValidateAgentHistoryChanges(admittedPartitionKey);
-
 var history = new EfChatHistoryProvider<DocumentsDbContext>(
     db, partitionKey, conversationKey, "editor", reducer: optionalNativeReducer,
     maxSnapshotBytes: 2 * 1024 * 1024); // Optional; the default budget is 8 MiB.
@@ -26,10 +23,9 @@ var history = new EfChatHistoryProvider<DocumentsDbContext>(
 ```
 
 The mapping returns the native entity builder for consumer filters/configuration. It also
-declares the `agent-history` save capability. A context that installs the coordinator must
-register it, and the coordinator rejects every save until it does; a context without the
-coordinator calls the manual validator instead. Choose one integration per context. The
-registered guard resolves the partition key only when a save inserts history.
+declares the `agent-history` save capability. The context installs the save
+coordinator and registers the capability; the save coordinator rejects every save until the
+registration exists. The guard resolves the partition key only when a save inserts history.
 
 Add the module's own migrations and SELECT/INSERT-only runtime grants. Partition,
 conversation, agent and session keys are trusted opaque strings: non-blank and at most 200

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Conversations.EntityFrameworkCore;
@@ -15,8 +16,8 @@ public sealed class EfConversationTranscript<TContext>
     public EfConversationTranscript(TContext database, string partitionKey, string conversationKey)
     {
         ArgumentNullException.ThrowIfNull(database);
-        ConversationTranscriptRules.RequireKey(partitionKey, nameof(partitionKey));
-        ConversationTranscriptRules.RequireKey(conversationKey, nameof(conversationKey));
+        PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
+        PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
 
         this.database = database;
         this.partitionKey = partitionKey;

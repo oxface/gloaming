@@ -16,12 +16,8 @@ public static class Application
         string scope = args[1];
         DateTimeOffset now = DateTimeOffset.Parse(args[2], CultureInfo.InvariantCulture);
         await using DbContext database = role.EndsWith("personnel", StringComparison.Ordinal)
-            ? new PersonnelDatabase(
-                new DbContextOptionsBuilder<PersonnelDatabase>().UseNpgsql(connection).Options
-            )
-            : new GrowthDatabase(
-                new DbContextOptionsBuilder<GrowthDatabase>().UseNpgsql(connection).Options
-            );
+            ? new PersonnelDatabase(NativeDatabase.Options<PersonnelDatabase>(connection))
+            : new GrowthDatabase(NativeDatabase.Options<GrowthDatabase>(connection));
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         try
         {

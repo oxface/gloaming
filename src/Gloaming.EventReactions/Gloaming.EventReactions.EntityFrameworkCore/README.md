@@ -29,13 +29,14 @@ provider on each wave. Source selectors are explicit integration obligations: om
 discovered, drained or validated. Capture deletion facts before detaching their source.
 
 An application adapter can instead inject IEventSink<OrdersScope> to raise facts into the operation
-buffer, which is always collected. A pure model may return facts to that adapter without referencing
+buffer, which is always collected. Its first Raise fails when the context's model omits
+ConfigureEventReactions, because no save of that model would dispatch the fact. A pure model may return facts to that adapter without referencing
 this library. The tag selects routing and DI bindings; it does not prescribe module architecture.
 
 Keep native context options, source selectors and typed reactions in the module/application registration
 extension called by the host. Models contain stable requirements; scoped services remain outside them.
 AddReaction<TEvent,TReaction> registers a scoped class, and a factory overload supports explicit
-construction. Resolution is deferred until handling so reactions may inject the completed context.
+construction. Adding the same event and reaction type twice to one registration throws. Resolution is deferred until handling so reactions may inject the completed context.
 
 Use one AddEventReactions registration per context, with a distinct tag for each independently bound
 context, and one context instance per operation. A second registration for the same context throws

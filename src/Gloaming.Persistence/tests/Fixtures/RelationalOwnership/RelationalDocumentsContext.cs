@@ -1,5 +1,7 @@
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace RelationalOwnershipConsumer;
 
@@ -78,19 +80,17 @@ public class RelationalDocumentsContext(DbContextOptions options, string tenant)
             row.HasTenantOwnership(x => x.Tenant, () => RequiredTenant, "TenantScope");
     }
 
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateTenantChanges(() => RequiredTenant);
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
+    // The save coordinator runs the tenant guard on every save. The guard resolves no scoped
+    // service, so one provider serves every context; each context installs its own coordinator.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddTenantOwnershipValidation<RelationalDocumentsContext, string>(context =>
+            context.RequiredTenant
+        )
+        .BuildServiceProvider();
 
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-        this.ValidateTenantChanges(() => RequiredTenant);
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        optionsBuilder.ConfigureGloamingCapabilities<RelationalDocumentsContext>(Capabilities);
     }
 }
 

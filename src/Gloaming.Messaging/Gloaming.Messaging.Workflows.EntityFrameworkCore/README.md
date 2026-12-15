@@ -16,21 +16,18 @@ branching, state, compensation, payload meaning and authorization remain consume
 Definitions and serializer options are frozen. The runner executes only the saved method;
 there is no replay/graph engine, human-assignment model, scheduler or workflow worker.
 
-Alternatively, use [shared save composition](../../Gloaming.EntityFrameworkCore/README.md):
-ConfigureWorkflows declares the workflows requirement. Register AddWorkflowValidation<TDbContext>()
-and configure native options with ConfigureGloamingCapabilities<TDbContext>(provider).
-This replaces the workflow validator call in overrides; it does not register a runner or worker.
-Registered async validation awaits native verification reads with the save cancellation token.
-
 Register the built definition with `AddWorkflow<TDbContext,TStart,TState>(definition)`; every
 scope's runner shares it, so its methods may run concurrently and must not capture scoped services.
-Configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context, and install
-`ValidateWorkflowChanges()` in both native save overrides alongside existing inbox/outbox guards.
+Configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context. It declares
+the `workflows` save capability: register `AddWorkflowValidation<TDbContext>()` and install the
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md) with
+`ConfigureGloamingCapabilities<TDbContext>(provider)`. It does not register a runner or worker.
+Registered async validation awaits native verification reads with the save cancellation token.
 PostgreSQL JSONB is the verified provider.
 Constructing the runner rejects a context whose workflow table differs from what
 `ConfigureWorkflows` maps, with the shared
 [provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check).
-The explicit guard remains synchronous. Modified process proposals must preserve all observed
+Modified process proposals must preserve all observed
 original values so native column selection cannot omit part of a proposed turn.
 For an unchanged retained process/request proposal,
 validation verifies its stored values in the original transaction; premature acceptance or

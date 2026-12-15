@@ -10,8 +10,8 @@
    Validation and [Details admission](#details-admission) finish before Stage tracks a provided
    AuditRecord. No clock, identity, tenant or classification fallback.
 3. Stage associates that row object with its exact context lease and native transaction.
-   Install shared capability save composition or explicitly validate both native save overrides
-   as documented in the package setup. Both paths validate added row/envelope/transaction
+   Register `AddAuditValidation` and install the save coordinator as documented in the package
+   setup. Its guard validates added row/envelope/transaction
    association and reject modified/deleted tracked audits. For an `Unchanged` staged row, while
    its original transaction is current, the guard reads the stored row by key in that transaction
    and rejects a missing row or a mapped value that differs from the tracked one. EF acceptance

@@ -920,6 +920,12 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static ContributionValue Value(int value) =>
         new("consumer.content", 7, JsonSerializer.SerializeToElement(new { value }));
 
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresContributions<ContributionDatabase>()
+        .BuildServiceProvider();
+
+    // Each context gets its own options, and so its own save coordinator.
     private static ContributionDatabase Open(
         string connection,
         params IInterceptor[] interceptors
@@ -935,6 +941,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 .UseNpgsql(connection)
                 .UseQueryTrackingBehavior(tracking)
                 .AddInterceptors(interceptors)
+                .ConfigureGloamingCapabilities<ContributionDatabase>(Capabilities)
                 .Options
         );
 
@@ -1047,23 +1054,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 .Entity<ConsumerEffect>()
                 .ToTable("consumer_effects", "joining")
                 .HasKey(row => row.Id);
-        }
-
-        public override int SaveChanges(bool acceptAllChangesOnSuccess)
-        {
-            this.ValidateContributionChanges();
-
-            return base.SaveChanges(acceptAllChangesOnSuccess);
-        }
-
-        public override async Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            await this.ValidateContributionChangesAsync(cancellationToken);
-
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
     }
 

@@ -19,7 +19,10 @@ public static class WorkflowModelBuilderExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
         ArgumentException.ThrowIfNullOrWhiteSpace(jsonColumnType);
 
-        model.RequireGloamingCapability("workflows");
+        model.RequireGloamingCapability(
+            "workflows",
+            nameof(WorkflowCapabilityRegistration.AddWorkflowValidation)
+        );
         var row = model.Entity<WorkflowInstanceRecord>();
         row.ToTable(tableName, schema);
         row.HasKey(value => new { value.WorkflowType, value.Id });

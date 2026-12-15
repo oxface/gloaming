@@ -39,7 +39,7 @@ public sealed class OwnershipTests
         AccountReference row = Row(Beta);
         context.Entry(row).State = state;
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges(() => Alpha)
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
         Assert.Equal(nameof(AccountReference.WorkspaceKey), failure.PropertyName);
@@ -60,7 +60,7 @@ public sealed class OwnershipTests
         if (state == EntityState.Deleted)
             context.Remove(row);
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges(() => Alpha)
         );
         Assert.Equal(TenantOwnershipFailure.OwnershipChanged, failure.Reason);
         Assert.False(context.ChangeTracker.AutoDetectChangesEnabled);
@@ -76,7 +76,7 @@ public sealed class OwnershipTests
         context.Entry(row).State = state;
         context.Entry(row).Property(item => item.WorkspaceKey).OriginalValue = Beta;
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges(() => Alpha)
         );
         Assert.Equal(TenantOwnershipFailure.OwnershipChanged, failure.Reason);
     }
@@ -87,7 +87,7 @@ public sealed class OwnershipTests
         using var context = new GuidConsumerContext(Options(), null);
         context.Attach(Row(Alpha));
         context.Lookups.Add(new GlobalLookup { Id = Guid.NewGuid(), Label = "global" });
-        context.ValidateTenantChanges<Guid>(() =>
+        context.ValidateDetectedTenantChanges<Guid>(() =>
             throw new InvalidOperationException("Must not resolve.")
         );
         Assert.Equal(0, context.KeyReads);
@@ -99,7 +99,7 @@ public sealed class OwnershipTests
         using var context = new GuidConsumerContext(Options(), Alpha);
         context.Accounts.AddRange(Row(Alpha), Row(Alpha));
         int resolutions = 0;
-        context.ValidateTenantChanges(() =>
+        context.ValidateDetectedTenantChanges(() =>
         {
             resolutions++;
             return Alpha;
@@ -113,7 +113,7 @@ public sealed class OwnershipTests
         using var context = new GuidConsumerContext(Options(), Alpha);
         context.Accounts.Add(Row(Alpha));
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges(() => "alpha")
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }
@@ -210,11 +210,11 @@ public sealed class OwnershipTests
     {
         using var context = new CustomizedContext(CustomizedOptions(), Beta);
         context.Accounts.Add(Row(Beta));
-        context.ValidateTenantChanges(() => Beta);
+        context.ValidateDetectedTenantChanges(() => Beta);
 
         context.Accounts.Add(Row(Alpha));
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => Beta)
+            context.ValidateDetectedTenantChanges(() => Beta)
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
         Assert.Equal(
@@ -279,7 +279,7 @@ public sealed class OwnershipTests
     {
         context.Accounts.Add(Row(Alpha));
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges(() => Alpha)
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }

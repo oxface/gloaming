@@ -248,7 +248,10 @@ public static class TenantRowSecurityExtensions
         if (exemptRoles.Length > 0)
             entity.HasAnnotation(ExemptRolesAnnotation, exemptRoles);
 
-        entity.Metadata.Model.RequireGloamingCapability(Capability);
+        entity.Metadata.Model.RequireGloamingCapability(
+            Capability,
+            nameof(PostgresTenantRegistration.AddPostgresTenantRowSecurity)
+        );
     }
 
     // Validation of every selected table of a completed model, shared by runtime setup,

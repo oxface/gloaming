@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
-/// <summary>Editable native relational mapping and explicit validation of tracked audit writes.</summary>
+/// <summary>Editable native relational mapping of the audit record; <see cref="AuditCapabilityRegistration.AddAuditValidation{TContext}"/> registers its save guard.</summary>
 public static class AuditModelExtensions
 {
     private const string ParticipantName = "audit";
@@ -29,7 +29,10 @@ public static class AuditModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(AuditModelMetadata.CapabilityKey);
+        model.RequireGloamingCapability(
+            AuditModelMetadata.CapabilityKey,
+            nameof(AuditCapabilityRegistration.AddAuditValidation)
+        );
         var row = model.Entity<AuditRecord>();
         row.ToTable(table, schema);
         row.HasAnnotation(AuditModelMetadata.EntityAnnotation, true);
@@ -62,26 +65,17 @@ public static class AuditModelExtensions
         return row;
     }
 
-    /// <summary>Validates tracked audit participation before a synchronous native save.</summary>
-    /// <remarks>
-    /// Does not guard raw SQL, bulk writes or omitted staging. A saved audit is verified only while
-    /// the EF transaction that staged it is current; a save after that transaction is no longer
-    /// current neither reads nor rejects it.
-    /// </remarks>
-    public static void ValidateAuditChanges(this DbContext database)
+    // The registered capability's guards. They don't guard raw SQL, bulk writes or omitted staging.
+    // A saved audit is verified only while the EF transaction that staged it is current; a save
+    // after that transaction is no longer current neither reads nor rejects it.
+    internal static void ValidateAuditChanges(this DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
 
         StoredParticipants.Verify(ParticipantName, ValidateTrackedAudits(database));
     }
 
-    /// <summary>Validates tracked audit participation before an asynchronous native save.</summary>
-    /// <remarks>
-    /// Does not guard raw SQL, bulk writes or omitted staging. A saved audit is verified only while
-    /// the EF transaction that staged it is current; a save after that transaction is no longer
-    /// current neither reads nor rejects it.
-    /// </remarks>
-    public static async Task ValidateAuditChangesAsync(
+    internal static async Task ValidateAuditChangesAsync(
         this DbContext database,
         CancellationToken cancellationToken = default
     )
@@ -101,7 +95,6 @@ public static class AuditModelExtensions
     {
         List<StoredParticipant> unchanged = [];
         bool npgsql = database.Database.ProviderName == NpgsqlProvider;
-        database.ChangeTracker.DetectChanges();
         foreach (var tracked in database.ChangeTracker.Entries<AuditRecord>())
         {
             if (tracked.State is EntityState.Modified or EntityState.Deleted)

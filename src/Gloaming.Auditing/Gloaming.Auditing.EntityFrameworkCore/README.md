@@ -9,11 +9,10 @@ native EF Relational.
 No runtime context/accessor, clock, tenant, codec, provider, host or bus is resolved by the
 library. ActorContext is an explicitly supplied immutable value, not an authorization rule.
 
-For [shared save composition](../../Gloaming.EntityFrameworkCore/README.md), ConfigureAudit declares
-the audit model requirement. Register AddAuditValidation<TDbContext>() and install
-ConfigureGloamingCapabilities<TDbContext>(provider) in native scoped options. It runs audit
-validation after preparation. Explicit validator overrides below remain a supported
-alternative. Audit staging still requires its existing explicit transaction and actor values.
+ConfigureAudit declares the audit model requirement for the
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md). Register
+AddAuditValidation<TDbContext>() and install ConfigureGloamingCapabilities<TDbContext>(provider) in
+native scoped options. It runs audit validation after preparation. Audit staging still requires its existing explicit transaction and actor values.
 
 ## Consumer setup
 
@@ -48,10 +47,10 @@ row-level security policy on `tenant_key`, a null TenantKey can be neither inser
 from a tenant context
 ([policy-only tables](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
-For explicit overrides, call `this.ValidateAuditChanges()` before the base call in
-`SaveChanges(bool)`. In `SaveChangesAsync(bool, CancellationToken)`, await
-`this.ValidateAuditChangesAsync(cancellationToken)` before the base call.
-The guard validates tracked audit participation, not all business writes. Native EF bulk/raw
+ConfigureAudit declares the `audit` save capability: register it with
+`services.AddAuditValidation<TContext>()` and install the
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md) with
+`ConfigureGloamingCapabilities<TContext>`, which runs the guard on every save. The guard validates tracked audit participation, not all business writes. Native EF bulk/raw
 SQL bypasses it. Context construction, connection, migrations and final save/commit stay yours.
 
 ## Explicit usage

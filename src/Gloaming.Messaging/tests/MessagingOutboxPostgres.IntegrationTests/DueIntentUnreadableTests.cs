@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
@@ -392,6 +394,12 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         await command.ExecuteNonQueryAsync(Token);
     }
 
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresDueIntents<TimerDatabase>()
+        .BuildServiceProvider();
+
+    // Each context gets its own options, and so its own save coordinator.
     private static TimerDatabase Open(
         string connection,
         QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
@@ -400,6 +408,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             new DbContextOptionsBuilder<TimerDatabase>()
                 .UseNpgsql(connection)
                 .UseQueryTrackingBehavior(tracking)
+                .ConfigureGloamingCapabilities<TimerDatabase>(Capabilities)
                 .Options
         );
 
@@ -409,15 +418,6 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         {
             model.ConfigurePostgresOutbox("timers", "outbox");
             model.ConfigurePostgresDueIntents("timers");
-        }
-
-        public override async Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            await this.ValidateDueIntentChangesAsync(cancellationToken);
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
     }
 }

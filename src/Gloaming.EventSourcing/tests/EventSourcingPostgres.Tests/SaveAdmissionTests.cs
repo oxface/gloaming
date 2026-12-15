@@ -23,7 +23,7 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
         foreach (
             string payload in new[] { "deepest", "deep", "long", "repeated", "distinct", "null" }
         )
-        foreach (string save in new[] { "sync", "async", "capability" })
+        foreach (string save in new[] { "sync", "async" })
             writes.Add(write, payload, save);
 
         // A saved row is append-only, so replacing its payload fails before admission.
@@ -58,7 +58,7 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
             // The consumer's own parser accepts the value; admission still applies the bound.
             new JsonDocumentOptions { MaxDepth = 128 }
         );
-        await using var services = Services(connection, save == "capability");
+        await using var services = Services(connection);
         await using var scope = services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LedgerDatabase>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -132,23 +132,16 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static ServiceProvider Services(string connection, bool useCoordinator)
+    private static ServiceProvider Services(string connection)
     {
         var services = new ServiceCollection();
-        if (useCoordinator)
-            services.AddEventStreamValidation<LedgerDatabase>();
+        services.AddEventStreamValidation<LedgerDatabase>();
         services.AddDbContext<LedgerDatabase>(
             (dependencies, options) =>
-            {
-                options.UseNpgsql(connection);
-                if (useCoordinator)
-                    options.ConfigureGloamingCapabilities<LedgerDatabase>(dependencies);
-            }
+                options
+                    .UseNpgsql(connection)
+                    .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
         );
-        services.AddScoped(dependencies => new LedgerDatabase(
-            dependencies.GetRequiredService<DbContextOptions<LedgerDatabase>>(),
-            useCoordinator
-        ));
         return services.BuildServiceProvider();
     }
 }

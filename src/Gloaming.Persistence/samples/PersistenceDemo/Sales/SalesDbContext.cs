@@ -11,7 +11,7 @@ public sealed class SalesDbContext(
 {
     public DbSet<CustomerReference> Customers => Set<CustomerReference>();
     public DbSet<CustomerAddressReference> CustomerAddresses => Set<CustomerAddressReference>();
-    private string RequiredOrganizationKey => tenancy.Current.RequireTenant().Value;
+    internal string RequiredOrganizationKey => tenancy.Current.RequireTenant().Value;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -53,20 +53,5 @@ public sealed class SalesDbContext(
             .IsRequired()
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("FK_customer_address_reference_customer_tenant");
-    }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateTenantChanges(() => RequiredOrganizationKey);
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        this.ValidateTenantChanges(() => RequiredOrganizationKey);
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

@@ -7,6 +7,8 @@ namespace Gloaming.Samples.Wholesale.Worker.Broker;
 // install these consumer policies.
 internal static class SalesOutboxPolicies
 {
+    internal const string Unsafe = "The Sales outbox policies are unsafe.";
+
     // PostgreSQL's rendering of the read policy's USING expression.
     private const string Read =
         """(( SELECT has_table_privilege('sales.outbox_messages'::text, 'SELECT'::text) AS has_table_privilege) OR ((tenant_key COLLATE "C") = NULLIF(current_setting('app.tenant_key'::text, true), ''::text)))""";

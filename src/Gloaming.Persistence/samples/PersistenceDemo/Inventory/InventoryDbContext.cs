@@ -11,7 +11,7 @@ public sealed class InventoryDbContext(
 {
     public DbSet<StockReference> Stock => Set<StockReference>();
     public DbSet<ReferenceCategory> Categories => Set<ReferenceCategory>();
-    private string RequiredOrganizationKey => tenancy.Current.RequireTenant().Value;
+    internal string RequiredOrganizationKey => tenancy.Current.RequireTenant().Value;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,20 +34,5 @@ public sealed class InventoryDbContext(
         category.HasKey(row => row.Id);
         category.Property(row => row.Id).ValueGeneratedNever();
         category.Property(row => row.Name).IsRequired();
-    }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateTenantChanges(() => RequiredOrganizationKey);
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        this.ValidateTenantChanges(() => RequiredOrganizationKey);
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

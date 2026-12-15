@@ -1,8 +1,11 @@
 using System.Text.Json;
 using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.DueTimeProof;
 
@@ -15,24 +18,25 @@ internal abstract class NativeDatabase(DbContextOptions options) : DbContext(opt
         model.ConfigureCommandReceipts(schema);
     }
 
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateCommandReceiptChanges();
-        this.ValidateDueIntentChanges();
+    // The registered guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddPostgresDueIntents<PersonnelDatabase>()
+        .AddPostgresCommandReceipts<PersonnelDatabase>()
+        .AddPostgresDueIntents<GrowthDatabase>()
+        .AddPostgresCommandReceipts<GrowthDatabase>()
+        .BuildServiceProvider();
 
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override async Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
+    // Each call builds new options, and so a new save coordinator.
+    internal static DbContextOptions<TContext> Options<TContext>(
+        string connection,
+        params IInterceptor[] interceptors
     )
-    {
-        this.ValidateCommandReceiptChanges();
-        await this.ValidateDueIntentChangesAsync(cancellationToken);
-
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
+        where TContext : NativeDatabase =>
+        new DbContextOptionsBuilder<TContext>()
+            .UseNpgsql(connection)
+            .AddInterceptors(interceptors)
+            .ConfigureGloamingCapabilities<TContext>(Capabilities)
+            .Options;
 }
 
 internal sealed class PersonnelDatabase(DbContextOptions<PersonnelDatabase> options)

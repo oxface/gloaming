@@ -49,15 +49,24 @@ business success, and a timeout does not prove a participant made no change.
 
 ## Run
 
-Use two disposable PostgreSQL databases and configure both connection strings and the
+Use two disposable PostgreSQL databases and configure the
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations). No RabbitMQ setting
-or broker is required. Setup applies existing module migrations; worker startup never migrates or seeds.
+or broker is required. Finite setup holds the databases' owner connections
+(`ConnectionStrings__SalesSetup`, `ConnectionStrings__InventorySetup`), applies the existing module
+migrations and creates the worker's two restricted logins that `ConnectionStrings__Sales` and
+`ConnectionStrings__Inventory` name. The owner needs role-creation authority, and the logins must
+not exist yet. Every other role holds only the two login connections: it refuses any other
+connection string, then verifies that neither login is a superuser or holds more or less than its
+[declared grants](../WorkerLogins.cs), before any business work. Worker startup never migrates or
+seeds.
 
 ```sh
-export ConnectionStrings__Sales='Host=localhost;Database=local_sales;Username=postgres;Password=local'
-export ConnectionStrings__Inventory='Host=localhost;Database=local_inventory;Username=postgres;Password=local'
 export AdmittedOrganizations__0=wholesale-alpha AdmittedOrganizations__1=wholesale-beta
-dotnet run --project samples/Wholesale/Worker -- --transport local --role setup
+export ConnectionStrings__Sales='Host=localhost;Database=local_sales;Username=wholesale_worker_sales;Password=local'
+export ConnectionStrings__Inventory='Host=localhost;Database=local_inventory;Username=wholesale_worker_inventory;Password=local'
+ConnectionStrings__SalesSetup='Host=localhost;Database=local_sales;Username=postgres;Password=local' \
+ConnectionStrings__InventorySetup='Host=localhost;Database=local_inventory;Username=postgres;Password=local' \
+  dotnet run --project samples/Wholesale/Worker -- --transport local --role setup
 dotnet run --project samples/Wholesale/Worker -- --transport local --role seed --StockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd
 dotnet run --project samples/Wholesale/Worker -- --transport local --role seed --StockId 40e38f42-6f51-416b-bdec-d9e84a5d1575
 dotnet run --project samples/Wholesale/Worker -- --transport local --role start --OrderId 38418f77-e5b9-4b28-bc83-e46e5a47d8e8 --FirstStockId 8c6e282e-d9ec-455a-8fab-d114c176a7cd --SecondStockId 40e38f42-6f51-416b-bdec-d9e84a5d1575 --SecondQuantity 6
@@ -69,7 +78,11 @@ In another terminal with the same environment, use `--role read --OrderId ...`, 
 Retain/reuse that operation ID for equal retries; a new operator decision needs a new ID.
 Sales retains the original result through its [receipt adoption](../../modules/Sales/command-receipts.md),
 so a repeated old retry cannot signal a later pause. Operator roles select `Organization`, which
-must be admitted; the default is the first admitted Organization. Seed creates five units at
+must be admitted; the default is the first admitted Organization. They register Sales with
+`AddSalesOperatorDatabase`, so every Sales transaction carries that Organization: `start`, `read`
+and `retry-compensation` also work on Sales storage that the API's HTTP setup initialized, whose
+policies cover `sales.command_receipts`, and on storage with the
+[reply policies](../Broker/sales-inbox-rls.md). Seed creates five units at
 version 2. The example
 requests two first-line units and six second-line units, reaching Compensated. Quantities of two on
 both lines reach Reserved. Stock IDs must be new. LeaseSeconds controls the native publication lease

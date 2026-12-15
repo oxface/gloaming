@@ -223,9 +223,7 @@ public sealed partial class CompositionTests
         await using var app = await StartAsync(beforeContext: app =>
             ObservePublication(app, value => finished.TrySetResult(value))
         );
-        await using var blocker = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var blocker = new NpgsqlConnection(Owner(app));
         await blocker.OpenAsync(Token);
         await using var transaction = await blocker.BeginTransactionAsync(Token);
         await using (
@@ -245,9 +243,7 @@ public sealed partial class CompositionTests
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token))
         {
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            await using var observer = new NpgsqlConnection(
-                app.Configuration.GetConnectionString("Access")
-            );
+            await using var observer = new NpgsqlConnection(Owner(app));
             await observer.OpenAsync(deadline.Token);
             await using var command = new NpgsqlCommand(
                 """

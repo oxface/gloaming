@@ -42,6 +42,8 @@ and must not capture scoped services:
 
 ```csharp
 using Gloaming.Messaging.Workflows;
+using Gloaming.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
 services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
@@ -54,8 +56,13 @@ services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
 // OnModelCreating: schema/table belong to this module. JSONB is an explicit provider choice.
 modelBuilder.ConfigureWorkflows("orders", "workflow_instances", "jsonb");
 
-// Both SaveChanges overrides, alongside existing outbox/inbox guards:
-this.ValidateWorkflowChanges();
+// The save coordinator runs each guard the model declares. ConfigureWorkflows declares the
+// workflow guard; a model that also maps the outbox and inbox registers their guards too.
+services.AddWorkflowValidation<OrdersDbContext>();
+services.AddOutboxValidation<OrdersDbContext>();
+services.AddInboxValidation<OrdersDbContext>();
+services.AddDbContext<OrdersDbContext>((provider, options) =>
+    options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersDbContext>(provider));
 ```
 
 `Start` or a continuation returns one of three typed instructions:
@@ -147,8 +154,8 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
   Commit ends the lease's workflow use: run the next turn in a fresh scope.
   Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
   writers. The loser discards its context/transaction and retries from fresh committed state.
-- **Install ValidateWorkflowChanges in both native SaveChanges overrides**, plus existing
-  outbox/inbox guards. It rejects direct tracked row edits, altered/detached process/request
+- **Register AddWorkflowValidation and install the save coordinator**, with the outbox and inbox
+  registrations the model needs; it runs every declared guard on every save. It rejects direct tracked row edits, altered/detached process/request
   proposals and changed transaction ownership. It cannot constrain raw SQL, deliberately bypassed
   guards or arbitrary external side effects. One accepted turn per instance/scope.
 - A failed `StartAsync`, `HandleReplyAsync` or `SignalAsync`, including a consumer method,
@@ -177,9 +184,8 @@ These complete-primary-key reads use native EF mappings and ignore EF query filt
 permissions/RLS still apply. Repeated saves require SELECT access to all mapped columns in
 the process/request records, including the request payload. This is integrity verification,
 not tenant/resource admission. Consumers retain credentials, policies and transaction setup.
-The explicit `ValidateWorkflowChanges` guard is synchronous, including when called from an
-async override. The optional `AddWorkflowValidation<TContext>` integration uses async reads
-and the save cancellation token during native async saving. Valid repeated saves are supported;
+The registered guard uses async reads and the save cancellation token during native async
+saving. Valid repeated saves are supported;
 after `SaveChanges(false)` or its async form, call native `AcceptAllChanges` before another save.
 Dispose failed scopes rather than restoring tracked proposals for another attempt.
 

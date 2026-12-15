@@ -14,15 +14,11 @@ public static class SalesReservationReplyDatabase
     public static IServiceCollection AddSalesReservationReplyDatabase(
         this IServiceCollection services,
         string connection
-    )
-    {
-        services.AddSalesDatabase(connection, useRowSecurity: true);
-        // Native EF applies later configuration last. Reuse the registered capabilities/interceptor
-        // while selecting this consumer model instead of the separate HTTP seven-table model.
-        return services.ConfigureDbContext<SalesDbContext>(options =>
-            options.ReplaceService<IModelCustomizer, ReservationReplyRowSecurityModelCustomizer>()
+    ) =>
+        SalesDatabase.AddRowSecurity<ReservationReplyRowSecurityModelCustomizer>(
+            services,
+            connection
         );
-    }
 }
 
 internal sealed class ReservationReplyRowSecurityModelCustomizer(

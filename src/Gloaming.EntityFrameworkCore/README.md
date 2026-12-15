@@ -1,8 +1,20 @@
 # Gloaming.EntityFrameworkCore
 
-Opt-in, model-selected integration for existing Gloaming save capabilities, and a
+The save coordinator, through which Gloaming's save capabilities guard a context's saves, and a
 staged-participation API for capability authors. Dependencies are EF Core and DI Abstractions;
 this package depends on no feature family or provider.
+
+The save coordinator is Gloaming's installed integration with the consumer's `SaveChanges`.
+The consumer installs it per context, as a native EF interceptor, with
+`ConfigureGloamingCapabilities`. It discovers nothing: it runs only the capabilities the context's
+current model declares, through the registrations the consumer added for that context. Where it is
+installed, it fails closed: a save on a context whose current model declares a capability with no
+registration throws before any Gloaming capability runs, and names the registration to add. The
+context's own `SaveChanges` override runs before the interceptor, and options without the save
+coordinator get no coordinator validation. A capability's save guard has no other public entry
+point, except the outbox, inbox and command-receipt validators: [ADR 0050](../../docs/adr/0050-messaging-storage-seam.md)
+removes those capabilities from EF models, and they keep their public `Validate…Changes`
+methods until that removal lands.
 
 The independent [coordinator contract suite](tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj) uses
 only this library, native EF/Npgsql and DI, with no database connection or sample dependency:
@@ -33,27 +45,61 @@ Another context's registration cannot enable a capability here. Storage declarat
 workers or invent integration-message mappings.
 
 ConfigureGloamingCapabilities currently installs one native SaveChanges interceptor; its name allows
-future configuration beyond interception. Repeated installation is idempotent. Call it from scoped
-AddDbContext configuration with that operation's provider. Context pooling, singleton options and
-sharing options across operation scopes are unsupported: the interceptor holds scoped execution state.
+future configuration beyond interception. Repeated installation is idempotent. The save
+coordinator keeps each context lease's operation apart, so contexts can share its options:
+`AddDbContextFactory`, `AddPooledDbContextFactory` and context pooling serve all their contexts
+from one installation, and a pooled instance starts each lease with a new operation.
+
+Capabilities run with the provider given at installation. From scoped `AddDbContext`
+configuration that is the operation's provider. A factory or pool gives the root provider, which
+suits only capabilities that resolve no scoped service; event reactions and the PostgreSQL tenant
+row-security capability resolve scoped services, so their contexts use scoped `AddDbContext`. A
+context built without DI installs the save coordinator from `OnConfiguring`, with a provider that
+holds its registrations:
+
+```csharp
+public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
+{
+    // The guards resolve no scoped service, so one provider serves every context.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddEventStreamValidation<LedgerContext>()
+        .BuildServiceProvider();
+
+    // OnConfiguring runs for each instance, on options built from the ones passed in.
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.ConfigureGloamingCapabilities<LedgerContext>(Capabilities);
+}
+```
 
 ## Execution and extension
 
-Both native sync and async paths run selected Prepare bindings, detect the completed tracked changes,
-then run Validate bindings. Registration order is preserved within each phase. Validators therefore
-see handler-created work even when registered first. Async validation defaults to the sync callback;
-asynchronous preparation supplies its own path. Domain handlers lacking sync support reject sync saves.
+Both native sync and async paths run selected Prepare bindings, run one full change-detection
+pass, then run Validate bindings with automatic change detection suspended, so a validator's
+`Entries()` call doesn't scan the tracker again; EF's own detection still runs after the save
+coordinator when automatic detection is on. The save coordinator adds only that one pass. A
+guard that calls `DetectChanges()` itself still scans: a staged-participation scope's `Verify`
+(workflows, due intents, contributions, recurrence, command receipts) and the outbox and inbox
+guards do. The [workflow composition proof](../Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/ChangeDetectionTests.cs)
+records four passes per save with automatic detection off: one from the save coordinator and one
+per guard (workflow, outbox and inbox). Registration order is preserved within each phase.
+Validators therefore see handler-created work even when registered first, and inspect the
+detected proposal rather than change it. Async validation defaults to the sync callback;
+asynchronous preparation supplies its own path. Domain handlers lacking sync support reject
+sync saves.
 
-Feature authors declare RequireGloamingCapability(key) during model construction and register
-TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync). Keys are ordinal, stable and
-feature-owned; choose unique keys. The first binding for a context/key wins, like native TryAdd.
-All model requirements must have bindings before any preparation executes. Unselected bindings
-are not executed. Selection uses the completed model on each save, without a static CLR-type cache.
+Feature authors declare RequireGloamingCapability(key, registration) during model construction and
+register TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync). Keys are ordinal,
+stable and feature-owned; choose unique keys. `registration` names the service-collection call that
+registers the key, such as `AddAuditValidation`, and is the declaration's annotation value. A save
+of a model that declares a key with no binding for its context fails before any preparation runs,
+with `Register the 'audit' capability for OrdersContext with services.AddAuditValidation.` The
+first binding for a context/key wins, like native TryAdd. Unselected bindings are not executed.
+The save coordinator reads the model's declarations once per model and caches them on it.
+`RequiresGloamingCapability(key)` reports whether a model declares a key, for a feature that must
+refuse work its context's model doesn't select.
 
 Messaging's due-intent, recurrence and contribution registration helpers select their dependencies
-as separate bindings. Each selected protocol validates once per save rather than recursively
-executing complete manual validators. The manual validators still include their dependency checks;
-choose one save integration for a context.
+as separate bindings. Each selected protocol validates once per save.
 
 This is a two-phase save coordinator. Validators inspect completed candidates and should not introduce
 new domain decisions. External context overrides/events/interceptors retain their native order.
@@ -83,7 +129,7 @@ internal sealed class ReservationParticipation
         var scope = Participation.For(database);
         try
         {
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             database.Add(row);
             database.ChangeTracker.DetectChanges();
             scope.Add(new(row, database.Entry(row).CurrentValues.Clone()));
@@ -95,9 +141,9 @@ internal sealed class ReservationParticipation
         }
     }
 
-    // Register this as the capability's Validate binding, or call it from a manual validator.
+    // Registered as the capability's Validate binding with TryAddGloamingCapability.
     internal static Task VerifyAsync(DbContext database, CancellationToken cancellationToken) =>
-        Participation.For(database).VerifyAsync(database, proposals =>
+        Participation.For(database).VerifyAsync(proposals =>
         {
             List<StoredParticipant> unchanged = [];
             foreach (var entry in database.ChangeTracker.Entries<ReservationRow>())
@@ -128,9 +174,9 @@ allowed transitions and its messages. The API keeps the rest, and the capability
 these obligations:
 
 - **Lease association.** `For` returns the state of the context's current lease, identified by
-  `DbContext.ContextId`. A pooled instance receives a new lease each time it is rented, and the
-  earlier lease's proposals, pin and latch are replaced. A scope obtained in an earlier lease
-  rejects the new one.
+  `DbContext.ContextId`, and the scope keeps that context, so its methods take none. A pooled
+  instance receives a new lease each time it is rented, and the earlier lease's proposals, pin
+  and latch are replaced. A scope obtained in an earlier lease rejects the new one.
 - **Transaction requirement.** `RequireTransaction` runs before every staging operation, and
   `Verify` runs it again at save while proposals exist. The first call pins the current
   transaction wrapper and later calls require the same one. Every requirement needs an active
@@ -182,6 +228,14 @@ message names the capability. They reject a participant that isn't `Unchanged`, 
 undefined `StoredRead`, with `ArgumentException` before any read, check no transaction and latch
 nothing.
 
+An append-only capability whose records each belong to one partition, named by a storage key,
+uses `PartitionedRecords`: `RequireKey(value, paramName)` accepts a nonblank key of at most
+`MaxKeyLength` (200) characters, and `ValidateTracked<TRecord>(database, partitionOf,
+partitionKey)` rejects a tracked record that is modified or deleted and an inserted record
+outside the admitted partition, resolving that partition once and only when the save inserts.
+It reads the detected tracker, so call it from a Validate binding. Agent history, agent
+checkpoints and conversation transcripts register it.
+
 Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
@@ -199,8 +253,9 @@ local event reactions require a caller transaction before dispatch. On any failu
 the transaction and dispose the scope. Retry the whole business operation from fresh state.
 There is no acknowledgment, transaction binding, post-save drain or execution-strategy retry.
 
-SQL/bulk writes, direct ADO.NET and options omitting this extension bypass this integration. Explicit
-feature validators remain supported for consumers choosing their own save integration. Feature-specific native
+SQL/bulk writes, direct ADO.NET and options omitting this extension bypass this integration.
+Every runtime options instance that builds a saving context needs the save coordinator,
+including options built outside `AddDbContext` on a caller's connection. Feature-specific native
 interception is installed by the owning optional package, outside this save coordinator. No template
 preset is added.
 

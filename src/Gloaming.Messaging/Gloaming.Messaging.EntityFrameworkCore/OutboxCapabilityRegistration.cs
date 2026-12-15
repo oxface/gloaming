@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.EntityFrameworkCore;
 
-/// <summary>Registers model-selected tracked-save validation for this capability.</summary>
+/// <summary>Registers the save guard for this capability with the save coordinator.</summary>
 public static class OutboxCapabilityRegistration
 {
     /// <summary>Registers validation for one context; configuration and worker activation remain explicit.</summary>

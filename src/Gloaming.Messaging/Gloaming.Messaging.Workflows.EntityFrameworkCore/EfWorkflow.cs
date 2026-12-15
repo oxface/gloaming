@@ -298,7 +298,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     {
         ValidateKey(key);
         var scope = WorkflowScope.For(database);
-        scope.RequireTransaction(database);
+        scope.RequireTransaction();
         database.ChangeTracker.DetectChanges();
         var tracked = database
             .ChangeTracker.Entries<WorkflowInstanceRecord>()

@@ -26,26 +26,23 @@ public static class DemoComposition
             options.DefaultPolicy = authenticated;
             options.FallbackPolicy = authenticated;
         });
-        string connection = configuration.GetConnectionString("Access")
-            ?? throw new InvalidOperationException(
-                "Configure ConnectionStrings:Access for the HTTP sample."
+        string connection = configuration.GetConnectionString("Access") is { Length: > 0 } access
+            ? access
+            : throw new InvalidOperationException(
+                "Configure ConnectionStrings:Access with the restricted Access login."
             );
-        services.AddDbContext<AccessDbContext>(options =>
-            AccessDatabase.Configure(options, connection)
-        );
+        string sales = configuration.GetConnectionString("Sales") is { Length: > 0 } configured
+            ? configured
+            : throw new InvalidOperationException(
+                "Configure ConnectionStrings:Sales with the restricted Sales login."
+            );
+        services.AddAccessDatabase(connection);
         services.AddAccessQueries();
         services.AddMembershipAdministration();
         services.AddHttpActorContext<ApplicationActorResolver>();
         services.AddInventoryDatabase(connection);
         services.AddInventoryQueries();
-        string? salesConnection = configuration.GetConnectionString("Sales");
-        if (salesConnection is not null && string.IsNullOrWhiteSpace(salesConnection))
-            throw new InvalidOperationException("ConnectionStrings:Sales must not be empty.");
-
-        services.AddSalesDatabase(
-            salesConnection ?? connection,
-            useRowSecurity: salesConnection is not null
-        );
+        services.AddSalesHttpDatabase(sales);
         services.AddCustomerProfiles();
         services.AddDraftOrderQueries();
         services.AddDraftOrderCommands();

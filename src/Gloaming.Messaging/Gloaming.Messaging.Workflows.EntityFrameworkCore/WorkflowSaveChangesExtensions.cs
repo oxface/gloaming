@@ -2,20 +2,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
-/// <summary>Mandatory native SaveChanges integration for runner-owned workflow proposals.</summary>
-public static class WorkflowSaveChangesExtensions
+// The registered capability's guards: they reject altered proposals and verify stored values of
+// unchanged process and request proposals, with native reads. A rejected save, like a failed
+// workflow operation, fails every later save in the context lease.
+internal static class WorkflowSaveChangesExtensions
 {
-    /// <summary>
-    /// Reject altered proposals and verify native stored values for unchanged process/request proposals;
-    /// this validation can perform synchronous key reads. A rejected save, like a failed workflow
-    /// operation, fails every later save in the context lease.
-    /// </summary>
-    public static void ValidateWorkflowChanges(this DbContext database)
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
+    internal static void ValidateWorkflowChanges(this DbContext database) =>
         WorkflowScope.For(database).Validate(database);
-    }
 
     internal static Task ValidateWorkflowChangesAsync(
         DbContext database,

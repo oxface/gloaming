@@ -87,31 +87,16 @@ public sealed partial class PersistenceTests
     {
         var connection = await DatabaseAsync();
         await DemoProgram.RunJourneyAsync(connection, Token);
-        await using var database = DemoContext.Open(connection);
-        foreach (
-            var entity in new object[]
-            {
-                await database.Set<AgentCheckpoint>().FirstAsync(Token),
-                await database.Set<AgentHistorySnapshot>().FirstAsync(Token),
-                await database.Set<ConversationEntry>().FirstAsync(Token),
-            }
-        )
-        {
-            database.Entry(entity).State = EntityState.Modified;
-            Assert.Throws<InvalidOperationException>(() => database.SaveChanges(false));
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.SaveChangesAsync(false, Token)
-            );
-            database.Entry(entity).State = EntityState.Deleted;
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.SaveChangesAsync(Token)
-            );
-            database.Entry(entity).State = EntityState.Unchanged;
-        }
-
-        foreach (
-            var entity in new object[]
-            {
+        var before = await CountsAsync(connection);
+        Func<DemoContext, Task<object>>[] retained =
+        [
+            async database => await database.Set<AgentCheckpoint>().FirstAsync(Token),
+            async database => await database.Set<AgentHistorySnapshot>().FirstAsync(Token),
+            async database => await database.Set<ConversationEntry>().FirstAsync(Token),
+        ];
+        Func<object>[] foreign =
+        [
+            () =>
                 new AgentCheckpoint
                 {
                     PartitionKey = "foreign",
@@ -121,6 +106,7 @@ public sealed partial class PersistenceTests
                     Sequence = 1,
                     Payload = "{}",
                 },
+            () =>
                 new AgentHistorySnapshot
                 {
                     PartitionKey = "foreign",
@@ -130,6 +116,7 @@ public sealed partial class PersistenceTests
                     Id = "bad",
                     Messages = "[]",
                 },
+            () =>
                 new ConversationEntry
                 {
                     PartitionKey = "foreign",
@@ -140,16 +127,65 @@ public sealed partial class PersistenceTests
                     SchemaVersion = 1,
                     Payload = "{}",
                 },
-            }
-        )
+        ];
+
+        // A rejected save faults its context, so each case starts on a fresh one and names the
+        // guard's own message rather than the save coordinator's failed-operation refusal.
+        foreach (bool synchronous in new[] { true, false })
         {
-            database.Add(entity);
-            Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            foreach (var load in retained)
+            {
+                foreach (var state in new[] { EntityState.Modified, EntityState.Deleted })
+                    await AssertGuardRejectsAsync(
+                        connection,
+                        synchronous,
+                        "Retained records are immutable.",
+                        async database => database.Entry(await load(database)).State = state
+                    );
+            }
+
+            foreach (var create in foreign)
+                await AssertGuardRejectsAsync(
+                    connection,
+                    synchronous,
+                    "The record belongs to another partition.",
+                    database =>
+                    {
+                        database.Add(create());
+                        return Task.CompletedTask;
+                    }
+                );
+        }
+
+        // Control: every journey row stays, and no rejected row was stored.
+        Assert.Equal(before, await CountsAsync(connection));
+    }
+
+    private static async Task<(int, int, int)> CountsAsync(string connection)
+    {
+        await using var database = DemoContext.Open(connection);
+        return (
+            await database.Set<AgentCheckpoint>().CountAsync(Token),
+            await database.Set<AgentHistorySnapshot>().CountAsync(Token),
+            await database.Set<ConversationEntry>().CountAsync(Token)
+        );
+    }
+
+    private static async Task AssertGuardRejectsAsync(
+        string connection,
+        bool synchronous,
+        string message,
+        Func<DemoContext, Task> stage
+    )
+    {
+        await using var database = DemoContext.Open(connection);
+        await stage(database);
+        var error = synchronous
+            ? Assert.Throws<InvalidOperationException>(() => database.SaveChanges())
+            : await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 database.SaveChangesAsync(Token)
             );
-            database.Entry(entity).State = EntityState.Detached;
-        }
+        Assert.Equal(message, error.Message);
     }
 
     [Fact]

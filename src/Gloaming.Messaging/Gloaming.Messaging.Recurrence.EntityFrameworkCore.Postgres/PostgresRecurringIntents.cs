@@ -33,7 +33,7 @@ public sealed class PostgresRecurringIntents<TContext>
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(definition);
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             Untracked(key);
 
             var row = RecurringIntentRecord.Create(key, definition);
@@ -247,7 +247,7 @@ public sealed class PostgresRecurringIntents<TContext>
     {
         ArgumentNullException.ThrowIfNull(key);
         token.ThrowIfCancellationRequested();
-        scope.RequireTransaction(database);
+        scope.RequireTransaction();
         Untracked(key);
 
         string sql =

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
 using Microsoft.EntityFrameworkCore;
@@ -35,8 +36,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     )
     {
         ArgumentNullException.ThrowIfNull(database);
-        AgentCheckpointRules.RequireKey(partitionKey, nameof(partitionKey));
-        AgentCheckpointRules.RequireKey(conversationKey, nameof(conversationKey));
+        PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
+        PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCheckpointBytes);
 
         this.database = database;
@@ -58,7 +59,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         CheckpointInfo? withParent = null
     )
     {
-        AgentCheckpointRules.RequireKey(sessionId, nameof(sessionId));
+        PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         if (withParent is not null && withParent.SessionId != sessionId)
             throw new ArgumentException("Parent belongs to another session.", nameof(withParent));
 
@@ -80,7 +81,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         CheckpointInfo? parent = null
     )
     {
-        AgentCheckpointRules.RequireKey(sessionId, nameof(sessionId));
+        PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
 
@@ -125,7 +126,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         CheckpointInfo key
     )
     {
-        AgentCheckpointRules.RequireKey(sessionId, nameof(sessionId));
+        PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         ArgumentNullException.ThrowIfNull(key);
         if (key.SessionId != sessionId)
             throw new KeyNotFoundException("The checkpoint is unavailable in this session.");

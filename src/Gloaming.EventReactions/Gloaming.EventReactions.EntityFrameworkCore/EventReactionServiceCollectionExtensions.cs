@@ -4,14 +4,14 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-/// <summary>Context-typed dependency registration and model selection for local reaction save composition.</summary>
+/// <summary>Context-typed dependency registration and model selection for local reactions run by the save coordinator.</summary>
 public static class EventReactionServiceCollectionExtensions
 {
     private const string CapabilityKey = "event-reactions";
 
-    /// <summary>Marks this native model as requiring explicitly registered local-reaction save composition.</summary>
+    /// <summary>Marks this native model as requiring the event-reactions capability, which AddEventReactions registers with the save coordinator.</summary>
     public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
-        model.RequireGloamingCapability(CapabilityKey);
+        model.RequireGloamingCapability(CapabilityKey, nameof(AddEventReactions));
 
     /// <summary>Registers scoped reactions and explicit sources for one typed context/module save integration.</summary>
     public static IServiceCollection AddEventReactions<TContext, TModule>(
@@ -43,8 +43,8 @@ public static class EventReactionServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(registration.MaxReactionInvocations);
         services.AddSingleton(new ContextRegistration<TContext>());
         services.AddScoped(registration.CreateDispatcher);
-        services.AddScoped<IEventSink<TModule>>(provider => new ModuleSink<TModule>(
-            provider.GetRequiredService<EventReactionDispatcher<TModule>>()
+        services.AddScoped<IEventSink<TModule>>(provider => new ModuleSink<TContext, TModule>(
+            provider
         ));
         return services.TryAddGloamingCapability<TContext>(
             CapabilityKey,
@@ -84,9 +84,31 @@ public static class EventReactionServiceCollectionExtensions
     private sealed class ContextRegistration<TContext>
         where TContext : DbContext;
 
-    private sealed class ModuleSink<TModule>(EventReactionDispatcher<TModule> dispatcher)
+    // Only a save of a model that declares the capability dispatches raised events, so the sink
+    // refuses them for any other model rather than buffer events nothing would handle.
+    private sealed class ModuleSink<TContext, TModule>(IServiceProvider provider)
         : IEventSink<TModule>
+        where TContext : DbContext
     {
-        public void Raise(object fact) => dispatcher.Sink.Raise(fact);
+        private EventReactionDispatcher<TModule>? _dispatcher;
+
+        public void Raise(object fact)
+        {
+            if (_dispatcher is null)
+            {
+                if (
+                    !provider
+                        .GetRequiredService<TContext>()
+                        .Model.RequiresGloamingCapability(CapabilityKey)
+                )
+                    throw new InvalidOperationException(
+                        $"Call ConfigureEventReactions in {typeof(TContext).Name}'s model; without it no save dispatches the events raised for {typeof(TModule).Name}."
+                    );
+
+                _dispatcher = provider.GetRequiredService<EventReactionDispatcher<TModule>>();
+            }
+
+            _dispatcher.Sink.Raise(fact);
+        }
     }
 }
