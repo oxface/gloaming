@@ -14,6 +14,7 @@ public static class SalesHttpRowSecurity
         "draft_order_lines",
         "draft_order_grants",
         "audit_entries",
+        "command_receipts",
     ];
 
     public static async Task InstallAsync(
@@ -70,7 +71,7 @@ public static class SalesHttpRowSecurity
             {
                 string privileges = table switch
                 {
-                    "draft_order_grants" => "SELECT",
+                    "draft_order_grants" or "command_receipts" => "SELECT",
                     "audit_entries" => "SELECT, INSERT",
                     _ => "SELECT, INSERT, UPDATE, DELETE",
                 };
@@ -111,12 +112,13 @@ public static class SalesHttpRowSecurity
                     WHERE n.nspname = 'sales' AND c.relname = ANY(@tables)
                         AND has_table_privilege(r.oid, c.oid, 'SELECT')
                         AND NOT has_table_privilege(r.oid, c.oid, 'TRUNCATE')
-                        AND (c.relname = 'draft_order_grants'
+                        AND (c.relname IN ('draft_order_grants', 'command_receipts')
                             OR (has_table_privilege(r.oid, c.oid, 'INSERT')
                                 AND (c.relname = 'audit_entries'
                                     OR (has_table_privilege(r.oid, c.oid, 'UPDATE')
                                         AND has_table_privilege(r.oid, c.oid, 'DELETE')))))) = cardinality(@tables)
                 AND NOT has_table_privilege(r.oid, 'sales.draft_order_grants', 'INSERT,UPDATE,DELETE')
+                AND NOT has_table_privilege(r.oid, 'sales.command_receipts', 'INSERT,UPDATE,DELETE')
                 AND NOT has_table_privilege(r.oid, 'sales.audit_entries', 'UPDATE,DELETE')
                 AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                     WHERE n.nspname = 'sales' AND c.relkind IN ('r', 'p') AND c.relname <> ALL(@tables)

@@ -85,7 +85,7 @@ Native EF `ConfigureDbContext` selects a stateless model customizer after ordina
 registration. It adds `HasTenantOwnership(...).WithRls(SalesRowSecurityPolicies.TenantSetting)`
 (`app.tenant_key`) to workflow rows and
 selects the inbox's existing ownership mapping. Existing query filters, save guards and workflow
-concurrency remain. This model is separate from the HTTP six-table profile and ordinary Sales.
+concurrency remain. This model is separate from the HTTP seven-table profile and ordinary Sales.
 The workflow table's physical nullable `TenantKey` column is not migrated: tenantless stored
 rows are denied by the policies, and this selected model requires a tenant.
 

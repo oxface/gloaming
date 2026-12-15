@@ -394,6 +394,7 @@ another operation scope. Native command failures still produce server errors.
 | `customer_profiles`, `customer_addresses`, `draft_orders`, `draft_order_lines` | SELECT/INSERT/UPDATE/DELETE, tenant equality through USING and WITH CHECK. |
 | `draft_order_grants` | SELECT only, tenant equality; this HTTP composition edits existing drafts and does not create grants. |
 | `audit_entries` | SELECT/INSERT, tenant equality; accepted profile audit commits with its business rows. |
+| `command_receipts` | SELECT only, tenant equality; replaying an already recorded draft submission reads its retained result. No receipt writes are granted, so this composition cannot record a new submission. |
 | Other Sales tables, including inbox/outbox/workflows | No runtime table privileges; no RLS policy claim. Stock dispatch/reply workers use separate credentials. |
 | Access/Inventory | Separate restricted connection for global admission and catalog work; no Sales table privileges. No RLS policy. |
 
@@ -449,7 +450,7 @@ on its own, so a failed grant leaves the policies applied and the runtime role w
 The migration uses the explicit `EnableTenantRowSecurity` helpers and has its own history table,
 `sales."__EFHttpPolicyMigrationsHistory"`, so only this optional deployment applies it and the
 ordinary Sales migrations stay policy-free. It does not reconcile policies installed outside
-that history. Keep this database separate from the [restricted-role CQRS test fixture](../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md).
+that history.
 A policy change edits this single migration rather than adding one, as for every
 [sample context](../../../docs/conventions/repository.md#validation-and-compatibility).
 Model declarations do not scaffold it:
@@ -458,7 +459,7 @@ policy-free for hosts that don't select it.
 
 Startup runs the library's
 [deployed-policy verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-against the same six-table model with the Sales runtime credential. It certifies RLS flags, the
+against the same seven-table model with the Sales runtime credential. It certifies RLS flags, the
 exact policy expressions, the login's role attributes and ownership, schema `CREATE` and the
 tenantless baseline. Its probe needs a writable endpoint and `TEMPORARY` on the database, which
 PostgreSQL grants to `PUBLIC` by default. Sales also rejects any restrictive policy on these

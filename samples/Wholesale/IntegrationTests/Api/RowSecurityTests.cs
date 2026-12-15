@@ -285,6 +285,7 @@ public sealed partial class CompositionTests
     [InlineData("restrictive-policy", "Sales tables have unreviewed restrictive policies:")]
     [InlineData("transport-grant", "The Sales HTTP runtime role or its Sales table privileges")]
     [InlineData("outbox-grant", "The Sales HTTP runtime role or its Sales table privileges")]
+    [InlineData("receipt-write", "The Sales HTTP runtime role or its Sales table privileges")]
     [InlineData(
         "missing-audit-insert",
         "The Sales HTTP runtime role or its Sales table privileges"
@@ -306,6 +307,8 @@ public sealed partial class CompositionTests
                 "missing-audit-insert" =>
                     $"REVOKE INSERT ON sales.audit_entries FROM \"{proof.SalesRole}\"",
                 "outbox-grant" => $"GRANT INSERT ON sales.outbox_messages TO \"{proof.SalesRole}\"",
+                "receipt-write" =>
+                    $"GRANT DELETE ON sales.command_receipts TO \"{proof.SalesRole}\"",
                 _ => $"GRANT SELECT ON sales.inbox_messages TO \"{proof.SalesRole}\"",
             }
         );
@@ -419,6 +422,91 @@ public sealed partial class CompositionTests
         await using var proof = await StartRowSecurityAsync(commandSetup: true);
         using var client = SecureClient(proof.App);
         Assert.Equal("Alpha Customer", (await ReadProfileAsync(proof.App, client)).DisplayName);
+    }
+
+    [Fact]
+    public async Task SalesHttpRlsReplaysOnlyTheAdmittedTenantsRetainedSubmission()
+    {
+        Guid operationId = Guid.NewGuid();
+        await using var proof = await StartRowSecurityAsync(prepare: app =>
+            SubmitForEachTenantAsync(app, operationId)
+        );
+        Assert.Equal(
+            2,
+            await proof.ScalarAsync<long>("SELECT count(*) FROM sales.command_receipts")
+        );
+        await using (var alpha = AdministrationScope(proof.App, "application-alpha"))
+        {
+            var database = alpha.ServiceProvider.GetRequiredService<SalesDbContext>();
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var repeated = Assert.IsType<DraftOrderChangeResult.Changed>(
+                await alpha
+                    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                    .SubmitAsync(new(DraftOrderAccessDemoSeed.OrderId, 1, operationId), Token)
+            );
+            Assert.True(repeated.Proposed.IsSubmitted);
+            Assert.Equal(40, repeated.Proposed.Total);
+            Assert.Equal(SalesDemoSeed.AlphaCustomerId, repeated.Proposed.CustomerId);
+            // Intentionally omit every tenant predicate; PostgreSQL must supply the boundary.
+            Assert.Equal(
+                ["wholesale-alpha"],
+                await database
+                    .Database.SqlQueryRaw<string>(
+                        "SELECT organization_key AS \"Value\" FROM sales.command_receipts"
+                    )
+                    .ToArrayAsync(Token)
+            );
+        }
+
+        await using var runtime = new NpgsqlConnection(proof.SalesConnection);
+        await runtime.OpenAsync(Token);
+        await using (
+            var tenantless = new NpgsqlCommand(
+                "SELECT count(*) FROM sales.command_receipts",
+                runtime
+            )
+        )
+            Assert.Equal(0L, await tenantless.ExecuteScalarAsync(Token));
+
+        foreach (
+            string write in new[]
+            {
+                "UPDATE sales.command_receipts SET result = '{}' WHERE false",
+                "DELETE FROM sales.command_receipts WHERE false",
+            }
+        )
+        {
+            await using var command = new NpgsqlCommand(write, runtime);
+            var denied = await Assert.ThrowsAsync<PostgresException>(() =>
+                command.ExecuteNonQueryAsync(Token)
+            );
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+        }
+    }
+
+    private static async Task SubmitForEachTenantAsync(WebApplication app, Guid operationId)
+    {
+        foreach (
+            var (tenant, user) in new[]
+            {
+                ("wholesale-alpha", "application-alpha"),
+                ("wholesale-beta", "application-beta"),
+            }
+        )
+        {
+            await using var scope = AdministrationScope(app, user, tenant);
+            var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            SalesDemoSeed.StageOrderAllowance(database, 100);
+            await database.SaveChangesAsync(Token);
+            Assert.IsType<DraftOrderChangeResult.Changed>(
+                await scope
+                    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                    .SubmitAsync(new(DraftOrderAccessDemoSeed.OrderId, 1, operationId), Token)
+            );
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
     }
 
     private sealed record RowSecurityProbe(

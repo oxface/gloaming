@@ -36,7 +36,7 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
         var proof = new SalesDispatchProof(workflow, runtime);
         try
         {
-            // Apply the six-table business policies without granting dispatch any access.
+            // Apply the HTTP business policies without granting dispatch any access.
             await SalesRowSecurityPolicies.MigrateHttpAsync(workflow.SalesConnection, token);
 
             await using var setup = new ChildHost(

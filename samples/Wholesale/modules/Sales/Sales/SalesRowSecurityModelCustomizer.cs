@@ -1,4 +1,5 @@
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Microsoft.EntityFrameworkCore;
@@ -21,5 +22,6 @@ internal sealed class SalesRowSecurityModelCustomizer(ModelCustomizerDependencie
         modelBuilder.Entity<DraftOrderLineRow>().WithRls(setting);
         modelBuilder.Entity<DraftOrderGrantRow>().WithRls(setting);
         modelBuilder.Entity<AuditRecord>().WithRls(setting);
+        modelBuilder.Entity<CommandReceiptRecord>().WithRls(setting);
     }
 }

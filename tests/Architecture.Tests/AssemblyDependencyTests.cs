@@ -12,7 +12,6 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Tenancy;
 using Gloaming.Tenancy.AspNetCore;
-using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 using ReflectionAssembly = System.Reflection.Assembly;
 
@@ -25,7 +24,6 @@ public sealed class AssemblyDependencyTests
     private const string ActorHttp = "Gloaming.ActorIdentity.AspNetCore";
     private const string Tenancy = "Gloaming.Tenancy";
     private const string TenancyHttp = "Gloaming.Tenancy.AspNetCore";
-    private const string TenancyPostgres = "Gloaming.Tenancy.EntityFrameworkCore.Postgres";
     private const string Persistence = "Gloaming.Persistence.EntityFrameworkCore";
     private const string PersistenceSample = "PersistenceDemo";
     private const string HttpSample = "Wholesale.Api";
@@ -55,7 +53,6 @@ public sealed class AssemblyDependencyTests
             typeof(ActorContextMiddleware).Assembly,
             typeof(TenantId).Assembly,
             typeof(TenantContextMiddleware).Assembly,
-            typeof(TenantDatabaseContextExtensions).Assembly,
             typeof(Gloaming.EntityFrameworkCore.CapabilityConfiguration).Assembly,
             typeof(Samples.Wholesale.Sales.SalesDatabase).Assembly,
             typeof(Samples.Wholesale.Inventory.InventoryDbContext).Assembly,
@@ -146,41 +143,9 @@ public sealed class AssemblyDependencyTests
             NoDependency(adapter, forbidden).Check(Architecture);
 
         foreach (
-            string independent in new[]
-            {
-                Tenancy,
-                TenancyPostgres,
-                Persistence,
-                "Gloaming.EntityFrameworkCore",
-            }
+            string independent in new[] { Tenancy, Persistence, "Gloaming.EntityFrameworkCore" }
         )
             NoDependency(independent, adapter).Check(Architecture);
-    }
-
-    [Fact]
-    public void PostgresTenantContextRemainsOptionalAndUsesOnlyTenancyAndNativeStorage()
-    {
-        foreach (
-            string forbidden in new[]
-            {
-                Actor,
-                ActorHttp,
-                TenancyHttp,
-                Persistence,
-                Audit,
-                PersistenceSample,
-                HttpSample,
-                "Gloaming.EntityFrameworkCore",
-                "Gloaming.Messaging",
-                "Gloaming.Messaging.EntityFrameworkCore",
-                "Sales",
-                "Access",
-            }
-        )
-            NoDependency(TenancyPostgres, forbidden).Check(Architecture);
-
-        NoDependency(Tenancy, TenancyPostgres).Check(Architecture);
-        NoDependency(Persistence, TenancyPostgres).Check(Architecture);
     }
 
     [Fact]
