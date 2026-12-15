@@ -20,9 +20,10 @@ describes the supported setup and limits.
 - `UseRls<TContext>(provider)` installs one scoped interceptor. On `TransactionStarted`, it runs
   `pg_catalog.set_config(setting, tenant, true)` on the native transaction before EF publishes
   it. Setup refuses a non-empty baseline and verifies the returned value. If setup fails, it
-  disposes the native transaction. Setup and the adoption check call `pg_catalog` functions
-  by schema-qualified name, and the check compares under `pg_catalog."C"`, so same-named
-  functions or collations earlier on the search path can't replace them.
+  disposes the native transaction. Setup and the adoption check call `pg_catalog` functions by
+  schema-qualified name and compare with `OPERATOR(pg_catalog.=)`, and the check compares
+  under `pg_catalog."C"`, so same-named functions, operators or collations earlier on the search
+  path can't replace them.
 - By default, reader, non-query and scalar commands on a selected context require that
   context's own initialized transaction and `RequireTenant()`.
   [Connection scope](#opt-in-connection-scoped-reads) permits commands outside a transaction on

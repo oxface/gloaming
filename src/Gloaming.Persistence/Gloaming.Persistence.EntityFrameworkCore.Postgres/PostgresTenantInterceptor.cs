@@ -427,11 +427,13 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         string tenant = Tenant;
 
         // A session this interceptor initialized for the same tenant is the only accepted
-        // non-empty baseline; the transaction-local value is still set and verified.
+        // non-empty baseline; the transaction-local value is still set and verified. Functions
+        // and operators are qualified, so same-named objects on the search path can't waive it.
         var command = new NpgsqlCommand(
             """
             SELECT CASE
-                WHEN COALESCE(pg_catalog.current_setting(@setting, true), '') IN ('', @session)
+                WHEN COALESCE(pg_catalog.current_setting(@setting, true), '')
+                    OPERATOR(pg_catalog.=) ANY (ARRAY['', @session])
                 THEN pg_catalog.set_config(@setting, @tenant, true) END
             """,
             (NpgsqlConnection)connection,
@@ -457,7 +459,8 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         RequireResetOnClose(connection);
         var command = new NpgsqlCommand(
             """
-            SELECT CASE WHEN COALESCE(pg_catalog.current_setting(@setting, true), '') = ''
+            SELECT CASE WHEN COALESCE(pg_catalog.current_setting(@setting, true), '')
+                    OPERATOR(pg_catalog.=) ''
                 THEN pg_catalog.set_config(@setting, @tenant, false) END
             """,
             npgsql
@@ -585,7 +588,10 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         var command = new NpgsqlCommand(
-            """SELECT pg_catalog.current_setting(@setting, true) COLLATE pg_catalog."C" = @tenant""",
+            """
+            SELECT pg_catalog.current_setting(@setting, true) COLLATE pg_catalog."C"
+                OPERATOR(pg_catalog.=) @tenant
+            """,
             (NpgsqlConnection)connection,
             (NpgsqlTransaction)transaction
         );
