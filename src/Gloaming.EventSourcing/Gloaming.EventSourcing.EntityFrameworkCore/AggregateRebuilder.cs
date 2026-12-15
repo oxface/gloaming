@@ -88,14 +88,18 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         if (database.ChangeTracker.Entries().Any() || maintenance.HasWrite)
             throw new InvalidOperationException("Rebuild once in a fresh operation context.");
 
-        var observedStream = await database
-            .Set<TStreamRecord>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(streamRecord => streamRecord.Id == id, cancellationToken);
+        var (observedStream, persistedStateRow) = await reader.FindWithStreamAsync(
+            id,
+            cancellationToken
+        );
         if (observedStream is null)
             return null;
 
         EventStreamValidation.ValidateExistingStream(observedStream, streamType);
+        // One statement read the header and the state row's metadata, so no append committed
+        // between them: ahead state is corruption. Repair never decodes the old body.
+        if (persistedStateRow is not null && persistedStateRow.Version > observedStream.Version)
+            throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
 
         var prefix = CapturedPrefix.Capture(observedStream, observedStream.Version);
         var replayedEvents = (
@@ -132,40 +136,6 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
                 "Rebuilt aggregate must represent exactly the captured head without pending facts."
             );
 
-        // Observe row metadata only: repairing an unreadable body must not require decoding that body.
-        var persistedStateRow = await reader.FindAsync(observedStream, cancellationToken);
-        if (
-            persistedStateRow is IInlineStateRecord stateRow
-            && stateRow.Version > observedStream.Version
-        )
-        {
-            // Read committed can observe an ordinary append between our header and state reads.
-            var latest = await database
-                .Set<TStreamRecord>()
-                .AsNoTracking()
-                .SingleOrDefaultAsync(streamRecord => streamRecord.Id == id, cancellationToken);
-            if (latest is not null)
-            {
-                EventStreamValidation.ValidateExistingStream(latest, streamType);
-                var key = database.Model.FindEntityType(typeof(TStreamRecord))!.FindPrimaryKey()!;
-                if (
-                    latest.Version > observedStream.Version
-                    && latest.Version >= stateRow.Version
-                    && latest.ConcurrencyStamp != observedStream.ConcurrencyStamp
-                    && latest.CreatedAt.EqualsExact(observedStream.CreatedAt)
-                    && key.Properties.All(property =>
-                        Equals(
-                            property.PropertyInfo!.GetValue(latest),
-                            property.PropertyInfo!.GetValue(observedStream)
-                        )
-                    )
-                )
-                    throw new AggregateCaptureConflict(database, id, transaction);
-            }
-
-            throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
-        }
-
         var candidate = stateMapping.ToRow(rebuiltAggregate);
         writer.PopulateMetadata(
             observedStream,
@@ -185,17 +155,4 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         maintenance.Record(database, observedStream, state, transaction);
         return new(observedStream.Version, observedStream.UpdatedAt);
     }
-}
-
-// Only the provided rebuilder can identify a verified stale capture before a native save.
-internal sealed class AggregateCaptureConflict(
-    DbContext database,
-    Guid id,
-    IDbContextTransaction transaction
-) : DbUpdateConcurrencyException("The stream advanced between captured header and state reads.")
-{
-    internal bool Matches(DbContext candidate, Guid target, IDbContextTransaction current) =>
-        ReferenceEquals(database, candidate)
-        && id == target
-        && ReferenceEquals(transaction, current);
 }

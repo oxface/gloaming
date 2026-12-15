@@ -74,10 +74,11 @@ await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ~~~
 
-GetForWritingAsync captures a filtered header and matching inline state. Missing streams return
-null; existing required state must exactly match the head and recorded time. No automatic
-catch-up or replay happens on this path. Eligibility, reducers, accepted events and business
-validation stay in the aggregate/consumer. AppendAsync encodes the entire batch and state before
+GetForWritingAsync captures a filtered header and its inline state in one statement. Missing
+streams return null; existing required state must exactly match the head and recorded
+time. No automatic catch-up or replay happens on this path. Eligibility, reducers, accepted
+events and business validation stay in the aggregate/consumer. AppendAsync encodes the entire
+batch and state before
 changing tracked rows, then advances the header and adds envelopes with the updated aggregate.
 One append per observation/context is supported. Empty/rejected decisions need no append.
 Final SaveChanges, commit/rollback and error classification are consumer-owned.
@@ -230,9 +231,9 @@ await transaction.CommitAsync(token);
 Use a fresh context for one terminal rebuild. It returns null for a missing filtered stream.
 It validates prefix length/order/UTC endpoints and reconstructed identity/version/no pending
 facts, then inserts missing state or copies encoded values into the observed row. It can repair
-an unreadable body without decoding it. Persistent ahead state rejects repair. If a fresh header
-read verifies that an append advanced the head/stamp to cover the observed state, the stale
-capture instead raises a native concurrency exception. Healthy state need not be
+an unreadable body without decoding it. The header and the state row are read in one
+statement, so no append can commit between them: state ahead of its header is corruption and
+rejects repair with InvalidDataException. Healthy state need not be
 rewritten. Repair preserves facts, event version and recorded times, changing only the header's
 technical stamp. A private exact write association lets the native save guard accept this
 state replacement; it is not a public bypass or maintenance scheduling framework.
@@ -328,11 +329,10 @@ It does not log exception messages; the consumer chooses safe presentation and e
 The executor reports no intermediate progress: the returned result is the only outcome, and a
 host that wants a log line prints it from that result, as the Wholesale CLI does.
 
-Only verified stale captures and native save concurrency entries belonging to that attempt's
-exact maintenance association permit retry. The ahead-state check re-reads the filtered header
-and requires a valid advanced version/new stamp, the same complete key/creation metadata and a
-head covering the observed state. An arbitrary InvalidDataException, unrelated concurrency
-entry or SQL constraint is not contention. Two repairs inserting the same missing state may
+Only native save concurrency entries belonging to that attempt's exact maintenance association
+permit retry; replay reads header and state in one statement, so it raises no conflict of its
+own. An InvalidDataException, such as state ahead of its header, an unrelated concurrency
+entry or a SQL constraint is not contention. Two repairs inserting the same missing state may
 produce a provider-specific unique violation before a header conflict; that remains Failed.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
 
@@ -359,9 +359,11 @@ requires no history registration; maintenance requires no writer registration.
 Malformed caller input and envelope metadata use native argument errors. Unsupported models,
 missing/replaced transactions, invalid observations, empty or repeated append and a non-UTC
 append clock use InvalidOperationException. Invalid persisted state and history metadata use
-InvalidDataException; history range gaps/order, missing or extra trailing positions and time
-regression use EventHistoryException; an
-advanced state observed between reads and expected-version mismatch use DbUpdateConcurrencyException.
+InvalidDataException, including inline state ahead of its header when the store or rebuilder
+reads both in one statement; history range gaps/order, missing or extra trailing positions and
+time regression use EventHistoryException. Expected-version mismatch, and state ahead of a
+header the caller read separately for InlineStateReader.ReadAsync, use
+DbUpdateConcurrencyException.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
 constraint failures before the header UPDATE. Codec errors, overflow and cancellation propagate.
 Do not classify unrelated constraints as stream conflicts. Equal UTC recorded times are allowed.

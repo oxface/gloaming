@@ -380,7 +380,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ExecutorRetriesVerifiedWriterReadRaceButRejectsPersistentAheadState(
+    public async Task ExecutorCapturesAWriterCommittedBeforeItsReadButRejectsAheadState(
         bool writerAdvanced
     )
     {
@@ -395,7 +395,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         using var output = new StringWriter();
         Assert.Equal(writerAdvanced ? 0 : 1, await RunAsync(provider, output));
         Assert.Equal(writerAdvanced ? "completed" : "failed", Outcome(output));
-        Assert.Equal(writerAdvanced ? 2 : 1, Report(output).GetProperty("attempts").GetInt32());
+        // Header and state are one statement snapshot: a writer committed before it is captured.
+        Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
+        if (writerAdvanced)
+            Assert.Equal(4, Report(output).GetProperty("version").GetInt64());
         if (!writerAdvanced)
             Assert.Equal("InvalidDataException", Report(output).GetProperty("reason").GetString());
         string facts = await FactsAsync(connection);

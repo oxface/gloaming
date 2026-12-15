@@ -290,58 +290,19 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         );
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ChangedHeaderMustCoverObservedAheadStateBeforeRetryIsAllowed(
-        bool writerAdvanced
-    )
+    [Fact]
+    public async Task AheadInlineStateIsAFailureThatIsNotRetried()
     {
         var (connection, id) = await SeedAsync(postgres);
-        var reads = new StateReadBarrier
-        {
-            BeforeRead = async () =>
-            {
-                if (writerAdvanced)
-                    await MoveAsync(connection, id);
-                else
-                    await ExecuteAsync(
-                        connection,
-                        "UPDATE ledger.event_streams SET concurrency_stamp = gen_random_uuid()"
-                    );
-
-                // Neither the advanced head (3) nor an unchanged head (2) covers state version 4.
-                await ExecuteAsync(connection, "UPDATE ledger.balances SET \"Version\" = 4");
-            },
-        };
-        await using var provider = Services(connection, reads).BuildServiceProvider();
+        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"Version\" = 4");
+        var native = new SaveObservation();
+        await using var provider = Services(connection, native).BuildServiceProvider();
         var result = await Executor(provider)
             .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.IsType<InvalidDataException>(result.Error);
-    }
-
-    [Fact]
-    public async Task AppendBetweenHeaderAndStateReadsRetriesTheStaleCaptureAndCompletes()
-    {
-        var (connection, id) = await SeedAsync(postgres);
-
-        // The committed append advances the head to cover the state this attempt observes.
-        var reads = new StateReadBarrier { BeforeRead = () => MoveAsync(connection, id) };
-        var native = new SaveObservation();
-        await using var provider = Services(connection, reads, native).BuildServiceProvider();
-        var result = await Executor(provider)
-            .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
-        Assert.Equal(2, result.Attempts);
-        Assert.Equal(3, result.CapturedHead!.Version);
-        Assert.Null(result.Error);
-
-        // The stale capture is raised during replay, before the first attempt reaches a save.
-        Assert.Single(native.Contexts);
-        AssertDisposed(native.Contexts);
-        await AssertCommittedAsync(connection, id, 16, 3);
+        Assert.Empty(native.Contexts);
     }
 
     [Fact]
@@ -528,30 +489,6 @@ public sealed class RegenerationTests(PostgreSqlFixture postgres) : IClassFixtur
         {
             if (AfterSave is not null)
                 await AfterSave();
-
-            return result;
-        }
-    }
-
-    private sealed class StateReadBarrier : DbCommandInterceptor
-    {
-        internal Func<Task>? BeforeRead { get; set; }
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (
-                command.CommandText.Contains("FROM ledger.balances AS", StringComparison.Ordinal)
-                && BeforeRead is { } action
-            )
-            {
-                BeforeRead = null;
-                await action();
-            }
 
             return result;
         }

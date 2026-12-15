@@ -101,7 +101,7 @@ public sealed partial class AppendTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CommitBetweenHeaderAndViewReadsIsConcurrencyRatherThanCorruption(bool query)
+    public async Task CommitBeforeTheViewReadIsConcurrencyRatherThanCorruption(bool query)
     {
         string connection = await SeedAsync();
         await using var winner = Provider(connection);

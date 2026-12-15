@@ -18,11 +18,11 @@ immutable consumer context established before native dependencies resolve. Inven
 factory decoration and failure cleanup. There is no per-call initialization callback or required
 actor/tenant package or module Contract.
 
-Ahead state requires distinguishing persisted corruption from a writer advancing between reads.
-Re-read the filtered header and report a retryable stale capture only for a valid advanced
-version/new stamp with unchanged complete key/creation metadata and a head covering observed
-state. Otherwise retain the integrity failure. Arbitrary constraints and unrelated concurrency
-are not broadly retried. Provider-specific insert conflicts can remain terminal failures.
+Replay reads the filtered header and its inline state in one statement, so no append can commit
+between them. State ahead of its header is therefore persisted corruption and fails the attempt
+without retry; only exact save-time concurrency entries of the attempt's own maintenance write
+are retried. Arbitrary constraints and unrelated concurrency are not broadly retried.
+Provider-specific insert conflicts can remain terminal failures.
 
 Report terminal outcomes after cleanup. Acknowledged completion remains known even when cleanup
 fails, with that diagnostic retained. Once commit begins, an acknowledgment failure/cancellation

@@ -118,6 +118,54 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres) : IClassFixture
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeaderAndInlineStateAreReadInOneStatement(bool rebuild)
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        var commands = new CommandTrace();
+        await using var database = Open(connection, commands);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        if (rebuild)
+            Assert.Equal(2, (await new LedgerRebuilder(database).RebuildAsync(id, Token))!.Version);
+        else
+            Assert.NotNull(
+                await new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
+            );
+
+        // One statement snapshot observes both rows, so no append can commit between them.
+        string[] reads = commands
+            .Commands.Where(sql => sql.TrimStart().StartsWith("SELECT", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Contains("FROM ledger.event_streams AS", reads[0], StringComparison.Ordinal);
+        Assert.Contains("JOIN ledger.balances AS", reads[0], StringComparison.Ordinal);
+        Assert.Single(reads, sql => sql.Contains("ledger.event_streams", StringComparison.Ordinal));
+        Assert.Single(reads, sql => sql.Contains("ledger.balances", StringComparison.Ordinal));
+        // The rebuilder's only other read is its bounded history.
+        Assert.Equal(rebuild ? 2 : 1, reads.Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InlineStateAheadOfItsHeaderIsCorruptionRatherThanAConflict(bool rebuild)
+    {
+        var (connection, id) = await SeedAsync(postgres);
+        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"Version\" = 3");
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        if (rebuild)
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                new LedgerRebuilder(database).RebuildAsync(id, Token)
+            );
+        else
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
+            );
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
+    [Theory]
     [InlineData(-1)]
     [InlineData(1)]
     public async Task AppendTimeIsTheWriterClockClampedToTheStreamsLastAppend(int skewSeconds)

@@ -58,9 +58,10 @@ No event or business effect is emitted by replay; facts/head/recorded times are 
 At most three attempts run, separated by cancellation-aware constant delays of 100 ms. Gloaming
 owns fresh scopes/native read-committed transactions, replay/save/commit, disposal and recognized
 conflict retry. The host selects the retry values and establishes the already-authorized tenant
-in each scope. A writer advancing between header/state reads is retryable only after a fresh
-header read confirms a new stamp/advanced head covering that state. Persistent ahead state,
-unrelated concurrency and history/schema/SQL constraint failures stop. A provider-specific
+in each scope. Replay reads the header and state in one statement: a writer that commits
+before that read is part of the captured head, and one that commits after it makes the
+attempt's save conflict, which is retried. State ahead of its header, unrelated concurrency
+and history/schema/SQL constraint failures stop. A provider-specific
 unique violation from competing repairs of missing state also stops; inspect/restart explicitly.
 Cancellation reaches IO/stage boundaries; synchronous evolution runs to its next stage boundary.
 

@@ -86,7 +86,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         AggregateRegenerationResult result;
 
         bool retryable = false;
-        bool replaying = false;
         bool saving = false;
         bool committing = false;
 
@@ -117,9 +116,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 cancellationToken
             );
 
-            replaying = true;
             capturedHead = await rebuilder.RebuildAsync(id, cancellationToken);
-            replaying = false;
 
             if (capturedHead is null)
                 result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
@@ -147,16 +144,9 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 !committing
                 && database is not null
                 && transaction is not null
-                && (
-                    replaying
-                        && failure is AggregateCaptureConflict capture
-                        && capture.Matches(database, id, transaction)
-                    || saving
-                        && failure is DbUpdateConcurrencyException concurrency
-                        && MaintenanceScope
-                            .For(database)
-                            .IsConflict(database, transaction, concurrency)
-                );
+                && saving
+                && failure is DbUpdateConcurrencyException concurrency
+                && MaintenanceScope.For(database).IsConflict(database, transaction, concurrency);
 
             var status =
                 committing ? AggregateRegenerationStatus.Indeterminate

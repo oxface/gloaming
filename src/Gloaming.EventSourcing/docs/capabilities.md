@@ -42,8 +42,8 @@ demonstrates one finite operation with a terminal outcome, bounded native-confli
 and process restart. The optional `AggregateRegenerator<TAggregate,TContext>` owns fresh
 attempt scopes/read-committed transactions, replay/save/commit, cleanup and typed outcomes over
 the provided rebuilder. An independent ledger adopts it without tenancy/codec dependencies.
-Verified changed-header read races and exact maintenance save-concurrency entries permit retry;
-persistent ahead state and unrelated failures remain terminal. Acknowledged commit is retained
+Exact maintenance save-concurrency entries permit retry; state ahead of its header and unrelated
+failures remain terminal. Acknowledged commit is retained
 even if cleanup fails; uncertain commit is not automatically retried. See
 [the package contract](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations).
 The regeneration executor supplies no scheduler, durable job queue, multi-target progress or scaling. Admission,

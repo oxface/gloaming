@@ -97,10 +97,16 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 "Use one terminal append per stream in a fresh context."
             );
         loadedStreams.Remove(id);
-        TStreamRecord? stream = await database
-            .Set<TStreamRecord>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        // Inline stores read the header and its state in one statement snapshot.
+        TStreamRecord? stream;
+        object? state = null;
+        if (inlineStatePersistence is null)
+            stream = await database
+                .Set<TStreamRecord>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        else
+            (stream, state) = await inlineStatePersistence.FindAsync(id, cancellationToken);
         if (stream is null)
         {
             stream = CreateStream(id);
@@ -121,12 +127,14 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             throw new DbUpdateConcurrencyException(
                 "The stream differs from the command's expected version."
             );
-        object? state = inlineStatePersistence is null
-            ? null
-            : await inlineStatePersistence.ReadAsync(stream, cancellationToken);
-        TAggregate aggregate = inlineStatePersistence is null
-            ? await LoadAggregateAsync(stream, cancellationToken)
-            : inlineStatePersistence.ToAggregate(state!);
+        TAggregate aggregate;
+        if (inlineStatePersistence is null)
+            aggregate = await LoadAggregateAsync(stream, cancellationToken);
+        else
+        {
+            inlineStatePersistence.Validate(stream, state);
+            aggregate = inlineStatePersistence.ToAggregate(state!);
+        }
         if (
             aggregate.Id != id
             || aggregate.ExpectedVersion != stream.Version
