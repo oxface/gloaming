@@ -185,21 +185,28 @@ In an [Aspire dashboard](https://aspire.dev/dashboard/overview/), or another OTL
 These are ordinary native .NET signals. The public instrumentation is a core trace/metric
 helper covering callable dispatch and processing, not a sink, worker, SDK or logging facade.
 It does not create a separate inbox intake span; the sample enables native transport and
-database instrumentation around that lane. Dashboard navigation is documented behavior;
-the automated process proof verifies actual OTLP data with a Collector, not dashboard UI.
+database instrumentation around that lane. Dashboard navigation is documented behavior, not
+tested.
 
-The [host example](../samples/Delivery/README.md) supplies native OTLP configuration.
-Its tests use PostgreSQL/RabbitMQ and a test Collector, including process exit, handler/completion
-failure, send spans, duplicate intake and unavailable collection.
+The [host example](../samples/Delivery/README.md) supplies native OTLP configuration; no test
+exports through it. In-process listeners prove the signals Gloaming emits: the
+[instrumentation tests](../tests/Messaging.Tests/InstrumentationTests.cs) cover the shipped
+source and meter names, attempt identity, links, result status and metrics; the
+[outbox](../tests/MessagingOutboxPostgres.IntegrationTests/TelemetryTests.cs) and
+[inbox](../tests/MessagingInboxPostgres.IntegrationTests/TelemetryTests.cs) telemetry tests cover
+links from fresh attempts to retained context, failure logs inside the attempt, ambiguous
+acceptance, rollback and unreadable envelopes. The
+[broker tests](../tests/MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs) cover the
+sample adapter's native send context.
 
 The [recovery contract](worker-recovery.md) describes publication-start diagnostics and
 native RabbitMQ blocked/unblocked/terminal-session events. They do not establish transport
-rejection or durable disconnect accounting. Selected process-stop/exporter budgets do not
-promise flushing or deadlines for arbitrary consumer code.
+rejection or durable disconnect accounting. Host stop and exporter timeouts do not promise
+flushing or deadlines for arbitrary consumer code.
 
 Outbox backlog/oldest-age reads and consumer health/gauges are supported as described above.
 Inbox backlog, automatic alerts, dashboard inspection, durable telemetry, automatic
 tenant/actor propagation and deployment supervision/scaling are not supplied. Typed accounting/
 completion faults use native host supervision as described above. OTLP export can
-target an Aspire dashboard, but Collector tests are not dashboard UX evidence. Publication
+target an Aspire dashboard; no test covers OTLP export or the dashboard. Publication
 remains at least once; there is no exactly-once or shutdown-deadline guarantee.

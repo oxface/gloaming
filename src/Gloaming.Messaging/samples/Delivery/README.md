@@ -89,9 +89,9 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 ```
 
 The delivery suite retains transaction/adoption, migration, schema, broker, operational and
-process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers;
-OTLP proofs also start a real Collector. Set `DOCKER_HOST` to the user socket for rootless
-Podman. Tests use private databases/queues and terminate only their own processes.
+process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers.
+Set `DOCKER_HOST` to the user socket for rootless Podman. Tests use private databases/queues
+and terminate only their own processes.
 
 HTTP/operator/maintenance hosts and finite broker journeys are
 [test fixtures](../../tests/Fixtures/README.md), rather than additional advertised applications.
