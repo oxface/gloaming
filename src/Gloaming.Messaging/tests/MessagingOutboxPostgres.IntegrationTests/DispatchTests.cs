@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -363,5 +364,65 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         );
         Assert.Same(publication, failure.InnerExceptions[0]);
         Assert.IsType<PostgresException>(failure.InnerExceptions[1]);
+    }
+
+    // A volatile clock can't bound an index scan, so an idle claim over delayed work used to read
+    // every pending index entry. The statement clock bounds the scan at the first delayed entry.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleClaimOverADelayedBacklogReadsNoDelayedIndexEntries(bool routed)
+    {
+        string connection = await DatabaseAsync(postgres);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO messages.pending (message_id, destination, message_name, schema_version, payload, attempts, available_at)
+            SELECT gen_random_uuid(), 'exports', 'exports.render', 2, '{}'::jsonb, 0,
+                clock_timestamp() + interval '1 hour' + g * interval '1 millisecond'
+            FROM generate_series(1, 2000) AS g;
+            ANALYZE messages.pending;
+            """
+        );
+        string[] routes = ["exports"];
+        using var statements = new PostgresStatements(connection);
+        await using (var database = Context(connection))
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await RegisteredDispatcher
+                    .Create(
+                        database,
+                        new RecordingPublisher(),
+                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                        {
+                            RouteKeys = routed ? routes : null,
+                        }
+                    )
+                    .DispatchNextAsync(Token)
+            );
+
+        var parameters = new Dictionary<string, object>
+        {
+            ["token"] = Guid.NewGuid(),
+            ["duration"] = TimeSpan.FromSeconds(30),
+        };
+        if (routed)
+            parameters["routeKeys"] = routes;
+
+        var plan = await PostgresStatements.PlanAsync(
+            connection,
+            statements.Sent("FOR UPDATE SKIP LOCKED"),
+            parameters,
+            Token
+        );
+        // The UPDATE joins its candidate by primary key; the pending index chooses the candidate.
+        var scan = Assert.Single(plan, node =>
+            node.IndexDefinition?.EndsWith(
+                "ON messages.pending USING btree (available_at, lease_until, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
+                StringComparison.Ordinal
+            ) == true
+        );
+        Assert.Equal(0, scan.RowsRemovedByFilter);
+        Assert.Contains("available_at <=", scan.IndexCondition, StringComparison.Ordinal);
     }
 }

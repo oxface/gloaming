@@ -1,4 +1,5 @@
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -414,5 +415,40 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(0, row.FailureCount);
         // Whatever the handler committed itself stays committed.
         Assert.Equal(commit ? 1 : 0, await observer.Set<HandledItem>().CountAsync(Token));
+    }
+
+    // A volatile clock can't bound an index scan, so an idle selection over delayed deliveries
+    // used to read every pending entry of the subscription. The statement clock bounds it.
+    [Fact]
+    public async Task IdleSelectionOverADelayedBacklogReadsNoDelayedIndexEntries()
+    {
+        string connection = await DatabaseAsync(fixture);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO receiver.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, available_at)
+            SELECT 'render', 'exports', gen_random_uuid(), 'exports.render', 2, '{}'::jsonb,
+                clock_timestamp() + interval '1 hour' + g * interval '1 millisecond'
+            FROM generate_series(1, 2000) AS g;
+            ANALYZE receiver.inbox;
+            """
+        );
+        using var statements = new PostgresStatements(connection);
+        await using (var provider = Provider(connection))
+            Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
+
+        var plan = await PostgresStatements.PlanAsync(
+            connection,
+            statements.Sent("FOR UPDATE SKIP LOCKED"),
+            new Dictionary<string, object> { ["subscription"] = "render" },
+            Token
+        );
+        var scan = Assert.Single(plan, node => node.Index is not null);
+        Assert.EndsWith(
+            "ON receiver.inbox USING btree (subscription_key, available_at, received_at) WHERE ((processed_at IS NULL) AND (dead_lettered_at IS NULL))",
+            scan.IndexDefinition
+        );
+        Assert.Equal(0, scan.RowsRemovedByFilter);
+        Assert.Contains("available_at <=", scan.IndexCondition, StringComparison.Ordinal);
     }
 }
