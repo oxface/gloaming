@@ -196,7 +196,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
     {
         if (
             options.LeaseDuration <= TimeSpan.Zero
-            || !FailureAccounting.AdmitsOutboxRetryDelay(options.RetryDelay)
+            || !FailureAccounting.AdmitsRetryDelay(options.RetryDelay)
         )
             throw new ArgumentOutOfRangeException(
                 nameof(options),

@@ -380,7 +380,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         if (fault == "policy")
             policy.Decide = _ => throw new InvalidOperationException("classification failed");
         if (fault == "invalid")
-            policy.Decide = _ => new InboxFailureDecision.RetryAfter(TimeSpan.Zero, "invalid");
+            policy.Decide = _ => new InboxFailureDecision.RetryAfter(
+                TimeSpan.FromTicks(-1),
+                "invalid"
+            );
         if (fault == "null")
             policy.Decide = _ => null!;
         if (fault == "code")
@@ -427,9 +430,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData(-1, false)]
-    [InlineData(0, false)]
+    [InlineData(0, true)]
     [InlineData(1, true)]
-    public async Task RetryDecisionsRequireAPositiveDelay(long microseconds, bool admitted)
+    public async Task RetryDecisionsRequireANonnegativeDelay(long microseconds, bool admitted)
     {
         var delay = TimeSpan.FromMicroseconds(microseconds);
         // The configured default retry delay follows the same rule at registration.
@@ -461,6 +464,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(1, retried.FailureCount);
             Assert.Equal("transient", retried.LastFailureCode);
             Assert.Null(retried.DeadLetteredAt);
+            // Both admitted delays have elapsed, so the next attempt selects the delivery again.
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+            Assert.Equal(2, (await ReadAsync(connection, message.MessageId)).FailureCount);
         }
         else
         {
@@ -469,7 +475,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
             var rejection = Assert.IsType<InvalidOperationException>(failure.AccountingFailure);
             Assert.Equal(
-                "An inbox failure policy must select positive delayed retry or dead-letter state.",
+                "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
                 rejection.Message
             );
             var unchanged = await ReadAsync(connection, message.MessageId);

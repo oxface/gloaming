@@ -134,7 +134,7 @@ completion and native commit. No inbox lease expires while the handler owns that
 On failure before commit, savepoint rollback undoes local effects while retaining the original
 delivery lock. Native SQL commits only failure accounting and consumer-selected retry/dead-letter state.
 No later transaction writes obsolete retry metadata after releasing the lock. Without a keyed
-policy, positive RetryDelay remains the default. Separately registered AddPostgresInboxDeadLetters
+policy, the nonnegative RetryDelay remains the default. Separately registered AddPostgresInboxDeadLetters
 provides typed metadata list/detail and re-enables a
 dead-lettered row at the observed ReceiptId and revision. ReceiptId distinguishes receipt
 generations after deletion; the delivery key and wire MessageId remain unchanged. Consumer authority, migrations and restricted

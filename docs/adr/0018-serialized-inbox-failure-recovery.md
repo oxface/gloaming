@@ -26,7 +26,8 @@ Commit response loss is ambiguous; do not issue compensating failure writes afte
 completion/accounting commit. Fresh retained state governs the next operation. A recorded
 failure is a result: processing returns FailureRecorded after the accounting commits and logs the
 failure once, and the optional worker polls again at once while the recorded retry delay holds
-back that delivery. An exception from processing means no durable outcome is known.
+back that delivery; a zero delay makes it eligible again at once. An exception from processing
+means no durable outcome is known.
 
 InboxFailureAccountingException distinguishes unconfirmed failure accounting. It derives
 from AggregateException and retains delivery identity and both original errors. The optional

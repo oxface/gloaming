@@ -135,7 +135,7 @@ constraints/version predicates; inbox exclusion is only per retained delivery.
 Failures before commit roll back business effects, completion and outgoing work, including an
 earlier save. A savepoint established after locking the delivery permits local rollback and
 durable failure accounting while retaining that original lock. A keyed consumer policy selects
-delayed retry or dead-letter state; omission retains indefinite positive RetryDelay. Accounting failure
+delayed retry or dead-letter state; omission retains indefinite retry after the nonnegative RetryDelay. Accounting failure
 preserves both errors and delivery identity in InboxFailureAccountingException, derived from
 AggregateException. Cancellation or an unrecoverable transaction does
 not force accounting. Dispose the failed scope; commit response loss remains ambiguous. See

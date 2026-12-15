@@ -15,8 +15,12 @@ services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>("rende
 ```
 
 Implement `IInboxFailurePolicy<TDbContext>.Decide(InboxFailure)`. Return either
-`new InboxFailureDecision.RetryAfter(positiveDelay, safeCode)` or
-`new InboxFailureDecision.DeadLetter(safeCode)`. The [rendering policy](../samples/Delivery/Rendering/RenderInboxFailurePolicy.cs)
+`new InboxFailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
+`new InboxFailureDecision.DeadLetter(safeCode)`. A zero delay makes the delivery eligible again at
+once, as for the outbox. The optional worker polls again at once after `FailureRecorded`, so a
+delivery that keeps failing with a zero delay is retried without pause, with one Error entry per
+attempt. Where the worker runs, use a positive delay or a policy that dead-letters after a bounded
+number of attempts. The [rendering policy](../samples/Delivery/Rendering/RenderInboxFailurePolicy.cs)
 classifies PostgreSQL serialization/deadlock failures and command conflicts. Its three-failure
 budget, delay and codes are consumer choices, not library defaults.
 
@@ -29,7 +33,7 @@ InboxFailureAccountingException (derived from AggregateException).
 These are trusted application-code obligations, not a sandbox against context misuse.
 
 Omission retains indefinite retry **for handler, save and completion failures** by the existing
-positive InboxProcessingOptions.RetryDelay, with technical code `processing-failed`
+nonnegative InboxProcessingOptions.RetryDelay, with technical code `processing-failed`
 (`MessagingFailureCodes.ProcessingFailed`).
 
 A provider read error is not evidence of a bad envelope and does not enter failure accounting.
@@ -59,7 +63,8 @@ A recorded failure is a durable outcome, so the processor returns `FailureRecord
 original processing exception once; dead-letter state is not Processed. An exception from
 `ProcessNextAsync` means no durable outcome is known. The optional worker treats
 `FailureRecorded` as found work: it polls again at once in a fresh scope, without another log
-entry or its `FailureDelay`; the recorded retry delay already holds back the failed delivery.
+entry or its `FailureDelay`; the recorded retry delay already holds back the failed delivery,
+unless it is zero.
 Other processors skip the locked delivery and process unrelated work, including
 while rollback/accounting is in progress.
 
