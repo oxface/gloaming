@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -379,7 +380,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         if (fault == "policy")
             policy.Decide = _ => throw new InvalidOperationException("classification failed");
         if (fault == "invalid")
-            policy.Decide = _ => new InboxFailureDecision.RetryAfter(TimeSpan.Zero, "invalid");
+            policy.Decide = _ => new InboxFailureDecision.RetryAfter(
+                TimeSpan.FromTicks(-1),
+                "invalid"
+            );
         if (fault == "null")
             policy.Decide = _ => null!;
         if (fault == "code")
@@ -426,9 +430,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData(-1, false)]
-    [InlineData(0, false)]
+    [InlineData(0, true)]
     [InlineData(1, true)]
-    public async Task RetryDecisionsRequireAPositiveDelay(long microseconds, bool admitted)
+    public async Task RetryDecisionsRequireANonnegativeDelay(long microseconds, bool admitted)
     {
         var delay = TimeSpan.FromMicroseconds(microseconds);
         // The configured default retry delay follows the same rule at registration.
@@ -460,6 +464,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(1, retried.FailureCount);
             Assert.Equal("transient", retried.LastFailureCode);
             Assert.Null(retried.DeadLetteredAt);
+            // Both admitted delays have elapsed, so the next attempt selects the delivery again.
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+            Assert.Equal(2, (await ReadAsync(connection, message.MessageId)).FailureCount);
         }
         else
         {
@@ -468,7 +475,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
             var rejection = Assert.IsType<InvalidOperationException>(failure.AccountingFailure);
             Assert.Equal(
-                "An inbox failure policy must select positive delayed retry or dead-letter state.",
+                "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
                 rejection.Message
             );
             var unchanged = await ReadAsync(connection, message.MessageId);
@@ -689,12 +696,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await DatabaseAsync(postgres);
+        var mustNotHandle = new HandlerScenario
+        {
+            OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
+        };
+        // A registered policy must not be called; the post-redrive attempt runs without one.
         await using var provider = RecoveryProvider(
             connection,
-            new HandlerScenario
-            {
-                OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
-            },
+            mustNotHandle,
             new FailureScenario
             {
                 Decide = _ => throw new InvalidOperationException("policy must not run"),
@@ -756,12 +765,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(unreadable.MessageId, listed.MessageId);
         Assert.Equal("materialization-failed", listed.LastFailureCode);
 
-        // Operator retry without repair returns the row to the same fixed accounting.
+        // Operator retry without repair returns the row to the same fixed accounting, also with
+        // no policy registered, where the default would otherwise retry after the delay.
         Assert.Equal(
             InboxRetryResult.Retried,
             await RetryAsync(provider, unreadable, stopped.ReceiptId, stopped.Revision)
         );
-        await ProcessUnreadableAsync(provider);
+        await using (var unregistered = Provider(connection, mustNotHandle))
+            await ProcessUnreadableAsync(unregistered);
         var again = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(2, again.FailureCount);
         Assert.Equal(1, again.FailuresSinceRedrive);
@@ -769,77 +780,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(stopped.Revision + 2, again.Revision);
         Assert.Equal("materialization-failed", again.LastFailureCode);
         Assert.NotNull(again.DeadLetteredAt);
-    }
-
-    [Fact]
-    public async Task KeyedPolicyCanBudgetUnreadableFailuresUnderTheDeliveryLock()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var message = Message();
-        var scenario = new MaterializationScenario();
-        var services = Services(
-            connection,
-            new HandlerScenario
-            {
-                OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
-            }
-        );
-        services.AddSingleton(scenario);
-        services.AddInboxFailurePolicy<InboxConsumer, MaterializationPolicy>("render");
-        await using var provider = services.BuildServiceProvider();
-        await ReceiveAsync(provider, message);
-        await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
-
-        await ProcessUnreadableAsync(provider);
-        var first = await LifecycleAsync(connection, message.MessageId);
-        Assert.Equal(1, first.FailureCount);
-        Assert.Equal("repair-window", first.LastFailureCode);
-        Assert.Null(first.DeadLetteredAt);
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
-
-        await ReadyAsync(connection);
-        await ProcessUnreadableAsync(provider);
-        var stopped = await LifecycleAsync(connection, message.MessageId);
-        Assert.Equal(2, stopped.FailureCount);
-        Assert.Equal("repair-budget", stopped.LastFailureCode);
-        Assert.NotNull(stopped.DeadLetteredAt);
-        Assert.Collection(
-            scenario.Observations,
-            failure => Check(failure, 1),
-            failure => Check(failure, 2)
-        );
-
-        void Check(InboxMaterializationFailure failure, long count)
-        {
-            Assert.Equal("render", failure.SubscriptionKey);
-            Assert.Equal(message.ProducerKey, failure.ProducerKey);
-            Assert.Equal(message.MessageId, failure.MessageId);
-            Assert.IsType<ArgumentException>(failure.Exception);
-            Assert.Equal(count, failure.FailureCount);
-            Assert.Equal(count, failure.FailuresSinceRedrive);
-        }
-    }
-
-    private sealed class MaterializationScenario
-    {
-        internal List<InboxMaterializationFailure> Observations { get; } = [];
-    }
-
-    private sealed class MaterializationPolicy(MaterializationScenario scenario)
-        : IInboxFailurePolicy<InboxConsumer>
-    {
-        public InboxFailureDecision Decide(InboxFailure failure) =>
-            throw new InvalidOperationException("handler failure policy must not run");
-
-        public InboxFailureDecision DecideMaterializationFailure(
-            InboxMaterializationFailure failure
-        )
-        {
-            scenario.Observations.Add(failure);
-            return failure.FailuresSinceRedrive == 1
-                ? new InboxFailureDecision.RetryAfter(TimeSpan.FromMinutes(1), "repair-window")
-                : new InboxFailureDecision.DeadLetter("repair-budget");
-        }
     }
 
     private static async Task ProcessUnreadableAsync(ServiceProvider provider) =>
@@ -906,9 +846,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
+    // No local work ran before an unreadable row's accounting, so it has no savepoint rollback.
     [Theory]
     [InlineData("sql")]
-    [InlineData("rollback")]
     [InlineData("commit")]
     [InlineData("response")]
     public async Task UnreadableDeliveryAccountingPreservesFailuresAndCommitUncertainty(
@@ -946,9 +886,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             {
                 Decide = _ => throw new InvalidOperationException("policy must not run"),
             },
-            fault == "rollback" ? new RollbackFailure()
-                : fault == "response" ? new LostCommitResponse()
-                : null
+            fault == "response" ? new LostCommitResponse() : null
         );
         var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
             ProcessAsync(provider)
@@ -985,8 +923,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(1012, (int)(await command.ExecuteScalarAsync(Token))!);
     }
 
+    // Cancellation after the statement that locks and reads the delivery, before decoding, must
+    // not charge the unreadable row. That raw statement bypasses EF command interceptors, so
+    // the test observes it through Npgsql's activity.
     [Fact]
-    public async Task CancellationBeforeEnvelopeReadDoesNotRecordFailure()
+    public async Task CancellationAfterSelectionDoesNotRecordFailure()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -994,11 +935,24 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await ReceiveAsync(intake, message);
         await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var services = Services(connection);
-        services.AddDbContext<InboxConsumer>(options =>
-            options.AddInterceptors(new CancelAfterSavepoint(cancellation))
-        );
-        await using var provider = services.BuildServiceProvider();
+        string database = new NpgsqlConnectionStringBuilder(connection).Database!;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (
+                    activity.GetTagItem("db.namespace") as string == database
+                    && activity.GetTagItem("db.query.text") is string text
+                    && text.Contains("FOR UPDATE SKIP LOCKED", StringComparison.Ordinal)
+                )
+                    cancellation.Cancel();
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using var provider = Provider(connection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             ProcessAsync(provider, cancellation.Token)
@@ -1007,17 +961,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(0, row.FailureCount);
         Assert.Equal(0, row.Revision);
+        Assert.Null(row.DeadLetteredAt);
         Assert.Null(row.ProcessedAt);
-    }
-
-    private sealed class CancelAfterSavepoint(CancellationTokenSource cancellation)
-        : DbTransactionInterceptor
-    {
-        public override Task CreatedSavepointAsync(
-            DbTransaction transaction,
-            TransactionEventData eventData,
-            CancellationToken cancellationToken = default
-        ) => cancellation.CancelAsync();
     }
 
     private sealed class RollbackFailure : DbTransactionInterceptor

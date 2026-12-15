@@ -34,7 +34,6 @@ pass. Each concern below states its current contract and boundary.
 | Finite due-time work | [Due-time intents](../src/Gloaming.Messaging/docs/due-intents.md) retain occurrence identity and its original envelope, with locked suppression and bounded same-transaction outbox handoff. Consumers own clock/cutoff, source relevance/generations, admission, native save/commit and polling. Scope is independent of optional envelope tenancy. |
 | Recurring work | The optional [recurrence module](../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md) retains immutable calendar generations and bounded forward progress, staging finite occurrences in the same native transaction. Consumers own verified calendar inputs, current-generation relevance and workers. |
 | Entity work exclusion | The [native application recipe](../modular-monolith-patterns/entity-work.md) uses a versioned complete consumer key and transaction advisory lock. No new reusable mechanism, FIFO guarantee or authority model is introduced. |
-| Queue wakeups | The [native PostgreSQL recipe](../modular-monolith-patterns/postgres-wakeups.md) adds optional dedicated LISTEN sessions and retained per-worker hints around typed inbox/outbox calls. Polling and existing accounting/fencing remain authoritative; there is no new reusable wrapper/runtime. |
 | Parallel contributions | [Technical contribution sets](../src/Gloaming.Messaging/docs/contributions.md) retain named content and one completion/timeout notice atomically. Consumers select participants/count and own authorization, business quorum/acceptance, relevance, readers and native transaction ownership. |
 | Durable continuations | The optional [combined EF package](../src/Gloaming.Messaging/docs/workflows.md) retains input/progress, invokes the saved continuation and stages one next request atomically. Consumer methods own branching and compensation; admission, save/commit and delivery remain explicit. No human-assignment model, scheduler or general replay engine is supplied. |
 
@@ -96,9 +95,9 @@ owns it, and packages grant internal access only to their own test assemblies
 ([ADR 0049](adr/0049-package-boundaries-without-friend-access.md)). PostgreSQL and RabbitMQ
 guarantees have real provider proofs; those results do not certify other providers or a
 transport matrix. The
-[native Kafka application recipe](../modular-monolith-patterns/kafka.md) is an untested
-example over the same inbox/outbox interfaces; it adds no Kafka runtime/package or general
-transport matrix.
+[native Kafka application recipe](../modular-monolith-patterns/kafka.md) links the Delivery
+sample's compiled Kafka adapters over the same inbox/outbox interfaces, proven against a real
+broker; it adds no Kafka runtime/package or general transport matrix.
 
 Callable messaging persistence/delivery remains usable without Hosting abstractions. The
 explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md)

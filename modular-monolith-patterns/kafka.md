@@ -5,12 +5,19 @@ interfaces. The application owns the native Confluent client, routing, wire cont
 trusted producer mapping, consumer group, bootstrap position and poison-record policy.
 This recipe adds no Gloaming package, runtime or reusable library mechanism.
 
-> **Untested example.** The snippets below target Confluent.Kafka 2.x and the Gloaming
-> PostgreSQL inbox/outbox interfaces, but the Gloaming repository does not compile or run
-> them. Treat them as a starting point: the application owns their tests, its broker topology
-> and the recovery behavior it selects.
+The adapter pair is compiled code in the
+[Delivery sample](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/README.md),
+next to its RabbitMQ adapters:
 
-The record format, table names and sample values are illustrative application choices.
+- [`KafkaExportPublisher`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Worker/Transport/KafkaExportPublisher.cs)
+  publishes a retained outbox message and returns only when the broker reports it persisted.
+- [`KafkaRenderReceiver`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Worker/Transport/KafkaRenderReceiver.cs)
+  admits a record, commits its inbox intake and only then commits the record's position.
+
+The [Kafka proofs](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs)
+run both against a real broker and PostgreSQL in containers. Copy the two files into the
+application and replace the sample's route, header names, producer mapping and render command
+with its own. The record format, topic names and sample values are illustrative choices.
 
 ## Publish retained intent
 
@@ -19,238 +26,97 @@ state and outbox work, then commit. Dispatch runs independently and claims work 
 the publisher; no producer database transaction spans Kafka I/O. See the
 [PostgreSQL messaging contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md).
 
-The host owns a native `IProducer<byte[], byte[]>` configured with `Acks.All` and
-`EnableIdempotence = true`, and reuses it for its selected lifetime. Keep credentials/TLS,
-native timeouts and disposal in host composition. The publisher validates the selected route,
-serializes the retained envelope and awaits `ProduceAsync`. It returns normally only when the
-report says `PersistenceStatus.Persisted`; failed or unconfirmed acceptance throws.
-Cancellation does not prove broker rejection.
+The host owns one native producer for its selected lifetime. `KafkaExportPublisher.CreateProducer`
+builds it from the host's `ProducerConfig` and sets the two settings the publisher relies on:
+`Acks.All` and `EnableIdempotence`. Bootstrap servers, credentials/TLS, native timeouts and
+disposal stay in host composition. `PublishAsync` validates the route, writes the message's
+metadata as record headers and its payload as the record value, and awaits `ProduceAsync` with
+a five-second bound. It returns normally only when the delivery report says
+`PersistenceStatus.Persisted`. A failed or unconfirmed report throws, so the outbox retries;
+a producer built without acknowledgements reports `PossiblyPersisted` and never completes
+outbox work. Cancellation does not withdraw a record the producer already queued.
 
-```csharp
-using System.Text;
-using System.Text.Json;
-using Confluent.Kafka;
-using Gloaming.Messaging;
-
-// An application-owned wire contract. TenantKey and other fields grant no authority.
-sealed record WireEnvelope(
-    Guid MessageId,
-    string MessageName,
-    int SchemaVersion,
-    JsonElement Payload,
-    string? TenantKey,
-    string? CorrelationId,
-    string? CausationId,
-    string? TraceParent,
-    string? TraceState
-);
-
-static class KafkaWire
-{
-    // One wire object around the core envelope's supported 64-level payload.
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        MaxDepth = 65,
-    };
-
-    internal static byte[] Encode(OutgoingMessage message) =>
-        JsonSerializer.SerializeToUtf8Bytes(
-            new WireEnvelope(
-                message.MessageId,
-                message.MessageName,
-                message.SchemaVersion,
-                message.Payload,
-                message.TenantKey,
-                message.CorrelationId,
-                message.CausationId,
-                message.TraceParent,
-                message.TraceState
-            ),
-            Json
-        );
-}
-
-sealed class KafkaPublisher(IProducer<byte[], byte[]> producer, string topic) : IMessagePublisher
-{
-    public async Task PublishAsync(OutgoingMessage message, CancellationToken token)
-    {
-        if (message.RouteKey != topic)
-            throw new InvalidDataException("unknown-route");
-
-        var result = await producer.ProduceAsync(
-            topic,
-            new Message<byte[], byte[]>
-            {
-                // An item key for partitioning; neither delivery identity nor a credential.
-                Key = Encoding.UTF8.GetBytes(
-                    message.Payload.GetProperty("item").GetGuid().ToString()
-                ),
-                Value = KafkaWire.Encode(message),
-            },
-            token
-        );
-        if (result.Status != PersistenceStatus.Persisted)
-            throw new InvalidOperationException("Broker acceptance is unconfirmed.");
-    }
-}
-```
-
-The example's wire codec allows one wrapper around the core's 64-level JSON payload (65 total).
-Keep application payload admission and transport byte/depth budgets consistent before durable
-staging; another transport contract may impose stricter consumer-owned limits.
+The value is the retained payload JSON with no wrapper, so the core's 64-level payload
+admission holds unchanged through broker bytes. The core admits up to 1 MiB of payload, which
+with headers exceeds Kafka's default record size limit of about 1 MB; such a record fails on
+every attempt until the application raises the broker, topic and producer limits or admits
+smaller payloads. Keep application payload admission and transport byte budgets consistent
+before durable staging; another transport contract may impose stricter consumer-owned limits.
 
 Keep MessageId unchanged across dispatch attempts. A producer session's idempotence does not
 deduplicate a fresh producer after process loss. Broker acceptance can precede recorded outbox
 completion; receiving intake must still deduplicate. Kafka partition order does not establish
-domain causality or FIFO from an independently scheduled outbox.
+domain causality or FIFO from an independently scheduled outbox. The sample keys records by
+MessageId, which keeps a repeated publication in its original's partition; the key is neither
+delivery identity nor a credential.
 
 ## Commit intake before advancing a position
 
-Select a native consumer group and bootstrap/reset policy explicitly; the reset below is an
-example, not a production retention/replay decision. Disable **both** `EnableAutoCommit` and
-`EnableAutoOffsetStore`. Native prefetch may continue internally, but the application accepts
-one delivered record at a time. See the native client's
+`KafkaRenderReceiver.CreateConsumer` builds a subscribed consumer with **both**
+`EnableAutoCommit` and `EnableAutoOffsetStore` disabled, so only committed intake advances the
+group. The host selects the consumer group and the bootstrap/reset policy. Native prefetch may
+continue internally, but the receiver accepts one record at a time. See the native client's
 [offset-management guidance](https://docs.confluent.io/kafka-clients/dotnet/current/overview.html).
 
-For each record:
+A restarted member resumes at the group's committed position. Where there is none (a new
+group, or a failure before the first position commit) or it is out of range (records removed
+by retention), the reset policy decides, and Confluent's default `Latest` starts after the
+records the partition already holds. Every redelivery guarantee below therefore requires a
+committed position or a reset policy that replays the retained, unaccepted work. The proofs
+use `AutoOffsetReset.Earliest`, and one of them shows the difference against
+`apache/kafka:4.3.1`: after a group's first record is rejected at offset 0, so that the group
+has no committed position, a restarted member receives offset 0 again under `Earliest`, but
+under the default it starts at a later record and offset 0 is skipped. Choosing the policy,
+and how far back to replay, is a production retention/replay decision that stays with the host.
 
-1. Decode the selected wire contract and map its trusted native route to the application's
-   stable producer namespace. MessageId, message alias/version and business metadata come from
-   the validated envelope. An asserted producer name or TenantKey alone grants no authority.
-2. Create a fresh scope and receiving DbContext. Begin an explicit native ReadCommitted
-   transaction, call `IInbox<TContext>.ReceiveAsync`, then commit.
-3. After committed intake, call `consumer.Commit(record)`. Both `Queued` and `AlreadyReceived`
-   permit this acknowledgement. An unobserved/failed database commit does not.
-4. Dispose the operation scope before accepting more work. Local business processing runs
-   separately through `IInboxProcessor<TContext>` with its own fresh scopes and atomic local
-   effects/completion. Do not hold Kafka intake across slow external work.
+For each record, `ReceiveAsync`:
 
-```csharp
-using System.Text.Json;
-using Confluent.Kafka;
-using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
+1. Admits the record. `Parse` maps the trusted route to the stable producer namespace
+   (`exports`), requires each identity, routing and business-metadata header at most once as
+   UTF-8 text, and validates the render command. MessageId, message alias/version and business
+   metadata come from the record. An asserted producer name or TenantKey alone grants no
+   authority. Malformed diagnostic headers never reject an otherwise valid record.
+2. Creates a fresh scope and receiving DbContext, begins a native transaction, calls
+   `IInbox<TContext>.ReceiveAsync` and commits.
+3. Commits the record's position with `consumer.Commit(record)`. Both `Queued` and
+   `AlreadyReceived` permit this; an unobserved or failed database commit does not.
 
-static class KafkaIntake
-{
-    internal const string Subscription = "kafka-example.effects.v1";
-    internal const string Producer = "example-exporter-v1"; // Assigned from the admitted route.
+A failure before step 3 leaves the position where it was. A failure of `Commit(record)` itself
+is uncertain: the broker may or may not have stored the new position. Either outcome is safe,
+because the intake has committed: a restart either resumes after the record or redelivers it,
+and the inbox reports the redelivery as already received.
 
-    internal static IConsumer<byte[], byte[]> CreateConsumer(string broker, string group) =>
-        new ConsumerBuilder<byte[], byte[]>(
-            new ConsumerConfig
-            {
-                BootstrapServers = broker,
-                GroupId = group,
-                EnableAutoCommit = false,
-                EnableAutoOffsetStore = false,
-                AutoOffsetReset = AutoOffsetReset.Earliest, // An explicit example choice.
-            }
-        ).Build();
+`RunAsync` repeats this until cancellation or the first failure. The consumer has then fetched
+past the failed record, so close it (or seek back to that record) before receiving again; a
+new consumer resumes from the committed position, or where the reset policy says when there is
+none (see above). `Consume` blocks its thread while it waits,
+so the host runs the loop on a thread of its own. Local business processing runs
+separately through `IInboxProcessor<TContext>` with its own fresh scopes and atomic local
+effects/completion. Do not hold Kafka intake across slow external work.
 
-    // Accepts one record at a time. Any exception stops the loop before a later commit.
-    internal static async Task RunAsync(
-        IConsumer<byte[], byte[]> consumer,
-        IServiceScopeFactory scopes,
-        CancellationToken token
-    )
-    {
-        while (!token.IsCancellationRequested)
-        {
-            var record = consumer.Consume(token);
-            await ReceiveAsync(record, scopes, token);
-            consumer.Commit(record); // Only after the receiving transaction committed.
-        }
-    }
-
-    static async Task<InboxReceiveResult> ReceiveAsync(
-        ConsumeResult<byte[], byte[]> record,
-        IServiceScopeFactory scopes,
-        CancellationToken token
-    )
-    {
-        var incoming = Decode(record);
-        await using var scope = scopes.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<ReceiverDatabase>();
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.ReadCommitted,
-            token
-        );
-        var result = await scope
-            .ServiceProvider.GetRequiredService<IInbox<ReceiverDatabase>>()
-            .ReceiveAsync(Subscription, incoming, token);
-        await transaction.CommitAsync(token);
-        return result;
-    }
-
-    static IncomingMessage Decode(ConsumeResult<byte[], byte[]> record)
-    {
-        var wire = record.Message.Value is { } value
-            ? JsonSerializer.Deserialize<WireEnvelope>(value, KafkaWire.Json)
-            : null;
-        if (wire is null || wire.MessageId == Guid.Empty || wire.MessageName != "example.changed")
-            throw new InvalidDataException("invalid-envelope");
-
-        return new IncomingMessage(
-            wire.MessageId,
-            Producer,
-            wire.MessageName,
-            wire.SchemaVersion,
-            wire.Payload,
-            wire.TenantKey,
-            wire.CorrelationId,
-            wire.CausationId,
-            wire.TraceParent,
-            wire.TraceState
-        );
-    }
-}
-
-sealed class ReceiverDatabase(DbContextOptions<ReceiverDatabase> options) : DbContext(options)
-{
-    protected override void OnModelCreating(ModelBuilder model) =>
-        model.ConfigurePostgresInbox("receiver", "inbox");
-
-    // Guard the synchronous SaveChanges overload the same way.
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken token = default
-    )
-    {
-        this.ValidateInboxChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, token);
-    }
-}
-```
-
-Register the receiving side with the PostgreSQL inbox services, an inbox processor and the
-application's handlers:
-
-```csharp
-services.AddDbContext<ReceiverDatabase>(options => options.UseNpgsql(connectionString));
-services.AddPostgresInbox<ReceiverDatabase>();
-services.AddPostgresInboxProcessor<ReceiverDatabase>(new(TimeSpan.FromSeconds(1)));
-services.AddInboxHandler<ReceiverDatabase, EffectHandler>(KafkaIntake.Subscription);
-```
-
-The sending module's DbContext maps its outbox with `ConfigurePostgresOutbox` and calls
-`ValidateOutboxChanges` from both save overloads in the same way. Production schema
-placement, migrations, grants, tenant admission and reader permissions stay with the
+The receiving context maps its inbox with `ConfigurePostgresInbox` and calls
+`ValidateInboxChanges` from both save overloads, as the sample's
+[`RenderDbContext`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderDbContext.cs)
+does; [`RenderServices`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
+registers the inbox, its processor and the handler. The sending module's DbContext maps its
+outbox with `ConfigurePostgresOutbox` and calls `ValidateOutboxChanges` and
+`ValidateOutboxChangesAsync` from its save overloads. Production
+schema placement, migrations, grants, tenant admission and reader permissions stay with the
 application.
 
 If intake fails, stop that consumer attempt or deliberately seek/retry the same record before
 reading further. Do not catch a failure, continue and later commit a higher position in that
 partition. Kafka commits a next position; it does not acknowledge arbitrary independent records.
-This recipe supplies no parallel-intake watermark, batch acknowledgement or partition scheduler.
+The sample supplies no parallel-intake watermark, batch acknowledgement or partition scheduler.
 
-Intake commit followed by offset-commit failure can redeliver. Reconcile through retained intake
-in a fresh scope; do not repeat business work directly from the broker record. Ownership-loss
-errors such as Local_State or UnknownMemberId do not roll back the committed receipt. They must
-not become a blanket policy that ignores every Kafka exception. The host owns fail-stop/restart,
-backoff and readiness.
+A crash after committed intake but before the position commit redelivers the record, given a
+committed position or a replaying reset policy; the inbox reports it as already received and
+the receiver then commits the position. Without either, the restarted member skips the record,
+which is still safe for that record because its intake committed. Reconcile through
+retained intake in a fresh scope; do not repeat business work directly from the broker record.
+Ownership-loss errors such as Local_State or UnknownMemberId do not roll back the committed
+receipt. They must not become a blanket policy that ignores every Kafka exception. The host owns
+fail-stop/restart, backoff and readiness.
 
 ## Reject or retain poison work deliberately
 
@@ -258,20 +124,24 @@ Malformed or conflicting records have not entered accepted intake. The library's
 [inbox dead letters](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/inbox-recovery.md) instead describe failures
 after accepted intake; they cannot dispose an undecodable Kafka record.
 
-The loop above fails stop at a malformed or conflicting record and leaves later valid work
-unacknowledged. An application may select a different explicit policy: commit a receiver-owned
-quarantine record before committing that position. Distinguish controlled reasons such as
-invalid envelopes and identity/content conflicts; database/storage failures still propagate.
+The sample fails stop: `Parse` throws `InvalidDataException`, `RunAsync` stops without
+committing that record's position, and later valid work in the partition stays unacknowledged
+until the deployment acts. That holds only while a restart replays the record: with no
+committed position and a reset policy such as the default `Latest`, a restarted member starts
+after it and the record is skipped without any decision. An application may select a
+different explicit policy: commit a receiver-owned quarantine record before committing that
+position. Distinguish controlled reasons such as invalid envelopes and identity/content
+conflicts; database/storage failures still propagate.
 
 A quarantine record should retain a source-incarnation key, topic, partition, position, raw
 key/value bytes, ordered headers and broker timestamp. Repeating disposition should check
 retained content rather than overwrite it. Use a new admitted source incarnation after relevant
 cluster/topic recreation; topic name plus numeric offset is not permanent source identity.
 
-This is example policy, not a Gloaming quarantine store. Applications choose operator
-authority, disclosure, retention and repair/replay. Retained payloads/headers may contain sensitive
-data. No replay UI, automatic discard, automatic evidence expiry or application admission follows
-from this recipe.
+Quarantine is application policy, not a Gloaming store, and the sample does not implement it.
+Applications choose operator authority, disclosure, retention and repair/replay. Retained
+payloads/headers may contain sensitive data. No replay UI, automatic discard, automatic evidence
+expiry or application admission follows from this recipe.
 
 ## Lifetime and recovery
 
@@ -290,9 +160,15 @@ PostgreSQL effects.
 
 ## Limits
 
-Gloaming's PostgreSQL provider tests cover the inbox/outbox interfaces this recipe uses; nothing
-in the repository exercises the Kafka composition. The recipe assumes one sequential intake loop
-per consumer. Managed-service TLS/ACLs, cooperative/new consumer protocols, multiple partitions,
-parallel intake, broker availability, throughput and production migrations require the
-application's own evidence. No Share Groups dependency or new Gloaming root runtime is
-introduced.
+The proofs cover outbox dispatch through Kafka into the inbox, publication that Kafka does not
+confirm as persisted, a rollback and a crash between committed intake and the position commit,
+a fail-stop at an inadmissible record, a restart without a committed position under `Earliest`
+and under the default reset policy, and the admission rules. A failing position commit is
+reasoned about above, not exercised. They use one broker, one partition per topic, the classic
+group protocol, local plaintext and sequential commits. A
+crash is simulated by disposing a consumer without closing it, so it neither commits nor leaves
+the group, as after process loss. The sample's worker roles still run RabbitMQ; wiring Kafka
+into a host is the application's composition. Managed-service TLS/ACLs, the new consumer
+protocol, multiple partitions and rebalances during intake, parallel intake, broker
+availability, throughput and production migrations require the application's own evidence.
+No Share Groups dependency or new Gloaming root runtime is introduced.

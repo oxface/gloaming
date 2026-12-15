@@ -11,10 +11,12 @@ The existing processor begins its native transaction, and the existing `.UseRls(
 automatically establishes `app.tenant_key` before its raw claim SQL runs. RLS restricts that
 claim to the admitted tenant. The module's admitted entry validates the reply and requires the
 matching established tenant/system actor; it does not initialize them again. Workflow effects,
-the next outgoing command and inbox completion retain one save/commit boundary. Failure rolls
-local work back to a savepoint established after delivery locking. It records failure metadata
-under the retained lock and admitted tenant, then commits only that accounting. The default policy
-defers work; this host registers no stop policy or operator recovery. It discards the scope before
+the next outgoing command and inbox completion retain one save/commit boundary. A handler, save
+or completion failure rolls local work back to a savepoint established after delivery locking. It
+records failure metadata under the retained lock and admitted tenant, then commits only that
+accounting. The default policy defers such work; a reply whose retained envelope cannot be rebuilt
+is dead-lettered with `materialization-failed` under the same lock instead. This host registers no
+stop policy or operator recovery. It discards the scope before
 each next attempt. See [inbox recovery](../../../../src/Gloaming.Messaging/docs/inbox-recovery.md).
 
 ## Explicit setup and execution

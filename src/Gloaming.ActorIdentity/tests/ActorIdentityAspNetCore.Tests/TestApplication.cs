@@ -16,10 +16,16 @@ namespace Gloaming.ActorIdentity.AspNetCore.Tests;
 
 internal static class TestApplication
 {
+    internal const string ErrorPath = "/error";
+    internal const string ObservedErrorPath = "/error-observed";
+    internal const string EmptyErrorPath = "/error-empty";
+
     internal static async Task<WebApplication> StartAsync(
         RequestObservations observations,
         bool fallbackPolicy = true,
-        bool replacePrincipal = false
+        string? replacePrincipalAt = null,
+        ReExecutionTests.ReExecution reExecution = ReExecutionTests.ReExecution.None,
+        string reExecutionPath = ErrorPath
     )
     {
         var builder = WebApplication.CreateBuilder(
@@ -69,6 +75,61 @@ internal static class TestApplication
             )
         );
         var app = builder.Build();
+        switch (reExecution)
+        {
+            case ReExecutionTests.ReExecution.StatusCodePages:
+            case ReExecutionTests.ReExecution.StatusCodePagesInNewScope:
+                app.UseStatusCodePagesWithReExecute(
+                    reExecutionPath,
+                    createScopeForStatusCodePages: reExecution
+                        == ReExecutionTests.ReExecution.StatusCodePagesInNewScope
+                );
+                break;
+            case ReExecutionTests.ReExecution.ExceptionHandler:
+            case ReExecutionTests.ReExecution.ExceptionHandlerInNewScope:
+                app.UseExceptionHandler(
+                    new ExceptionHandlerOptions
+                    {
+                        ExceptionHandlingPath = reExecutionPath,
+                        CreateScopeForErrors =
+                            reExecution == ReExecutionTests.ReExecution.ExceptionHandlerInNewScope,
+                    }
+                );
+                break;
+            case ReExecutionTests.ReExecution.StatusCodePagesAroundExceptionHandlerInNewScope:
+                // The exception handler's fresh scope renders an empty 500, which status-code
+                // pages then re-executes in the request's original scope.
+                app.UseStatusCodePagesWithReExecute(reExecutionPath);
+                app.UseExceptionHandler(
+                    new ExceptionHandlerOptions
+                    {
+                        ExceptionHandlingPath = EmptyErrorPath,
+                        CreateScopeForErrors = true,
+                    }
+                );
+                break;
+        }
+
+        if (reExecution != ReExecutionTests.ReExecution.None)
+            // A failing error path makes the native exception handler rethrow the original
+            // exception, so report the error path's own failure in the response instead.
+            app.Use(
+                async (context, next) =>
+                {
+                    try
+                    {
+                        await next(context);
+                    }
+                    catch (InvalidOperationException exception)
+                        when (context.Request.Path == reExecutionPath)
+                    {
+                        await context.Response.WriteAsync(
+                            "rejected: " + exception.Message,
+                            CancellationToken.None
+                        );
+                    }
+                }
+            );
         app.Use(
             async (context, next) =>
             {
@@ -107,16 +168,19 @@ internal static class TestApplication
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();
-        if (replacePrincipal)
+        if (replacePrincipalAt is not null)
             app.Use(
                 async (context, next) =>
                 {
-                    observations.BeforeReplacement = Snapshot(
-                        context.RequestServices.GetRequiredService<IActorContextAccessor>()
-                    );
-                    context.User = new ClaimsPrincipal(
-                        new ClaimsIdentity([new Claim("sub", "external-beta")], "replacement")
-                    );
+                    if (context.Request.Path == replacePrincipalAt)
+                    {
+                        observations.BeforeReplacement = Snapshot(
+                            context.RequestServices.GetRequiredService<IActorContextAccessor>()
+                        );
+                        context.User = new ClaimsPrincipal(
+                            new ClaimsIdentity([new Claim("sub", "external-beta")], "replacement")
+                        );
+                    }
                     await next(context);
                 }
             );
@@ -128,6 +192,17 @@ internal static class TestApplication
         app.MapGet("/selected", Read).RequireAuthorization("Selected");
         app.MapGet("/forbidden", Read).RequireAuthorization("DeniedPermission");
         app.MapGet("/cancel", Read).RequireAuthorization();
+        app.MapGet("/fault", Fault);
+        app.MapGet("/fault-observed", Fault).RequireAuthorization("Permissive");
+        app.MapGet("/absent", Absent);
+        app.MapGet("/absent-observed", Absent).RequireAuthorization("Permissive");
+        app.MapGet(ErrorPath, Read);
+        app.MapGet(ObservedErrorPath, Read).RequireAuthorization("Permissive");
+        app.MapGet(EmptyErrorPath, (HttpContext context, IActorContextAccessor accessor) =>
+        {
+            _ = Read(context, accessor);
+            return Results.StatusCode(StatusCodes.Status500InternalServerError);
+        });
         app.MapGet("/overlap", async (HttpContext context, IActorContextAccessor accessor) =>
             {
                 if (Interlocked.Increment(ref observations.OverlappingRequests) == 2)
@@ -149,6 +224,18 @@ internal static class TestApplication
                 count + 1
             );
             return Results.Text(Snapshot(accessor));
+        }
+
+        IResult Fault(HttpContext context, IActorContextAccessor accessor)
+        {
+            _ = Read(context, accessor);
+            throw new InvalidDataException("The first pass failed.");
+        }
+
+        IResult Absent(HttpContext context, IActorContextAccessor accessor)
+        {
+            _ = Read(context, accessor);
+            return Results.NotFound();
         }
     }
 

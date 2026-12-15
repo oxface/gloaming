@@ -61,8 +61,8 @@ dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTe
 
 Provider tests require a reachable Docker-compatible runtime. The inbox suite uses a
 shared container with separate databases and bounded parallelism; the outbox suite uses a
-sequential collection. Broker tests also require RabbitMQ. Architecture tests remain
-repository-owned.
+sequential collection. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
+proofs start a Kafka broker. Architecture tests remain repository-owned.
 
 See [durable message observability](docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.
@@ -71,8 +71,9 @@ See [outbox route selection](docs/route-selection.md) when independently compose
 
 ## Native Kafka adoption
 
-The [application recipe](../../modular-monolith-patterns/kafka.md) sketches native Kafka
-publication and sequential durable intake over the existing interfaces as an untested
-example. This adds no Gloaming Kafka package, runtime or serializer dependency. Consumer
+The [application recipe](../../modular-monolith-patterns/kafka.md) describes native Kafka
+publication and sequential durable intake over the existing interfaces. Its adapters are
+compiled code in the [Delivery sample](samples/Delivery/README.md), proven against a real
+broker. This adds no Gloaming Kafka package, runtime or serializer dependency. Consumer
 groups, trust, wire contracts, quarantine, retention and production topology stay with the
 application.

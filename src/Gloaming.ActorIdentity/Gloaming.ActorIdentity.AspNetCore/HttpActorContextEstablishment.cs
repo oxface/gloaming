@@ -18,10 +18,22 @@ internal static class HttpActorContextEstablishment
         ClaimsPrincipal principal = context.User;
         if (context.Features.Get<EstablishedActor>() is { } established)
         {
-            if (!ReferenceEquals(established.Principal, principal))
-                throw new InvalidOperationException(
-                    "An established actor cannot be reused with a different request principal."
-                );
+            initializer ??= context.RequestServices.GetRequiredService<IActorContextInitializer>();
+            if (established.Scopes.TryGetValue(initializer, out ClaimsPrincipal? seen))
+            {
+                if (!ReferenceEquals(seen, principal))
+                    throw new InvalidOperationException(
+                        "An established actor cannot be reused with a different request principal."
+                    );
+                return;
+            }
+
+            // Error handling re-executed the pipeline in a fresh scope (CreateScopeForErrors,
+            // createScopeForStatusCodePages). Its holder is empty and its authentication built
+            // a new principal for the same request, so publish the first actor without resolving
+            // again; the principal check in that scope starts from here.
+            initializer.Initialize(established.Actor);
+            established.Scopes.Add(initializer, principal);
             return;
         }
 
@@ -41,11 +53,20 @@ internal static class HttpActorContextEstablishment
                 "Actor resolution must not replace the request principal."
             );
 
-        (
-            initializer ?? context.RequestServices.GetRequiredService<IActorContextInitializer>()
-        ).Initialize(actor);
-        context.Features.Set(new EstablishedActor(principal));
+        initializer ??= context.RequestServices.GetRequiredService<IActorContextInitializer>();
+        initializer.Initialize(actor);
+        var record = new EstablishedActor(actor);
+        record.Scopes.Add(initializer, principal);
+        context.Features.Set(record);
     }
 
-    private sealed record EstablishedActor(ClaimsPrincipal Principal);
+    private sealed class EstablishedActor(ActorContext actor)
+    {
+        internal ActorContext Actor { get; } = actor;
+
+        // Every holder that received the actor, with the principal its scope presented. Leaving
+        // a fresh error scope returns to a scope that already holds the actor.
+        internal Dictionary<IActorContextInitializer, ClaimsPrincipal> Scopes { get; } =
+            new(ReferenceEqualityComparer.Instance);
+    }
 }
