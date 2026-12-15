@@ -4,7 +4,6 @@
     <IsGloamingPackage
       Condition="$([System.String]::Copy('$(MSBuildProjectName)').StartsWith('Gloaming.'))"
       >true</IsGloamingPackage>
-    <IsPackable Condition="'$(IsGloamingPackage)' != 'true'">false</IsPackable>
   </PropertyGroup>
   <Import Project="Version.props" Condition="'$(IsGloamingPackage)' == 'true'" />
   <PropertyGroup Condition="'$(IsGloamingPackage)' == 'true'">

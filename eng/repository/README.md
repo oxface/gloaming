@@ -13,7 +13,8 @@ npm --prefix eng/repository run check
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection,
 registry publication and announcement, that `Repository integrity` requires the full
-validation for every Release Please PR, and the pull-request [title check](#commit-messages).
+validation for every Release Please PR, that the NuGet pack accepts exactly the shipping
+packages and their symbols, and the pull-request [title check](#commit-messages).
 It also checks that every test project in `Gloaming.slnx` is an Nx project with a `test`
 target that matches exactly one suite name pattern; that case needs the root Nx install
 (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in

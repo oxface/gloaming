@@ -446,3 +446,54 @@ test("Repository integrity passes a Release Please PR only after full validation
         }
   }
 });
+
+// A published package ID cannot be deleted, and the release pushes every packed archive.
+test("the NuGet pack ships exactly each src package with its symbols", (context) => {
+  const script = read("nuget-packages.yml").jobs.pack?.steps?.find(
+    (s) => s.name === "Require exactly the shipping packages and their symbols",
+  )?.run;
+  assert(script, "nuget-packages.yml pack job has no package set step");
+  const scratch = mkdtempSync(join(tmpdir(), "nuget-packages-"));
+  context.after(() => rmSync(scratch, { recursive: true, force: true }));
+  for (const project of [
+    "src/Gloaming.A/Gloaming.A/Gloaming.A.csproj",
+    "src/Gloaming.A/Gloaming.A.Extra/Gloaming.A.Extra.csproj",
+    "src/Gloaming.A/tests/A.Tests/A.Tests.csproj",
+    "tests/Support/Fixture/TestSupport.Fixture.csproj",
+  ]) {
+    mkdirSync(join(scratch, project, ".."), { recursive: true });
+    writeFileSync(join(scratch, project), "<Project />");
+  }
+  const packages = join(scratch, "packages");
+  const pack = (files: string[]) => {
+    rmSync(packages, { recursive: true, force: true });
+    mkdirSync(packages);
+    for (const file of files) writeFileSync(join(packages, file), "");
+    return bash(
+      `cd "$ROOT"\n${script}`,
+      { ROOT: scratch, RUNNER_TEMP: scratch, VERSION: "0.4.0" },
+      scratch,
+    );
+  };
+  const shipping = [
+    "Gloaming.A.0.4.0.nupkg",
+    "Gloaming.A.0.4.0.snupkg",
+    "Gloaming.A.Extra.0.4.0.nupkg",
+    "Gloaming.A.Extra.0.4.0.snupkg",
+  ];
+
+  const exact = pack(shipping);
+  assert.equal(exact.status, 0, exact.stdout + exact.stderr);
+  for (const files of [
+    [...shipping, "TestSupport.Fixture.1.0.0.nupkg"],
+    [...shipping, "A.Tests.1.0.0.nupkg", "A.Tests.1.0.0.snupkg"],
+    shipping.filter((file) => file !== "Gloaming.A.Extra.0.4.0.snupkg"),
+    shipping.filter((file) => !file.startsWith("Gloaming.A.Extra.")),
+    shipping.map((file) => file.replace("0.4.0", "1.0.0")),
+    [],
+  ]) {
+    const result = pack(files);
+    assert.equal(result.status, 1, files.join(" "));
+    assert.match(result.stdout, /::error::/);
+  }
+});

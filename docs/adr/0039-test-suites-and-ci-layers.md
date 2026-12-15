@@ -47,7 +47,8 @@ There are five workflows:
 - [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual full validation;
   a manual run can select performance suites.
 - [`nuget-packages.yml`](../../.github/workflows/nuget-packages.yml), reusable: packs every
-  library from one source, requires packages and symbols and uploads them as an artifact.
+  library from one source, requires exactly each `src/Gloaming.<Family>/Gloaming.<Package>`
+  package and its symbols and uploads them as an artifact.
   Full validation also runs PackageSmoke against that artifact; `release.yml` packs the
   release tag.
 - [`release.yml`](../../.github/workflows/release.yml), unchanged; see
