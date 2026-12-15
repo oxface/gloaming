@@ -223,11 +223,14 @@ public sealed class PostgresContributionSets<TContext>
 
         string sql =
             $"SELECT * FROM {storage.SetsTable} WHERE scope_key = {{0}} AND work_id = {{1}} AND generation_id = {{2}} FOR UPDATE";
+        // Track the locked row whatever the context's default: the transition staged on it
+        // must reach the save.
         var rows = await database
             .Set<ContributionSetRecord>()
             .FromSql(
                 FormattableStringFactory.Create(sql, key.ScopeKey, key.WorkId, key.GenerationId)
             )
+            .AsTracking()
             .ToArrayAsync(token);
         if (rows.Length != 1)
             throw new InvalidOperationException(
