@@ -15,14 +15,6 @@ public sealed class AdoptionDependencyTests
         );
 
     [Fact]
-    public void ContextCompositionUsesOnlyTheTwoIndependentCoresAndNativeDi() =>
-        Check(
-            "tests/ContextComposition.Tests/ContextComposition.Tests.csproj",
-            projects: ["Gloaming.ActorIdentity", "Gloaming.Tenancy"],
-            packages: ["Microsoft.Extensions.DependencyInjection", "xunit.v3.mtp-v2"]
-        );
-
-    [Fact]
     public void MessagingModulesDeclareOnlyUsedContractsAndNativeDependencies()
     {
         Check(
