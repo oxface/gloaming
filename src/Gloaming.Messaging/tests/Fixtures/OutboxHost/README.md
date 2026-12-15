@@ -172,7 +172,8 @@ MeterListener callbacks, storage faults/repair and worker readiness.
 
 ## Completed-outbox cleanup
 
-Apply the completed-row index migration explicitly with the `--setup` command. An owner
+Apply the Exports migration, which creates the completed-row index, explicitly with the
+`--setup` command. An owner
 provisions a separate maintenance login; it receives metadata SELECT and
 DELETE, with no UPDATE, payload SELECT, ownership, role membership or business-table access:
 

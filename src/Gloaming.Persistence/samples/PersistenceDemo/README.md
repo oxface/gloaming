@@ -18,8 +18,8 @@ are demonstration data, not a stock or customer management feature.
 
 [InventoryDbContext](Inventory/InventoryDbContext.cs) shows an owned row, an independent
 soft-deletion filter and a global table. [SalesDbContext](Sales/SalesDbContext.cs) also contains
-a same-tenant relationship and native optimistic version field. Each context owns its migration
-chain.
+a same-tenant relationship and native optimistic version field. Each context owns its single
+migration.
 
 The library suites ([model/write guards](../../tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj),
 [GUID/complex-value adopters](../../tests/Persistence.Tests/Persistence.Tests.csproj)) own stored-owner

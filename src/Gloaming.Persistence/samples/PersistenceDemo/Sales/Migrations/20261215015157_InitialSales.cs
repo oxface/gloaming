@@ -6,19 +6,33 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations;
 
 /// <inheritdoc />
-public partial class CustomerAddresses : Migration
+public partial class InitialSales : Migration
 {
-    private static readonly string[] CustomerTenantColumns = ["OrganizationKey", "Id"];
-    private static readonly string[] AddressCustomerColumns = ["OrganizationKey", "CustomerId"];
-
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AddUniqueConstraint(
-            name: "AK_customer_reference_OrganizationKey_Id",
+        migrationBuilder.EnsureSchema(name: "sales");
+
+        migrationBuilder.CreateTable(
+            name: "customer_reference",
             schema: "sales",
-            table: "customer_reference",
-            columns: CustomerTenantColumns
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                OrganizationKey = table.Column<string>(type: "text", nullable: false),
+                Code = table.Column<string>(type: "text", nullable: false),
+                DisplayName = table.Column<string>(type: "text", nullable: false),
+                Version = table.Column<long>(type: "bigint", nullable: false, defaultValue: 1L),
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_customer_reference", x => x.Id);
+                table.UniqueConstraint("AK_customer_reference_OrganizationKey_Id", x => new
+                {
+                    x.OrganizationKey,
+                    x.Id,
+                });
+            }
         );
 
         migrationBuilder.CreateTable(
@@ -39,7 +53,7 @@ public partial class CustomerAddresses : Migration
                     columns: x => new { x.OrganizationKey, x.CustomerId },
                     principalSchema: "sales",
                     principalTable: "customer_reference",
-                    principalColumns: CustomerTenantColumns,
+                    principalColumns: ["OrganizationKey", "Id"],
                     onDelete: ReferentialAction.Restrict
                 );
             }
@@ -49,7 +63,15 @@ public partial class CustomerAddresses : Migration
             name: "IX_customer_address_reference_OrganizationKey_CustomerId",
             schema: "sales",
             table: "customer_address_reference",
-            columns: AddressCustomerColumns
+            columns: ["OrganizationKey", "CustomerId"]
+        );
+
+        migrationBuilder.CreateIndex(
+            name: "IX_customer_reference_OrganizationKey_Code",
+            schema: "sales",
+            table: "customer_reference",
+            columns: ["OrganizationKey", "Code"],
+            unique: true
         );
     }
 
@@ -58,10 +80,6 @@ public partial class CustomerAddresses : Migration
     {
         migrationBuilder.DropTable(name: "customer_address_reference", schema: "sales");
 
-        migrationBuilder.DropUniqueConstraint(
-            name: "AK_customer_reference_OrganizationKey_Id",
-            schema: "sales",
-            table: "customer_reference"
-        );
+        migrationBuilder.DropTable(name: "customer_reference", schema: "sales");
     }
 }

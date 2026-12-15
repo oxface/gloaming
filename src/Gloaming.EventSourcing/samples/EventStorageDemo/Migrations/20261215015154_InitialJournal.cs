@@ -1,3 +1,4 @@
+﻿using System;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -8,8 +9,6 @@ namespace Gloaming.Samples.EventStorageDemo.Migrations;
 /// <inheritdoc />
 public partial class InitialJournal : Migration
 {
-    private static readonly string[] PositionColumns = ["stream_id", "stream_version"];
-
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
@@ -27,6 +26,7 @@ public partial class InitialJournal : Migration
                     nullable: false
                 ),
                 version = table.Column<long>(type: "bigint", nullable: false),
+                concurrency_stamp = table.Column<Guid>(type: "uuid", nullable: false),
                 created_at = table.Column<DateTimeOffset>(
                     type: "timestamp with time zone",
                     nullable: false
@@ -88,7 +88,7 @@ public partial class InitialJournal : Migration
             name: "IX_facts_stream_id_stream_version",
             schema: "journal",
             table: "facts",
-            columns: PositionColumns,
+            columns: ["stream_id", "stream_version"],
             unique: true
         );
     }

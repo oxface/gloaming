@@ -54,7 +54,7 @@ IInboxDeadLetters supplies bounded metadata list/detail and conditional retry.
 DeadLetter/DeadLetteredAt are public lifecycle names; the native quarantined_at column remains
 compatible with existing migrations. Live keyset paging uses database timestamp/UUID order,
 grants no authority and reserves no work. Consumer auth/RLS, repair and restart remain explicit.
-Forward migrations add the lookup index.
+Consumer migrations create the lookup index.
 
 ## Amendment 2026-12-12: dead-letter column name
 
