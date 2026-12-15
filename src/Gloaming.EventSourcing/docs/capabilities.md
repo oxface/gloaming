@@ -2,8 +2,9 @@
 
 The supported model is append-only per-stream events plus one required transactionally updated
 inline command aggregate. Domain evolution and event encoding are consumer mappings. Native EF
-save validation enforces tracked header/event/state participation; the consumer must call it
-from both native save overrides and own the transaction and final save/commit. An append whose
+save validation enforces tracked header/event/state participation; the consumer registers it
+with the save coordinator or calls it from both native save overrides, and owns the transaction
+and final save/commit. An append whose
 UTC time precedes the stream's last append is rejected, so every writer of a stream needs a
 synchronized clock; see [writer clocks](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#writer-clocks).
 
