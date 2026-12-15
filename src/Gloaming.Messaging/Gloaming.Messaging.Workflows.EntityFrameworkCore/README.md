@@ -22,9 +22,10 @@ and configure native options with ConfigureGloamingCapabilities<TDbContext>(prov
 This replaces the workflow validator call in overrides; it does not register a runner or worker.
 Registered async validation awaits native verification reads with the save cancellation token.
 
-Register `AddWorkflow<TDbContext,TStart,TState>`, configure `ConfigureWorkflows(schema, table,
-jsonColumnType)` in the owning context, and install `ValidateWorkflowChanges()` in both native
-save overrides alongside existing inbox/outbox guards. PostgreSQL JSONB is the verified provider.
+Register the built definition with `AddWorkflow<TDbContext,TStart,TState>(definition)`,
+configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context, and install
+`ValidateWorkflowChanges()` in both native save overrides alongside existing inbox/outbox guards.
+PostgreSQL JSONB is the verified provider.
 The explicit guard remains synchronous. Modified process proposals must preserve all observed
 original values so native column selection cannot omit part of a proposed turn.
 For an unchanged retained process/request proposal,

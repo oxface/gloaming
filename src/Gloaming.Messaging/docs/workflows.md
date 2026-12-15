@@ -35,13 +35,14 @@ Shared native transaction composition has its own atomicity obligations.
 
 ## Setup and execution
 
-A module registers its own typed context, existing typed outbox and definition:
+A module registers its own typed context, existing typed outbox and built definition. The
+definition is built once; every scope's runner uses it:
 
 ```csharp
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
-services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(_ =>
+services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
     new WorkflowBuilder<StartOrder, OrderState>("order", 1, Json)
         .StartWith(Start)
         .OnReply<ReservationReply>("reserved", "stock.reserved", 1, Reserved)

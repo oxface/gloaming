@@ -8,17 +8,20 @@ namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
 /// <summary>Typed, module-specific dependency registration without a shared untyped DbContext.</summary>
 public static class WorkflowServiceCollectionExtensions
 {
-    /// <summary>Register the scoped definition and runner. The owning typed outbox and context remain consumer registrations.</summary>
+    /// <summary>
+    /// Register the scoped runner for a built definition, which every scope's runner shares. The
+    /// owning typed outbox and context remain consumer registrations.
+    /// </summary>
     public static IServiceCollection AddWorkflow<TDbContext, TStart, TState>(
         this IServiceCollection services,
-        Func<IServiceProvider, WorkflowDefinition<TStart, TState>> definitionFactory
+        WorkflowDefinition<TStart, TState> definition
     )
         where TDbContext : DbContext
         where TStart : class
         where TState : class
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(definitionFactory);
+        ArgumentNullException.ThrowIfNull(definition);
 
         services.AddScoped<IWorkflow<TStart, TState>>(provider => new EfWorkflow<
             TDbContext,
@@ -27,7 +30,7 @@ public static class WorkflowServiceCollectionExtensions
         >(
             provider.GetRequiredService<TDbContext>(),
             provider.GetRequiredService<IOutbox<TDbContext>>(),
-            definitionFactory(provider)
+            definition
         ));
         return services;
     }
