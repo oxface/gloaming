@@ -102,9 +102,9 @@ bound the returned count and native UTF-8 JSON envelope bytes through limits of 
 whatever the database's server encoding.
 An oversized first event throws `FeedEventTooLargeException` with its retained identity/required
 size and no progress. Key/protocol metadata, database CPU/memory and callback duration are separate
-from that output bound. Captured envelopes and JSON-text output comparison support at most
-65 nested containers: a 64-level payload plus its whole-row wrapper. Deeper retained values
-fail with `JsonException`. The page byte budget is independent of this nesting bound.
+from that output bound. Captured envelopes support at most 65 nested containers: a 64-level
+payload plus its whole-row wrapper. Deeper retained envelopes fail with `JsonException`. The
+page byte budget is independent of this nesting bound.
 
 `EventStore.AppendAsync` and the required-inline-state save guard
 [admit](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission) only payloads
@@ -142,8 +142,17 @@ reducers/readers own aliases, upcasting and admission.
 
 The owned save detects pending/suppressed writes and verifies each selected row/deletion against
 native stored values before checkpoint advancement. Selected scalar values must survive the save
-composition; native store-generated values may be assigned during save. This adds native reads per
-selected output row. Projection credentials require output SELECT as well as selected write rights.
+composition; native store-generated values may be assigned during save. Verification adds one
+native read to a turn that stages output, split into further reads only when the selected values
+need more than 32,767 parameters. Each selected value is bound as the save binds it and cast by
+PostgreSQL to its mapped column type, and its JSON form (`to_jsonb`) is compared with that of the
+stored value. A value therefore matches as its column stores it, such as a timestamp at
+microsecond precision or a `numeric(p,s)` value at its scale. Numbers compare by value (floating
+point at the default `extra_float_digits`) and JSON by content; strings and other values compare
+exactly, so a nondeterministic column collation does not make two different strings match. A
+selected key that matches more than one stored row fails. A deployed column that rounds further
+than its mapped type, such as `timestamptz(3)` mapped as `timestamptz`, fails verification for
+values it rounds. Projection credentials require output SELECT as well as selected write rights.
 That SELECT must have unfiltered native visibility for every selected output key; output RLS or
 other security filtering is unsupported. A hidden row cannot serve as evidence that a selected
 deletion reached storage. Consumers own and review these native visibility/grant assumptions.
