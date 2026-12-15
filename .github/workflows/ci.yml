@@ -156,7 +156,8 @@ jobs:
     needs: [checks, tests, full]
     # always(): a cancelled run fails the required check instead of reporting it skipped,
     # because a skipped job under the required name could satisfy branch protection. For the
-    # same reason, a PR whose gate is skipped (a draft or a closed PR) reports a deferred name.
+    # same reason, a skipped gate (a draft or a closed PR) must never carry the required name.
+    # GitHub shows a skipped job's name unevaluated; evaluating it defers the name anyway.
     if: >-
       ${{ always() && (github.event_name != 'pull_request' ||
           (github.event.pull_request.draft == false && github.event.pull_request.state == 'open')) }}
