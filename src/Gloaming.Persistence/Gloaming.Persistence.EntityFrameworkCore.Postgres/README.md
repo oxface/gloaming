@@ -673,10 +673,10 @@ Permission/grant checks within a tenant remain consumer-owned.
 Use scoped, unpooled DbContext options and ordinary reset-enabled, non-multiplexed Npgsql.
 An already-open connection is supported when this context begins the transaction, or when it
 adopts an open owner transaction from its operation scope with same-tenant adoption. Other
-adopted transactions and ambient transactions are rejected;
-DbContext pooling, singleton/cross-operation options, other transaction interceptors
-replacing/altering setup, and provider failover/execution-strategy recovery have no support
-guarantee. External transaction poolers need a separate real
+adopted transactions and ambient transactions are rejected. DbContext pooling and singleton or
+cross-operation options are unsupported. Other transaction interceptors that replace or alter
+setup, and provider failover or execution-strategy recovery, have no support guarantee.
+External transaction poolers need a separate real
 proxy proof; transaction-local lifetime alone is not a tested deployment guarantee. Connection
 scope is unsupported behind transaction-mode or statement-mode external poolers: they would
 carry the session setting to other clients, and Gloaming cannot detect them.
