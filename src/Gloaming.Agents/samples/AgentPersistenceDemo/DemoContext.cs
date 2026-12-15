@@ -3,6 +3,7 @@ using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AgentPersistenceDemo;
@@ -19,15 +20,20 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
 
     public string Partition { get; } = partition;
 
-    // Each context gets its own options, and so its own save coordinator.
     public static DemoContext Open(string connection, string partition = "demo") =>
-        new(
-            new DbContextOptionsBuilder<DemoContext>()
-                .UseNpgsql(connection)
-                .ConfigureGloamingCapabilities<DemoContext>(Capabilities)
-                .Options,
-            partition
-        );
+        new(Options(connection), partition);
+
+    // Every runtime context saves through the save coordinator. Options may be shared: the save
+    // coordinator keeps each context's operation apart. Extra interceptors run after it.
+    public static DbContextOptions<DemoContext> Options(
+        string connection,
+        params IInterceptor[] interceptors
+    ) =>
+        new DbContextOptionsBuilder<DemoContext>()
+            .UseNpgsql(connection)
+            .ConfigureGloamingCapabilities<DemoContext>(Capabilities)
+            .AddInterceptors(interceptors)
+            .Options;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
