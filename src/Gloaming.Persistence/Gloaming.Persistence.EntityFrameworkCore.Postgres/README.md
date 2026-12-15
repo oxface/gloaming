@@ -203,14 +203,20 @@ only the local value, so the session keeps the same tenant until the connection 
 **Cost and boundaries:**
 
 - One extra round trip per EF-opened connection. In autocommit, EF opens a connection for each
-  query, so that is one extra round trip per query. A context opened once with
-  `OpenConnection` pays it once.
+  query, so that is one extra round trip per query. A split query runs all its commands on the
+  one connection it opens, so it pays once, as does a context opened once with
+  `OpenConnection`.
 - Only connections EF opens qualify. A connection supplied with `UseNpgsql(connection)`
   already open produces no open callback, so it stays transaction-only, and commands on it
   without the context's own transaction are rejected. The record belongs to the scoped
   interceptor, so the one exception is a connection that a context of the same type in the same
   operation scope opened and initialized for the same tenant. A supplied connection that is
   still closed is opened by EF and qualifies.
+- A context of another selected type with the same setting, on a connection the first type
+  initialized, sees the session value as a non-empty baseline, so beginning its own transaction
+  there fails with `RLS requires an empty tenant baseline and successful tenant setup.`, even for
+  the same tenant. To share the connection, the first context begins a transaction and the
+  second joins it with [same-tenant adoption](#opt-in-same-tenant-adoption).
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
 - Ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an ambient

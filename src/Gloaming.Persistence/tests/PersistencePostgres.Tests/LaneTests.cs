@@ -30,6 +30,8 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
                     .Select(row => row.Name)
                     .ToArrayAsync(Token)
             );
+            // The synchronous open is verified the same way.
+            Assert.Equal(2, lane.Database.Accounts.Count());
 
             // Writes for both tenants in one save, without a caller transaction: the exempt
             // policy's WITH CHECK (true) admits any owner, and the lane validates no ownership.
@@ -97,14 +99,22 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         }
     }
 
-    [Fact]
-    public async Task TheLaneContextWithTheOrdinaryRuntimeLoginFailsAtTheOpenAndClosesIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLaneContextWithTheOrdinaryRuntimeLoginFailsAtTheOpenAndClosesIt(
+        bool asynchronous
+    )
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         await using var lane = Lane(proof.Runtime);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            lane.Database.Accounts.CountAsync(Token)
-        );
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            if (asynchronous)
+                await lane.Database.Accounts.CountAsync(Token);
+            else
+                _ = lane.Database.Accounts.Count();
+        });
         Assert.Contains(
             $"login {proof.Role} does not hold the privileges of exempt role {AccountsDatabase.LaneRole}",
             failure.Message,
