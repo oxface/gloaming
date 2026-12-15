@@ -165,6 +165,16 @@ public static class TenantRowSecurityExtensions
             : $"{sql}\n{CreateExemptPolicy(target, Roles(exemptRoles))}";
     }
 
+    // The deployment of one selected table: the reserved policies are dropped if they exist and
+    // created again from the model, after RLS is enabled and forced, so a repeated run leaves the
+    // same catalog state.
+    internal static string ApplySql(PolicyTarget target)
+    {
+        string table = Table(target.Table, target.Schema);
+        string predicate = Predicate(target.Column, target.Setting, target.ColumnType);
+        return $"{DropPolicySql(table, ifExists: true)}\n{EnableSql(table, predicate, target.ExemptRoles)}";
+    }
+
     // Drops both reserved policies, the exempt one only if it exists, so it reverses either form
     // of the explicit helper and a scaffolded policy with or without exempt roles.
     internal static string DropPolicySql(string target, bool ifExists) => $"""
