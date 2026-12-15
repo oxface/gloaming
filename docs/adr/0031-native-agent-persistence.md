@@ -42,7 +42,7 @@ deliberate copies under [0044](0044-json-admission-package.md): the packages sha
 Gloaming dependency, and publishing an append-only partition guard from the feature-independent
 coordinator would add a reusable mechanism that no consumer has needed.
 
-## Amendment 2026-12-11: per-snapshot byte budget
+## Byte budgets
 
 A reducer bounds the number of retained messages, not their size, and the provider accepts no
 reducer at all. So each history store measures the UTF-8 bytes of the reduced snapshot's
@@ -64,3 +64,15 @@ accepts.
 
 The budget bounds one snapshot, not a conversation. Cumulative retention, quotas and pruning stay
 consumer-owned, and incremental history remains deferred.
+
+A workflow checkpoint is also an immutable full copy of state, written at every superstep, so the
+checkpoint store applies the same kind of budget: it measures the UTF-8 bytes of each
+checkpoint's JSON text before staging it, refuses a larger one with a typed exception and adds
+nothing. The constructor option defaults to 8 MiB, and restoration does not measure. Measured on
+Umbrine: a run of its 768 integration tests (767 passed; the failure was an unrelated Personnel
+test) wrote 2,034 checkpoints of at most 185 KiB (average 14 KiB). A criterion proposal whose
+pasted instruction was the largest Umbrine's
+input admission accepts produced checkpoints of at most 1.51 MiB for ASCII text and 1.59 MiB for
+text that MAF's checkpoint options escape as `\uXXXX`. Those checkpoints carry the turn's input
+about three times; the history snapshot is stored separately and only referenced. 8 MiB admits
+these with room for larger workflow state, so the default matches the history budget.

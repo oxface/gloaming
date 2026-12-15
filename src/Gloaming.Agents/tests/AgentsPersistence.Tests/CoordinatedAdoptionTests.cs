@@ -53,7 +53,7 @@ public sealed partial class PersistenceTests
             database,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         );
         var checkpoint = Assert.Single(await checkpoints.RetrieveIndexAsync("session"));
         Assert.Equal(
@@ -199,7 +199,7 @@ public sealed partial class PersistenceTests
                 database,
                 partition,
                 conversation,
-                Token
+                cancellationToken: Token
             );
             var parent = await checkpoints.CreateCheckpointAsync(
                 session,
@@ -244,7 +244,7 @@ public sealed partial class PersistenceTests
             database,
             partition,
             conversation,
-            Token
+            cancellationToken: Token
         );
         Assert.Equal(2, (await stored.RetrieveIndexAsync(session)).Count());
         Assert.Single(
@@ -282,13 +282,13 @@ public sealed partial class PersistenceTests
             database,
             key,
             "document",
-            Token
+            cancellationToken: Token
         ));
         AssertConstructorKey("conversationKey", key => new EfCheckpointStore<DemoContext>(
             database,
             "demo",
             key,
-            Token
+            cancellationToken: Token
         ));
         AssertConstructorKey("partitionKey", key => new EfConversationTranscript<DemoContext>(
             database,
@@ -304,7 +304,12 @@ public sealed partial class PersistenceTests
         AssertKey("partitionKey", key => database.ValidateAgentCheckpointsChanges(key));
         AssertKey("partitionKey", key => database.ValidateConversationTranscriptChanges(key));
 
-        var store = new EfCheckpointStore<DemoContext>(database, "demo", "document", Token);
+        var store = new EfCheckpointStore<DemoContext>(
+            database,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         var checkpoint = new CheckpointInfo("session", "checkpoint");
         foreach (string key in new[] { " ", new string('s', 201) })
         {
@@ -489,7 +494,7 @@ public sealed partial class PersistenceTests
             database,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("checkpoint"));
         await new EfConversationTranscript<CoordinatedContext>(
             database,
