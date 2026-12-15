@@ -67,8 +67,11 @@ immutable finite work. A separate selected caller releases finite work into the 
 Register and planning are separate transactions: registration retains the generation but arms no
 occurrence. Call Plan at the selected initial observation to arm its first occurrence. The anchor
 is exclusive. Interval schedules measure elapsed UTC; a local calendar uses `RecurrenceDefinition.Cron`
-with explicit five/six-field syntax, `TimeZoneInfo`, rules version and missed policy. No ambient
-local zone or wall clock is read. UTC instants/intervals require microsecond precision. Cronos
+with explicit five/six-field syntax, `TimeZoneInfo`, rules version and missed policy. `Every` adds
+a fixed `TimeSpan`, so it cannot express calendar months, whose lengths differ: a monthly cadence
+needs the cron form, for example `0 9 1 * *` with `RecurrenceCronFormat.FiveFields` for 09:00 on
+the first of each month in the selected zone. No ambient local zone or wall clock is read. UTC
+instants/intervals require microsecond precision. Cronos
 forward semantics adjust spring gaps, run daily autumn times once and preserve interval occurrences
 across both autumn offsets; see the pinned [Cronos DST contract](https://github.com/HangfireIO/Cronos/blob/v0.13.0/README.md#daylight-saving-time).
 Business holidays, calendars, anchors, recipients and relevance remain consumer-owned.

@@ -106,6 +106,7 @@ public sealed class RecurrenceDefinition
     }
 
     /// <summary>Uses elapsed UTC intervals strictly after the caller's anchor; no local calendar is inferred.</summary>
+    /// <remarks>A fixed <see cref="TimeSpan"/> cannot express calendar months, whose lengths differ, or local wall-clock times across a daylight-saving change. Use <see cref="Cron"/> with an explicit zone for those, for example <c>0 9 1 * *</c> with <see cref="RecurrenceCronFormat.FiveFields"/> for 09:00 on the first of each month.</remarks>
     public static RecurrenceDefinition Every(
         string version,
         DateTimeOffset anchor,
