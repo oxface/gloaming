@@ -252,11 +252,14 @@ public sealed class PostgresRecurringIntents<TContext>
 
         string sql =
             $"SELECT * FROM {storage.Table} WHERE scope_key = {{0}} AND schedule_id = {{1}} AND generation_id = {{2}} FOR UPDATE";
+        // Track the locked row whatever the context's default: the transition staged on it
+        // must reach the save.
         var rows = await database
             .Set<RecurringIntentRecord>()
             .FromSql(
                 FormattableStringFactory.Create(sql, key.ScopeKey, key.ScheduleId, key.GenerationId)
             )
+            .AsTracking()
             .ToArrayAsync(token);
         if (rows.Length != 1)
             throw new InvalidOperationException(

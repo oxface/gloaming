@@ -89,9 +89,17 @@ public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> opti
 
     // Each context gets its own options, and so its own save coordinator.
     public static RecurrenceDatabase Open(string connection, params IInterceptor[] interceptors) =>
+        Open(connection, QueryTrackingBehavior.TrackAll, interceptors);
+
+    public static RecurrenceDatabase Open(
+        string connection,
+        QueryTrackingBehavior tracking,
+        params IInterceptor[] interceptors
+    ) =>
         new(
             new DbContextOptionsBuilder<RecurrenceDatabase>()
                 .UseNpgsql(connection)
+                .UseQueryTrackingBehavior(tracking)
                 .AddInterceptors(interceptors)
                 .ConfigureGloamingCapabilities<RecurrenceDatabase>(Capabilities)
                 .Options

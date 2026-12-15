@@ -1,0 +1,18 @@
+# Counter storage mapping
+
+A test-owned EventSourcing mapping that the provider suite's
+[storage tests](../../EventSourcingPostgres.Tests/Storage) run. One counter stream uses Gloaming's
+native EF storage with ordinary JSON payloads. It has no dependency on Tenancy, Messaging,
+ActorIdentity, the optional JSON codec or the Wholesale application, and no executable or
+migrations: the tests create its tables with `EnsureCreatedAsync`.
+
+[StorageDbContext](StorageDbContext.cs) selects custom stream and event records and table names.
+[CounterReader](CounterReader.cs) reads a counter's committed value through the shared
+[history reader](CounterHistoryReader.cs). The tests append with their own stores, so the
+mapping holds no command path or business policy.
+
+The storage tests use it for encoding faults, JSON lifetime, provided-store version capture,
+alternate ownership prefixes and default-envelope compatibility. Wholesale owns append
+concurrency, rollback, bounded reads, history-dependent decisions and checked-in migrations.
+See the [family contract](../../../docs/capabilities.md) and the native EF package for
+append/rebuild responsibilities and limits.

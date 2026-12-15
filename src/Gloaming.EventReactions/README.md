@@ -17,9 +17,9 @@ A consumer can compose PendingEvents into an existing class hierarchy, select a 
 request, or raise plain facts through IEventSink<TModule>. The generic tag selects subscriptions and
 the operation sink; it need not represent a module or impose a repository structure.
 
-The [focused consumer](samples/EventReactionsDemo/README.md) demonstrates a package-free
-immutable model. The [native EF tests](tests/EventReactions.Tests/EntityFrameworkCore) retain
-consumer-owned inheritance and scoped non-entity source variants. The
+The [native EF tests](tests/EventReactions.Tests/EntityFrameworkCore) raise plain-record facts
+from a [dependency-free model](tests/Fixtures/ReactionFacts/README.md) and retain consumer-owned
+inheritance and scoped non-entity source variants. The
 [Sales consumer](../../samples/Wholesale/IntegrationTests/Scenarios/DomainEvents/README.md) supplies private domain facts
 without making them framework types.
 
