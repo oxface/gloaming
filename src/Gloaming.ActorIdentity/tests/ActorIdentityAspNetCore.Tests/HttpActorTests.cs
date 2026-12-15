@@ -44,6 +44,27 @@ public sealed class HttpActorTests
     }
 
     [Fact]
+    public async Task AnonymousAndUnmatchedRequestsDoNotConstructTheResolver()
+    {
+        var observations = new RequestObservations();
+        await using var app = await TestApplication.StartAsync(observations, fallbackPolicy: false);
+        using var client = app.GetTestClient();
+        using var anonymous = await client.GetAsync("/public", Token);
+        Assert.Equal("Anonymous:none:none", await anonymous.Content.ReadAsStringAsync(Token));
+        using var unmatched = await client.GetAsync("/unmatched", Token);
+        Assert.Equal(HttpStatusCode.NotFound, unmatched.StatusCode);
+        Assert.Equal(0, observations.ResolverInstances);
+
+        using var identified = TestApplication.Request(app, "/public", "external-alpha");
+        using var response = await client.SendAsync(identified, Token);
+        Assert.Equal(
+            "Human:application-alpha:none",
+            await response.Content.ReadAsStringAsync(Token)
+        );
+        Assert.Equal(1, observations.ResolverInstances);
+    }
+
+    [Fact]
     public async Task DefaultAndFallbackChallengesDoNotInvokeBusinessWorkOrTheResolver()
     {
         var observations = new RequestObservations();

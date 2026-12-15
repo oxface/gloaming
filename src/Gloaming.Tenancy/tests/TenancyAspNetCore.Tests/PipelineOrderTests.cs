@@ -131,6 +131,8 @@ public sealed class PipelineOrderTests
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
         );
         Assert.Equal((first + "/acme", 1), Single(observations.MappingCalls));
+        // A fresh error scope receives the first context without constructing another resolver.
+        Assert.Equal(1, observations.ResolverInstances);
         Assert.Equal(1, observations.EndpointCalls[first + "/acme"]);
         Assert.Equal(1, observations.EndpointCalls[target]);
     }
