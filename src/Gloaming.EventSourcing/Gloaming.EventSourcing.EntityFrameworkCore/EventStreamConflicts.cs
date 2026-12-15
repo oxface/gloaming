@@ -23,10 +23,15 @@ public static class EventStreamConflicts
     /// <remarks>
     /// A failure that also names any other row, such as a unique violation in a table the save
     /// shares with the append, returns false. Npgsql can report every row of a failed command
-    /// batch, so a lost race in a save that writes other rows also returns false. A failure
-    /// caused by a database serialization failure (SQLSTATE 40001) or deadlock (40P01) returns
-    /// false whatever exception type the provider reports it as; retrying those is the caller's
-    /// policy, decided from the <see cref="DbException.SqlState"/> in its own handler.
+    /// batch, so a lost race in a save that writes other rows also returns false.
+    /// <para>
+    /// A failure caused by a database serialization failure (SQLSTATE 40001) or deadlock (40P01)
+    /// returns false whatever exception type the provider reports it as. Npgsql 11 reports both
+    /// as a <see cref="DbUpdateConcurrencyException"/> whose inner exception chain holds the
+    /// <see cref="DbException"/>; any exception in that chain carrying either SQLSTATE decides,
+    /// even beneath a wrapper that has none. Retrying those is the caller's policy, decided from
+    /// the <see cref="DbException.SqlState"/> in its own handler.
+    /// </para>
     /// </remarks>
     public static bool IsStreamConflict(DbUpdateException failure)
     {
@@ -36,14 +41,15 @@ public static class EventStreamConflicts
             && failure.Entries.All(entry =>
                 entry.Entity is IEventStreamRecord or IStoredEventRecord or IInlineStateRecord
             )
-            && ProviderState(failure) is not (SerializationFailure or DeadlockDetected)
+            && !CausedBySerializationFailureOrDeadlock(failure)
             && (
                 failure is DbUpdateConcurrencyException
                 || failure.InnerException is DbException { SqlState: UniqueViolation }
             );
     }
 
-    private static string? ProviderState(Exception failure)
+    // The whole inner chain: a DbException wrapper without a SQLSTATE must not hide its cause's.
+    private static bool CausedBySerializationFailureOrDeadlock(Exception failure)
     {
         for (
             Exception? inner = failure.InnerException;
@@ -51,10 +57,10 @@ public static class EventStreamConflicts
             inner = inner.InnerException
         )
         {
-            if (inner is DbException database)
-                return database.SqlState;
+            if (inner is DbException { SqlState: SerializationFailure or DeadlockDetected })
+                return true;
         }
 
-        return null;
+        return false;
     }
 }

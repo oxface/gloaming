@@ -373,7 +373,9 @@ envelope or an inline-state row. That covers a stale header token, a lost event 
 lost stream creation. After true, dispose the context and aggregate, reload and decide again.
 A serialization failure (`40001`) or deadlock (`40P01`) is not a stream conflict. Npgsql 11
 reports both as a `DbUpdateConcurrencyException`; the classifier still returns false for them,
-whatever exception type the provider uses, so its answer doesn't depend on the provider version.
+whatever exception type the provider uses and wherever the state sits in the inner exception
+chain (a wrapping `DbException` without a `SqlState` doesn't hide it), so its answer doesn't
+depend on the provider version.
 The optional executor returns `Failed` after that attempt instead of retrying. Retrying a
 database-level transient failure is the caller's policy: check the inner `DbException.SqlState`
 in your own `catch`.

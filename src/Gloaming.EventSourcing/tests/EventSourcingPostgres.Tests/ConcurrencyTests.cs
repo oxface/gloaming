@@ -3,6 +3,9 @@ using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Update;
+using Npgsql;
 using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
@@ -184,6 +187,46 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
         );
         Assert.False(EventStreamConflicts.IsStreamConflict(failure));
         Assert.Throws<ArgumentNullException>(() => EventStreamConflicts.IsStreamConflict(null!));
+    }
+
+    // 40001 and 40P01 stay excluded wherever they sit in the inner chain, including beneath a
+    // DbException wrapper that carries no SQLSTATE. The 23514 rows keep the concurrency answer.
+    [Theory]
+    [InlineData("40001", "direct", false)]
+    [InlineData("40P01", "direct", false)]
+    [InlineData("40001", "ordinary", false)]
+    [InlineData("40P01", "ordinary", false)]
+    [InlineData("40001", "stateless", false)]
+    [InlineData("40P01", "stateless", false)]
+    [InlineData("23514", "direct", true)]
+    [InlineData("23514", "stateless", true)]
+    public void ExcludedStatesAreFoundThroughEveryWrapper(
+        string sqlState,
+        string wrapper,
+        bool conflict
+    )
+    {
+        using var database = Open("Host=localhost");
+        database.Add(new LedgerStream { Id = Guid.NewGuid(), StreamType = "ledger" });
+        var entries = database
+            .GetService<IUpdateAdapterFactory>()
+            .Create()
+            .GetEntriesToSave()
+            .ToArray();
+        var cause = new PostgresException("injected", "ERROR", "ERROR", sqlState);
+        Exception inner = wrapper switch
+        {
+            "ordinary" => new InvalidOperationException("wrapper", cause),
+            "stateless" => new NpgsqlException("wrapper", cause),
+            _ => cause,
+        };
+        if (wrapper == "stateless")
+            Assert.Null(Assert.IsType<NpgsqlException>(inner).SqlState);
+        var failure = new DbUpdateConcurrencyException("injected", inner, entries);
+
+        Assert.Same(cause, failure.GetBaseException());
+        Assert.IsType<LedgerStream>(Assert.Single(failure.Entries).Entity);
+        Assert.Equal(conflict, EventStreamConflicts.IsStreamConflict(failure));
     }
 
     [Theory]
