@@ -73,13 +73,13 @@ public sealed class OutboxMessageRecord
     /// <summary>Monotonic revision of committed lifecycle transitions.</summary>
     public long Revision { get; private set; }
 
-    /// <summary>Lifetime committed observations of publisher exceptions; not confirmed transport rejection.</summary>
+    /// <summary>Lifetime committed failure observations: publisher exceptions, publications past the lease deadline and envelope rebuild failures. Not confirmed transport rejection.</summary>
     public long FailureCount { get; private set; }
 
-    /// <summary>Recorded publisher exceptions since the latest applied operator retry.</summary>
+    /// <summary>Recorded failure observations since the latest applied operator retry.</summary>
     public long FailuresSinceRedrive { get; private set; }
 
-    /// <summary>Database time of the latest recorded publisher exception.</summary>
+    /// <summary>Database time of the latest recorded failure observation.</summary>
     public DateTimeOffset? LastFailedAt { get; private set; }
 
     /// <summary>Consumer-safe reason for the latest observation, excluding exception text.</summary>

@@ -1,7 +1,9 @@
 namespace Gloaming.Messaging.EntityFrameworkCore;
 
 /// <summary>Database-clock lease and retry timing for one module's dispatcher.</summary>
-/// <param name="LeaseDuration">Positive claim lifetime. Expiry permits another publisher; this is not a transport timeout.</param>
+/// <param name="LeaseDuration">Positive claim lifetime. The dispatcher cancels the publisher's token after
+/// three quarters of it and records that publication as a failure, leaving the rest for the record.
+/// Expiry permits another publisher. Keep the publisher's own deadline below the three quarters.</param>
 /// <param name="RetryDelay">Nonnegative delay before a failed publication becomes eligible again.</param>
 public sealed record OutboxDispatchOptions(TimeSpan LeaseDuration, TimeSpan RetryDelay)
 {

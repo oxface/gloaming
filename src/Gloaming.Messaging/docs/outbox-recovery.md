@@ -57,13 +57,17 @@ original error. Provider or commit faults while claiming are not rebuild failure
 unrepaired envelope repeats current validation and can dead-letter it again; a corrupt route
 that cannot be selected by the operator store requires native repair.
 
-Dispatch holds no database transaction/row lock across transport work. After a publisher
+Dispatch holds no database transaction/row lock across transport work. The publisher's token
+is cancelled after three quarters of LeaseDuration, measured from before the claim; a
+publication cancelled by that deadline is an ordinary failure with a `TimeoutException`, so
+it is charged, the policy decides and the row's availability moves. After a publisher
 exception, a short ReadCommitted transaction locks the still-current unexpired claim, reads
 counts and invokes policy. The final UPDATE for either failure path rechecks identity, token,
 undispatched/non-dead-lettered state and database-clock expiry. Lock acquisition does not
 renew the lease. It increments failure counts/revision, records safe code/database time,
 sets delayed availability or dead-letter time, and clears the lease atomically. Lost or
-expired claims make no accounting change. Ordinary recorded failures still throw.
+expired claims make no accounting change; a publisher that ignores its cancelled token can
+still outlast the lease and lose its claim. Ordinary recorded failures still throw.
 
 After normal publication return, completion locks the current row and rechecks the same
 fence at its final write. Published requires observed completion commit; zero changed rows
