@@ -28,7 +28,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         var token = TestContext.Current.CancellationToken;
         string connection = await DatabaseAsync();
         var message = await EnqueueAsync(connection);
-        await using var receiver = await Receiver.StartAsync();
+        await using var rejecting = await Receiver.StartAsync(503);
         await using var barrier = new NpgsqlConnection(connection);
         await barrier.OpenAsync(token);
         await using (
@@ -50,9 +50,9 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         )
             await command.ExecuteNonQueryAsync(Token);
 
-        int rejectedSends;
+        int loggedRejections;
         OutboxMessageRecord inFlight;
-        await using (var first = Worker(connection, receiver.Endpoint, "budget-before-death"))
+        await using (var first = Worker(connection, rejecting.Endpoint, "budget-before-death"))
         {
             await WaitAsync(async () =>
                 await ScalarAsync(
@@ -67,7 +67,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             AssertAtLeast(2, inFlight.Attempts);
             AssertCommittedTransitions(inFlight);
             await first.KillAsync(Token);
-            rejectedSends = RejectedSends(first, message.MessageId);
+            loggedRejections = LoggedRejections(first, message.MessageId);
         }
 
         await using (
@@ -84,13 +84,13 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         Assert.Equal(1, killed.FailureCount);
         Assert.Equal(1, killed.FailuresSinceRedrive);
         Assert.NotNull(killed.LeaseToken);
-        await using (var successor = Worker(connection, receiver.Endpoint, "budget-after-death"))
+        await using (var successor = Worker(connection, rejecting.Endpoint, "budget-after-death"))
         {
             await WaitAsync(async () =>
                 (await ReadAsync(connection, message.MessageId)).DeadLetteredAt is not null
             );
             await successor.StopAsync(Token);
-            rejectedSends += RejectedSends(successor, message.MessageId);
+            loggedRejections += LoggedRejections(successor, message.MessageId);
         }
 
         // The budget counts recorded observations: the third dead-letters the message.
@@ -101,12 +101,13 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         Assert.Null(stopped.LeaseToken);
         AssertAtLeast(killed.Attempts + 2, stopped.Attempts);
         AssertCommittedTransitions(stopped);
-        int deadLetteredSends = receiver.Messages.Count(row => row.MessageId == message.MessageId);
-        Assert.InRange(deadLetteredSends, rejectedSends, stopped.Attempts);
-        receiver.StatusCode = 202;
+        AssertReceived(rejecting, message, loggedRejections, stopped.Attempts);
+        // The restarted worker publishes to another receiver, so a request cancelled before the
+        // dead letter that the first receiver records late can't count as a later delivery.
+        await using var accepting = await Receiver.StartAsync(202);
         await using var restarted = Worker(
             connection,
-            receiver.Endpoint,
+            accepting.Endpoint,
             "dead-letter-restarted",
             operatorToken: OperatorToken
         );
@@ -128,10 +129,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         var stillStopped = await ReadAsync(connection, message.MessageId);
         Assert.Equal(stopped.Revision, stillStopped.Revision);
         Assert.Equal(stopped.Attempts, stillStopped.Attempts);
-        Assert.Equal(
-            deadLetteredSends,
-            receiver.Messages.Count(row => row.MessageId == message.MessageId)
-        );
+        Assert.DoesNotContain(accepting.Messages, row => row.MessageId == message.MessageId);
         Assert.Equal(
             HttpStatusCode.NoContent,
             (
@@ -152,14 +150,11 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         Assert.InRange(completed.FailuresSinceRedrive, 0, 2);
         Assert.Equal(3 + completed.FailuresSinceRedrive, completed.FailureCount);
         Assert.Null(completed.LeaseToken);
-        AssertAtLeast(stopped.Attempts + 1, completed.Attempts);
+        AssertAtLeast(stopped.Attempts + completed.FailuresSinceRedrive + 1, completed.Attempts);
         AssertCommittedTransitions(completed);
-        Assert.InRange(
-            receiver.Messages.Count(row => row.MessageId == message.MessageId),
-            deadLetteredSends + 1,
-            deadLetteredSends + completed.Attempts - stopped.Attempts
-        );
         Assert.True(JsonElement.DeepEquals(message.Payload, completed.Payload));
+        AssertReceived(rejecting, message, loggedRejections, stopped.Attempts);
+        AssertReceived(accepting, message, 1, completed.Attempts - stopped.Attempts);
     }
 
     [Fact(Timeout = 90_000)]
@@ -172,9 +167,9 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             connection,
             "ALTER TABLE exports.outgoing_work ADD CONSTRAINT accounting_unavailable CHECK (failure_count = 0)"
         );
-        await using var receiver = await Receiver.StartAsync();
-        int rejectedSends;
-        await using (var broken = Worker(connection, receiver.Endpoint, "accounting-broken"))
+        await using var rejecting = await Receiver.StartAsync(503);
+        int loggedRejections;
+        await using (var broken = Worker(connection, rejecting.Endpoint, "accounting-broken"))
         {
             await broken.WaitForExitAsync(token);
             Assert.Contains(
@@ -184,7 +179,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             );
             Assert.Contains("stopping the worker", broken.Output, StringComparison.Ordinal);
             Assert.Contains("StopHost", broken.Output, StringComparison.Ordinal);
-            rejectedSends = RejectedSends(broken, original.MessageId);
+            loggedRejections = LoggedRejections(broken, original.MessageId);
         }
 
         // The constraint refuses every failure record. A claim that lost its lease before its
@@ -196,31 +191,28 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         Assert.Null(unrecorded.DispatchedAt);
         Assert.NotNull(unrecorded.LeaseToken);
         AssertCommittedTransitions(unrecorded);
-        int brokenSends = receiver.Messages.Count;
-        Assert.InRange(brokenSends, rejectedSends, unrecorded.Attempts);
+        AssertReceived(rejecting, original, loggedRejections, unrecorded.Attempts);
         await SqlAsync(
             connection,
             "ALTER TABLE exports.outgoing_work DROP CONSTRAINT accounting_unavailable"
         );
-        receiver.StatusCode = 202;
-        await using var repaired = Worker(connection, receiver.Endpoint, "accounting-repaired");
+        await using var accepting = await Receiver.StartAsync(202);
+        await using var repaired = Worker(connection, accepting.Endpoint, "accounting-repaired");
         await WaitAsync(async () =>
             (await ReadAsync(connection, original.MessageId)).DispatchedAt is not null
         );
         await repaired.StopAsync(Token);
         var completed = await ReadAsync(connection, original.MessageId);
-        AssertAtLeast(unrecorded.Attempts + 1, completed.Attempts);
+        Assert.InRange(completed.FailureCount, 0, 2);
         Assert.Equal(completed.FailureCount, completed.FailuresSinceRedrive);
         Assert.Equal(0, completed.RedriveCount);
         Assert.Null(completed.LeaseToken);
+        AssertAtLeast(unrecorded.Attempts + completed.FailureCount + 1, completed.Attempts);
         AssertCommittedTransitions(completed);
         Assert.True(JsonElement.DeepEquals(original.Payload, completed.Payload));
-        Assert.InRange(
-            receiver.Messages.Count,
-            brokenSends + 1,
-            brokenSends + completed.Attempts - unrecorded.Attempts
-        );
-        Assert.All(receiver.Messages, received =>
+        AssertReceived(rejecting, original, loggedRejections, unrecorded.Attempts);
+        AssertReceived(accepting, original, 1, completed.Attempts - unrecorded.Attempts);
+        Assert.All(rejecting.Messages.Concat(accepting.Messages), received =>
             Assert.Equal(original.MessageId, received.MessageId)
         );
     }
@@ -235,9 +227,8 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             connection,
             "ALTER TABLE exports.outgoing_work ADD CONSTRAINT completion_unavailable CHECK (dispatched_at IS NULL)"
         );
-        await using var receiver = await Receiver.StartAsync();
-        receiver.StatusCode = 202;
-        await using (var broken = Worker(connection, receiver.Endpoint, "completion-broken"))
+        await using var refused = await Receiver.StartAsync(202);
+        await using (var broken = Worker(connection, refused.Endpoint, "completion-broken"))
         {
             await broken.WaitForExitAsync(token);
             Assert.Contains(
@@ -262,34 +253,38 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         Assert.Null(unconfirmed.DispatchedAt);
         Assert.Null(unconfirmed.DeadLetteredAt);
         Assert.NotNull(unconfirmed.LeaseToken);
+        // The claim whose completion was refused recorded neither a failure nor a completion.
+        AssertAtLeast(unconfirmed.FailureCount + 1, unconfirmed.Attempts);
         AssertCommittedTransitions(unconfirmed);
-        int brokenSends = receiver.Messages.Count;
-        Assert.InRange(brokenSends, 1, unconfirmed.Attempts);
+        // The receiver records a request before it answers 202, so the refused completion
+        // followed at least one recorded request.
+        AssertReceived(refused, original, 1, unconfirmed.Attempts);
         await SqlAsync(
             connection,
             "ALTER TABLE exports.outgoing_work DROP CONSTRAINT completion_unavailable"
         );
-        await using var repaired = Worker(connection, receiver.Endpoint, "completion-repaired");
+        await using var accepting = await Receiver.StartAsync(202);
+        await using var repaired = Worker(connection, accepting.Endpoint, "completion-repaired");
         await WaitAsync(async () =>
             (await ReadAsync(connection, original.MessageId)).DispatchedAt is not null
         );
         await repaired.StopAsync(token);
         var completed = await ReadAsync(connection, original.MessageId);
-        AssertAtLeast(unconfirmed.Attempts + 1, completed.Attempts);
+        Assert.InRange(completed.FailureCount, 0, 2);
         Assert.Equal(completed.FailureCount, completed.FailuresSinceRedrive);
         Assert.Equal(0, completed.RedriveCount);
         Assert.Null(completed.LeaseToken);
-        AssertCommittedTransitions(completed);
-        Assert.InRange(
-            receiver.Messages.Count,
-            brokenSends + 1,
-            brokenSends + completed.Attempts - unconfirmed.Attempts
+        AssertAtLeast(
+            unconfirmed.Attempts + completed.FailureCount - unconfirmed.FailureCount + 1,
+            completed.Attempts
         );
-        Assert.All(receiver.Messages, received =>
-        {
-            Assert.Equal(original.MessageId, received.MessageId);
-            Assert.True(JsonElement.DeepEquals(original.Payload, received.Payload));
-        });
+        AssertCommittedTransitions(completed);
+        Assert.True(JsonElement.DeepEquals(original.Payload, completed.Payload));
+        AssertReceived(refused, original, 1, unconfirmed.Attempts);
+        AssertReceived(accepting, original, 1, completed.Attempts - unconfirmed.Attempts);
+        Assert.All(refused.Messages.Concat(accepting.Messages), received =>
+            Assert.Equal(original.MessageId, received.MessageId)
+        );
     }
 
     private static ChildHost Worker(
@@ -376,23 +371,41 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
     // (Messaging docs/outbox-recovery.md, "Counts, leases and uncertain outcomes"). Attempts and
     // FailureCount count those claims and records. Under load a claim can also time out, or lose
     // its lease before its outcome is written, so these proofs check that every committed
-    // transition is accounted for instead of expecting one claim per scripted step.
-    private static void AssertCommittedTransitions(OutboxMessageRecord record) =>
+    // transition is accounted for instead of expecting one claim per scripted step. A failure
+    // record and a completion each end the claim they were written under, so each owns a claim.
+    private static void AssertCommittedTransitions(OutboxMessageRecord record)
+    {
+        int completions = record.DispatchedAt is null ? 0 : 1;
         Assert.Equal(
-            record.Attempts
-                + record.FailureCount
-                + record.RedriveCount
-                + (record.DispatchedAt is null ? 0 : 1),
+            record.Attempts + record.FailureCount + record.RedriveCount + completions,
             record.Revision
         );
+        AssertAtLeast(record.FailureCount + completions, record.Attempts);
+    }
 
     private static void AssertAtLeast(long minimum, long actual) =>
         Assert.True(actual >= minimum, $"Expected at least {minimum}, actual {actual}.");
 
-    // Each committed claim calls the publisher at most once, which bounds the receiver's count
-    // from above. A publication the receiver answered with 503 was received; a cancelled one may
-    // or may not have been. A log line lost with a killed host only lowers this bound.
-    private static int RejectedSends(ChildHost host, Guid messageId)
+    // A receiver serves one worker phase and stays up after it, so its count is cumulative. Each
+    // claim of that phase calls the publisher at most once, which bounds the count from above
+    // for good: a cancelled request the receiver records after the phase ended is still one of
+    // those claims. Requests the host logged as answered with 503 were recorded, which bounds it
+    // from below; a log line lost with a killed host only lowers that bound.
+    private static void AssertReceived(
+        Receiver receiver,
+        OutgoingMessage message,
+        long minimum,
+        long claims
+    )
+    {
+        var received = receiver.Messages.Where(row => row.MessageId == message.MessageId).ToArray();
+        Assert.InRange((long)received.Length, minimum, claims);
+        Assert.All(received, row =>
+            Assert.True(JsonElement.DeepEquals(message.Payload, row.Payload))
+        );
+    }
+
+    private static int LoggedRejections(ChildHost host, Guid messageId)
     {
         int rejected = Regex
             .Split(host.Output, "^(?=(?:trce|dbug|info|warn|fail|crit): )", RegexOptions.Multiline)
@@ -414,16 +427,10 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
 
     private sealed class Receiver(WebApplication app, Uri endpoint) : IAsyncDisposable
     {
-        private int statusCode = 503;
-        internal int StatusCode
-        {
-            get => Volatile.Read(ref statusCode);
-            set => Volatile.Write(ref statusCode, value);
-        }
         internal Uri Endpoint => endpoint;
         internal ConcurrentQueue<(Guid MessageId, JsonElement Payload)> Messages { get; } = new();
 
-        internal static async Task<Receiver> StartAsync()
+        internal static async Task<Receiver> StartAsync(int statusCode)
         {
             var builder = WebApplication.CreateSlimBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -441,7 +448,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
                         payload.RootElement.Clone()
                     )
                 );
-                context.Response.StatusCode = receiver.StatusCode;
+                context.Response.StatusCode = statusCode;
             });
             await app.StartAsync(Token);
             receiver = new(app, new Uri(app.Urls.Single() + "/commands"));
