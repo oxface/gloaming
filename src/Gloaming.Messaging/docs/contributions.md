@@ -135,8 +135,8 @@ false saves followed by native AcceptAllChanges support repeated validation. Nat
 cancellation, conflict or validation failure requires disposal and fresh recovery. The guards use
 the shared [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
 Their stored reads select every mapped column, including outgoing outbox payloads, so a role that
-saves again in the same transaction needs `SELECT` on those columns. Context pooling is
-unsupported: the save coordinator holds one operation's state.
+saves again in the same transaction needs `SELECT` on those columns. A pooled context starts
+each lease with fresh state.
 
 Add and timeout rebuild the generation's retained definition, including its terminal templates,
 under the lock. A definition that direct SQL left outside these rules fails both operations with

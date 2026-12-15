@@ -40,11 +40,17 @@ Another context's registration cannot enable a capability here. Storage declarat
 workers or invent integration-message mappings.
 
 ConfigureGloamingCapabilities currently installs one native SaveChanges interceptor; its name allows
-future configuration beyond interception. Repeated installation is idempotent. Call it from scoped
-AddDbContext configuration with that operation's provider. Context pooling, singleton options and
-sharing options across operation scopes are unsupported: the interceptor holds scoped execution state.
-A context built without `AddDbContext` installs the save coordinator on options of its own, for
-example from `OnConfiguring`, with a provider that holds its registrations:
+future configuration beyond interception. Repeated installation is idempotent. The save
+coordinator keeps each context lease's operation apart, so contexts can share its options:
+`AddDbContextFactory`, `AddPooledDbContextFactory` and context pooling serve all their contexts
+from one installation, and a pooled instance starts each lease with a new operation.
+
+Capabilities run with the provider given at installation. From scoped `AddDbContext`
+configuration that is the operation's provider. A factory or pool gives the root provider, which
+suits only capabilities that resolve no scoped service; event reactions and the PostgreSQL tenant
+row-security capability resolve scoped services, so their contexts use scoped `AddDbContext`. A
+context built without DI installs the save coordinator from `OnConfiguring`, with a provider that
+holds its registrations:
 
 ```csharp
 public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
@@ -54,7 +60,7 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
         .AddEventStreamValidation<LedgerContext>()
         .BuildServiceProvider();
 
-    // OnConfiguring builds options for this instance, so each context gets its own coordinator.
+    // OnConfiguring runs for each instance, on options built from the ones passed in.
     protected override void OnConfiguring(DbContextOptionsBuilder options) =>
         options.ConfigureGloamingCapabilities<LedgerContext>(Capabilities);
 }

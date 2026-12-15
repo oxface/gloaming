@@ -405,6 +405,75 @@ public sealed class CompositionTests
         Assert.Equal(autoDetect, database.ChangeTracker.AutoDetectChangesEnabled);
     }
 
+    // A factory, pooled or not, builds every context from one options instance and so shares one
+    // save coordinator; each context lease still keeps its own operation.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ContextsSharingOptionsKeepTheirOwnOperation(bool pooled)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int validations = 0;
+        var services = new ServiceCollection();
+        services.TryAddGloamingCapability<ProbeContext>(
+            "probe",
+            CapabilityPhase.Validate,
+            (_, _) =>
+            {
+                if (Interlocked.Increment(ref validations) == 1)
+                    throw new ValidationStopped();
+            },
+            async (_, _, token) =>
+            {
+                if (Interlocked.Increment(ref validations) == 2)
+                {
+                    entered.SetResult();
+                    await release.Task.WaitAsync(token);
+                }
+            }
+        );
+        void Configure(IServiceProvider provider, DbContextOptionsBuilder options) =>
+            options
+                .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                .ConfigureGloamingCapabilities<ProbeContext>(provider)
+                .AddInterceptors(new SuppressSave());
+        if (pooled)
+            services.AddPooledDbContextFactory<ProbeContext>(Configure);
+        else
+            services.AddDbContextFactory<ProbeContext>(Configure);
+        await using var provider = services.BuildServiceProvider();
+        var contexts = provider.GetRequiredService<IDbContextFactory<ProbeContext>>();
+
+        await using (var failed = contexts.CreateDbContext())
+        {
+            Assert.Throws<ValidationStopped>(() => failed.SaveChanges());
+            Assert.Equal(
+                "Discard a failed capability operation; nested saving is unsupported.",
+                Assert.Throws<InvalidOperationException>(() => failed.SaveChanges()).Message
+            );
+        }
+
+        // A pooled factory rents the failed instance again, under a new lease.
+        await using var held = contexts.CreateDbContext();
+        var holding = held.SaveChangesAsync(Token);
+        // A save that fails instead of reaching the held validator reports its failure here.
+        if (await Task.WhenAny(entered.Task, holding) == holding)
+            await holding;
+        try
+        {
+            await using var other = contexts.CreateDbContext();
+            Assert.Equal(17, await other.SaveChangesAsync(Token));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Equal(17, await holding);
+        Assert.Equal(3, validations);
+    }
+
     private static void AddContext<TContext>(IServiceCollection services, bool suppress = false)
         where TContext : DbContext =>
         services.AddDbContext<TContext>(

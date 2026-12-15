@@ -162,7 +162,7 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
   through a save, so the latch doesn't prevent that record.
 - Proposals, the pinned transaction and the failure latch belong to one context lease through
   the shared [staged-participation API](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
-  Context pooling is unsupported: the save coordinator holds one operation's state.
+  A pooled context receives a new lease each time it is rented, which starts without them.
 - EF only tracks changes. The caller's save/commit or existing inbox processor provides atomic
   persistence. There is no distributed transaction or exactly-once external effect claim.
 

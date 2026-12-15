@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -131,8 +132,10 @@ public static class CapabilityConfiguration
     /// <summary>Installs the save coordinator for the current scoped context.</summary>
     /// <remarks>
     /// Adds one native <c>SaveChanges</c> interceptor that runs the capabilities the context's
-    /// model declares. Repeated installation is idempotent. Call it from scoped
-    /// <c>AddDbContext</c> configuration with that operation's provider.
+    /// model declares. Repeated installation is idempotent. It keeps each context lease's operation
+    /// apart, so a factory or pool may share it. Capabilities run with <paramref name="provider"/>:
+    /// call it from scoped <c>AddDbContext</c> configuration with that operation's provider when a
+    /// capability resolves scoped services.
     /// </remarks>
     public static DbContextOptionsBuilder ConfigureGloamingCapabilities<TContext>(
         this DbContextOptionsBuilder options,
@@ -157,8 +160,7 @@ public static class CapabilityConfiguration
     /// <summary>Installs the save coordinator for the context these typed options build.</summary>
     /// <remarks>
     /// As <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>,
-    /// for options built outside <c>AddDbContext</c>. Each context needs its own options: the
-    /// coordinator holds the state of one context's operation.
+    /// for options built outside <c>AddDbContext</c>.
     /// </remarks>
     public static DbContextOptionsBuilder<TContext> ConfigureGloamingCapabilities<TContext>(
         this DbContextOptionsBuilder<TContext> options,
@@ -199,24 +201,24 @@ public static class CapabilityConfiguration
     )
         where TContext : DbContext;
 
+    // One interceptor serves every context built from its options, so it keeps each context
+    // lease's operation apart: a factory or pool shares the options of all its contexts.
     private sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
         : SaveChangesInterceptor
         where TContext : DbContext
     {
-        private IModel? _model;
-        private Capability<TContext>[] _plan = [];
-        private bool _executing;
-        private bool _failed;
+        private readonly ConditionalWeakTable<DbContext, Operation> _operations = new();
+        private Plan? _plan;
 
         public override InterceptionResult<int> SavingChanges(
             DbContextEventData eventData,
             InterceptionResult<int> result
         )
         {
-            Enter();
+            var context = (TContext)eventData.Context!;
+            var operation = Enter(context);
             try
             {
-                var context = (TContext)eventData.Context!;
                 var plan = Select(context, result);
                 if (plan.Length == 0)
                     return result;
@@ -229,7 +231,7 @@ public static class CapabilityConfiguration
                 for (int index = 0; index < prepared; index++)
                 {
                     plan[index].Execute(provider, context);
-                    CheckHealthy();
+                    operation.CheckHealthy();
                 }
 
                 bool autoDetect = Detect(tracker);
@@ -238,7 +240,7 @@ public static class CapabilityConfiguration
                     for (int index = prepared; index < plan.Length; index++)
                     {
                         plan[index].Execute(provider, context);
-                        CheckHealthy();
+                        operation.CheckHealthy();
                     }
                 }
                 finally
@@ -250,12 +252,12 @@ public static class CapabilityConfiguration
             }
             catch
             {
-                _failed = true;
+                operation.Failed = true;
                 throw;
             }
             finally
             {
-                _executing = false;
+                operation.Executing = false;
             }
         }
 
@@ -265,10 +267,10 @@ public static class CapabilityConfiguration
             CancellationToken cancellationToken = default
         )
         {
-            Enter();
+            var context = (TContext)eventData.Context!;
+            var operation = Enter(context);
             try
             {
-                var context = (TContext)eventData.Context!;
                 var plan = Select(context, result);
                 if (plan.Length == 0)
                     return result;
@@ -282,7 +284,7 @@ public static class CapabilityConfiguration
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     await plan[index].ExecuteAsync(provider, context, cancellationToken);
-                    CheckHealthy();
+                    operation.CheckHealthy();
                 }
 
                 bool autoDetect = Detect(tracker);
@@ -292,7 +294,7 @@ public static class CapabilityConfiguration
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         await plan[index].ExecuteAsync(provider, context, cancellationToken);
-                        CheckHealthy();
+                        operation.CheckHealthy();
                     }
                 }
                 finally
@@ -304,12 +306,12 @@ public static class CapabilityConfiguration
             }
             catch
             {
-                _failed = true;
+                operation.Failed = true;
                 throw;
             }
             finally
             {
-                _executing = false;
+                operation.Executing = false;
             }
         }
 
@@ -335,8 +337,10 @@ public static class CapabilityConfiguration
                     "Suppressed saving cannot execute required Gloaming capabilities."
                 );
 
-            if (ReferenceEquals(_model, model))
-                return _plan;
+            // Contexts saving concurrently may each build the plan; any one of them is the same.
+            var plan = Volatile.Read(ref _plan);
+            if (plan is not null && ReferenceEquals(plan.Model, model))
+                return plan.Items;
 
             var available = provider.GetServices<Capability<TContext>>().ToArray();
             foreach (var (key, registration) in required)
@@ -347,33 +351,54 @@ public static class CapabilityConfiguration
                     );
             }
 
-            _plan = available
-                .Where(capability => required.Any(item => item.Key == capability.Key))
-                .OrderBy(capability => capability.Phase)
-                .ToArray();
-            _model = model;
-            return _plan;
+            plan = new(
+                model,
+                available
+                    .Where(capability => required.Any(item => item.Key == capability.Key))
+                    .OrderBy(capability => capability.Phase)
+                    .ToArray()
+            );
+            Volatile.Write(ref _plan, plan);
+            return plan.Items;
         }
 
-        private void Enter()
+        // A pooled instance starts each lease with a new operation.
+        private Operation Enter(DbContext context)
         {
-            if (_executing || _failed)
+            int lease = context.ContextId.Lease;
+            if (!_operations.TryGetValue(context, out var operation) || operation.Lease != lease)
             {
-                _failed = true;
+                operation = new Operation(lease);
+                _operations.AddOrUpdate(context, operation);
+            }
+
+            if (operation.Executing || operation.Failed)
+            {
+                operation.Failed = true;
                 throw new InvalidOperationException(
                     "Discard a failed capability operation; nested saving is unsupported."
                 );
             }
 
-            _executing = true;
+            operation.Executing = true;
+            return operation;
         }
 
-        private void CheckHealthy()
+        private sealed record Plan(IModel Model, Capability<TContext>[] Items);
+
+        private sealed class Operation(int lease)
         {
-            if (_failed)
-                throw new InvalidOperationException(
-                    "A nested save invalidated the capability operation."
-                );
+            internal int Lease { get; } = lease;
+            internal bool Executing { get; set; }
+            internal bool Failed { get; set; }
+
+            internal void CheckHealthy()
+            {
+                if (Failed)
+                    throw new InvalidOperationException(
+                        "A nested save invalidated the capability operation."
+                    );
+            }
         }
     }
 }

@@ -136,8 +136,8 @@ saves, including SaveChanges(false) followed by AcceptAllChanges, remain support
 returned delivery IDs are proposals until native commit. The guard uses the shared
 [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
 Its stored reads select every mapped column, including the released outbox row's payload, so a
-role that saves again in the same transaction needs `SELECT` on those columns. Context pooling
-is unsupported: the save coordinator holds one operation's state.
+role that saves again in the same transaction needs `SELECT` on those columns. A pooled context
+starts each lease with fresh state.
 
 The receiver still checks current source state, generation, due time and recipient/relevance
 under its own concurrency protocol. Not-yet-due is distinct from stale work and may require

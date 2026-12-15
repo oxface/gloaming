@@ -270,8 +270,7 @@ public sealed class StagedParticipationContractTests(PostgreSqlFixture postgres)
         .AddPostgresRecurrence<ParticipationDatabase>()
         .BuildServiceProvider();
 
-    // Each call builds new options, and so a new save coordinator. The pool keeps one set, which
-    // serves because no pooled lease fails a save.
+    // The pool keeps one set of options; its save coordinator gives each lease its own operation.
     private static DbContextOptions<ParticipationDatabase> Options(string connection) =>
         new DbContextOptionsBuilder<ParticipationDatabase>()
             .UseNpgsql(connection)
