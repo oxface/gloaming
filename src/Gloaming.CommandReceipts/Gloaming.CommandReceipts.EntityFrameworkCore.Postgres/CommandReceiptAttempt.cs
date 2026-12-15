@@ -35,7 +35,7 @@ public sealed class CommandReceiptAttempt
 
         try
         {
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             if (Result is not null || scope.Retained)
                 throw new InvalidOperationException(
                     "A receipt can be retained only once for a new attempt in its original scope."

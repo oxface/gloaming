@@ -20,7 +20,7 @@ internal sealed class DueIntentScope
 
     internal static DueIntentScope For(DbContext database) => new(Participation.For(database));
 
-    internal void RequireTransaction(DbContext database) => scope.RequireTransaction(database);
+    internal void RequireTransaction() => scope.RequireTransaction();
 
     internal void Fail() => scope.Fail();
 
@@ -46,7 +46,7 @@ internal sealed class DueIntentScope
     internal void Validate(DbContext database, bool includeOutbox = true)
     {
         Prepare(database, includeOutbox);
-        scope.Verify(database, proposals => Tracked(database, proposals));
+        scope.Verify(proposals => Tracked(database, proposals));
     }
 
     internal async Task ValidateAsync(
@@ -56,7 +56,7 @@ internal sealed class DueIntentScope
     )
     {
         await PrepareAsync(database, includeOutbox, token);
-        await scope.VerifyAsync(database, proposals => Tracked(database, proposals), token);
+        await scope.VerifyAsync(proposals => Tracked(database, proposals), token);
     }
 
     // Model and outbox checks run before the participation checks, and their failures latch too.

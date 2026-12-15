@@ -205,7 +205,7 @@ internal sealed class ParticipationScope<TProposal>
     internal IReadOnlyList<TProposal> Proposals { get; }
 
     // Checks the lease, latch and requirement; pins the wrapper on first use.
-    internal IDbContextTransaction RequireTransaction(DbContext database);
+    internal IDbContextTransaction RequireTransaction();
 
     internal void Add(TProposal proposal);
 
@@ -214,13 +214,9 @@ internal sealed class ParticipationScope<TProposal>
     // Detects changes; checks the latch, then the lease, pinned wrapper and requirement when
     // proposals exist; runs the capability's tracked rules; then verifies the returned
     // Unchanged participants against stored values. Any failure latches the scope.
-    internal void Verify(
-        DbContext database,
-        Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect
-    );
+    internal void Verify(Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect);
 
     internal Task VerifyAsync(
-        DbContext database,
         Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect,
         CancellationToken cancellationToken
     );

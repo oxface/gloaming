@@ -91,7 +91,7 @@ internal sealed class ReservationParticipation
         var scope = Participation.For(database);
         try
         {
-            scope.RequireTransaction(database);
+            scope.RequireTransaction();
             database.Add(row);
             database.ChangeTracker.DetectChanges();
             scope.Add(new(row, database.Entry(row).CurrentValues.Clone()));
@@ -105,7 +105,7 @@ internal sealed class ReservationParticipation
 
     // Register this as the capability's Validate binding, or call it from a manual validator.
     internal static Task VerifyAsync(DbContext database, CancellationToken cancellationToken) =>
-        Participation.For(database).VerifyAsync(database, proposals =>
+        Participation.For(database).VerifyAsync(proposals =>
         {
             List<StoredParticipant> unchanged = [];
             foreach (var entry in database.ChangeTracker.Entries<ReservationRow>())
@@ -136,9 +136,9 @@ allowed transitions and its messages. The API keeps the rest, and the capability
 these obligations:
 
 - **Lease association.** `For` returns the state of the context's current lease, identified by
-  `DbContext.ContextId`. A pooled instance receives a new lease each time it is rented, and the
-  earlier lease's proposals, pin and latch are replaced. A scope obtained in an earlier lease
-  rejects the new one.
+  `DbContext.ContextId`, and the scope keeps that context, so its methods take none. A pooled
+  instance receives a new lease each time it is rented, and the earlier lease's proposals, pin
+  and latch are replaced. A scope obtained in an earlier lease rejects the new one.
 - **Transaction requirement.** `RequireTransaction` runs before every staging operation, and
   `Verify` runs it again at save while proposals exist. The first call pins the current
   transaction wrapper and later calls require the same one. Every requirement needs an active

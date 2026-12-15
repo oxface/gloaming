@@ -19,7 +19,7 @@ internal sealed class ContributionScope
 
     internal static ContributionScope For(DbContext database) => new(Participation.For(database));
 
-    internal void RequireTransaction(DbContext database) => scope.RequireTransaction(database);
+    internal void RequireTransaction() => scope.RequireTransaction();
 
     internal void Fail() => scope.Fail();
 
@@ -39,13 +39,13 @@ internal sealed class ContributionScope
     internal void Validate(DbContext database)
     {
         Prepare(database);
-        scope.Verify(database, proposals => Tracked(database, proposals));
+        scope.Verify(proposals => Tracked(database, proposals));
     }
 
     internal async Task ValidateAsync(DbContext database, CancellationToken token)
     {
         Prepare(database);
-        await scope.VerifyAsync(database, proposals => Tracked(database, proposals), token);
+        await scope.VerifyAsync(proposals => Tracked(database, proposals), token);
     }
 
     // The model check runs before the participation checks, and its failure latches too.
