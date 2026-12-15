@@ -46,7 +46,8 @@ with the selected callable operation; the polling delay is not its durable retry
 Unconfirmed outbox failure accounting or completion faults the outbox worker without another
 poll. Unconfirmed inbox failure accounting similarly faults the inbox worker. The worker
 logs its supervision diagnostic and lets the native host apply the selected fault policy.
-Requested shutdown ends the worker normally. Ordinary failures log and retry in a new scope;
+Requested shutdown ends the worker normally, after any completion or failure accounting already
+under way. Ordinary failures log and retry in a new scope;
 they never establish that an external publisher rejected the message. See
 [outbox recovery](../docs/outbox-recovery.md) and
 [inbox recovery](../docs/inbox-recovery.md) for the callable guarantees.

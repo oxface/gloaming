@@ -18,10 +18,12 @@ The surviving transaction retains the original inbox lock and commits only confi
 accounting and the consumer's retry/dead-letter state decision. Failed tracked proposals are discarded.
 There is no later accounting transaction, expiring inbox lease or public claim protocol.
 
-Cancellation, transaction loss and process death can leave no recorded failure. Counts mean
-committed failure observations, not all executions. Commit response loss is ambiguous; do not
-issue compensating failure writes after attempting completion/accounting commit. Fresh retained
-state governs the next operation.
+Cancellation of the handler or its save, transaction loss and process death can leave no
+recorded failure. Once the handler's outcome is known, rollback to the savepoint, accounting,
+completion and their commit ignore the caller's token: cancelling them could only turn that
+outcome into an uncertain one. Counts mean committed failure observations, not all executions.
+Commit response loss is ambiguous; do not issue compensating failure writes after attempting
+completion/accounting commit. Fresh retained state governs the next operation.
 
 InboxFailureAccountingException distinguishes unconfirmed failure accounting. It derives
 from AggregateException and retains delivery identity and both original errors. The optional

@@ -118,12 +118,13 @@ services.Configure<HostOptions>(options =>
 
 Callable consumers can catch OutboxCompletionException, record its MessageId, suspend that
 dispatch lane and inspect fresh storage after repair. Native completion SQL/IO errors are its
-InnerException. Completion-stage requested cancellation also throws this typed fault with the
-original OperationCanceledException inside; attempt telemetry still reports cancelled.
-Publication-stage requested cancellation throws OperationCanceledException. Requested shutdown
-during accounting or completion ends the optional worker normally without another poll.
-Direct callers still receive the typed fault. Ordinary claim/publication failures retain
-FailureDelay and fresh scopes, provided publication-failure accounting was confirmed.
+InnerException. Publication-stage requested cancellation throws OperationCanceledException and
+retains the claim. Once the publisher has returned or thrown, completion and failure accounting
+run with `CancellationToken.None`: cancelling them cannot undo the publication or the failure,
+so requested cancellation or worker shutdown waits for these bounded writes (each statement is
+bounded by the command timeout; the host's shutdown timeout still ends the process). Ordinary
+claim/publication failures retain FailureDelay and fresh scopes, provided publication-failure
+accounting was confirmed.
 
 Repair the failing dependency and inspect fresh state before restarting dispatch. A retained abandoned claim
 waits for expiry. A dead letter requires separately authorized retry; restarting a worker

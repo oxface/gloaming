@@ -70,7 +70,10 @@ in that order by InnerExceptions. Accounting was not confirmed: a lost commit re
 still leave the metadata committed. Disposal rolls back uncommitted work. No later transaction
 writes retry metadata after releasing the lock, so an obsolete attempt cannot overwrite a successor.
 
-Cancellation, connection loss and process death do not guarantee a recorded failure. A transaction
+Cancellation of the handler or its save, connection loss and process death do not guarantee a
+recorded failure. Once the handler has returned or thrown, savepoint rollback, accounting,
+completion and their commit run with `CancellationToken.None`; requested cancellation waits for
+these bounded writes instead of turning a known outcome into an uncertain one. A transaction
 that cannot recover its savepoint is disposed without another accounting write. Counts describe
 committed observations, not all handler entries/crashes. A cap limits recorded failures across
 replicas/restarts, not every execution. Noncooperative handlers can still hold locks/delay shutdown.
@@ -83,8 +86,8 @@ The optional AddInboxWorker stops polling, logs a distinct critical diagnostic, 
 its BackgroundService execution task on InboxFailureAccountingException. It does not apply
 FailureDelay or start another handler attempt for that fault. Repeated handler execution cannot
 repair a persistently broken accounting path or reliably consume its durable failure budget.
-Requested worker shutdown during accounting ends the worker without another poll; direct
-processor callers still receive both errors in the typed exception.
+Requested worker shutdown during accounting waits for the accounting to finish, then ends the
+worker without another poll.
 
 Native .NET HostOptions.BackgroundServiceExceptionBehavior governs the host's response.
 StopHost, the native default, begins shutdown of the whole host, including its other services.
