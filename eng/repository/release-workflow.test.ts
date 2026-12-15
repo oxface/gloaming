@@ -362,13 +362,14 @@ test("Repository integrity passes a Release Please PR only after full validation
 
   const pullRequest = (
     ref: string,
-    { repository = "oxface/gloaming", draft = false } = {},
+    { repository = "oxface/gloaming", draft = false, state = "open" } = {},
   ) => ({
     event_name: "pull_request",
     repository: "oxface/gloaming",
     event: {
       pull_request: {
         draft,
+        state,
         base: { ref: "main" },
         head: { ref, repo: { full_name: repository } },
       },
@@ -388,8 +389,11 @@ test("Repository integrity passes a Release Please PR only after full validation
     ],
     ["ordinary PR", pullRequest("fix/validation"), affected, "tests"],
     ["draft PR", pullRequest("fix/validation", { draft: true }), []],
+    // A closed PR still receives `edited`.
+    ["closed PR", pullRequest("fix/validation", { state: "closed" }), []],
     ["release PR", pullRequest(release), validated, "full"],
     ["draft release PR", pullRequest(release, { draft: true }), []],
+    ["closed release PR", pullRequest(release, { state: "closed" }), []],
     [
       "component release PR",
       pullRequest(`${release}--components--gloaming`),

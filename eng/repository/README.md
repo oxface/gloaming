@@ -210,19 +210,23 @@ ignored output, linked fixtures and command exit status. They remove their fixtu
 ## Commit messages
 
 Commitlint uses `commitlint.config.mjs` and Conventional Commits: a recognized lowercase type,
-optional scope and nonempty subject. Subject capitalization is unrestricted, so both
-`chore: bump dependencies` and `chore: Bump dependencies` pass. Other rules from
-`@commitlint/config-conventional` remain enabled. CI and the commit hook use the same
-configuration; dependency bots receive no validation bypass.
+optional scope and nonempty subject. Subject capitalization and header length are
+unrestricted, so both `chore: bump dependencies` and `chore: Bump dependencies` pass, as do
+Dependabot titles that name several packages, paths and a group. Body and footer lines keep
+`@commitlint/config-conventional`'s 100-character limit, and its other rules remain enabled.
+CI and the commit hook use the same configuration; dependency bots receive no validation
+bypass.
 
 On a pull request, `Repository checks` lints each commit and the title, both alone and as
 the squash subject `<title> (#<number>)`. The repository's squash default uses the title as
-the subject on `main` when the PR has more than one commit, and the number counts toward the
-header length limit. The title is read from the event that started the run, and a re-run
-reuses that event, so after retitling push a commit or convert the PR to draft and mark it
-ready again. A `main` push lints its last commit, which is the only check of a subject edited
-in the merge dialog. [`pull-request-title.test.ts`](pull-request-title.test.ts) runs the
-workflow step against accepted and rejected titles.
+the subject on `main` when the PR has more than one commit. The title is read from the event
+that started the run, and a re-run reuses that event. Editing a ready PR therefore starts a
+new run of the whole workflow (the `edited` event), which cancels the run in progress; this
+also applies to body and base-branch edits, and to Release Please, which both pushes to and
+edits its PR on a refresh. Edits of a closed PR run no jobs. A `main` push lints its last commit,
+which is the only check of a subject edited in the merge dialog.
+[`pull-request-title.test.ts`](pull-request-title.test.ts) runs the workflow step against
+accepted and rejected titles and requires the `edited` trigger.
 
 ## Nx task graph and test selection
 
