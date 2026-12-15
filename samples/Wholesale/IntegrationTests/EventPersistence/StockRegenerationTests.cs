@@ -46,8 +46,9 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
 
         using var output = new StringWriter();
         Assert.Equal(0, await RunAsync(provider, output));
-        Assert.Equal(["started", "replayed", "completed"], Phases(output));
-        Assert.Equal(3, Reports(output)[^1].GetProperty("version").GetInt64());
+        Assert.Equal("completed", Outcome(output));
+        Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
+        Assert.Equal(3, Report(output).GetProperty("version").GetInt64());
         string stamp = await ScalarAsync(
             connection,
             "SELECT concurrency_stamp::text FROM inventory.event_streams"
@@ -93,7 +94,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
                 Token
             )
         );
-        Assert.Equal(["started", "not-found"], Phases(output));
+        Assert.Equal("not-found", Outcome(output));
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(
             stamp,
@@ -126,9 +127,11 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using var provider = Maintenance(connection);
         using var output = new StringWriter();
         Assert.Equal(1, await RunAsync(provider, output));
+        Assert.Equal("failed", Outcome(output));
+        // A SQL fault follows a complete replay; a history fault stops before one.
         Assert.Equal(
-            sqlFault ? ["started", "replayed", "failed"] : ["started", "failed"],
-            Phases(output)
+            sqlFault ? JsonValueKind.Number : JsonValueKind.Null,
+            Report(output).GetProperty("version").ValueKind
         );
         Assert.DoesNotContain("writer-conflict", output.ToString(), StringComparison.Ordinal);
         Assert.Equal(facts, await FactsAsync(connection));
@@ -166,7 +169,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using var provider = Maintenance(connection, barrier);
         using var output = new StringWriter();
         Assert.Equal(130, await RunAsync(provider, output, cancellation.Token));
-        Assert.Equal(["started", "replayed", "cancelled"], Phases(output));
+        Assert.Equal("cancelled", Outcome(output));
         Assert.Equal(
             "[]",
             await ScalarAsync(
@@ -208,23 +211,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using var provider = Maintenance(connection, barrier);
         using var output = new StringWriter();
         Assert.Equal(exhaust ? 1 : 0, await RunAsync(provider, output));
-        Assert.Equal(
-            exhaust
-                ?
-                [
-                    "started",
-                    "replayed",
-                    "conflict",
-                    "started",
-                    "replayed",
-                    "conflict",
-                    "started",
-                    "replayed",
-                    "failed",
-                ]
-                : ["started", "replayed", "conflict", "started", "replayed", "completed"],
-            Phases(output)
-        );
+        Assert.Equal(exhaust ? "failed" : "completed", Outcome(output));
+        Assert.Equal(exhaust ? 3 : 2, Report(output).GetProperty("attempts").GetInt32());
+        if (exhaust)
+            Assert.Equal("writer-conflict", Report(output).GetProperty("reason").GetString());
         Assert.Equal(exhaust ? 3 : 2, barrier.Contexts.Distinct().Count());
         Assert.Equal((3L + writes, 5m + writes), await ReadAsync(connection));
         AssertDisposed(barrier);
@@ -294,14 +284,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            Assert.Equal(
-                "started",
-                Phase(await child.WaitForOutputAsync("\"phase\":\"started\"", timeout.Token))
-            );
-            Assert.Equal(
-                "replayed",
-                Phase(await child.WaitForOutputAsync("\"phase\":\"replayed\"", timeout.Token))
-            );
+            // The replayed repair's header UPDATE waits on the blocker's row lock.
             await WaitForBlockedProcessAsync(connection);
             if (interruption == "interrupt")
             {
@@ -309,7 +292,9 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
                 await child.SignalAsync("-INT", timeout.Token);
                 Assert.Equal(
                     "cancelled",
-                    Phase(await child.WaitForOutputAsync("\"phase\":\"cancelled\"", timeout.Token))
+                    Outcome(
+                        await child.WaitForOutputAsync("\"outcome\":\"cancelled\"", timeout.Token)
+                    )
                 );
                 Assert.Equal(130, await child.WaitForExitAsync(timeout.Token));
             }
@@ -329,16 +314,13 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             }
         }
 
-        string[] expectedPhases =
-            interruption == "interrupt"
-                ? ["started", "replayed", "cancelled"]
-                : ["started", "replayed"];
+        // A killed or abandoned process writes nothing; only the terminal outcome is ever printed.
+        string[] expectedOutcomes = interruption == "interrupt" ? ["cancelled"] : [];
         Assert.Equal(
-            expectedPhases,
+            expectedOutcomes,
             child
                 .StandardOutput.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-                .Take(expectedPhases.Length)
-                .Select(Phase)
+                .Select(Outcome)
         );
 
         await transaction.RollbackAsync(Token);
@@ -361,7 +343,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             await using var restarted = StartProcess(connection);
             Assert.True(await restarted.WaitForExitAsync(Token) == 0, restarted.Output);
             Assert.Contains(
-                "\"phase\":\"completed\"",
+                "\"outcome\":\"completed\"",
                 restarted.StandardOutput,
                 StringComparison.Ordinal
             );
@@ -386,7 +368,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using var provider = services.BuildServiceProvider();
         using var output = new StringWriter();
         Assert.Equal(4, await RunAsync(provider, output));
-        Assert.Equal(["started", "replayed", "indeterminate"], Phases(output));
+        Assert.Equal("indeterminate", Outcome(output));
         // The native transaction really committed; the interceptor faults its acknowledgment.
         Assert.Equal((3L, 5m), await ReadAsync(connection));
         Assert.Equal(facts, await FactsAsync(connection));
@@ -412,17 +394,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using var provider = Maintenance(connection, observation);
         using var output = new StringWriter();
         Assert.Equal(writerAdvanced ? 0 : 1, await RunAsync(provider, output));
-        Assert.Equal(
-            writerAdvanced
-                ? ["started", "conflict", "started", "replayed", "completed"]
-                : ["started", "failed"],
-            Phases(output)
-        );
+        Assert.Equal(writerAdvanced ? "completed" : "failed", Outcome(output));
+        Assert.Equal(writerAdvanced ? 2 : 1, Report(output).GetProperty("attempts").GetInt32());
         if (!writerAdvanced)
-            Assert.Equal(
-                "InvalidDataException",
-                Reports(output)[^1].GetProperty("reason").GetString()
-            );
+            Assert.Equal("InvalidDataException", Report(output).GetProperty("reason").GetString());
         string facts = await FactsAsync(connection);
         string stamp = await ScalarAsync(
             connection,
@@ -467,11 +442,11 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         await using var provider = services.BuildServiceProvider();
         using var output = new StringWriter();
         Assert.Equal(1, await RunAsync(provider, output));
-        Assert.Equal(["failed"], Phases(output));
-        Assert.Equal(1, Reports(output)[0].GetProperty("attempt").GetInt32());
+        Assert.Equal("failed", Outcome(output));
+        Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
         Assert.Equal(
             cleanupFails ? "AggregateException" : "InvalidOperationException",
-            Reports(output)[0].GetProperty("reason").GetString()
+            Report(output).GetProperty("reason").GetString()
         );
         var failed = Assert.Single(created);
         Assert.True(failed.Disposed);
@@ -481,7 +456,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Owner,
             Id,
             new() { MaxAttempts = 3 },
-            progress: null,
             Token
         );
         Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
@@ -618,18 +592,19 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             token ?? Token
         );
 
-    private static JsonElement[] Reports(StringWriter output) =>
-        output
-            .ToString()
-            .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
-            .ToArray();
+    // The host prints exactly one terminal JSON line per invocation.
+    private static JsonElement Report(StringWriter output) =>
+        JsonSerializer.Deserialize<JsonElement>(
+            Assert.Single(
+                output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            )
+        );
 
-    private static string[] Phases(StringWriter output) =>
-        Reports(output).Select(report => report.GetProperty("phase").GetString()!).ToArray();
+    private static string Outcome(StringWriter output) =>
+        Report(output).GetProperty("outcome").GetString()!;
 
-    private static string? Phase(string line) =>
-        JsonSerializer.Deserialize<JsonElement>(line).GetProperty("phase").GetString();
+    private static string? Outcome(string line) =>
+        JsonSerializer.Deserialize<JsonElement>(line).GetProperty("outcome").GetString();
 
     private static Task<string> FactsAsync(string connection) =>
         ScalarAsync(
@@ -675,7 +650,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     private static async Task WaitForBlockedProcessAsync(string connection)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
         await using var database = new NpgsqlConnection(connection);
         await database.OpenAsync(timeout.Token);
         while (true)

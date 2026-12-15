@@ -301,8 +301,7 @@ var result = await executor.RegenerateAsync(
         MaxAttempts = 3,
         RetryDelay = TimeSpan.FromMilliseconds(100),
     },
-    progress: progress, // IProgress<AggregateRegenerationProgress>, or omit progress entirely
-    cancellationToken: token);
+    token);
 ```
 
 The [independent direct-JSON ledger proofs](../tests/EventSourcingPostgres.IntegrationTests/RegenerationTests.cs)
@@ -313,7 +312,7 @@ immutable tenant before returning each scope. Initialize required context before
 attempt's DbContext; complete asynchronous admission before invoking the executor. A factory
 must dispose a created scope if initialization fails before returning it. Inventory resolves
 only synchronous context-establishment services before that return. Initialization failure
-returns Failed without Started progress and counts as one attempt. Consumers needing no
+returns Failed and counts as one attempt. Consumers needing no
 operation context use the ordinary native scope factory. Context establishment grants no authority.
 
 Options default to one attempt and zero delay. MaxAttempts must be positive; RetryDelay is a
@@ -328,7 +327,7 @@ nonfresh contexts are rejected; there is no adoption of another operation's tran
 | NotFound | No stream within the consumer's native filter. |
 | Conflict | Recognized contention exhausted the selected attempt budget. |
 | Cancelled | Cancellation before entering commit; work/context discarded. |
-| Failed | Other pre-commit failure, including integrity, scope creation, synchronous Report or SQL errors. |
+| Failed | Other pre-commit failure, including integrity, scope creation or SQL errors. |
 | Indeterminate | Commit was attempted but acknowledgment failed/cancelled; no automatic retry. |
 
 The result carries Attempts, optional CapturedHead and diagnostic Error. CapturedHead alone
@@ -337,19 +336,8 @@ acknowledged Completed status; inspect Error even after completion if cleanup di
 The executor attempts both transaction and scope disposal. Failed cleanup prevents automatic retry.
 It does not log exception messages; the consumer chooses safe presentation and exit codes.
 
-The optional native `IProgress<AggregateRegenerationProgress>` receives Report calls in order:
-Started after initialized scope creation, Replayed after staging/association validation, and
-Retrying after disposing a failed attempt. Values carry attempt, optional captured metadata
-and optional diagnostic error. Notification delivery belongs to the reporter: standard
-`Progress<T>` posts through its captured SynchronizationContext or the thread pool, so handlers
-may run after completion and their errors are outside the returned outcome. A synchronous
-Report failure before commit stops the operation. Terminal outcomes are returned, with no
-Report calls after acknowledged commit. Later notification delivery/cancellation cannot change
-that known outcome. See [native progress dispatch](https://learn.microsoft.com/en-us/dotnet/api/system.progress-1#remarks).
-
-The CLI supplies an inline `IProgress<T>` implementation to flush ordered JSON. UI consumers can
-choose standard `Progress<T>`; they must not treat delivered progress as a commit ledger or
-assume notifications are drained when the operation task completes.
+The executor reports no intermediate progress: the returned result is the only outcome, and a
+host that wants a log line prints it from that result, as the Wholesale CLI does.
 
 Only verified stale captures and native save concurrency entries belonging to that attempt's
 exact maintenance association permit retry. The ahead-state check re-reads the filtered header
@@ -372,8 +360,8 @@ The [operator guide](../../../samples/Wholesale/Worker/Maintenance/stock-regener
 ## Registration, errors and recovery
 
 AddEventStore<TAggregate,TStore>() registers writing only. AddAggregateRebuilder<TAggregate,
-TRebuilder>() registers maintenance only. AddEventStore<TAggregate,TStore,TRebuilder>() composes
-both. Each role is scoped and aliases its concrete implementation through ordinary TryAdd DI
+TRebuilder>() registers maintenance only; call both to register both roles. Each role is
+scoped and aliases its concrete implementation through ordinary TryAdd DI
 semantics; repeated registration keeps existing bindings. Native overrides remain possible.
 The writing helper supplies TimeProvider.System if absent. Separate role constructors choose
 explicit typed contexts, so a common scope never resolves an ambiguous bare DbContext. Writing

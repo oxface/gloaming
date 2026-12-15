@@ -38,7 +38,7 @@ The EF store has no serialization dependency.
 ## Explicit consumer operations
 
 The [stock-position command](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md)
-demonstrates one finite operation with progress, bounded native-conflict retries, cancellation
+demonstrates one finite operation with a terminal outcome, bounded native-conflict retries, cancellation
 and process restart. The optional `AggregateRegenerator<TAggregate,TContext>` owns fresh
 attempt scopes/read-committed transactions, replay/save/commit, cleanup and typed outcomes over
 the provided rebuilder. An independent ledger adopts it without tenancy/codec dependencies.
@@ -50,9 +50,8 @@ The regeneration executor supplies no scheduler, durable job queue, multi-target
 retry values, presentation and online/pause policy belong to the consumer. Full replay remains
 in-memory, with cancellation at IO/stage boundaries and uninterrupted synchronous evolution.
 Native scope factories own required context establishment before returning each scope; no
-per-call initialization hook is needed. Optional IProgress receives ordered Report calls,
-while delivery belongs to the reporter. The CLI uses inline reporting; standard Progress<T>
-can deliver after completion, with asynchronous handler errors outside the returned outcome.
+per-call initialization hook is needed. The executor reports no intermediate progress; the
+returned result is the outcome.
 
 ## Unsupported capabilities
 

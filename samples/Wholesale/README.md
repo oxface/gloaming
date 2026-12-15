@@ -16,7 +16,7 @@ The solution builds the application and its suites for adoption coverage. The
 | Worker `--transport broker` | Durable stock issues, compensating two-line reservations, broker intake, inbox/outbox processing, deadlines, operator compensation retry and restricted Sales dispatch/reply roles. |
 | Worker `--transport local` | The same reservation business policy using public module intake Contracts and independent native transactions, without connecting to a broker. |
 | Worker `--role inventory` | Open, receive, issue and read stock positions through the existing Inventory commands/inline queries. |
-| Worker `--regenerate-stock` | Explicit existing-target stock regeneration, progress, cancellation and indeterminate-commit outcomes. |
+| Worker `--regenerate-stock` | Explicit existing-target stock regeneration, terminal outcome, cancellation and indeterminate-commit outcomes. |
 
 The normal API's finite `--initialize-demo` applies the Access, Sales and Inventory migrations and
 seeds known Access/catalog/customer/draft data plus a EUR 1000 allowance for each sample customer.

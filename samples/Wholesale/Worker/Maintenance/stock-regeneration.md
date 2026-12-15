@@ -21,20 +21,17 @@ Supply an existing stock-position identity created through the Inventory product
 missing stream or register ordinary command/query services. It selects one Inventory context;
 Wrong Organization/unknown GUID returns not-found.
 
-## Progress and outcomes
+## Outcome
 
-Each flushed stdout line is JSON with `invocation`, `organizationKey`, `stockPositionId`,
-`attempt`, `phase`, nullable `version` and nullable `reason`. Invocation IDs change on restart;
-target identity stays explicit. Output contains exception types, not provider messages or
-connection strings. Redirect stdout to retain an operator log; the application does not
-persist jobs or claim that its output is a transactional completion ledger.
+The command writes one flushed JSON line to stdout when the operation ends, with
+`organizationKey`, `stockPositionId`, `attempts`, `outcome`, nullable `version` and nullable
+`reason`. Output contains exception types, not provider messages or connection strings.
+Redirect stdout to retain an operator log; the application does not persist jobs or claim that
+its output is a transactional completion ledger.
 
-| Phase | Meaning |
+| Outcome | Meaning |
 | --- | --- |
-| `started` | A fresh attempt is opening its operation scope/transaction. |
-| `replayed` | The complete captured prefix has been reconstructed and staged; nothing has committed. `version` identifies that captured head. |
-| `conflict` | A known native stream conflict rolled back/disposed; another attempt will use a fresh scope and replay. |
-| `completed` | Save and commit were acknowledged. `version` is the repaired head at that commit, and can advance again immediately through ordinary writers. |
+| `completed` | Save and commit were acknowledged. `version` is the repaired head at that commit, and can advance again immediately through ordinary writers. `attempts` above 1 means known native stream conflicts were retried with a fresh scope and replay. |
 | `not-found` | No stream exists within the selected Organization filter. |
 | `failed` | A nonretryable pre-commit error, or three conflicting attempts. `reason` distinguishes writer conflict from exception type. |
 | `cancelled` | Cancellation before commit; the attempt's native transaction/context have been disposed. |
@@ -42,21 +39,16 @@ persist jobs or claim that its output is a transactional completion ledger.
 
 Exit status is 0 for completed, 1 for failed, 2 for not-found, 4 for indeterminate, 64 for
 invalid command arguments/missing connection, and 130 for pre-commit cancellation. Command
-syntax failures go to stderr before opening a database. Progress is per attempt/full replay;
-there is no per-event percentage, resumable prefix checkpoint or duration estimate.
-Gloaming returns typed terminal results; the host formats these JSON lines and exit codes.
-Completed can carry a cleanup diagnostic reason while retaining the acknowledged commit.
-The host supplies a synchronous `IProgress<AggregateRegenerationProgress>` reporter. The
-executor emits Report calls in phase order; delivery depends on the reporter. Standard
-`Progress<T>` may deliver asynchronously, even after the operation returns. Its asynchronous
-handler errors are outside that returned outcome, so the CLI uses inline reporting for ordered,
-flushed JSON. The terminal result remains the completion authority.
+syntax failures go to stderr before opening a database. There is no per-attempt or per-event
+progress, resumable prefix checkpoint or duration estimate. Gloaming returns a typed terminal
+result; the host formats this JSON line and exit code from it. Completed can carry a cleanup
+diagnostic reason while retaining the acknowledged commit.
 
 ## Cancellation, restart and writers
 
 Ctrl+C passes cancellation through replay, SQL/save and retry waits. If cancellation arrives
 during commit, the outcome is indeterminate. An acknowledged commit wins over a later signal.
-A hard process kill may leave only `started`/`replayed` in the log; absence of `completed`
+A hard process kill leaves no line in the log; absence of `completed`
 does not establish rollback. PostgreSQL releases an abandoned transaction when its connection
 ends. Rerun the same command after cancellation, process death, correction of a failure, or an
 uncertain acknowledgment. It reconstructs the entire current retained stream again. A repeat
@@ -74,8 +66,8 @@ Cancellation reaches IO/stage boundaries; synchronous evolution runs to its next
 
 Inventory's native scope-factory decorator publishes the selected tenant before returning each
 fresh scope to the executor. It disposes the scope if establishment fails, retaining both
-initialization and cleanup errors when needed. Such failure produces terminal failed progress
-without started and counts one attempt. Context-establishment services on this path are
+initialization and cleanup errors when needed. Such failure produces a `failed` outcome
+that counts one attempt. Context-establishment services on this path are
 synchronous; asynchronous admission completes before selecting the maintenance operation.
 
 Online maintenance uses existing header Version/ConcurrencyStamp concurrency. A writer can
@@ -108,4 +100,4 @@ DOTNET_PROCESSOR_COUNT=4 \
 
 Use a reachable Docker-compatible socket. See the
 [current regeneration contract](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
-for progress, retry and uncertain-commit limits.
+for retry and uncertain-commit limits.

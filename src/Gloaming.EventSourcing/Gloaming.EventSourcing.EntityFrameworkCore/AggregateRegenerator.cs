@@ -28,7 +28,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     public async Task<AggregateRegenerationResult> RegenerateAsync(
         Guid id,
         AggregateRegenerationOptions options,
-        IProgress<AggregateRegenerationProgress>? progress = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -55,20 +54,11 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 cancellationToken.ThrowIfCancellationRequested();
 
                 attempts++;
-                var (result, retryable) = await AttemptAsync(
-                    id,
-                    attempts,
-                    progress,
-                    cancellationToken
-                );
+                var (result, retryable) = await AttemptAsync(id, attempts, cancellationToken);
 
                 capturedHead = result.CapturedHead;
                 if (!retryable || attempts == maxAttempts)
                     return result;
-
-                progress?.Report(
-                    new(attempts, AggregateRegenerationPhase.Retrying, capturedHead, result.Error)
-                );
 
                 await Task.Delay(retryDelay, cancellationToken);
             }
@@ -86,7 +76,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     private async Task<(AggregateRegenerationResult Result, bool Retryable)> AttemptAsync(
         Guid id,
         int attempt,
-        IProgress<AggregateRegenerationProgress>? progress,
         CancellationToken cancellationToken
     )
     {
@@ -109,7 +98,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 );
 
             scope = scopes.CreateAsyncScope();
-            progress?.Report(new(attempt, AggregateRegenerationPhase.Started));
 
             database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
             var rebuilder = scope.Value.ServiceProvider.GetRequiredService<
@@ -140,7 +128,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 await MaintenanceScope
                     .For(database)
                     .RequireAsync(database, id, transaction, cancellationToken);
-                progress?.Report(new(attempt, AggregateRegenerationPhase.Replayed, capturedHead));
 
                 saving = true;
                 await database.SaveChangesAsync(cancellationToken);

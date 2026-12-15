@@ -15,8 +15,12 @@ public sealed class RegistrationTests
     public void AggregateRolesUseSeparateScopedImplementationsAndTypedContexts()
     {
         var services = Services();
-        services.AddEventStore<Ledger, LedgerRegistrationStore, LedgerRegistrationRebuilder>();
-        services.AddEventStore<OtherAggregate, OtherStore, OtherRebuilder>();
+        services
+            .AddEventStore<Ledger, LedgerRegistrationStore>()
+            .AddAggregateRebuilder<Ledger, LedgerRegistrationRebuilder>();
+        services
+            .AddEventStore<OtherAggregate, OtherStore>()
+            .AddAggregateRebuilder<OtherAggregate, OtherRebuilder>();
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var first = provider.CreateScope();
         using var second = provider.CreateScope();

@@ -1,13 +1,13 @@
 # ADR 0017: Explicit aggregate regeneration execution
 
 Date: 2026-10-17. Status: Implemented. Extends the optional maintenance capability
-in ADR 0008 with explicit native scope-factory and IProgress integration. Native optimistic
+in ADR 0008 with explicit native scope-factory integration. Native optimistic
 concurrency and direct rebuilder/store save ownership remain unchanged.
 
 Provide `AggregateRegenerator<TAggregate,TContext>` in the existing EventSourcing EF package.
 An explicit call delegates one complete maintenance operation: fresh scope/context per attempt,
 read-committed native transaction, provided full replay, save/commit, disposal, bounded recognized
-conflict retries and typed progress/results. Reuse the existing private maintenance association
+conflict retries and a typed terminal result. Reuse the existing private maintenance association
 to verify context/transaction pairing and exact save-concurrency entries. No new provider,
 scope-factory protocol, hosted service, scheduler, queue, lease or transaction-adoption mechanism.
 
@@ -26,13 +26,13 @@ are not broadly retried. Provider-specific insert conflicts can remain terminal 
 
 Report terminal outcomes after cleanup. Acknowledged completion remains known even when cleanup
 fails, with that diagnostic retained. Once commit begins, an acknowledgment failure/cancellation
-is indeterminate and is not automatically retried. Optional native IProgress receives ordered
-pre-commit/attempt Report calls; delivery belongs to the reporter and may outlive the operation.
-Inventory's CLI supplies synchronous reporting; asynchronous handler errors are not operation
-outcomes. Consumers format returned terminal results. Restart explicitly replays from
-retained history, without external side effects or a resumable checkpoint.
+is indeterminate and is not automatically retried. The executor reports no intermediate progress:
+an operation on one stream needs only its terminal result, which carries the attempt count and
+error. Consumers format that result; Inventory's CLI prints one line from it. Restart
+explicitly replays from retained history, without external side effects or a resumable
+checkpoint.
 
-The consumer owns target/admission, retry values, progress presentation, scheduling,
+The consumer owns target/admission, retry values, outcome presentation, scheduling,
 consistent reducer rollout and pause/drain policy. Full-prefix materialization and uninterrupted
 synchronous evolution remain bounded-scope limitations; no large-stream or mixed-version rollout
 guarantee follows. See the [execution contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md).

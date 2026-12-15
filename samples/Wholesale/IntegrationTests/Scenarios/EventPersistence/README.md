@@ -50,7 +50,7 @@ proofs. The independent library [ledger tests](../../../../../src/Gloaming.Event
 cover JSONB replacement failure and fresh repair without Wholesale.
 
 The real [stock-regeneration command](../../../Worker/Maintenance/stock-regeneration.md) owns
-existing-target maintenance, progress, cancellation and restart. Its
+existing-target maintenance, terminal outcomes, cancellation and restart. Its
 [tests](../../EventPersistence/StockRegenerationTests.cs) retain actual process death,
 conflict and indeterminate-commit outcomes. Rebuilding is not a general projection engine.
 
