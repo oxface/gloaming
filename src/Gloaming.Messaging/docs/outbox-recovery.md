@@ -31,7 +31,7 @@ with code `publication-failed` (`MessagingFailureCodes.PublicationFailed`) and d
 observations. There is no default publisher-failure threshold.
 [Exports' policy](../tests/Fixtures/OutboxHost/ExportOutboxFailurePolicy.cs) illustrates consumer
 HTTP classification and a three-observation cycle budget; it does not govern RabbitMQ.
-Direct construction accepts an optional named `failurePolicy:` argument.
+The registered dispatcher resolves the policy from DI; the dispatcher type is internal.
 
 ## Counts, leases and uncertain outcomes
 

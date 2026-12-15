@@ -18,7 +18,7 @@ when supplied. Names, routes, producer keys and optional metadata cannot contain
 unpaired UTF-16 surrogate, which PostgreSQL text cannot store; constructors reject them with
 `ArgumentException`.
 Accepted strings are preserved. The constructor clones JSON; the source JsonDocument may
-then be disposed. Get-only properties prevent mutation through record `with` syntax.
+then be disposed. Both envelopes are sealed classes with get-only properties.
 
 Typed construction returns a non-generic envelope, so payload types stop at the serialization
 boundary. The caller supplies JsonSerializerOptions; converters and native type metadata remain
