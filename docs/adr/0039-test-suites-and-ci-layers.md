@@ -40,8 +40,9 @@ There are five workflows:
   the full validation instead of the affected tests. The required `Repository integrity` job
   passes only when the checks and the selected test job passed; for any `release-please--`
   branch, including a fork's, the selected job must be the full validation. Drafts and closed
-  PRs (which still receive `edited`) allocate no runners and never report that name: a skipped
-  job counts as passing for branch protection, so their gate reports as
+  PRs (which still receive `edited`) allocate no runners, and their skipped gate never reports
+  under that name, because a skipped job counts as passing for branch protection. GitHub shows
+  a skipped job's `name` expression unevaluated; evaluated, it would read
   `Repository integrity (deferred)`.
 - [`full-validation.yml`](../../.github/workflows/full-validation.yml), reusable: all Fast and
   Library tests, the Wholesale suite, and pack plus PackageSmoke. An input adds performance

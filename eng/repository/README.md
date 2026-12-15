@@ -224,9 +224,10 @@ the subject on `main` when the PR has more than one commit. The title is read fr
 that started the run, and a re-run reuses that event. Editing a ready PR therefore starts a
 new run of the whole workflow (the `edited` event), which cancels the run in progress; this
 also applies to body and base-branch edits, and to Release Please, which both pushes to and
-edits its PR on a refresh. Edits of a closed PR run no jobs, and their skipped gate reports only
-as `Repository integrity (deferred)`, as a draft's does, because branch protection counts a
-skipped job under the required name as passing. A `main` push lints its last commit,
+edits its PR on a refresh. Edits of a closed PR run no jobs. As on a draft, their skipped gate
+never reports under the required name, because branch protection counts a skipped job under
+that name as passing. GitHub shows a skipped job's `name` expression unevaluated; evaluated,
+it would read `Repository integrity (deferred)`. A `main` push lints its last commit,
 which is the only check of a subject edited in the merge dialog.
 [`pull-request-title.test.ts`](pull-request-title.test.ts) runs the workflow step against
 accepted and rejected titles and requires the `edited` trigger.
