@@ -694,6 +694,19 @@ does not certify deployed policies/roles. Audit the tables the model doesn't sel
 Missing/empty settings deny rows and reject inserts under the matching policies.
 Permission/grant checks within a tenant remain consumer-owned.
 
+**Migration authority.** Enabling a table's policy also sets `FORCE ROW LEVEL SECURITY`, so its
+policies apply to the table's owner too. Schema changes are unaffected, but a data migration
+that the owner runs after the policies exist, without the tenant setting, sees no rows: its
+`UPDATE` and `DELETE` statements affect nothing and still succeed, and an `INSERT` that writes a
+row fails with `42501`. An owner-run `pg_dump` of the data fails as well. Run data changes on
+selected tables with a role that bypasses row security (a superuser or a `BYPASSRLS` role, kept
+apart from the runtime login), with a migration role declared as an
+[exempt role](#tenantless-lanes) on those tables, or per tenant with the setting set for that
+transaction. A [scaffolded](#scaffold-policies-from-the-model) migration that changes a table's
+policy drops it before its other commands and recreates it afterwards, so only a bypassing role
+sees rows during that migration; put its backfills in a separate migration. Check a backfill's
+affected row count rather than relying on it succeeding.
+
 Use scoped, unpooled DbContext options and ordinary reset-enabled, non-multiplexed Npgsql.
 An already-open connection is supported when this context begins the transaction, or when it
 adopts an open owner transaction from its operation scope with same-tenant adoption. Other
