@@ -102,8 +102,16 @@ switch (role)
 }
 
 using var host = builder.Build();
+BackgroundService[] workers =
+[
+    .. host.Services.GetServices<IHostedService>().OfType<BackgroundService>(),
+];
 using var brokerObservation = broker?.Supervise(
     host.Services.GetRequiredService<IHostApplicationLifetime>(),
     host.Services.GetRequiredService<ILogger<BrokerSession>>()
 );
 await host.RunAsync();
+
+// StopHost stops the host after a worker fault but leaves the exit status at 0.
+if (workers.Any(worker => worker.ExecuteTask is { IsFaulted: true }))
+    Environment.ExitCode = 1;

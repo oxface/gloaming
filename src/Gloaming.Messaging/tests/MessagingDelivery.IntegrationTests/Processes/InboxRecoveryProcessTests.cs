@@ -43,7 +43,7 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
 
         // This fault may stop the host before its normal startup message is printed.
         var first = topology.Worker("process", "proof-accounting-fault");
-        await first.WaitForExitAsync(token);
+        Assert.Equal(1, await first.WaitForExitAsync(token));
         Assert.Contains(
             "Inbox failure accounting was not confirmed",
             first.Output,
