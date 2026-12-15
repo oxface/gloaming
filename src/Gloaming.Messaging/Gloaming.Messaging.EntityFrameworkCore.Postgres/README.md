@@ -56,9 +56,9 @@ same token, undispatched status and an unexpired lease. Stale publishers cannot 
 defer a successor's claim. No database transaction/row lock is held during network work.
 
 Publisher failure records lease-fenced failure observations and selects the consumer's delayed
-retry or dead-letter decision, then rethrows. Without a policy, the configured retry delay
-remains indefinite. Unconfirmed failure accounting and unconfirmed completion after normal
-publication return throw typed faults that stop the optional worker; see
+retry or dead-letter decision, then returns `FailureRecorded`. Without a policy, the configured
+retry delay remains indefinite. Unconfirmed failure accounting and unconfirmed completion after
+normal publication return throw typed faults that stop the optional worker; see
 [accounting and completion faults](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
 Publication cancellation or abandonment can leave retained claims for expiry; transport
 acceptance remains uncertain.

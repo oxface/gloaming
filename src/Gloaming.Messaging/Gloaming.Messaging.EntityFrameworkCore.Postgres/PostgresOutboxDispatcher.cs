@@ -1,6 +1,5 @@
 using System.Data;
 using System.Diagnostics;
-using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -74,8 +73,9 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         }
         catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
         {
-            await DeadLetterUnreadableAsync(retained, rebuildFailure);
-            throw;
+            return await DeadLetterUnreadableAsync(retained, rebuildFailure)
+                ? OutboxDispatchResult.FailureRecorded
+                : OutboxDispatchResult.ClaimLost;
         }
 
         using var attempt = MessagingInstrumentation.StartDispatch(claim.Message);
@@ -106,10 +106,11 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
 
             if (publicationFailure is not null)
             {
+                bool recorded;
                 try
                 {
                     // The failure already happened; cancelling its record would only lose it.
-                    await RecordFailureAsync(claim, publicationFailure);
+                    recorded = await RecordFailureAsync(claim, publicationFailure);
                 }
                 catch (Exception storageFailure)
                 {
@@ -120,7 +121,15 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
                     );
                 }
 
-                ExceptionDispatchInfo.Throw(publicationFailure);
+                // A durable outcome is known, so this is a result: the failure was recorded under
+                // the claim's fence, or the claim was lost and the row is unchanged.
+                attempt.Fail(publicationFailure);
+                if (logger is not null)
+                    AttemptFailed(logger, "dispatch", claim.Message.MessageId, publicationFailure);
+
+                return recorded
+                    ? OutboxDispatchResult.FailureRecorded
+                    : OutboxDispatchResult.ClaimLost;
             }
 
             bool completed;
@@ -260,14 +269,18 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         return claim;
     }
 
-    private async Task DeadLetterUnreadableAsync(RetainedClaim claim, Exception rebuildFailure)
+    private async Task<bool> DeadLetterUnreadableAsync(
+        RetainedClaim claim,
+        Exception rebuildFailure
+    )
     {
         using var attempt = MessagingInstrumentation.StartDispatch(claim.MessageId);
+        bool recorded;
         try
         {
             // No envelope exists for the consumer policy to classify, and the same retained
             // values fail again on every claim. Stop the row with a fixed technical code.
-            await RecordFailureAsync(claim.MessageId, claim.Token, (_, _) =>
+            recorded = await RecordFailureAsync(claim.MessageId, claim.Token, (_, _) =>
                 new OutboxFailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed)
             );
         }
@@ -289,6 +302,8 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         // Validation messages can describe retained values; log the identity only.
         if (logger is not null)
             AttemptFailed(logger, "dispatch", claim.MessageId, null);
+
+        return recorded;
     }
 
     private async Task<bool> CompleteAsync(Claim claim)
@@ -336,7 +351,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         return changed == 1;
     }
 
-    private Task RecordFailureAsync(Claim claim, Exception publicationFailure) =>
+    private Task<bool> RecordFailureAsync(Claim claim, Exception publicationFailure) =>
         RecordFailureAsync(
             claim.Message.MessageId,
             claim.Token,
@@ -351,7 +366,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
                     )
         );
 
-    private async Task RecordFailureAsync(
+    private async Task<bool> RecordFailureAsync(
         Guid messageId,
         Guid token,
         Func<long, long, OutboxFailureDecision> decide
@@ -380,7 +395,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
             PostgresCommands.Parameter(select, "token", token);
             await using var reader = await select.ExecuteReaderAsync(CancellationToken.None);
             if (!await reader.ReadAsync(CancellationToken.None))
-                return;
+                return false;
 
             failureCount = checked(reader.GetInt64(0) + 1);
             failuresSinceRedrive = checked(reader.GetInt64(1) + 1);
@@ -405,9 +420,10 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         PostgresCommands.Parameter(command, "id", messageId);
         PostgresCommands.Parameter(command, "token", token);
         failure.AddParameters(command);
-        await command.ExecuteNonQueryAsync(CancellationToken.None);
+        int changed = await command.ExecuteNonQueryAsync(CancellationToken.None);
         // Do not issue compensating accounting after a missing commit response.
         await transaction.CommitAsync(CancellationToken.None);
+        return changed == 1;
     }
 
     private sealed record Claim(OutgoingMessage Message, Guid Token);

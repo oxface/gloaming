@@ -85,7 +85,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(reader, incoming));
         for (int cycle = 0; cycle < 2; cycle++)
         {
-            await Assert.ThrowsAsync<InvalidDataException>(() => ProcessAsync(reader));
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(reader));
             await using var scope = reader.CreateAsyncScope();
             var letters = scope.ServiceProvider.GetRequiredService<
                 IInboxDeadLetters<RenderDbContext>
@@ -153,7 +153,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
                 if (schema == 1)
                     Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(legacy));
                 else
-                    await Assert.ThrowsAsync<InvalidDataException>(() => ProcessAsync(legacy));
+                    Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(legacy));
             }
 
             await using var read = RenderDbContext.Create(connection);

@@ -206,10 +206,12 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             ReservationProof.Redelivery(accepted, payload: conflicting),
             Token
         );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.Workflow.ProcessAsync<SalesDbContext>(
-                StockReservationReplyAdmission.Subscription,
-                Token
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.Workflow.ProcessAsync<SalesDbContext>(
+                    StockReservationReplyAdmission.Subscription,
+                    Token
+                )
             )
         );
         Assert.Equal(
@@ -270,10 +272,12 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
                 Token
             )
         );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.Workflow.ProcessAsync<InventoryDbContext>(
-                StockReservationAdmission.Subscription,
-                Token
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.Workflow.ProcessAsync<InventoryDbContext>(
+                    StockReservationAdmission.Subscription,
+                    Token
+                )
             )
         );
         Assert.Equal(0, (await proof.StockAsync(first, Token)).Reserved);
@@ -465,10 +469,12 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             invalid,
             Token
         );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.Workflow.ProcessAsync<SalesDbContext>(
-                StockReservationReplyAdmission.Subscription,
-                Token
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.Workflow.ProcessAsync<SalesDbContext>(
+                    StockReservationReplyAdmission.Subscription,
+                    Token
+                )
             )
         );
         Assert.Equal(

@@ -125,7 +125,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using (var first = RecoveryProvider(connection, handler))
         {
             await ReceiveAsync(first, message);
-            await Assert.ThrowsAsync<IOException>(() => ProcessAsync(first));
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(first));
             var row = await ReadAsync(connection, message.MessageId);
             Assert.Equal(1, row.FailureCount);
             Assert.Null(row.DeadLetteredAt);
@@ -134,7 +134,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
         await using var restarted = RecoveryProvider(connection, handler);
         await ReadyAsync(connection);
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(restarted));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(restarted));
         var stopped = await ReadAsync(connection, message.MessageId);
         Assert.Equal(2, stopped.FailureCount);
         Assert.Equal(2, stopped.FailuresSinceRedrive);
@@ -166,7 +166,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Decide = _ => new InboxFailureDecision.DeadLetter("permanent"),
         };
         await using var changed = RecoveryProvider(connection, handler, stop);
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(changed));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(changed));
         var again = await ReadAsync(connection, message.MessageId);
         Assert.Equal(3, again.FailureCount);
         Assert.Equal(1, again.FailuresSinceRedrive);
@@ -303,7 +303,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await release.ExecuteNonQueryAsync(Token);
         }
 
-        await Assert.ThrowsAsync<IOException>(() => pending);
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await pending);
         Assert.NotNull((await ReadAsync(connection, message.MessageId)).DeadLetteredAt);
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
     }
@@ -319,7 +319,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
         );
         await ReceiveAsync(provider, message);
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         var stopped = await ReadAsync(connection, message.MessageId);
         await using var owner = Context(connection);
         await using var transaction = await owner.Database.BeginTransactionAsync(Token);
@@ -438,7 +438,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
         if (admitted)
         {
-            await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
             var retried = await ReadAsync(connection, message.MessageId);
             Assert.Equal(1, retried.FailureCount);
             Assert.Equal("transient", retried.LastFailureCode);
@@ -578,7 +578,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             kill.Parameters.AddWithValue("pid", pid);
             Assert.Equal(true, await kill.ExecuteScalarAsync(Token));
             handler.OnHandle = FailAfterSaveAsync;
-            await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
             successor = await ReadAsync(connection, message.MessageId);
             Assert.NotNull(successor.DeadLetteredAt);
             Assert.Equal(1, successor.FailureCount);
@@ -617,7 +617,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
         var message = Message();
         await ReceiveAsync(provider, message);
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         var stopped = await ReadAsync(connection, message.MessageId);
         if (committed)
         {
@@ -706,7 +706,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
         var retained = await RetainedAsync(connection, unreadable.MessageId);
 
-        await ProcessUnreadableAsync(provider, defect);
+        await ProcessUnreadableAsync(provider);
         var stopped = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(1, stopped.FailureCount);
         Assert.Equal(1, stopped.FailuresSinceRedrive);
@@ -744,7 +744,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             InboxRetryResult.Retried,
             await RetryAsync(provider, unreadable, stopped.ReceiptId, stopped.Revision)
         );
-        await ProcessUnreadableAsync(provider, defect);
+        await ProcessUnreadableAsync(provider);
         var again = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(2, again.FailureCount);
         Assert.Equal(1, again.FailuresSinceRedrive);
@@ -773,7 +773,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await ReceiveAsync(provider, message);
         await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
 
-        await ProcessUnreadableAsync(provider, "envelope");
+        await ProcessUnreadableAsync(provider);
         var first = await LifecycleAsync(connection, message.MessageId);
         Assert.Equal(1, first.FailureCount);
         Assert.Equal("repair-window", first.LastFailureCode);
@@ -781,7 +781,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
 
         await ReadyAsync(connection);
-        await ProcessUnreadableAsync(provider, "envelope");
+        await ProcessUnreadableAsync(provider);
         var stopped = await LifecycleAsync(connection, message.MessageId);
         Assert.Equal(2, stopped.FailureCount);
         Assert.Equal("repair-budget", stopped.LastFailureCode);
@@ -825,13 +825,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         }
     }
 
-    private static async Task ProcessUnreadableAsync(ServiceProvider provider, string defect)
-    {
-        if (defect == "envelope")
-            await Assert.ThrowsAnyAsync<ArgumentException>(() => ProcessAsync(provider));
-        else
-            await Assert.ThrowsAnyAsync<JsonException>(() => ProcessAsync(provider));
-    }
+    private static async Task ProcessUnreadableAsync(ServiceProvider provider) =>
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
 
     // Projects lifecycle metadata only; the provider cannot read every corrupted payload.
     private static async Task<Lifecycle> LifecycleAsync(string connection, Guid messageId)

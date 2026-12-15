@@ -49,7 +49,9 @@ configuration. Omitted guards, bulk/raw SQL and external writers are outside thi
 
 `IOutboxDispatcher<TDbContext>` supplies one separately callable dispatch operation.
 NoWork means no eligible row was claimed at that moment; Published means acceptance plus
-guarded completion; ClaimLost can follow successful acceptance and permits later delivery.
+guarded completion; FailureRecorded means a publication or rebuild failure was recorded under
+the claim's fence; ClaimLost means the fence was lost first, and can follow successful
+acceptance and permits later delivery. An exception means no durable outcome is known.
 
 Callable dispatch requires no worker or Hosting dependency. Hosts can supply their own loop
 or select the [optional hosting package](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md)
@@ -85,7 +87,8 @@ is selected from the optional hosting package and uses fresh scopes, native logg
 An InboxFailureAccountingException retains delivery identity and both original errors when
 failure accounting is unconfirmed. It faults the optional inbox worker without another poll;
 native host supervision decides whether the host stops. The library installs no host-wide
-setting. Ordinary recorded handler failures still use the worker's failure delay.
+setting. A recorded handler failure returns FailureRecorded; the worker polls again at once and
+the recorded retry delay holds back that delivery.
 
 ConfigureInbox supplies relational mapping, specialized by ConfigurePostgresInbox for the
 supported runtime. Call ValidateInboxChanges in both save overrides: tracked inserts/edits/

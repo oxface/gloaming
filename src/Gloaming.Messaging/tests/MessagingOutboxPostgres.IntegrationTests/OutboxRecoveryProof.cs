@@ -62,8 +62,9 @@ internal static class OutboxRecoveryProof
             OnPublish = (_, _) => throw new IOException("publication observation"),
         };
         await using var database = Context(connection);
-        await Assert.ThrowsAsync<IOException>(() =>
-            RegisteredDispatcher
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await RegisteredDispatcher
                 .Create(
                     database,
                     publisher,

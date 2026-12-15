@@ -108,7 +108,12 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     );
                 }
 
-                throw;
+                attempt.Fail(materializationFailure);
+                // Validation messages can describe retained values; log the identity only.
+                if (logger is not null)
+                    AttemptFailed(logger, "process", locked.MessageId, null);
+
+                return InboxProcessingResult.FailureRecorded;
             }
 
             selectedMessageId = delivery.MessageId;
@@ -185,7 +190,12 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     );
                 }
 
-                throw;
+                // The recorded failure is a durable outcome: a result, not an exception.
+                attempt.Fail(processingFailure);
+                if (logger is not null)
+                    AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
+
+                return InboxProcessingResult.FailureRecorded;
             }
 
             // Commit errors are ambiguous. They must never trigger a compensating failure write.

@@ -38,8 +38,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 HttpStatusCode.Accepted,
                 await SubmitAsync(client, message, Guid.NewGuid(), 2)
             );
-            await Assert.ThrowsAsync<DbUpdateException>(() =>
-                AdoptionTests.ProcessAsync(app.Services)
+            Assert.Equal(
+                InboxProcessingResult.FailureRecorded,
+                await AdoptionTests.ProcessAsync(app.Services)
             );
         }
 
@@ -67,8 +68,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            AdoptionTests.ProcessAsync(app.Services)
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await AdoptionTests.ProcessAsync(app.Services)
         );
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",
@@ -113,7 +115,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         using (var gone = await client.GetAsync($"{route}/{first.MessageId}", Token))
             Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => AdoptionTests.ProcessAsync(app.Services));
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await AdoptionTests.ProcessAsync(app.Services)
+        );
         Assert.Equal(
             HttpStatusCode.Conflict,
             await RetryAsync(client, first.MessageId, inspected.ReceiptId, inspected.Revision)
@@ -192,7 +197,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Guid message = Guid.NewGuid(),
             export = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, await SubmitAsync(client, message, export, 3));
-        await Assert.ThrowsAsync<DbUpdateException>(() => AdoptionTests.ProcessAsync(app.Services));
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await AdoptionTests.ProcessAsync(app.Services)
+        );
         var stopped = await ReadAsync(connection, message);
         Assert.NotNull(stopped.DeadLetteredAt);
         Assert.Equal("render-review-required", stopped.LastFailureCode);
@@ -247,7 +255,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             HttpStatusCode.NoContent,
             await RetryAsync(client, message, stopped.ReceiptId, stopped.Revision)
         );
-        await Assert.ThrowsAsync<DbUpdateException>(() => AdoptionTests.ProcessAsync(app.Services));
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await AdoptionTests.ProcessAsync(app.Services)
+        );
         var again = await ReadAsync(connection, message);
         Assert.Equal(2, again.FailureCount);
         Assert.Equal(1, again.FailuresSinceRedrive);
@@ -330,8 +341,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            AdoptionTests.ProcessAsync(app.Services)
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await AdoptionTests.ProcessAsync(app.Services)
         );
         var stopped = await ReadAsync(connection, message.MessageId);
         using var client = Client(app.Services);
@@ -343,8 +355,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             HttpStatusCode.NoContent,
             await RetryAsync(client, message.MessageId, stopped.ReceiptId, stopped.Revision)
         );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            AdoptionTests.ProcessAsync(app.Services)
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await AdoptionTests.ProcessAsync(app.Services)
         );
         var again = await ReadAsync(connection, message.MessageId);
         Assert.Equal("render-command-conflict", again.LastFailureCode);
@@ -422,7 +435,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             HttpStatusCode.Accepted,
             await SubmitAsync(client, message, Guid.NewGuid(), 2)
         );
-        await Assert.ThrowsAsync<DbUpdateException>(() => AdoptionTests.ProcessAsync(app.Services));
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await AdoptionTests.ProcessAsync(app.Services)
+        );
         var stopped = await ReadAsync(connection, message);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer",

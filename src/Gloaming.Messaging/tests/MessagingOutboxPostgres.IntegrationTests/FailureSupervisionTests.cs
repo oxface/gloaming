@@ -212,7 +212,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             );
             await cancellation.CancelAsync();
             await locked!.DisposeAsync();
-            Assert.Same(publication, await Assert.ThrowsAsync<IOException>(() => attempt));
+            Assert.Equal(OutboxDispatchResult.FailureRecorded, await attempt);
         }
         finally
         {
