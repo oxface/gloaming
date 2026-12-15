@@ -116,8 +116,6 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.EntityFrameworkCore"],
             packages: [EfRelational]
         ),
-        // Migration scaffolding derives from the EF provider's annotation provider and migrations
-        // SQL generator (ADR 0041).
         ["Gloaming.Persistence.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.Persistence.EntityFrameworkCore", "Gloaming.Tenancy"],
             packages: ["Npgsql", NpgsqlEf]

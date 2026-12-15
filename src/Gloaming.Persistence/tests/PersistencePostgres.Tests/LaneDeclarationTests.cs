@@ -2,8 +2,6 @@ using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Persistence.Postgres.Tests;
@@ -36,14 +34,6 @@ public sealed class LaneDeclarationTests
         var entity = Account.Map(model);
         Assert.Throws<ArgumentException>(() =>
             entity.WithRlsPolicy(nameof(Account.TenantId), Setting, [role])
-        );
-        Assert.Throws<ArgumentException>(() =>
-            new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL").EnableTenantRowSecurity(
-                "accounts",
-                "tenant_id",
-                Setting,
-                exemptRoles: [role]
-            )
         );
         using var provider = LaneServices();
         Assert.Throws<ArgumentException>(() =>
@@ -80,37 +70,6 @@ public sealed class LaneDeclarationTests
         var entity = Account.Map(model);
         entity.WithRlsPolicy(nameof(Account.TenantId), Setting, exemptRoles: []);
         Assert.Null(entity.Metadata.FindAnnotation("Gloaming:PostgresTenantRlsExemptRoles"));
-        Assert.Equal(Sql(null), Sql([]));
-        Assert.DoesNotContain("gloaming_tenant_exempt", Sql(null), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void MigrationHelpersCreateAndDropTheExemptPolicy()
-    {
-        string sql = Sql(["z_lane", "a_lane"]);
-        Assert.Contains(
-            """
-            CREATE POLICY gloaming_tenant_exempt ON "app"."accounts" FOR ALL TO "a_lane", "z_lane"
-                USING (true) WITH CHECK (true);
-            """,
-            sql,
-            StringComparison.Ordinal
-        );
-        Assert.True(
-            sql.IndexOf("CREATE POLICY gloaming_tenant ON", StringComparison.Ordinal)
-                < sql.IndexOf("CREATE POLICY gloaming_tenant_exempt", StringComparison.Ordinal)
-        );
-
-        var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-        migration.DisableTenantRowSecurity("accounts", "app");
-        Assert.StartsWith(
-            """
-            DROP POLICY IF EXISTS gloaming_tenant_exempt ON "app"."accounts";
-            DROP POLICY gloaming_tenant ON "app"."accounts";
-            """,
-            Assert.IsType<SqlOperation>(Assert.Single(migration.Operations)).Sql,
-            StringComparison.Ordinal
-        );
     }
 
     [Fact]
@@ -169,20 +128,6 @@ public sealed class LaneDeclarationTests
         var services = new ServiceCollection();
         services.AddPostgresRowSecurityLane<AccountsLane>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
-    }
-
-    private static string Sql(string[]? exemptRoles)
-    {
-        var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-        migration.EnableTenantRowSecurity(
-            "accounts",
-            "tenant_id",
-            Setting,
-            "app",
-            TenantColumnType.Uuid,
-            exemptRoles
-        );
-        return Assert.IsType<SqlOperation>(Assert.Single(migration.Operations)).Sql;
     }
 
     // Ownership keys must read a member of a DbContext.

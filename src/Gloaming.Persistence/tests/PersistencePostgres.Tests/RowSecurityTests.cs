@@ -554,10 +554,10 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         );
     }
 
-    // The verifier certifies the helper-deployed policy and the restricted runtime login;
-    // disabling the policy fails it and exposes every row, and enabling it again restores both.
+    // The verifier certifies the applied policy and the restricted runtime login; removing the
+    // policy fails it and exposes every row, and applying it again restores both.
     [Fact]
-    public async Task PolicyHelpersRoundTripUnderTheVerifier()
+    public async Task RemovedPoliciesFailTheVerifierUntilApplyRestoresThem()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         using var tenancy = new TenantContextAccessor();

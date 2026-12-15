@@ -1,5 +1,4 @@
-﻿using Gloaming.Persistence.EntityFrameworkCore.Postgres;
-using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -11,27 +10,14 @@ public partial class EnableReplyPolicies : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // The migration keeps literal values. Changing SalesRowSecurityPolicies.TenantSetting
-        // means editing these policies too.
-        migrationBuilder.EnableTenantRowSecurity(
-            table: "workflow_instances",
-            tenantColumn: "TenantKey",
-            settingName: "app.tenant_key",
-            schema: "sales"
-        );
-        migrationBuilder.EnableTenantRowSecurity(
-            table: "inbox_messages",
-            tenantColumn: "tenant_key",
-            settingName: "app.tenant_key",
-            schema: "sales"
-        );
-
         // Queue authority differs by command: enqueue belongs to an operation tenant, while
         // restricted delivery updates every tenant's queued rows. A role with table-wide SELECT,
         // the restricted dispatcher, reads every tenant's queued rows for its scan and its
         // lease-fenced updates. A producer with column SELECT reads only its operation tenant's
         // rows, so the outbox guard's key read on a repeated save cannot see another tenant's
-        // message_id. The subquery checks the privilege once per statement.
+        // message_id. The subquery checks the privilege once per statement. The migration keeps
+        // literal values: changing SalesRowSecurityPolicies.TenantSetting means editing these
+        // policies too. The workflow and inbox tenant policies are applied from the model.
         migrationBuilder.Sql(
             """
             ALTER TABLE sales.outbox_messages ENABLE ROW LEVEL SECURITY;
@@ -59,7 +45,5 @@ public partial class EnableReplyPolicies : Migration
             ALTER TABLE sales.outbox_messages DISABLE ROW LEVEL SECURITY;
             """
         );
-        migrationBuilder.DisableTenantRowSecurity(table: "inbox_messages", schema: "sales");
-        migrationBuilder.DisableTenantRowSecurity(table: "workflow_instances", schema: "sales");
     }
 }

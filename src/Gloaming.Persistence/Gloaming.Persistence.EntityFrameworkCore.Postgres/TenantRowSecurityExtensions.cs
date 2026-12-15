@@ -3,12 +3,12 @@ using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 
-/// <summary>Declares optional tenant row security and explicit native policy migration operations for consumer-owned tables.</summary>
+/// <summary>Declares optional tenant row security for consumer-owned tables.
+/// <see cref="TenantRowSecurityInventory"/> deploys and verifies the declared policies.</summary>
 public static class TenantRowSecurityExtensions
 {
     internal const string Capability = "postgres-tenant-rls";
@@ -34,7 +34,7 @@ public static class TenantRowSecurityExtensions
 
     /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
     /// a <c>string</c> on <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>.
-    /// Policies must also be deployed through reviewed migrations.</summary>
+    /// Deploy its policy with <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
     public static EntityTypeBuilder<TEntity> WithRls<TEntity>(
         this EntityTypeBuilder<TEntity> entity,
         string settingName
@@ -45,8 +45,8 @@ public static class TenantRowSecurityExtensions
     /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, string)"/> and declares the roles
     /// whose separate <c>gloaming_tenant_exempt</c> policy lets a tenantless lane read and write
     /// every row. The deployed-policy verifier then expects that policy and fails when the
-    /// runtime login is a member of any of these roles. Deploy it with the migration helpers or
-    /// scaffold it with <c>UseTenantRowSecurityMigrations</c>.</summary>
+    /// runtime login is a member of any of these roles.
+    /// <see cref="TenantRowSecurityInventory.ApplyAsync"/> deploys it.</summary>
     /// <param name="entity">The tenant-owned entity.</param>
     /// <param name="settingName">The context's one qualified lowercase tenant setting.</param>
     /// <param name="exemptRoles">Unquoted lowercase PostgreSQL role names, each listed once.
@@ -73,7 +73,8 @@ public static class TenantRowSecurityExtensions
     /// and NULL rows are invisible. Use it on entities another package configures, such as audit
     /// history, without <c>HasTenantOwnership</c>. Like
     /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, string)"/>, it uses the context's
-    /// one setting and selects runtime setup. Policies must also be deployed.</summary>
+    /// one setting and selects runtime setup. Deploy its policy with
+    /// <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
     /// <param name="entity">The entity whose table the policy scopes.</param>
     /// <param name="propertyName">The mapped policy property.</param>
     /// <param name="settingName">The context's one qualified lowercase tenant setting.</param>
@@ -96,60 +97,13 @@ public static class TenantRowSecurityExtensions
         return entity;
     }
 
-    /// <summary>Emits explicit versioned read/write policies; does not grant runtime privileges.
-    /// Pass the mapped column's type: the helper cannot infer it from the model.</summary>
-    /// <param name="migration">The migration.</param>
-    /// <param name="table">The mapped table.</param>
-    /// <param name="tenantColumn">The mapped ownership or policy column.</param>
-    /// <param name="settingName">The context's one qualified lowercase tenant setting.</param>
-    /// <param name="schema">The table's schema, or null for the search path.</param>
-    /// <param name="columnType">The policy shape for the column's PostgreSQL type.</param>
-    /// <param name="exemptRoles">Roles of a tenantless lane. When any are given, the helper also
-    /// creates the permissive <c>gloaming_tenant_exempt</c> policy
-    /// <c>FOR ALL TO</c> those roles <c>USING (true) WITH CHECK (true)</c>. Pass the roles the
-    /// model declares; they must exist.</param>
-    public static MigrationBuilder EnableTenantRowSecurity(
-        this MigrationBuilder migration,
-        string table,
-        string tenantColumn,
-        string settingName,
-        string? schema = null,
-        TenantColumnType columnType = TenantColumnType.Text,
-        IReadOnlyCollection<string>? exemptRoles = null
-    )
-    {
-        ArgumentNullException.ThrowIfNull(migration);
-        ArgumentException.ThrowIfNullOrWhiteSpace(tenantColumn);
-        ValidateSetting(settingName, nameof(settingName));
-        string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
-
-        migration.Sql(
-            EnableSql(Table(table, schema), Predicate(tenantColumn, settingName, columnType), roles)
-        );
-        return migration;
-    }
-
-    /// <summary>Reverses this policy, any exempt policy and the table flags. Review other
-    /// policies before disabling RLS.</summary>
-    public static MigrationBuilder DisableTenantRowSecurity(
-        this MigrationBuilder migration,
-        string table,
-        string? schema = null
-    )
-    {
-        ArgumentNullException.ThrowIfNull(migration);
-
-        migration.Sql(DisableSql(Table(table, schema), ifExists: false));
-        return migration;
-    }
-
     internal static string? Setting(IModel model) => Selected(model).Setting;
 
     internal static IReadOnlyList<PolicyTarget> Targets(IModel model) => Selected(model).Targets;
 
-    // The explicit helpers and the scaffolding emit the same statements. Exempt roles add the
-    // lane's policy after gloaming_tenant.
-    internal static string EnableSql(
+    // Enables and forces RLS and creates the policies. Exempt roles add the lane's policy after
+    // gloaming_tenant.
+    private static string EnableSql(
         string target,
         string predicate,
         IReadOnlyCollection<string> exemptRoles
@@ -172,23 +126,16 @@ public static class TenantRowSecurityExtensions
     {
         string table = Table(target.Table, target.Schema);
         string predicate = Predicate(target.Column, target.Setting, target.ColumnType);
-        return $"{DropPolicySql(table, ifExists: true)}\n{EnableSql(table, predicate, target.ExemptRoles)}";
+        return $"{DropPolicySql(table)}\n{EnableSql(table, predicate, target.ExemptRoles)}";
     }
 
-    // Drops both reserved policies, the exempt one only if it exists, so it reverses either form
-    // of the explicit helper and a scaffolded policy with or without exempt roles.
-    internal static string DropPolicySql(string target, bool ifExists) => $"""
+    // Drops both reserved policies if they exist, whatever roles the exempt one names.
+    private static string DropPolicySql(string target) => $"""
         DROP POLICY IF EXISTS {ExemptPolicy} ON {target};
-        DROP POLICY {(ifExists ? "IF EXISTS " : "")}{Policy} ON {target};
+        DROP POLICY IF EXISTS {Policy} ON {target};
         """;
 
-    internal static string DisableSql(string target, bool ifExists) => $"""
-        {DropPolicySql(target, ifExists)}
-        ALTER TABLE {target} NO FORCE ROW LEVEL SECURITY;
-        ALTER TABLE {target} DISABLE ROW LEVEL SECURITY;
-        """;
-
-    // The migration statement. The verifier also creates it on a temporary probe table, so that
+    // The deployed statement. The verifier also creates it on a temporary probe table, so that
     // PostgreSQL deparses the expected policy the same way it deparses the deployed one.
     internal static string CreatePolicy(string target, string predicate) => $"""
         CREATE POLICY {Policy} ON {target} FOR ALL TO PUBLIC
@@ -275,7 +222,7 @@ public static class TenantRowSecurityExtensions
 
         static Selection Validate(IModel model)
         {
-            var targets = SelectedTables(model).Select(selected => selected.Target).ToList();
+            var targets = SelectedTables(model);
             return new(targets.FirstOrDefault()?.Setting, targets);
         }
     }
@@ -304,16 +251,12 @@ public static class TenantRowSecurityExtensions
         entity.Metadata.Model.RequireGloamingCapability(Capability);
     }
 
-    // Validation of every selected table, shared by runtime setup, the verifier and the migration
-    // scaffolding's convention. The convention runs while the model is finalizing, before type
-    // mappings exist; the scaffolding checks store types on the relational table instead.
-    internal static IReadOnlyList<(IReadOnlyEntityType Entity, PolicyTarget Target)> SelectedTables(
-        IReadOnlyModel model,
-        bool checkTypeMappings = true
-    )
+    // Validation of every selected table of a completed model, shared by runtime setup,
+    // ApplyAsync and the verifier.
+    private static List<PolicyTarget> SelectedTables(IModel model)
     {
         string? setting = null;
-        var targets = new List<(IReadOnlyEntityType, PolicyTarget)>();
+        var targets = new List<PolicyTarget>();
         foreach (var entity in model.GetEntityTypes())
         {
             if (entity.FindAnnotation(SettingAnnotation)?.Value is not string selected)
@@ -323,9 +266,7 @@ public static class TenantRowSecurityExtensions
                 is string policyProperty
                 ? ValidatePolicyProperty(entity, policyProperty)
                 : ValidateOwnership(entity);
-            var columnType = checkTypeMappings
-                ? ColumnType(property)
-                : ColumnType(property.ClrType);
+            var columnType = ColumnType(property);
             ValidateSetting(selected, nameof(setting));
             if (setting is not null && setting != selected)
                 throw new InvalidOperationException(
@@ -343,7 +284,7 @@ public static class TenantRowSecurityExtensions
                 entity.FindAnnotation(ExemptRolesAnnotation)?.Value as string[] ?? [],
                 ExemptRolesAnnotation
             );
-            targets.Add((entity, new(schema, table, column, selected, columnType, exemptRoles)));
+            targets.Add(new(schema, table, column, selected, columnType, exemptRoles));
         }
 
         return targets;
@@ -395,10 +336,18 @@ public static class TenantRowSecurityExtensions
     // Completed-model check of the policy column for either declaration.
     private static TenantColumnType ColumnType(IReadOnlyProperty property)
     {
-        var type = ColumnType(property.ClrType);
+        var type =
+            (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == typeof(Guid)
+                ? TenantColumnType.Uuid
+                : TenantColumnType.Text;
+        string store = property.GetRelationalTypeMapping().StoreTypeNameBase;
         if (
             property.GetTypeMapping().Converter is not null
-            || !SupportsStoreType(type, property.GetRelationalTypeMapping().StoreTypeNameBase)
+            || !(
+                type == TenantColumnType.Uuid
+                    ? store is "uuid"
+                    : store is "text" or "character varying" or "varchar"
+            )
         )
             throw new InvalidOperationException(
                 "RLS supports only unconverted PostgreSQL text or character varying string ownership, or uuid Guid ownership."
@@ -407,22 +356,8 @@ public static class TenantRowSecurityExtensions
         return type;
     }
 
-    private static TenantColumnType ColumnType(Type clrType) =>
-        (Nullable.GetUnderlyingType(clrType) ?? clrType) == typeof(Guid)
-            ? TenantColumnType.Uuid
-            : TenantColumnType.Text;
-
-    internal static bool SupportsStoreType(TenantColumnType type, string storeTypeNameBase) =>
-        type == TenantColumnType.Uuid
-            ? storeTypeNameBase is "uuid"
-            : storeTypeNameBase is "text" or "character varying" or "varchar";
-
     internal static string Table(string table, string? schema)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(table);
-        if (schema is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(schema);
-
         using var identifiers = new NpgsqlCommandBuilder();
         return (schema is null ? "" : identifiers.QuoteIdentifier(schema) + ".")
             + identifiers.QuoteIdentifier(table);

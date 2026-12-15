@@ -22,8 +22,8 @@ Select only the packages needed by the consumer:
 
 - [Gloaming.Persistence.EntityFrameworkCore](../Gloaming.Persistence.EntityFrameworkCore/README.md)
 - [Gloaming.Persistence.EntityFrameworkCore.Postgres](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md):
-  explicit `.WithRls(settingName)` and policy-only `WithRlsPolicy` selection, reviewed
-  read/write policy migration helpers or model-derived scaffolding, a deployed-policy verifier,
+  explicit `.WithRls(settingName)` and policy-only `WithRlsPolicy` selection, read/write
+  policies applied from the model with a deployed-policy verifier,
   automatic admitted-tenant context using native EF interceptors (transaction-local by default,
   with opt-in connection scope and same-tenant adoption) and tenantless lanes with exempt-role
   policies.
@@ -53,8 +53,8 @@ policy-only selection. Default HTTP/AppHost/transport rollout remains separate.
 ## Deferred context
 
 Automatic stamping, tenant transfer, additional providers and shared/inherited/split entity
-mappings remain unsupported. The optional PostgreSQL adapter supplies explicit policy operations,
-opt-in policy scaffolding in EF migrations and bounded read/write isolation; it requires
+mappings remain unsupported. The optional PostgreSQL adapter supplies policy deployment from the
+model and bounded read/write isolation; it requires
 restricted runtime credentials and deployed policies. An interceptor alone does not provide
 database enforcement.
 
