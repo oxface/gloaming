@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -41,7 +40,7 @@ public enum RecurrenceCronFormat
     SixFields = 2,
 }
 
-/// <summary>An immutable calendar definition. Changing its version, rules, runtime or evaluator requires a new retained generation.</summary>
+/// <summary>An immutable calendar definition. Changing its version, inputs, zone rules or, for cron, the Cronos version requires a new retained generation.</summary>
 public sealed class RecurrenceDefinition
 {
     private readonly CronExpression? cron;
@@ -92,10 +91,14 @@ public sealed class RecurrenceDefinition
                 // A conservative mismatch detector for the actual immutable object used below;
                 // not a portable zone snapshot or an attestation of the host's tzdata source.
                 ZoneFingerprint = zone is null ? null : Hash(zone.ToSerializedString()),
-                Runtime = RuntimeInformation.FrameworkDescription,
-                Evaluator = typeof(CronExpression)
-                    .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-                    ?.InformationalVersion,
+                // An interval is tick arithmetic, so neither the runtime nor Cronos can move its
+                // occurrences. No definition retains the runtime version: for cron the zone hash
+                // covers the zone object the runtime loaded, without stopping at every patch.
+                Evaluator = cron is null
+                    ? null
+                    : typeof(CronExpression)
+                        .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+                        ?.InformationalVersion,
                 MissedPolicy = missed.Kind,
                 CatchUpMaximum = missed.Maximum,
             }
@@ -103,6 +106,7 @@ public sealed class RecurrenceDefinition
     }
 
     /// <summary>Uses elapsed UTC intervals strictly after the caller's anchor; no local calendar is inferred.</summary>
+    /// <remarks>A fixed <see cref="TimeSpan"/> cannot express calendar months, whose lengths differ, or local wall-clock times across a daylight-saving change. Use <see cref="Cron"/> with an explicit zone for those, for example <c>0 9 1 * *</c> with <see cref="RecurrenceCronFormat.FiveFields"/> for 09:00 on the first of each month.</remarks>
     public static RecurrenceDefinition Every(
         string version,
         DateTimeOffset anchor,

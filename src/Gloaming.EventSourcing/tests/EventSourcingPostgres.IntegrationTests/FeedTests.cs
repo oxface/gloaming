@@ -210,6 +210,55 @@ public sealed class FeedTests(PostgreSqlFixture postgres) : IClassFixture<Postgr
         Assert.All(page.Events, x => Assert.Equal(2, x.Position));
     }
 
+    // A logical restore can leave a stored transaction ID that a new writer then receives. Its rows
+    // join a position that a fence reader has passed. The README's restore statement then runs
+    // against the installed schema and capture continues at a new position.
+    [Fact]
+    public async Task AnAliasedHeadTransactionIdHidesItsRowsFromAFenceReader()
+    {
+        string connection = await SetupAsync();
+        await LedgerAsync(connection, 1, 10, Token);
+        await using var services = Services(connection);
+        var feed = Feed(services);
+        var fence = (await feed.ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token)).Next;
+
+        await using (var session = new NpgsqlConnection(connection))
+        {
+            await session.OpenAsync(Token);
+            await using var transaction = await session.BeginTransactionAsync(Token);
+            await using (
+                var alias = new NpgsqlCommand(
+                    "UPDATE feed.feed_head SET last_transaction = pg_catalog.pg_current_xact_id() WHERE singleton",
+                    session,
+                    transaction
+                )
+            )
+                await alias.ExecuteNonQueryAsync(Token);
+
+            await LedgerAsync(session, transaction, 2, 5, Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        Assert.Empty((await feed.ReadAsync(fence, Limits, Token)).Events);
+        Assert.Equal(
+            [2L, 2L],
+            (await feed.ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token)).Events.Select(
+                x => x.Position
+            )
+        );
+
+        await SqlAsync(
+            connection,
+            """
+            UPDATE "feed".feed_head SET last_transaction = pg_catalog.pg_current_xact_id() WHERE singleton;
+            """,
+            Token
+        );
+        await LedgerAsync(connection, 3, 1, Token);
+        var resumed = Assert.Single((await feed.ReadAsync(fence, Limits, Token)).Events);
+        Assert.Equal((3L, 3L), (resumed.Position, resumed.Version));
+    }
+
     [Fact]
     public async Task BoundedPagesResumeInsideOneTransactionAndRejectOversizedFirstEvent()
     {

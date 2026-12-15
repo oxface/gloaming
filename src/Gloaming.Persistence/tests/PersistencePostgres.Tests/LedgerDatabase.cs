@@ -4,7 +4,6 @@ using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Persistence.Postgres.Tests;
@@ -57,40 +56,15 @@ internal sealed class LedgerDatabase(
         CancellationToken token
     ) => ProofDatabase.CreateAsync(postgres, ProvisionAsync, Tables, token);
 
-    internal static MigrationBuilder Policies(bool enable)
-    {
-        var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-        if (enable)
-        {
-            migration.EnableTenantRowSecurity(
-                "Ledger Entries",
-                "Owner\"Id",
-                Setting,
-                "workspace",
-                TenantColumnType.Uuid
-            );
-            migration.EnableTenantRowSecurity("ledger_audit", "tenant_key", Setting, "workspace");
-        }
-        else
-        {
-            migration.DisableTenantRowSecurity("Ledger Entries", "workspace");
-            migration.DisableTenantRowSecurity("ledger_audit", "workspace");
-        }
-
-        return migration;
-    }
-
     private static async Task ProvisionAsync(ProofDatabase proof, CancellationToken token)
     {
         using var tenancy = new TenantContextAccessor();
         tenancy.Initialize(TenantContext.ForTenant(new(Alpha.ToString("D"))));
-        await using (
-            var database = new LedgerDatabase(
-                new DbContextOptionsBuilder<LedgerDatabase>().UseNpgsql(proof.Admin).Options,
-                tenancy
-            )
-        )
-            await database.Database.EnsureCreatedAsync(token);
+        await using var database = new LedgerDatabase(
+            new DbContextOptionsBuilder<LedgerDatabase>().UseNpgsql(proof.Admin).Options,
+            tenancy
+        );
+        await database.Database.EnsureCreatedAsync(token);
 
         // Provisioning lane, no runtime interceptors. The uppercase and NULL audit keys are text
         // rows hidden from Alpha: another spelling is a different text key, not a leak.
@@ -107,7 +81,7 @@ internal sealed class LedgerDatabase(
             """,
             token
         );
-        await proof.ApplyAsync(Policies(true), token);
+        await TenantRowSecurityInventory.ApplyAsync(database, token);
     }
 }
 

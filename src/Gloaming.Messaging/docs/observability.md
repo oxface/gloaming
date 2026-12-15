@@ -43,8 +43,9 @@ tab; otherwise it is omitted. Retained trace state stays opaque. Native
 `ActivityContext.TryParse` creates links only for a valid parent; missing parents produce no
 link. The adapter should still ignore wrong diagnostic header types and bound raw header
 sizes. Business metadata admission remains strict: names, keys, tenant, correlation and
-causation text containing NUL or an unpaired surrogate are rejected. There is no baggage or
-automatic identity propagation. See
+causation text longer than 256 UTF-16 code units or containing NUL or an unpaired surrogate are
+rejected, so the correlation and causation IDs that activities copy are bounded. There is no
+baggage or automatic identity propagation. See
 [ADR 0046](../../../docs/adr/0046-postgresql-storable-message-admission.md).
 
 ## Activities and logs
