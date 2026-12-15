@@ -312,8 +312,8 @@ role.
 - `exemptRoles` on `WithRls`, `WithRlsPolicy` and the migration helpers adds one more permissive
   policy, `gloaming_tenant_exempt ... FOR ALL TO <roles> USING (true) WITH CHECK (true)`. The
   verifier reports every exempt role per table and fails when the ordinary runtime login is a
-  member (`pg_has_role(..., 'MEMBER')`) of any exempt role. A login that isn't a member can't
-  `SET ROLE` to it.
+  role the model declares exempt or a member (`pg_has_role(..., 'MEMBER')`) of one. A login
+  that isn't a member can't `SET ROLE` to it.
 - `AddPostgresRowSecurityLane<TLane>()` and `UseRlsLane<TLane>(provider, exemptRole)` install a
   lane interceptor. It sets no tenant setting. On each connection EF opens, and on each
   transaction the lane begins, it asserts that `current_user` holds the role's privileges
