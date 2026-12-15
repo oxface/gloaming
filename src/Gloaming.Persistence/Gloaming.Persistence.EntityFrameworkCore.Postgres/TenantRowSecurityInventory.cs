@@ -7,10 +7,67 @@ using NpgsqlTypes;
 
 namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 
-/// <summary>Deployment gate for tenant row security selected in a DbContext model. It changes
-/// nothing in the database.</summary>
+/// <summary>Deployment of tenant row security selected in a DbContext model: apply the policies
+/// with the migration authority, then verify them with the restricted runtime login.</summary>
 public static class TenantRowSecurityInventory
 {
+    /// <summary>Deploys row security for every table the context selects with <c>WithRls</c> or
+    /// <c>WithRlsPolicy</c>, from the context's current model. For each table it drops the
+    /// reserved <c>gloaming_tenant</c> and <c>gloaming_tenant_exempt</c> policies if they exist,
+    /// enables and forces RLS, and creates <c>gloaming_tenant</c> for the policy column, setting
+    /// and column type, and <c>gloaming_tenant_exempt</c> where the model declares exempt roles.
+    /// Running it again leaves the same policies. It does not touch tables the model doesn't
+    /// select, other policies or grants. A context that selects no tables changes nothing; the
+    /// verifier refuses it.
+    /// <para>Run it on a context connected as the migration authority, after the migrations are
+    /// applied and before <see cref="VerifyAsync"/>. It runs in the context's current
+    /// transaction, or otherwise in one transaction of its own through the context's execution
+    /// strategy, so either every selected table gets its policies or none changes. A caller that
+    /// supplies the transaction commits it before <see cref="VerifyAsync"/>, which connects
+    /// separately, and rolls it back or disposes it on failure or cancellation; a transaction of
+    /// its own is committed before the method returns. Each
+    /// statement locks its table exclusively until that transaction ends. The tables, policy
+    /// columns and exempt roles must exist.</para></summary>
+    /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
+    /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
+    public static async Task ApplyAsync<TContext>(
+        TContext context,
+        CancellationToken cancellationToken
+    )
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        var targets = TenantRowSecurityExtensions.Targets(context.Model);
+        if (targets.Count == 0)
+            return;
+
+        // EF formats raw SQL as a composite format string, and quoted identifiers may contain
+        // braces.
+        string sql = string.Join("\n", targets.Select(TenantRowSecurityExtensions.ApplySql))
+            .Replace("{", "{{", StringComparison.Ordinal)
+            .Replace("}", "}}", StringComparison.Ordinal);
+        var database = context.Database;
+        if (database.CurrentTransaction is not null)
+        {
+            await database.ExecuteSqlRawAsync(sql, cancellationToken);
+            return;
+        }
+
+        await database
+            .CreateExecutionStrategy()
+            .ExecuteAsync(
+                (database, sql),
+                static async (state, token) =>
+                {
+                    await using var transaction = await state.database.BeginTransactionAsync(token);
+                    await state.database.ExecuteSqlRawAsync(state.sql, token);
+                    await transaction.CommitAsync(token);
+                },
+                cancellationToken
+            );
+    }
+
     /// <summary>Connects with the restricted runtime login and certifies every table the context
     /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: an ordinary table outside any
     /// partition or inheritance tree, RLS enabled and forced, exactly the
@@ -24,7 +81,8 @@ public static class TenantRowSecurityInventory
     /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline, and it must
     /// hold no <c>TRUNCATE</c>, <c>REFERENCES</c> or <c>TRIGGER</c> on a selected table, which row
     /// security doesn't govern. Run it after
-    /// migrations, at deployment or startup. Tables the model doesn't select are not checked.
+    /// <see cref="ApplyAsync"/>, at deployment or startup. Tables the model doesn't select are
+    /// not checked.
     /// <para>Catalog checks run in a read-only transaction. To compare policy expressions exactly,
     /// PostgreSQL then renders the expected policies on temporary probe tables in a separate
     /// read-write transaction that is always rolled back. Use a writable endpoint, not a hot
@@ -152,7 +210,7 @@ public static class TenantRowSecurityInventory
     }
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a
-    // separate transaction that is always rolled back, create the migration's own policy on a
+    // separate transaction that is always rolled back, create the policy ApplyAsync deploys on a
     // temporary copy of each policy column and let PostgreSQL deparse it, under the same
     // pg_catalog-only search path as the deployed policies. Deparse output then compares exactly,
     // whatever grouping, casts and quoting a server version adds.
@@ -178,7 +236,7 @@ public static class TenantRowSecurityInventory
             ),
         ];
         // The only dynamic fragments are generated table names, separately quoted column and
-        // collation names, the allow-listed type, and the predicate from the migration helper.
+        // collation names, the allow-listed type, and the predicate ApplyAsync deploys.
         for (int index = 0; index < probes.Count; index++)
         {
             var probe = probes[index];
@@ -618,10 +676,7 @@ public static class TenantRowSecurityInventory
                 Exempt = true,
             };
 
-        return (
-            new(table, target.Column, target.Setting, target.ColumnType, restrictive, exemptRoles),
-            probe
-        );
+        return (new(table, target.Column, target.Setting, restrictive, exemptRoles), probe);
     }
 
     // The types the column check admits, as format_type renders them with their modifier.

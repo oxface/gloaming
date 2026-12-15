@@ -1,5 +1,8 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tenancy.AspNetCore.Tests;
 
@@ -54,5 +57,49 @@ public sealed class HostSelectionTests
             tenant,
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
         );
+    }
+
+    // Native host filtering admits the apex and every subdomain depth; one-label selection
+    // belongs to the tenancy preset above, not to the allowed-host list.
+    [Theory]
+    [InlineData("tenants.example.test", 200)]
+    [InlineData("tenants.example.test.", 200)]
+    [InlineData("acme.tenants.example.test", 200)]
+    [InlineData("ACME.TENANTS.EXAMPLE.TEST.:8443", 200)]
+    [InlineData("nested.acme.tenants.example.test", 200)]
+    [InlineData("replaced.test", 400)]
+    [InlineData("acme.other.test", 400)]
+    [InlineData("eviltenants.example.test", 400)]
+    [InlineData("tenants.example.test.evil", 400)]
+    public async Task SubdomainHostsReplaceTheNativeAllowedHostList(string host, int status)
+    {
+        var builder = WebApplication.CreateBuilder(
+            new WebApplicationOptions { EnvironmentName = "Testing" }
+        );
+        builder.WebHost.UseTestServer();
+        builder.Services.AddHostFiltering(options =>
+        {
+            options.AllowedHosts = ["replaced.test"];
+            options.UseTenantSubdomainHosts("tenants.example.test.");
+        });
+        await using var app = builder.Build();
+        app.MapGet("/", () => "admitted");
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        using var client = app.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Host = host;
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(status, (int)response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("*.example.test")]
+    [InlineData("127.0.0.1")]
+    [InlineData(" ")]
+    public void InvalidBaseDomainFailsHostFilteringConfiguration(string domain)
+    {
+        var options = new HostFilteringOptions { AllowedHosts = ["kept.test"] };
+        Assert.ThrowsAny<ArgumentException>(() => options.UseTenantSubdomainHosts(domain));
+        Assert.Equal("kept.test", Assert.Single(options.AllowedHosts));
     }
 }

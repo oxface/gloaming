@@ -3,7 +3,6 @@ using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -136,13 +135,11 @@ internal sealed class LaneProof : IAsyncDisposable
             """,
             token
         );
-        await using (
-            var database = new AccountsDatabase(
-                new DbContextOptionsBuilder<AccountsDatabase>().UseNpgsql(proof.Admin).Options,
-                new TenantContextAccessor()
-            )
-        )
-            await database.Database.EnsureCreatedAsync(token);
+        await using var database = new AccountsDatabase(
+            new DbContextOptionsBuilder<AccountsDatabase>().UseNpgsql(proof.Admin).Options,
+            new TenantContextAccessor()
+        );
+        await database.Database.EnsureCreatedAsync(token);
 
         await proof.AdminSqlAsync(
             $"""
@@ -155,16 +152,7 @@ internal sealed class LaneProof : IAsyncDisposable
             """,
             token
         );
-        var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-        migration.EnableTenantRowSecurity(
-            "accounts",
-            "tenant_id",
-            AccountsDatabase.Setting,
-            "workspace",
-            TenantColumnType.Uuid,
-            exemptRoles: [AccountsDatabase.LaneRole]
-        );
-        await proof.ApplyAsync(migration, token);
+        await TenantRowSecurityInventory.ApplyAsync(database, token);
     }
 
     internal async Task<string> AdminNamesAsync(CancellationToken token) =>

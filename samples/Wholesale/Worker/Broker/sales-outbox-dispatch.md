@@ -12,7 +12,7 @@ read committed messages for different tenants. Under the
 every queued row to a role with table-wide SELECT, which this login holds, and delivery UPDATE
 stays global; a producer with column SELECT reads only its operation tenant's rows. On a database
 with the reply policies, dispatch startup verifies that exact read expression, so apply the reply
-policy migration before starting it.
+policies before starting it.
 This context does not install `.UseRls()` or a synthetic tenantless business scope. The dispatch login
 has no BYPASSRLS, ownership or access to the RLS-protected Sales business tables. Business
 operations still establish their own immutable actor/tenant context and own their commits.

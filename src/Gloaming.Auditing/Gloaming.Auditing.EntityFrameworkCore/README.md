@@ -91,7 +91,11 @@ property name within an object: the
 messages and event appends. SubjectKey is the
 optional item/aggregate ID; null permits a subject-wide or global event without inventing
 an item ID. Supplied optional subject/tenant/reason strings cannot be
-blank. Accepted strings are preserved
+blank. Source, action, subject type, subject key, outcome, reason code and tenant key each have
+at most 256 UTF-16 code units and no NUL character or unpaired surrogate, the
+[`Gloaming.Json` text rule](../../Gloaming.Json/README.md#text-admission) shared with message
+envelopes, so PostgreSQL can store them and the subject-timeline index entry stays within the
+B-tree limit; actor and initiator keys are not checked by this rule. Accepted strings are preserved
 exactly, with no parsing, trimming or case conversion. TenantKey is the final optional
 constructor parameter, after ReasonCode. ReasonCode is an optional consumer-selected business
 explanation, distinct from Outcome. For example, an accepted stock adjustment could use
@@ -227,8 +231,8 @@ record insertion, staged-envelope changes, missing or mismatched stored rows, an
 audit updates/deletes fail with InvalidOperationException. A missing or mismatched stored row
 fails with `An unchanged audit participant must already match stored values in the original
 transaction.` Invalid envelope inputs use native
-argument exceptions. Details beyond the admission limits fail with `JsonException` at
-construction, before anything is staged.
+argument exceptions, including text the text rule rejects. Details beyond the admission limits
+fail with `JsonException` at construction, before anything is staged.
 EF/provider/concurrency failures propagate; no business fault classification is installed.
 
 Multiple explicit saves are supported in the original transaction. The guard checks a saved audit
@@ -251,8 +255,8 @@ rolled-back operation can safely reuse its context.
 
 PostgreSQL proofs cover no implicit save, cross-connection visibility, explicit commit,
 rollback, participant faults, cancellation, fresh recovery, context/transaction association,
-duplicate IDs, guarded tracked writes, stored consumer-mapped columns and details at the
-admission limits. See the
+duplicate IDs, guarded tracked writes, stored consumer-mapped columns, details at the
+admission limits and text at the length bound in the subject-timeline index. See the
 [family contract](../docs/transactional-audit.md).
 
 The guard cannot detect a business change that omitted Stage, prove detail truth, prevent

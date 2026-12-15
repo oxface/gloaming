@@ -3,8 +3,6 @@ using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -115,39 +113,6 @@ public sealed class DeclarationTests
     }
 
     [Fact]
-    public void MigrationHelperEmitsTheTextOrUuidPolicyForTheDeclaredColumnType()
-    {
-        string Sql(TenantColumnType? type)
-        {
-            var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
-            if (type is { } columnType)
-                migration.EnableTenantRowSecurity(
-                    "ledger",
-                    "owner",
-                    "consumer.tenant_id",
-                    "app",
-                    columnType
-                );
-            else
-                migration.EnableTenantRowSecurity("ledger", "owner", "consumer.tenant_id", "app");
-
-            return Assert.IsType<SqlOperation>(Assert.Single(migration.Operations)).Sql;
-        }
-
-        const string Text =
-            "\"owner\" COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '')";
-        Assert.Equal(Sql(null), Sql(TenantColumnType.Text));
-        Assert.Contains($"USING ({Text}) WITH CHECK ({Text})", Sql(null), StringComparison.Ordinal);
-        const string Uuid =
-            "\"owner\" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid";
-        string uuid = Sql(TenantColumnType.Uuid);
-        Assert.Contains($"USING ({Uuid}) WITH CHECK ({Uuid})", uuid, StringComparison.Ordinal);
-        Assert.DoesNotContain("COLLATE", uuid, StringComparison.Ordinal);
-        Assert.Throws<ArgumentOutOfRangeException>(() => Sql(default(TenantColumnType)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Sql((TenantColumnType)3));
-    }
-
-    [Fact]
     public async Task BlankPaddedOwnershipFailsBeforeOpeningAConnection()
     {
         await using var operation = new Operation(
@@ -184,7 +149,7 @@ public sealed class DeclarationTests
     [InlineData("role")]
     [InlineData("app.Bad")]
     [InlineData("app.x'; SELECT 1")]
-    public void DeclarationsAndMigrationRejectUnsupportedSettingNames(string setting)
+    public void DeclarationsRejectUnsupportedSettingNames(string setting)
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -201,16 +166,6 @@ public sealed class DeclarationTests
             Assert
                 .Throws<ArgumentException>(() =>
                     entity.WithRlsPolicy(nameof(Note.Partition), setting)
-                )
-                .ParamName
-        );
-        Assert.Equal(
-            "settingName",
-            Assert
-                .Throws<ArgumentException>(() =>
-                    new MigrationBuilder(
-                        "Npgsql.EntityFrameworkCore.PostgreSQL"
-                    ).EnableTenantRowSecurity("notes", "partition", setting)
                 )
                 .ParamName
         );

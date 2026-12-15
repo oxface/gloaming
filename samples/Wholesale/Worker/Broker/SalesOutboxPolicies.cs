@@ -3,7 +3,7 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
 // Queue authority differs by command: enqueue and producer reads belong to an operation tenant;
-// delivery, by a role with table-wide SELECT, scans all tenants. The Sales reply policy migrations
+// delivery, by a role with table-wide SELECT, scans all tenants. The Sales reply policy migration
 // install these consumer policies.
 internal static class SalesOutboxPolicies
 {

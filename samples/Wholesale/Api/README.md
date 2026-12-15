@@ -443,19 +443,12 @@ parameter credentials; empty overrides are used to remove known inherited AppHos
 4. Remove the migration credential from HTTP configuration and start HTTP normally.
 
 The finite [installer](SalesHttpRowSecurity.cs) checks the owner and runtime roles and applies
-the Sales
-[HTTP policy migration](../modules/Sales/Sales/RowSecurity/HttpPolicies/20261211033834_EnableHttpPolicies.cs).
-It then grants only the listed Sales privileges in a separate transaction. EF commits the migration
+the Sales HTTP policies from the seven-table model with
+[`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify).
+It then grants only the listed Sales privileges in a separate transaction. `ApplyAsync` commits
 on its own, so a failed grant leaves the policies applied and the runtime role without access.
-The migration uses the explicit `EnableTenantRowSecurity` helpers and has its own history table,
-`sales."__EFHttpPolicyMigrationsHistory"`, so only this optional deployment applies it and the
-ordinary Sales migrations stay policy-free. It does not reconcile policies installed outside
-that history.
-A policy change edits this single migration rather than adding one, as for every
-[sample context](../../../docs/conventions/repository.md#validation-and-compatibility).
-Model declarations do not scaffold it:
-the ordinary Sales migrations are generated from the model without row security and must stay
-policy-free for hosts that don't select it.
+Only this optional deployment applies the policies, so the ordinary Sales migrations stay
+policy-free for hosts that don't select them.
 
 Startup runs the library's
 [deployed-policy verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
@@ -483,5 +476,6 @@ own native Sales transaction around reads, resource checks and writes.
 [HTTP/PostgreSQL proofs](../IntegrationTests/Api/RowSecurityTests.cs) exercise native HTTP
 admission, restricted roles, backend reuse, unfiltered SQL, exact varchar keys, resource
 permissions, raw write rejection and profile/audit rollback. The
-[policy migration proof](../IntegrationTests/Api/RowSecurityTests.Migrations.cs) applies both
-Sales policy histories to ordinarily migrated storage and reverts them to policy-free tables.
+[policy deployment proof](../IntegrationTests/Api/RowSecurityTests.Migrations.cs) applies both
+Sales policy sets to ordinarily migrated storage, shows that applying them again leaves the same
+policies, and reverts the outbox policy history.
