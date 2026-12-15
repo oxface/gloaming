@@ -58,7 +58,8 @@ public sealed class JsonRowSecurityTests(PostgreSqlFixture postgres)
             await transaction.RollbackAsync(Token);
         }
 
-        // Deliberately omit the EF ownership validator; PostgreSQL must still exclude the foreign ID.
+        // Deliberately omit the EF ownership validator; PostgreSQL must still exclude the foreign
+        // row. Its real owner is in the concurrency token, so only the policy can hide it.
         await using (
             var faulty = new Operation(proof.Runtime, ProofDatabase.Alpha, validateWrites: false)
         )
@@ -66,7 +67,7 @@ public sealed class JsonRowSecurityTests(PostgreSqlFixture postgres)
             await using var transaction = await faulty.Database.Database.BeginTransactionAsync(
                 Token
             );
-            var forged = new Note { Id = proof.BetaId, Partition = ProofDatabase.Alpha };
+            var forged = new Note { Id = proof.BetaId, Partition = ProofDatabase.Beta };
             faulty.Database.Attach(forged);
             forged.Detail = new("Forged JSON edit", []);
             await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
