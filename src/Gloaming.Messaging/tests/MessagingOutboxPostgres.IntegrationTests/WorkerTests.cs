@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -131,6 +132,66 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             OutboxDispatchResult.Published,
             await Dispatcher(fresh, new()).DispatchNextAsync(Token)
         );
+    }
+
+    [Fact]
+    public async Task RecordedFailureIsLoggedOnceAndDoesNotDelayTheLane()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var failing = await EnqueueAsync(connection);
+        var publishable = await EnqueueAsync(connection);
+        var logs = new RecordingLogs();
+        var services = Services(connection);
+        logs.Install(services);
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = (message, _) =>
+                message.MessageId == failing.MessageId
+                    ? throw new IOException("delivery withheld")
+                    : Task.CompletedTask,
+        };
+        services.AddSingleton(publisher);
+        services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
+            new OutboxRecoveryProof.Policy(_ => new OutboxFailureDecision.RetryAfter(
+                TimeSpan.FromMinutes(1),
+                "withheld"
+            ))
+        );
+        services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+        );
+        // A failure delay longer than the proof's deadline: the lane must not wait for it.
+        services.AddOutboxWorker<OutboxConsumer>(
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
+        );
+        await using var provider = services.BuildServiceProvider();
+        var worker = Assert.Single(provider.GetServices<IHostedService>());
+        await worker.StartAsync(Token);
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            while (
+                (
+                    await OutboxRecoveryProof.ReadAsync(connection, publishable.MessageId)
+                ).DispatchedAt
+                    is null
+            )
+                await Task.Delay(10, deadline.Token);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+
+        Assert.Equal(
+            [failing.MessageId, publishable.MessageId],
+            publisher.Messages.Select(message => message.MessageId)
+        );
+        Assert.True(Assert.Single(logs.Alerts()).Names(failing.MessageId));
+        var row = await OutboxRecoveryProof.ReadAsync(connection, failing.MessageId);
+        Assert.Equal(1, row.FailureCount);
+        Assert.Equal("withheld", row.LastFailureCode);
     }
 
     [Fact]

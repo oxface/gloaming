@@ -218,8 +218,12 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         );
     }
 
-    [Fact]
-    public async Task WorkerShutdownDuringBlockedCompletionWaitsAndRecordsThePublication()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkerShutdownDuringBlockedCompletionWaitsAndNamesAnUnconfirmedMessage(
+        bool backendDies
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -243,8 +247,9 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         {
             ApplicationName = "shutdown-completion",
         }.ConnectionString;
+        var logs = new RecordingLogs();
         var services = new ServiceCollection();
-        services.AddLogging();
+        logs.Install(services);
         services.AddDbContext<OutboxConsumer>(options => options.UseNpgsql(named));
         services.AddSingleton(publisher);
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
@@ -265,7 +270,15 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'shutdown-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             var stop = worker.StopAsync(Token);
-            await locked!.DisposeAsync();
+            if (backendDies)
+                Assert.True(
+                    await ScalarAsync(
+                        connection,
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'shutdown-completion'"
+                    )
+                );
+            else
+                await locked!.DisposeAsync();
             await stop.WaitAsync(TimeSpan.FromSeconds(10), Token);
             Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
         }
@@ -279,7 +292,13 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         Assert.Single(publisher.Messages);
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(0, row.FailureCount);
-        Assert.NotNull(row.DispatchedAt);
-        Assert.Null(row.LeaseToken);
+        Assert.Equal(!backendDies, row.DispatchedAt is not null);
+        Assert.Equal(backendDies, row.LeaseToken is not null);
+        // A message that may publish again after expiry is named even at shutdown.
+        var alerts = logs.Alerts();
+        if (backendDies)
+            Assert.True(Assert.Single(alerts).Names(message.MessageId));
+        else
+            Assert.Empty(alerts);
     }
 }

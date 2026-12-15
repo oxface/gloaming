@@ -442,7 +442,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             provider.GetRequiredService<IServiceScopeFactory>()
         ).ReceiveAsync(await DeliveryAsync(channel, queue), Token);
         Assert.Null(await channel.BasicGetAsync(queue, autoAck: false, Token));
-        await Assert.ThrowsAsync<DbUpdateException>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         await using (var observer = RenderDbContext.Create(receiver))
         {
             Assert.Empty(await observer.Set<RenderJob>().ToArrayAsync(Token));

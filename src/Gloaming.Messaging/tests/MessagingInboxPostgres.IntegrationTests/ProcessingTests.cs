@@ -112,7 +112,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             );
         await using var provider = Provider(connection, scenario);
         await ReceiveAsync(provider, failed);
-        await Assert.ThrowsAnyAsync<Exception>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         await using (var read = Context(connection))
         {
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
@@ -305,7 +305,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         {
             winnerDone.TrySetResult();
         }
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => losing);
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await losing);
         await using var fresh = Context(connection);
         Assert.Equal(1, (await fresh.Set<SharedState>().SingleAsync(Token)).Value);
         Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));

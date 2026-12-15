@@ -309,10 +309,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
                 await successor.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
             );
             release.SetResult();
-            if (publicationFails)
-                await Assert.ThrowsAsync<IOException>(() => obsolete);
-            else
-                Assert.Equal(OutboxDispatchResult.ClaimLost, await obsolete);
+            Assert.Equal(OutboxDispatchResult.ClaimLost, await obsolete);
 
             Assert.True(accepted.Task.IsCompletedSuccessfully);
             Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);

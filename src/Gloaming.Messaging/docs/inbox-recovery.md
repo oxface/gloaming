@@ -41,7 +41,7 @@ that does not override this method, or no registered policy, dead-letters immedi
 `materialization-failed` (`MessagingFailureCodes.MaterializationFailed`). An override selects
 delayed retry or dead-letter using the same
 rules; a retry budget is consumer policy. The handler is never called for this row. After
-committing accounting the processor rethrows the original error. Later deliveries remain
+committing accounting the processor returns `FailureRecorded`. Later deliveries remain
 eligible; a redrive without repair repeats the same materialization and accounting.
 
 ## What commits after a failure
@@ -58,9 +58,12 @@ Retry sets database-clock AvailableAt; dead-letter state sets DeadLetteredAt and
 Success retains failure/redrive evidence and increments revision with completion. All recorded
 times come from PostgreSQL.
 
-Recorded failure still throws the original processing exception; dead-letter state is not Processed.
-The optional worker logs it, applies its operational delay and starts a fresh scope without
-resetting counts. Other processors skip the locked delivery and process unrelated work, including
+A recorded failure is a durable outcome, so the processor returns `FailureRecorded` and logs the
+original processing exception once; dead-letter state is not Processed. An exception from
+`ProcessNextAsync` means no durable outcome is known. The optional worker treats
+`FailureRecorded` as found work: it polls again at once in a fresh scope, without another log
+entry or its `FailureDelay`; the recorded retry delay already holds back the failed delivery.
+Other processors skip the locked delivery and process unrelated work, including
 while rollback/accounting is in progress.
 
 Rollback, policy, metadata SQL or accounting commit failure throws

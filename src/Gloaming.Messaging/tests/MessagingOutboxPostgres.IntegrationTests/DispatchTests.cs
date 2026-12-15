@@ -123,10 +123,8 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             await Dispatcher(currentContext, current).DispatchNextAsync(Token)
         );
         release.SetResult();
-        if (oldFails)
-            await Assert.ThrowsAsync<IOException>(() => oldDispatch);
-        else
-            Assert.Equal(OutboxDispatchResult.ClaimLost, await oldDispatch);
+        // A late failure finds no fenced row, so it records nothing either way.
+        Assert.Equal(OutboxDispatchResult.ClaimLost, await oldDispatch);
         Assert.Equal(message.MessageId, Assert.Single(old.Messages).MessageId);
         Assert.Equal(message.MessageId, Assert.Single(current.Messages).MessageId);
         await using var fresh = Context(connection);
@@ -161,11 +159,9 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var expected = new IOException("publisher unavailable");
         var failed = new RecordingPublisher { OnPublish = (_, _) => Task.FromException(expected) };
         await using (var context = Context(connection))
-            Assert.Same(
-                expected,
-                await Assert.ThrowsAsync<IOException>(() =>
-                    Dispatcher(context, failed, TimeSpan.FromMinutes(2)).DispatchNextAsync(Token)
-                )
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await Dispatcher(context, failed, TimeSpan.FromMinutes(2)).DispatchNextAsync(Token)
             );
         await using var fresh = Context(connection);
         var row = await fresh.Set<OutboxMessageRecord>().SingleAsync(Token);
@@ -281,10 +277,10 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         {
             var dispatch = Dispatcher(context, publisher, TimeSpan.FromMinutes(2))
                 .DispatchNextAsync(cancellation.Token);
-            if (fails)
-                Assert.Same(publication, await Assert.ThrowsAsync<IOException>(() => dispatch));
-            else
-                Assert.Equal(OutboxDispatchResult.Published, await dispatch);
+            Assert.Equal(
+                fails ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.Published,
+                await dispatch
+            );
         }
 
         var row = await OutboxRecoveryProof.ReadAsync(connection, message.MessageId);
@@ -322,13 +318,13 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             policy
         );
 
-        var timedOut = await Assert.ThrowsAnyAsync<Exception>(() =>
-            dispatcher.DispatchNextAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token)
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await dispatcher.DispatchNextAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
 
         Assert.NotNull(charged);
-        Assert.Same(charged.Exception, timedOut);
-        Assert.IsType<TimeoutException>(timedOut);
+        var timedOut = Assert.IsType<TimeoutException>(charged.Exception);
         Assert.IsAssignableFrom<OperationCanceledException>(timedOut.InnerException);
         Assert.Equal(slow.MessageId, charged.Message.MessageId);
         Assert.Equal(1, charged.FailureCount);

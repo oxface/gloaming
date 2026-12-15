@@ -125,7 +125,7 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
             token
         );
         await using var services = proof.Services();
-        Exception? failure = await Record.ExceptionAsync(() =>
+        Exception failure = await RecordedFailures.OfAsync(() =>
             SalesReplyProof.ProcessAsync(services, token)
         );
         if (participant == "completion")

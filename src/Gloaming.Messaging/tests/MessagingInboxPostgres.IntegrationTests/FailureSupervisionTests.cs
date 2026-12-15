@@ -217,13 +217,10 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 await rollback.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
                 await cancellation.CancelAsync();
                 rollback.Release.SetResult();
-                var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
-                    attempt.WaitAsync(TimeSpan.FromSeconds(10), Token)
+                Assert.Equal(
+                    InboxProcessingResult.FailureRecorded,
+                    await attempt.WaitAsync(TimeSpan.FromSeconds(10), Token)
                 );
-                if (unreadable)
-                    Assert.IsType<ArgumentException>(failure);
-                else
-                    Assert.Same(processingFailure, failure);
             }
         }
         finally

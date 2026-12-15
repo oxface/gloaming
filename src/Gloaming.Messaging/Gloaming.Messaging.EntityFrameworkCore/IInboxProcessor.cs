@@ -8,13 +8,17 @@ public interface IInboxProcessor<TDbContext>
     where TDbContext : DbContext
 {
     /// <summary>Locks one eligible delivery, invokes its handler and commits local effects with completion.</summary>
+    /// <remarks>A result is a durable outcome; an exception means no durable outcome is known. A handler,
+    /// save or completion failure, or an unreadable retained envelope, is recorded under the retained lock and
+    /// returns FailureRecorded. The token governs selection, the handler and its save; rollback, accounting,
+    /// completion and commit ignore it once the handler's outcome is known.</remarks>
     Task<InboxProcessingResult> ProcessNextAsync(
         string subscriptionKey,
         CancellationToken cancellationToken = default
     );
 }
 
-/// <summary>Committed processing outcome; faults and cancellation throw.</summary>
+/// <summary>Durable processing outcome; an exception means no outcome is known, and cancellation throws.</summary>
 public enum InboxProcessingResult
 {
     /// <summary>No eligible unlocked row was found; this is not a globally empty backlog.</summary>
@@ -22,4 +26,8 @@ public enum InboxProcessingResult
 
     /// <summary>Handler effects and inbox completion committed; business refusal can also be handled work.</summary>
     Processed = 2,
+
+    /// <summary>Processing failed, local effects rolled back, and the failure was recorded under the retained
+    /// lock: the policy's delayed retry or dead letter is committed.</summary>
+    FailureRecorded = 3,
 }

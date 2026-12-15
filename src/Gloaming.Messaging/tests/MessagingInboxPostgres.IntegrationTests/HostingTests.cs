@@ -1,5 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,6 +58,68 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         }
         Assert.Equal(2, attempts);
         Assert.Equal(2, scenario.Contexts.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task RecordedFailureIsLoggedOnceAndDoesNotDelayTheLane()
+    {
+        string connection = await DatabaseAsync(fixture);
+        var failing = Message();
+        var processable = Message();
+        var scenario = new HandlerScenario
+        {
+            OnHandle = (database, message, _) =>
+            {
+                if (message.MessageId == failing.MessageId)
+                    throw new IOException("handling refused");
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                return Task.CompletedTask;
+            },
+        };
+        var logs = new RecordingLogs();
+        var services = Services(connection, scenario);
+        logs.Install(services);
+        // A failure delay longer than the proof's deadline: the lane must not wait for it.
+        services.AddInboxWorker<InboxConsumer>(
+            "render",
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
+        );
+        await using var provider = services.BuildServiceProvider();
+        await ReceiveAsync(provider, failing);
+        await ReceiveAsync(provider, processable);
+        var worker = Assert.Single(provider.GetServices<IHostedService>());
+        await worker.StartAsync(Token);
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            while (true)
+            {
+                await using var read = Context(connection);
+                if (
+                    await read.Set<InboxMessageRecord>()
+                        .AnyAsync(
+                            row =>
+                                row.MessageId == processable.MessageId && row.ProcessedAt != null,
+                            deadline.Token
+                        )
+                )
+                    break;
+                await Task.Delay(10, deadline.Token);
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+
+        Assert.True(Assert.Single(logs.Alerts()).Names(failing.MessageId));
+        await using var fresh = Context(connection);
+        var row = await fresh
+            .Set<InboxMessageRecord>()
+            .SingleAsync(item => item.MessageId == failing.MessageId, Token);
+        Assert.Equal(1, row.FailureCount);
+        Assert.Null(row.ProcessedAt);
     }
 
     [Fact]

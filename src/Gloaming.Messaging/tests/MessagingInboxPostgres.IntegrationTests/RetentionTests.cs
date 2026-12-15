@@ -32,7 +32,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         await using var provider = services.BuildServiceProvider();
         var message = Message();
         await ReceiveAsync(provider, message);
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
         var original = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
@@ -64,7 +64,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
         scenario.OnHandle = (_, _, _) =>
             throw new IOException("later receipt requires a new decision");
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         var recreated = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
         Assert.Equal(original.Revision, recreated.Revision);
         Assert.NotEqual(original.ReceiptId, recreated.ReceiptId);

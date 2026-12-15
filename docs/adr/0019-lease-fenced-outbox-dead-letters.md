@@ -25,7 +25,11 @@ safe last-failure metadata, dead-letter state and operator retry evidence to the
 outbox row. Consumer policy selects nonnegative delayed retry or dead-letter state. Omission
 retains indefinite fixed-delay retry with durable observations. An observed exception does
 not establish transport rejection; lost responses, cancellation and process death preserve
-their uncertainty.
+their uncertainty. A recorded failure is a result, not an exception: dispatch returns
+FailureRecorded after the failure commits under the fence, or ClaimLost if the fence was already
+lost, and logs the failure once. The optional worker polls again at once; the recorded retry
+delay holds back that message, not the lane. An exception from dispatch means no durable outcome
+is known.
 
 Expose one context-typed IOutboxDeadLetters for bounded metadata List/Get and route/message/
 revision-conditional Retry. Retry changes eligibility and preserves the complete envelope,
