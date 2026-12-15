@@ -110,8 +110,8 @@ not silently repaired. Infrastructure lifecycle SQL remains governed by its own 
 
 The proof suite checks pure complete-candidate decisions and real PostgreSQL round trips,
 child add/change/remove identity, rejected batches, root concurrency across different children,
-required-write/commit rollback, fresh-scope recovery, save overloads, tenant-bearing FKs,
-native write bypass limits and migration over populated prior Sales storage. The executable
+required-write/commit rollback, fresh-scope recovery, save overloads, tenant-bearing FKs and
+native write bypass limits. The executable
 journey is invoked directly by tests; no process-death/deployment claim follows.
 
 Domain rules, Money/line values, row adaptation and complete-candidate decisions remain

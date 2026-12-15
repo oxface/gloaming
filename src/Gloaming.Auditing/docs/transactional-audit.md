@@ -68,7 +68,7 @@ automatic accepted-change auditing.
 
 The standalone proof consumer chooses a custom schema/table/ID column, tenantless attribution,
 optional initiator and plain business rows. It creates disposable proof databases with native
-EnsureCreated; the module consumers use reviewed forward migrations.
+EnsureCreated; the module consumers apply their checked-in migrations.
 
 SubjectKey is the optional item/aggregate identity; null allows a global/subject-wide event.
 ConfigureAudit supplies the native tenant/type/item/time/ID index by default as

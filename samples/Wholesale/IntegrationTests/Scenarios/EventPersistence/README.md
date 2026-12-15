@@ -85,6 +85,6 @@ Inventory commits through public Contracts over local or broker transport.
 ## Scope
 
 Inventory tests cover sample business decisions; independent library ledger/raw-storage tests
-cover reusable persistence guarantees. Retained module migrations and literal payloads are owned
+cover reusable persistence guarantees. Literal payload fixtures are owned
 compatibility inputs. Full historical replay remains unbounded in stream length;
 these proofs make no production capacity, snapshot or external-pooler guarantee.
