@@ -28,7 +28,7 @@ public static class PostgresContributionConfiguration
         if (setsTable == contributionsTable)
             throw new ArgumentException("Use independent contribution-set and content tables.");
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(Capability, nameof(AddPostgresContributions));
         var set = model.Entity<ContributionSetRecord>();
         set.HasAnnotation(Capability, true);
         set.ToTable(setsTable, schema, mapping =>

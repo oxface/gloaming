@@ -19,7 +19,10 @@ public static class ConversationTranscriptModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(ConversationTranscriptRules.CapabilityKey);
+        model.RequireGloamingCapability(
+            ConversationTranscriptRules.CapabilityKey,
+            nameof(ConversationTranscriptCapabilityRegistration.AddConversationTranscriptValidation)
+        );
         var row = model.Entity<ConversationEntry>();
         row.ToTable(table, schema);
         row.HasKey(x => new

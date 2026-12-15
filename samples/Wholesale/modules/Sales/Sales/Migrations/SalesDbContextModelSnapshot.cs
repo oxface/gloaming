@@ -19,13 +19,16 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("sales")
-                .HasAnnotation("Gloaming:Requires:audit", true)
-                .HasAnnotation("Gloaming:Requires:command-receipts.postgres.v1", true)
-                .HasAnnotation("Gloaming:Requires:event-reactions", true)
-                .HasAnnotation("Gloaming:Requires:inbox", true)
-                .HasAnnotation("Gloaming:Requires:outbox", true)
-                .HasAnnotation("Gloaming:Requires:tenant-ownership", true)
-                .HasAnnotation("Gloaming:Requires:workflows", true)
+                .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
+                .HasAnnotation(
+                    "Gloaming:Requires:command-receipts.postgres.v1",
+                    "AddPostgresCommandReceipts"
+                )
+                .HasAnnotation("Gloaming:Requires:event-reactions", "AddEventReactions")
+                .HasAnnotation("Gloaming:Requires:inbox", "AddInboxValidation")
+                .HasAnnotation("Gloaming:Requires:outbox", "AddOutboxValidation")
+                .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipValidation")
+                .HasAnnotation("Gloaming:Requires:workflows", "AddWorkflowValidation")
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

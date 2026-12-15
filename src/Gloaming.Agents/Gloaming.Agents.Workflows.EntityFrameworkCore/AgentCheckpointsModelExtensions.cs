@@ -19,7 +19,10 @@ public static class AgentCheckpointsModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(AgentCheckpointRules.CapabilityKey);
+        model.RequireGloamingCapability(
+            AgentCheckpointRules.CapabilityKey,
+            nameof(AgentCheckpointsCapabilityRegistration.AddAgentCheckpointsValidation)
+        );
         var row = model.Entity<AgentCheckpoint>();
         row.ToTable(table, schema);
         row.HasKey(x => new

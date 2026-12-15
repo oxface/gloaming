@@ -24,7 +24,7 @@ public static class PostgresRecurrenceConfiguration
         Identifier(schema, nameof(schema));
         Identifier(table, nameof(table));
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(Capability, nameof(AddPostgresRecurrence));
         var row = model.Entity<RecurringIntentRecord>();
         row.HasAnnotation(Capability, true);
         row.ToTable(table, schema, mapping =>

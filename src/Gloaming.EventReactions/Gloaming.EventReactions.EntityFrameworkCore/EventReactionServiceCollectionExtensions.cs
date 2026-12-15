@@ -11,7 +11,7 @@ public static class EventReactionServiceCollectionExtensions
 
     /// <summary>Marks this native model as requiring explicitly registered local-reaction save composition.</summary>
     public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
-        model.RequireGloamingCapability(CapabilityKey);
+        model.RequireGloamingCapability(CapabilityKey, nameof(AddEventReactions));
 
     /// <summary>Registers scoped reactions and explicit sources for one typed context/module save integration.</summary>
     public static IServiceCollection AddEventReactions<TContext, TModule>(

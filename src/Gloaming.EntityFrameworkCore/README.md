@@ -39,16 +39,24 @@ sharing options across operation scopes are unsupported: the interceptor holds s
 
 ## Execution and extension
 
-Both native sync and async paths run selected Prepare bindings, detect the completed tracked changes,
-then run Validate bindings. Registration order is preserved within each phase. Validators therefore
-see handler-created work even when registered first. Async validation defaults to the sync callback;
-asynchronous preparation supplies its own path. Domain handlers lacking sync support reject sync saves.
+Both native sync and async paths run selected Prepare bindings, detect the completed tracked changes
+once, then run Validate bindings with automatic change detection suspended, so a validator's
+`Entries()` call doesn't scan the tracker again; EF's own detection still runs after the save
+coordinator. Registration order is preserved within each phase. Validators therefore see
+handler-created work even when registered first, and inspect the detected proposal rather than
+change it. Async validation defaults to the sync callback; asynchronous preparation supplies its
+own path. Domain handlers lacking sync support reject sync saves.
 
-Feature authors declare RequireGloamingCapability(key) during model construction and register
-TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync). Keys are ordinal, stable and
-feature-owned; choose unique keys. The first binding for a context/key wins, like native TryAdd.
-All model requirements must have bindings before any preparation executes. Unselected bindings
-are not executed. Selection uses the completed model on each save, without a static CLR-type cache.
+Feature authors declare RequireGloamingCapability(key, registration) during model construction and
+register TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync). Keys are ordinal,
+stable and feature-owned; choose unique keys. `registration` names the service-collection call that
+registers the key, such as `AddAuditValidation`, and is the declaration's annotation value. A save
+of a model that declares a key with no binding for its context fails before any preparation runs,
+with `Register the 'audit' capability for OrdersContext with services.AddAuditValidation.` The
+first binding for a context/key wins, like native TryAdd. Unselected bindings are not executed.
+The save coordinator reads the model's declarations once per model and caches them on it.
+`RequiresGloamingCapability(key)` reports whether a model declares a key, for a feature that must
+refuse work its context's model doesn't select.
 
 Messaging's due-intent, recurrence and contribution registration helpers select their dependencies
 as separate bindings. Each selected protocol validates once per save rather than recursively

@@ -117,13 +117,17 @@ public sealed partial class PersistenceTests
     }
 
     [Theory]
-    [InlineData("agent-history")]
-    [InlineData("agent-checkpoints")]
-    [InlineData("conversation-transcript")]
-    public async Task Coordinated_OmittedRegistration_RejectsBothSavePaths(string omitted)
+    [InlineData("agent-history", "AddAgentHistoryValidation")]
+    [InlineData("agent-checkpoints", "AddAgentCheckpointsValidation")]
+    [InlineData("conversation-transcript", "AddConversationTranscriptValidation")]
+    public async Task Coordinated_OmittedRegistration_RejectsBothSavePaths(
+        string omitted,
+        string registration
+    )
     {
         await using var services = await CoordinatedServicesAsync(omitted);
-        string expected = $"Register the '{omitted}' capability for {nameof(CoordinatedContext)}.";
+        string expected =
+            $"Register the '{omitted}' capability for {nameof(CoordinatedContext)} with services.{registration}.";
         foreach (bool synchronous in new[] { false, true })
         {
             // A failed save latches its context, so each save path gets a fresh scope.

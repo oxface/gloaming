@@ -24,7 +24,10 @@ public static class OutboxModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(
+            Capability,
+            nameof(OutboxCapabilityRegistration.AddOutboxValidation)
+        );
         var row = model.Entity<OutboxMessageRecord>();
         row.ToTable(table, schema);
         row.HasAnnotation(Annotation, true);

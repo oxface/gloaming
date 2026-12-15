@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -16,27 +17,72 @@ public enum CapabilityPhase
     Validate = 2,
 }
 
-/// <summary>Explicit model-selected native EF save composition; it does not own transactions or commit.</summary>
+/// <summary>
+/// The save coordinator: declares the save capabilities a model requires, registers their
+/// callbacks per context type, and installs the native EF interceptor that runs them.
+/// </summary>
+/// <remarks>
+/// The save coordinator is the one place where Gloaming takes part in the consumer's
+/// <c>SaveChanges</c>. It runs only on a context whose options call
+/// <see cref="ConfigureGloamingCapabilities{TContext}"/>, discovers nothing and fails closed: a
+/// save of a model that declares a capability with no registration for that context throws
+/// before any capability runs. It never begins, commits or rolls back a transaction.
+/// </remarks>
 public static class CapabilityConfiguration
 {
     private const string Prefix = "Gloaming:Requires:";
+    private const string RequiredAnnotation = "Gloaming:RequiredCapabilities";
 
-    /// <summary>Declares a required save capability in model metadata; the operation must register and install its matching integration.</summary>
-    public static ModelBuilder RequireGloamingCapability(this ModelBuilder model, string key)
+    /// <summary>Declares a save capability the model requires.</summary>
+    /// <param name="model">The model being built.</param>
+    /// <param name="key">The capability's stable, feature-owned key.</param>
+    /// <param name="registration">
+    /// The service-collection call that registers the capability, such as
+    /// <c>AddAuditValidation</c>. A save without that registration names it in its failure.
+    /// </param>
+    /// <returns>The same model builder.</returns>
+    public static ModelBuilder RequireGloamingCapability(
+        this ModelBuilder model,
+        string key,
+        string registration
+    )
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        model.Model.RequireGloamingCapability(key);
+        model.Model.RequireGloamingCapability(key, registration);
         return model;
     }
 
-    /// <summary>Declares a required save capability in model metadata; the operation must register and install its matching integration.</summary>
-    public static void RequireGloamingCapability(this IMutableModel model, string key)
+    /// <summary>Declares a save capability the model requires.</summary>
+    /// <param name="model">The model being built.</param>
+    /// <param name="key">The capability's stable, feature-owned key.</param>
+    /// <param name="registration">
+    /// The service-collection call that registers the capability, such as
+    /// <c>AddAuditValidation</c>. A save without that registration names it in its failure.
+    /// </param>
+    public static void RequireGloamingCapability(
+        this IMutableModel model,
+        string key,
+        string registration
+    )
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(registration);
+
+        model.SetAnnotation(Prefix + key, registration);
+    }
+
+    /// <summary>Returns whether the model declares the save capability.</summary>
+    /// <param name="model">The context's model.</param>
+    /// <param name="key">The capability's key.</param>
+    /// <returns><see langword="true"/> when <see cref="RequireGloamingCapability(IMutableModel, string, string)"/> declared it.</returns>
+    public static bool RequiresGloamingCapability(this IReadOnlyModel model, string key)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
-        model.SetAnnotation(Prefix + key, true);
+        return model.FindAnnotation(Prefix + key)?.Value is string;
     }
 
     /// <summary>Registers one context-typed preparation or validation callback.</summary>
@@ -82,7 +128,12 @@ public static class CapabilityConfiguration
         return services;
     }
 
-    /// <summary>Installs native save interception for the current scoped context using its model-selected capabilities.</summary>
+    /// <summary>Installs the save coordinator for the current scoped context.</summary>
+    /// <remarks>
+    /// Adds one native <c>SaveChanges</c> interceptor that runs the capabilities the context's
+    /// model declares. Repeated installation is idempotent. Call it from scoped
+    /// <c>AddDbContext</c> configuration with that operation's provider.
+    /// </remarks>
     public static DbContextOptionsBuilder ConfigureGloamingCapabilities<TContext>(
         this DbContextOptionsBuilder options,
         IServiceProvider provider
@@ -103,6 +154,27 @@ public static class CapabilityConfiguration
         return options;
     }
 
+    // The model's declarations, read once per model and cached on it as a runtime annotation.
+    private static KeyValuePair<string, string>[] Required(IModel model) =>
+        model.GetOrAddRuntimeAnnotationValue(
+            RequiredAnnotation,
+            static model =>
+                model!
+                    .GetAnnotations()
+                    .Where(annotation =>
+                        annotation.Name.StartsWith(Prefix, StringComparison.Ordinal)
+                        && annotation.Value is string
+                    )
+                    .Select(annotation =>
+                        KeyValuePair.Create(
+                            annotation.Name[Prefix.Length..],
+                            (string)annotation.Value!
+                        )
+                    )
+                    .ToArray(),
+            model
+        );
+
     private sealed record Capability<TContext>(
         string Key,
         CapabilityPhase Phase,
@@ -115,6 +187,8 @@ public static class CapabilityConfiguration
         : SaveChangesInterceptor
         where TContext : DbContext
     {
+        private IModel? _model;
+        private Capability<TContext>[] _plan = [];
         private bool _executing;
         private bool _failed;
 
@@ -128,21 +202,33 @@ public static class CapabilityConfiguration
             {
                 var context = (TContext)eventData.Context!;
                 var plan = Select(context, result);
-                bool detected = false;
-                foreach (var capability in plan)
-                {
-                    if (capability.Phase == CapabilityPhase.Validate && !detected)
-                    {
-                        context.ChangeTracker.DetectChanges();
-                        detected = true;
-                    }
+                if (plan.Length == 0)
+                    return result;
 
-                    capability.Execute(provider, context);
+                var tracker = context.ChangeTracker;
+                int validate = Array.FindIndex(plan, item =>
+                    item.Phase == CapabilityPhase.Validate
+                );
+                int prepared = validate < 0 ? plan.Length : validate;
+                for (int index = 0; index < prepared; index++)
+                {
+                    plan[index].Execute(provider, context);
                     CheckHealthy();
                 }
 
-                if (!detected && plan.Length > 0)
-                    context.ChangeTracker.DetectChanges();
+                bool autoDetect = Detect(tracker);
+                try
+                {
+                    for (int index = prepared; index < plan.Length; index++)
+                    {
+                        plan[index].Execute(provider, context);
+                        CheckHealthy();
+                    }
+                }
+                finally
+                {
+                    tracker.AutoDetectChangesEnabled = autoDetect;
+                }
 
                 return result;
             }
@@ -168,22 +254,35 @@ public static class CapabilityConfiguration
             {
                 var context = (TContext)eventData.Context!;
                 var plan = Select(context, result);
-                bool detected = false;
-                foreach (var capability in plan)
-                {
-                    if (capability.Phase == CapabilityPhase.Validate && !detected)
-                    {
-                        context.ChangeTracker.DetectChanges();
-                        detected = true;
-                    }
+                if (plan.Length == 0)
+                    return result;
 
+                var tracker = context.ChangeTracker;
+                int validate = Array.FindIndex(plan, item =>
+                    item.Phase == CapabilityPhase.Validate
+                );
+                int prepared = validate < 0 ? plan.Length : validate;
+                for (int index = 0; index < prepared; index++)
+                {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await capability.ExecuteAsync(provider, context, cancellationToken);
+                    await plan[index].ExecuteAsync(provider, context, cancellationToken);
                     CheckHealthy();
                 }
 
-                if (!detected && plan.Length > 0)
-                    context.ChangeTracker.DetectChanges();
+                bool autoDetect = Detect(tracker);
+                try
+                {
+                    for (int index = prepared; index < plan.Length; index++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        await plan[index].ExecuteAsync(provider, context, cancellationToken);
+                        CheckHealthy();
+                    }
+                }
+                finally
+                {
+                    tracker.AutoDetectChangesEnabled = autoDetect;
+                }
 
                 return result;
             }
@@ -198,17 +297,21 @@ public static class CapabilityConfiguration
             }
         }
 
+        // One full scan for every validator: they inspect the detected proposal with automatic
+        // detection suspended, and EF's own pass runs after the interceptor as usual.
+        private static bool Detect(ChangeTracker tracker)
+        {
+            bool autoDetect = tracker.AutoDetectChangesEnabled;
+            tracker.DetectChanges();
+            tracker.AutoDetectChangesEnabled = false;
+            return autoDetect;
+        }
+
         private Capability<TContext>[] Select(TContext context, InterceptionResult<int> result)
         {
-            var required = context
-                .Model.GetAnnotations()
-                .Where(annotation =>
-                    annotation.Name.StartsWith(Prefix, StringComparison.Ordinal)
-                    && annotation.Value is true
-                )
-                .Select(annotation => annotation.Name[Prefix.Length..])
-                .ToHashSet(StringComparer.Ordinal);
-            if (required.Count == 0)
+            var model = context.Model;
+            var required = Required(model);
+            if (required.Length == 0)
                 return [];
 
             if (result.HasResult)
@@ -216,19 +319,24 @@ public static class CapabilityConfiguration
                     "Suppressed saving cannot execute required Gloaming capabilities."
                 );
 
+            if (ReferenceEquals(_model, model))
+                return _plan;
+
             var available = provider.GetServices<Capability<TContext>>().ToArray();
-            foreach (string key in required)
+            foreach (var (key, registration) in required)
             {
                 if (!available.Any(capability => capability.Key == key))
                     throw new InvalidOperationException(
-                        $"Register the '{key}' capability for {typeof(TContext).Name}."
+                        $"Register the '{key}' capability for {typeof(TContext).Name} with services.{registration}."
                     );
             }
 
-            return available
-                .Where(capability => required.Contains(capability.Key))
+            _plan = available
+                .Where(capability => required.Any(item => item.Key == capability.Key))
                 .OrderBy(capability => capability.Phase)
                 .ToArray();
+            _model = model;
+            return _plan;
         }
 
         private void Enter()

@@ -29,7 +29,10 @@ public static class AuditModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(AuditModelMetadata.CapabilityKey);
+        model.RequireGloamingCapability(
+            AuditModelMetadata.CapabilityKey,
+            nameof(AuditCapabilityRegistration.AddAuditValidation)
+        );
         var row = model.Entity<AuditRecord>();
         row.ToTable(table, schema);
         row.HasAnnotation(AuditModelMetadata.EntityAnnotation, true);

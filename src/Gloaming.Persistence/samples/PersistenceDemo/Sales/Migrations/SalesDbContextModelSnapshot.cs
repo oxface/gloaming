@@ -18,7 +18,7 @@ namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("sales")
-                .HasAnnotation("Gloaming:Requires:tenant-ownership", true)
+                .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipValidation")
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

@@ -72,7 +72,10 @@ public static class RequiredInlineStateExtensions
         state.SetAnnotation(FamilyAnnotation, streamType);
         state.SetAnnotation(StreamAnnotation, stream.Name);
         state.SetAnnotation(EventsAnnotation, events.Name);
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(
+            Capability,
+            nameof(EventStreamCapabilityRegistration.AddEventStreamValidation)
+        );
         return model;
     }
 

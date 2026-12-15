@@ -24,7 +24,7 @@ public static class PostgresDueIntentConfiguration
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));
 
-        model.RequireGloamingCapability(Capability);
+        model.RequireGloamingCapability(Capability, nameof(AddPostgresDueIntents));
         var row = model.Entity<DueIntentRecord>();
         row.HasAnnotation(Capability, true);
         row.ToTable(table, schema, mapping =>

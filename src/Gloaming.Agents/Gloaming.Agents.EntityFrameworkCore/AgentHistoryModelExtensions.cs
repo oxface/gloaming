@@ -19,7 +19,10 @@ public static class AgentHistoryModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(AgentHistoryRules.CapabilityKey);
+        model.RequireGloamingCapability(
+            AgentHistoryRules.CapabilityKey,
+            nameof(AgentHistoryCapabilityRegistration.AddAgentHistoryValidation)
+        );
         var row = model.Entity<AgentHistorySnapshot>();
         row.ToTable(table, schema);
         row.HasKey(x => new
