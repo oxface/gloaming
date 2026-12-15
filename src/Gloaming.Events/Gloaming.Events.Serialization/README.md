@@ -128,9 +128,13 @@ Transforms must be pure and safe for concurrent use; the codec does not enforce 
 determinism, converter/transform thread safety or domain semantics.
 
 Undefined/null upgrade input or output and native `JsonException` from a step or terminal
-decode use existing `InvalidPayload`. Unknown/future/undeclared identities use `UnknownEvent`
+decode use existing `InvalidPayload`. So do `KeyNotFoundException`, `InvalidOperationException`
+and `FormatException` from a step, which `JsonElement` accessors such as `GetProperty`,
+`GetInt32` and `GetGuid` throw for a stored payload of the wrong shape; the original is the inner
+exception. Unknown/future/undeclared identities use `UnknownEvent`
 before payload inspection. Failures retain the original requested stored name/version.
-Other consumer failures and disposed elements propagate natively. Serialization never invokes
+Other consumer failures and disposed elements (`ObjectDisposedException`) propagate natively.
+Serialization never invokes
 upcasters: the registered runtime type determines the current write identity.
 
 ## Durable message payload adoption
