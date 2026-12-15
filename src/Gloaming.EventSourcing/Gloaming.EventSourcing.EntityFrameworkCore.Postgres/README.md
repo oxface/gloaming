@@ -121,9 +121,12 @@ A page can split one original source transaction; projection atomicity belongs t
 Every projection turn owns a fresh scope/context and native ReadCommitted transaction. Ambient
 transactions, multiplexing, already open connections and pretracked/enlisted/current-transaction
 contexts are unsupported. Factories must return a context whose native connection is closed. The first
-turn creates progress at Start. The consumer must provide an empty generation-qualified target
-and never reuse a generation name. A retained different definition identity fails before callback;
-the identity is a consumer compatibility assertion, not a code hash or proof of business meaning.
+turn creates progress at Start. A turn that finds no events while its progress is already at
+the head does not update the checkpoint and commits nothing, returns `NoWork` and cannot return
+`Indeterminate`; idle polling adds no checkpoint row versions. The consumer must provide an empty
+generation-qualified target and never reuse a generation name. A retained different definition
+identity fails before callback; the identity is a consumer compatibility assertion, not a code
+hash or proof of business meaning.
 
 A cooperative transaction advisory lock excludes competing turns for the same feed/projection/
 generation; a hash collision can cause extra `Busy` results. There is no FIFO. The callback stages
@@ -242,9 +245,10 @@ activate a generation, or retry an operation. `ReadAsync` reads feed facts, not 
 matching pointer means the candidate is selected in this snapshot; a different generation may
 have superseded a successful cutover. `Indeterminate` does not return the attempted page. Without a
 trusted prior observation and control of concurrent progress, a checkpoint cannot be attributed to
-the call that returned `Indeterminate`. Even unchanged progress does not prove rollback: an empty
-turn can commit without changing the retained values. Treat cursor values as opaque; do not order
-them as strings or subtract positions to infer lag or activation readiness.
+the call that returned `Indeterminate`. A projection turn commits only when it advances the
+checkpoint, but an unchanged checkpoint read soon after `Indeterminate` does not prove rollback:
+the commit may still be in flight. Treat cursor values as opaque; do not order them as strings or
+subtract positions to infer lag or activation readiness.
 
 Use the snapshot to inform a separate, authorized decision. A new `ProjectNextAsync` call may run
 the reducer and write progress; first verify the retained definition matches the intended reducer

@@ -775,6 +775,58 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres) : IClassFixtur
             );
     }
 
+    // An idle turn has nothing to retain: it neither rewrites the checkpoint row nor commits.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleTurnsLeaveTheCheckpointRowUnwrittenAndCommitNothing(bool facts)
+    {
+        string connection = await SetupAsync();
+        if (facts)
+            await LedgerAsync(connection, 1, 10, Token);
+
+        await using var services = Services(connection);
+        Assert.Equal(
+            facts ? ProjectionStatus.Applied : ProjectionStatus.NoWork,
+            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
+        );
+        string? written = await CheckpointVersionAsync();
+        Assert.NotNull(written);
+
+        Assert.Equal(
+            ProjectionStatus.NoWork,
+            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
+        );
+        Assert.Equal(written, await CheckpointVersionAsync());
+
+        await using (var faulted = Services(connection, new CommitFault(false)))
+        {
+            var idle = await Feed(faulted).ProjectNextAsync(Ledger(), Limits, Token);
+            Assert.Null(idle.Error);
+            Assert.Equal(ProjectionStatus.NoWork, idle.Status);
+        }
+
+        Assert.Equal(written, await CheckpointVersionAsync());
+
+        await LedgerAsync(connection, facts ? 2 : 1, 5, Token);
+        Assert.Equal(
+            ProjectionStatus.Applied,
+            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
+        );
+        Assert.NotEqual(written, await CheckpointVersionAsync());
+
+        async Task<string?> CheckpointVersionAsync()
+        {
+            await using var session = new NpgsqlConnection(connection);
+            await session.OpenAsync(Token);
+            await using var query = new NpgsqlCommand(
+                "SELECT xmin::text FROM feed.projection_checkpoints WHERE name = 'ledger' AND generation = 'v1'",
+                session
+            );
+            return await query.ExecuteScalarAsync(Token) as string;
+        }
+    }
+
     [Theory]
     [InlineData("suppress")]
     [InlineData("accept")]
