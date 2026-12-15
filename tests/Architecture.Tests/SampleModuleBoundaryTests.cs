@@ -41,7 +41,6 @@ public sealed class SampleModuleBoundaryTests
             .. Contracts,
             .. Libraries,
             typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
-            typeof(Samples.Wholesale.Worker.Local.LocalWorkflowComposition).Assembly,
             typeof(DemoComposition).Assembly,
             typeof(DbContext).Assembly,
             typeof(HttpContext).Assembly,
@@ -55,12 +54,9 @@ public sealed class SampleModuleBoundaryTests
     [InlineData("Sales", "Access")]
     [InlineData("Inventory", "Sales")]
     [InlineData("Sales", "Inventory")]
-    [InlineData("Sales", "Wholesale.Api")]
     [InlineData("Access", "Inventory")]
     [InlineData("Inventory", "Access")]
-    [InlineData("Access", "Wholesale.Api")]
-    [InlineData("Inventory", "Wholesale.Api")]
-    public void ModuleImplementationsDoNotDependOnPeersOrTheHost(string module, string forbidden) =>
+    public void ModuleImplementationsDoNotDependOnPeers(string module, string forbidden) =>
         NoDependency(ReflectionAssembly.Load(module), ReflectionAssembly.Load(forbidden));
 
     [Theory]
@@ -118,16 +114,17 @@ public sealed class SampleModuleBoundaryTests
             NoDependency(ReflectionAssembly.Load(module), forbidden);
     }
 
+    // Library packages cannot reference a sample at all (PackageDependencyTests).
     [Fact]
-    public void SampleCompositionsAreNotDependenciesOfModulesContractsOrLibraries()
+    public void ModulesAndContractsDoNotDependOnTheHosts()
     {
         ReflectionAssembly[] hosts =
         [
             typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
-            typeof(Samples.Wholesale.Worker.Local.LocalWorkflowComposition).Assembly,
+            typeof(DemoComposition).Assembly,
         ];
         foreach (var host in hosts)
-        foreach (var source in Modules.Concat(Contracts).Concat(Libraries))
+        foreach (var source in Modules.Concat(Contracts))
             NoDependency(source, host);
     }
 
