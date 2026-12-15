@@ -74,6 +74,22 @@ bindings/key encodings or PostgreSQL major upgrades require a reviewed compatibi
 a new feed identity and controlled bootstrap. Keep owned migrations. Before 1.0, a release may
 change the feed's stored format without reading feed rows stored by an earlier Gloaming version.
 
+Capture groups a transaction's rows by the native transaction ID it stores in
+`feed_head.last_transaction`. A logical restore into another cluster, such as `pg_dump` and
+`pg_restore`, copies that ID from the old cluster, and a new transaction in the restored cluster
+can receive the same ID. Its rows would then join the head position, and every projection whose
+progress has already reached that position would skip them for good. After a logical restore,
+and before source writers resume, commit this statement as the migration owner, with the
+installed schema substituted:
+
+```sql
+UPDATE "feed".feed_head SET last_transaction = pg_catalog.pg_current_xact_id() WHERE singleton;
+```
+
+The stored ID then belongs to the restored cluster, and no later transaction receives it. A
+physical copy, such as a base backup or a replica, continues the original transaction IDs and
+needs no step.
+
 ## Explicit reads and turns
 
 ```csharp
