@@ -9,67 +9,12 @@ using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 public sealed partial class CompositionTests
 {
-    [Fact]
-    public async Task AuditMigrationPreservesPopulatedPreAuditSalesProfiles()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        using var tenant = new TenantContextAccessor();
-        tenant.Initialize(TenantContext.ForTenant(new TenantId("wholesale-alpha")));
-        var options = new DbContextOptionsBuilder<SalesDbContext>();
-        SalesDatabase.Configure(options, connection);
-        await using var database = new SalesDbContext(options.Options, tenant);
-        await database.GetService<IMigrator>().MigrateAsync("20261005223044_InitialSales", Token);
-        // Seed the historical schema before applying the complete current migration chain.
-        await database.Database.ExecuteSqlRawAsync(
-            """
-            INSERT INTO sales.customer_profiles (id, organization_key, code, display_name, version)
-            VALUES ('10000000-0000-0000-0000-000000000001', 'wholesale-alpha', 'DEMO-CUSTOMER', 'Alpha Customer', 1);
-            INSERT INTO sales.customer_addresses (id, customer_id, organization_key, address_line)
-            VALUES ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'wholesale-alpha', 'Alpha Street');
-            """,
-            Token
-        );
-        await database.Database.MigrateAsync(Token);
-        Assert.Equal(
-            database.Database.GetMigrations(),
-            await database.Database.GetAppliedMigrationsAsync(Token)
-        );
-        Assert.False(database.Database.HasPendingModelChanges());
-        Assert.Empty(await database.Set<AuditRecord>().ToArrayAsync(Token));
-        Assert.Equal(
-            "Alpha Customer",
-            await database
-                .Database.SqlQueryRaw<string>(
-                    "SELECT display_name AS \"Value\" FROM sales.customer_profiles"
-                )
-                .SingleAsync(Token)
-        );
-        Assert.Equal(
-            1L,
-            await database
-                .Database.SqlQueryRaw<long>(
-                    "SELECT version AS \"Value\" FROM sales.customer_profiles"
-                )
-                .SingleAsync(Token)
-        );
-        Assert.Equal(
-            "Alpha Street",
-            await database
-                .Database.SqlQueryRaw<string>(
-                    "SELECT address_line AS \"Value\" FROM sales.customer_addresses"
-                )
-                .SingleAsync(Token)
-        );
-    }
-
     [Fact]
     public async Task AcceptedProfileChangeRetainsTrustedActorTenantAndVersionWithoutPrivateText()
     {

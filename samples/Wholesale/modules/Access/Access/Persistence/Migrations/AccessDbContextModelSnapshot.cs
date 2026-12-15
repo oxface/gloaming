@@ -20,7 +20,7 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
             modelBuilder
                 .HasDefaultSchema("access")
                 .HasAnnotation("Gloaming:Requires:audit", true)
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);

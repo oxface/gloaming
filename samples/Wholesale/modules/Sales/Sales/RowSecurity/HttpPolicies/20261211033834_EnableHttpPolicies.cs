@@ -11,8 +11,8 @@ public partial class EnableHttpPolicies : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // Applied history keeps literal values. Changing SalesRowSecurityPolicies.TenantSetting
-        // needs a new migration that replaces these policies.
+        // The migration keeps literal values. Changing SalesRowSecurityPolicies.TenantSetting
+        // means editing these policies too.
         migrationBuilder.EnableTenantRowSecurity(
             table: "customer_profiles",
             tenantColumn: "organization_key",

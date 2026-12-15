@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -8,12 +9,40 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations;
 /// <inheritdoc />
 public partial class InitialAccess : Migration
 {
-    private static readonly string[] CurrentMembershipColumns = ["organization_id", "user_id"];
-
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.EnsureSchema(name: "access");
+
+        migrationBuilder.CreateTable(
+            name: "audit_entries",
+            schema: "access",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                occurred_at = table.Column<DateTimeOffset>(
+                    type: "timestamp with time zone",
+                    nullable: false
+                ),
+                actor_kind = table.Column<int>(type: "integer", nullable: false),
+                actor_key = table.Column<string>(type: "text", nullable: true),
+                initiator_kind = table.Column<int>(type: "integer", nullable: true),
+                initiator_key = table.Column<string>(type: "text", nullable: true),
+                source = table.Column<string>(type: "text", nullable: false),
+                action = table.Column<string>(type: "text", nullable: false),
+                subject_type = table.Column<string>(type: "text", nullable: false),
+                subject_key = table.Column<string>(type: "text", nullable: true),
+                outcome = table.Column<string>(type: "text", nullable: false),
+                schema_version = table.Column<int>(type: "integer", nullable: false),
+                details = table.Column<JsonElement>(type: "jsonb", nullable: false),
+                reason_code = table.Column<string>(type: "text", nullable: true),
+                tenant_key = table.Column<string>(type: "text", nullable: true),
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_audit_entries", x => x.id);
+            }
+        );
 
         migrationBuilder.CreateTable(
             name: "organizations",
@@ -110,10 +139,17 @@ public partial class InitialAccess : Migration
                     nullable: false
                 ),
                 status = table.Column<int>(type: "integer", nullable: false),
+                revision = table.Column<long>(type: "bigint", nullable: false, defaultValue: 1L),
+                can_administer_memberships = table.Column<bool>(
+                    type: "boolean",
+                    nullable: false,
+                    defaultValue: false
+                ),
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_memberships", x => x.id);
+                table.CheckConstraint("ck_memberships_revision", "revision >= 1");
                 table.CheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
                 table.ForeignKey(
                     name: "FK_memberships_organizations_organization_id",
@@ -135,6 +171,13 @@ public partial class InitialAccess : Migration
         );
 
         migrationBuilder.CreateIndex(
+            name: "ix_audit_subject_timeline",
+            schema: "access",
+            table: "audit_entries",
+            columns: ["tenant_key", "subject_type", "subject_key", "occurred_at", "id"]
+        );
+
+        migrationBuilder.CreateIndex(
             name: "IX_external_identities_user_id",
             schema: "access",
             table: "external_identities",
@@ -145,7 +188,7 @@ public partial class InitialAccess : Migration
             name: "IX_memberships_organization_id_user_id",
             schema: "access",
             table: "memberships",
-            columns: CurrentMembershipColumns,
+            columns: ["organization_id", "user_id"],
             unique: true,
             filter: "status IN (1, 2)"
         );
@@ -169,6 +212,8 @@ public partial class InitialAccess : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropTable(name: "audit_entries", schema: "access");
+
         migrationBuilder.DropTable(name: "external_identities", schema: "access");
 
         migrationBuilder.DropTable(name: "memberships", schema: "access");
