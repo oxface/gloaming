@@ -76,15 +76,20 @@ never creates tables, queues or runtime roles.
 Broker intake and starting new workflows remain separate authorities. The real-broker proof
 retains an Inventory reply through the existing receiver, then processes it in this restricted
 child process. It does not provide a new restricted broker intake host or production broker ACLs.
-The ordinary combined `run` role, like the Sales operator roles `start`, `reserve-order` and
-`retry-compensation`, runs on the worker's restricted Sales login without `.UseRls()`, so it
-establishes no tenant setting; it is not the selected RLS processor. Once the reply policies are
-applied, those roles see no Sales workflow or inbox rows and their workflow and outbox writes fail
-the policies, so run them only against Sales storage without the reply policies.
+The Sales operator roles (`start`, `read`, `reserve-order`, `read-order` and
+`retry-compensation`) serve one Organization and register Sales with `AddSalesOperatorDatabase`,
+whose `.UseRls()` sets `app.tenant_key` on every transaction and on each connection EF opens for
+a read outside one, so they keep working once the reply policies are applied. The ordinary
+combined `run` role runs on the worker's restricted Sales login without `.UseRls()`, because it
+serves every admitted Organization; it establishes no tenant setting and is not the selected RLS
+processor. Once the reply policies are applied, it sees no Sales workflow or inbox rows and its
+workflow and outbox writes fail the policies, so run it only against Sales storage without the
+reply policies.
 
 ## Selected persistence and permissions
 
-The host calls `AddSalesReservationReplyProcessing(runtime, organization)` once. It registers
+The host calls `AddSalesReservationReplyProcessing(runtime, admitted, organization)` once, with
+the admitted Organizations and the one it serves. It registers
 scoped established contexts, `AddSalesReservationReplyDatabase` and `AddAdmittedStockReservationReplies`.
 Program then adds the existing inbox worker. There is no per-message manual database-context call,
 new transaction owner, adopted transaction or Gloaming interface.

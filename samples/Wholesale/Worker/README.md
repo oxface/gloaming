@@ -25,13 +25,23 @@ transport holds the Sales and Inventory owners' connections (`ConnectionStrings_
 `ConnectionStrings__InventorySetup`); it migrates and creates the worker's two restricted logins
 from [one declaration](WorkerLogins.cs), with the sample's shared
 [login check](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs). Every other workflow role,
-the Inventory operations and stock regeneration hold only those logins, refuse any other
-connection string through the [credential guard](../ServiceDefaults/HostCredentials.cs), then
+the Inventory operations and stock regeneration hold only those logins (broker workflow roles may
+also take `ConnectionStrings__RabbitMq`) and refuse every other connection string and the
+PostgreSQL administrator password through the
+[credential guard](../ServiceDefaults/HostCredentials.cs), then
 connect and verify each login's grants, including that it is not a superuser, before any business
 work. Restricted `dispatch-sales` and `process-sales-replies` keep their own dedicated logins,
 finite setup roles, admission and rejection of alternate credentials. Local mode creates no broker
 connection; its relay namespace cannot depend on module persistence or broker APIs, even though
 the executable also contains broker roles.
+
+The workflow operator roles of either transport (`start`, `read`, `retry-compensation`, and the
+broker's `reserve-order` and `read-order`) serve one Organization. They register Sales with
+`AddSalesOperatorDatabase`, so every Sales transaction, and every connection EF opens for a read
+outside one, carries that Organization in `app.tenant_key`. They therefore also work on Sales
+storage where either the API's HTTP policies (which cover `sales.command_receipts`) or the
+[reply policies](Broker/sales-inbox-rls.md) are applied. The cross-Organization `run` role sets no
+tenant, so it can't run on Sales storage with the reply policies.
 
 Broker and local workflow roles, including setup and operator commands, and
 `process-sales-replies` require the

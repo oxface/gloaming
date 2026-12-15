@@ -14,8 +14,10 @@ namespace Gloaming.Samples.Wholesale.Sales;
 
 public static class SalesDatabase
 {
-    /// <summary>Registers Sales without row security, for trusted hosts such as the workflow workers
-    /// that rely on EF filters and save validation, without database tenant enforcement.</summary>
+    /// <summary>Registers Sales without row security, for trusted hosts such as the workflow
+    /// workers' finite setup (on the table owner's connection) and cross-Organization <c>run</c>
+    /// role, which rely on EF filters and save validation, without database tenant
+    /// enforcement.</summary>
     public static IServiceCollection AddSalesDatabase(
         this IServiceCollection services,
         string connection
@@ -37,11 +39,27 @@ public static class SalesDatabase
         string connection
     ) => AddRowSecurity<SalesRowSecurityModelCustomizer>(services, connection);
 
+    /// <summary>Registers Sales for one-Organization operator commands, such as the workers'
+    /// <c>start</c> and <c>retry-compensation</c> roles: the HTTP host's selected model, so every
+    /// transaction, and every connection EF opens for a read outside one, carries the operation's
+    /// Organization in <see cref="SalesRowSecurityPolicies.TenantSetting"/>. The commands then hold
+    /// on Sales storage with or without the HTTP or reply policies.</summary>
+    public static IServiceCollection AddSalesOperatorDatabase(
+        this IServiceCollection services,
+        string connection
+    ) =>
+        AddRowSecurity<SalesRowSecurityModelCustomizer>(
+            services,
+            connection,
+            RlsScope.TransactionOrConnection
+        );
+
     // Native EF caches one model per customizer, so each policy set selects its own model while
     // sharing the registered capabilities and the row security interceptor.
     internal static IServiceCollection AddRowSecurity<TCustomizer>(
         IServiceCollection services,
-        string connection
+        string connection,
+        RlsScope scope = RlsScope.Transaction
     )
         where TCustomizer : IModelCustomizer
     {
@@ -51,7 +69,7 @@ public static class SalesDatabase
             {
                 Configure(options, connection);
                 options.ReplaceService<IModelCustomizer, TCustomizer>();
-                options.UseRls<SalesDbContext>(provider);
+                options.UseRls<SalesDbContext>(provider, scope);
             }
         );
     }

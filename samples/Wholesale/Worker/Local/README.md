@@ -78,7 +78,11 @@ In another terminal with the same environment, use `--role read --OrderId ...`, 
 Retain/reuse that operation ID for equal retries; a new operator decision needs a new ID.
 Sales retains the original result through its [receipt adoption](../../modules/Sales/command-receipts.md),
 so a repeated old retry cannot signal a later pause. Operator roles select `Organization`, which
-must be admitted; the default is the first admitted Organization. Seed creates five units at
+must be admitted; the default is the first admitted Organization. They register Sales with
+`AddSalesOperatorDatabase`, so every Sales transaction carries that Organization: `start`, `read`
+and `retry-compensation` also work on Sales storage that the API's HTTP setup initialized, whose
+policies cover `sales.command_receipts`, and on storage with the
+[reply policies](../Broker/sales-inbox-rls.md). Seed creates five units at
 version 2. The example
 requests two first-line units and six second-line units, reaching Compensated. Quantities of two on
 both lines reach Reserved. Stock IDs must be new. LeaseSeconds controls the native publication lease

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.ActorIdentity;
+using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.ServiceDefaults;
 using Gloaming.Samples.Wholesale.Worker.Local;
@@ -27,7 +28,8 @@ internal static class LocalHost
             // creates the restricted logins that every other local role runs on.
             string salesSetup = Required("ConnectionStrings:SalesSetup");
             string inventorySetup = Required("ConnectionStrings:InventorySetup");
-            builder.Services.AddLocalReservationDemo(salesSetup, inventorySetup, admitted, lease);
+            builder.Services.AddSalesDatabase(salesSetup);
+            builder.Services.AddLocalReservationDemo(inventorySetup, admitted, lease);
             using var setup = builder.Build();
             await LocalWorkflowSetup.MigrateAsync(setup.Services, startup.Token);
             await WorkerLogins.CreateSalesAsync(salesSetup, sales, startup.Token);
@@ -48,7 +50,14 @@ internal static class LocalHost
                     .Value;
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
-        builder.Services.AddLocalReservationDemo(sales, inventory, admitted, lease);
+        // The cross-Organization run role sets no tenant. Operator roles serve one Organization,
+        // which every Sales transaction carries, so they also pass the HTTP and reply policies.
+        if (role == "run")
+            builder.Services.AddSalesDatabase(sales);
+        else
+            builder.Services.AddSalesOperatorDatabase(sales);
+
+        builder.Services.AddLocalReservationDemo(inventory, admitted, lease);
         if (role == "run")
             builder.Services.AddLocalReservationWorkers();
 

@@ -16,7 +16,9 @@ meaning, operation identity and native save/commit remain consumer code.
   Omission selects existing unreceipted submission. The client retains an ID before sending and
   reuses it after an uncertain response. Current UI flows do not automatically retain IDs.
 - `RetryCompensationAsync(orderId, operationId, token)` requires an operation ID. Both local and
-  broker workers accept `--role retry-compensation --OrderId ... --OperationId ...`. A deliberate
+  broker workers accept `--role retry-compensation --OrderId ... --OperationId ...`, also on Sales
+  storage where the HTTP policies protect `sales.command_receipts`, because their operator roles
+  carry the Organization in `app.tenant_key` (`AddSalesOperatorDatabase`). A deliberate
   later operator decision needs a new ID; order/workflow identity alone is not action identity.
 
 The key is the admitted Organization, a stable Sales operation namespace and logical action ID.
@@ -30,8 +32,9 @@ This is consumer encoding, rather than arbitrary JSON equivalence selected by th
 
 ## Composition and transaction
 
-`AddSalesDatabase` explicitly registers receipt save validation with the existing capability
-coordinator. Its model selects `sales.command_receipts`, maps the provided record's ScopeKey
+`AddSalesDatabase`, `AddSalesHttpDatabase` and `AddSalesOperatorDatabase` explicitly register
+receipt save validation with the existing capability
+coordinator. The Sales model maps `sales.command_receipts`: it maps the provided record's ScopeKey
 to `organization_key`, and composes existing tenant ownership/filtering. Native migrations and
 storage selection remain in Sales. The library imports no Sales, Tenancy, Persistence or
 Messaging types.

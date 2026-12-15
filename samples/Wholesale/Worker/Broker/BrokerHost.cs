@@ -147,7 +147,8 @@ internal static class BrokerHost
             // migrates with them and creates the restricted logins the other workflow roles run on.
             string salesSetup = Required("ConnectionStrings:SalesSetup");
             string inventorySetup = Required("ConnectionStrings:InventorySetup");
-            builder.Services.AddWorkflowDemo(salesSetup, inventorySetup, admitted);
+            builder.Services.AddSalesDatabase(salesSetup);
+            builder.Services.AddWorkflowDemo(inventorySetup, admitted);
             await using var setupBroker = await WorkflowBroker.OpenAsync(
                 Required("ConnectionStrings:RabbitMq"),
                 builder.Configuration["QueuePrefix"] ?? "wf1",
@@ -199,7 +200,14 @@ internal static class BrokerHost
             : null;
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
-        builder.Services.AddWorkflowDemo(sales, inventory, admitted);
+        // The cross-Organization run role sets no tenant. Operator roles serve one Organization,
+        // which every Sales transaction carries, so they also pass the HTTP and reply policies.
+        if (organization is null)
+            builder.Services.AddSalesDatabase(sales);
+        else
+            builder.Services.AddSalesOperatorDatabase(sales);
+
+        builder.Services.AddWorkflowDemo(inventory, admitted);
 
         if (organization is { } selected)
         {

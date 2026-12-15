@@ -70,9 +70,15 @@ This composition requires caller-owned transactions for all EF commands, includi
 authorization checks. Its finite host installer applies the module's HTTP policies and
 grants restricted credentials; it does not enable grant administration, allowance creation,
 transport or workflow rights. Draft grants, audit entries and receipts are append-only.
-`AddSalesDatabase` without row security remains for trusted hosts (the workflow workers, on their
-own [restricted login](../../Worker/WorkerLogins.cs), and the
-scenario proofs) that rely on EF filters and save validation, without database tenant enforcement. Database tenant equality supplies no within-tenant permission,
+`AddSalesDatabase` without row security remains for trusted hosts (the workers' finite setup, on
+the table owner's connection; their cross-Organization `run` role, on its
+[restricted login](../../Worker/WorkerLogins.cs); and the scenario proofs) that rely on EF
+filters and save validation, without database tenant enforcement. The workers'
+one-Organization operator roles call `AddSalesOperatorDatabase(connection)`: the same
+eight-table model with `UseRls` in `RlsScope.TransactionOrConnection`, so connections EF opens
+for reads outside a transaction also carry the Organization, and their receipt, workflow and
+outbox writes pass either the HTTP or the reply policies when one set is applied. Database
+tenant equality supplies no within-tenant permission,
 authentication or protection from tenant-setting forgery by the credential holder.
 
 The separate [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses

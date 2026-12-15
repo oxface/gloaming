@@ -54,8 +54,8 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         string inventory = await postgres.CreateDatabaseAsync(token);
         var services = new ServiceCollection();
         RecordedFailures.Install(services);
+        services.AddSalesDatabase(sales);
         services.AddLocalReservationDemo(
-            sales,
             inventory,
             DemoOrganizations.Admitted(),
             TimeSpan.FromSeconds(2)

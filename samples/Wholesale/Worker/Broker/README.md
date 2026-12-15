@@ -54,7 +54,11 @@ persistence is not shared.
 Configure the [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
 for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
 Operator roles select `Organization`, which must be admitted; the default is the first admitted
-Organization.
+Organization. They register Sales with `AddSalesOperatorDatabase`, so every Sales transaction
+carries that Organization: `start`, `read`, `reserve-order`, `read-order` and
+`retry-compensation` also work on Sales storage that the API's HTTP setup initialized, whose
+policies cover `sales.command_receipts`, and on storage with the
+[reply policies](sales-inbox-rls.md).
 
 Run from the repository root:
 
