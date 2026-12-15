@@ -208,12 +208,16 @@ internal sealed class RequestObservations
     internal TaskCompletionSource BothEntered { get; } =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal int OverlappingRequests;
+    internal int ResolverInstances;
 }
 
 internal sealed class FixtureResolver(RequestObservations observations)
     : IHttpTenantContextResolver,
         IHttpTenantCandidateResolver
 {
+    // Counts constructions, so tests can show when the middleware resolves the resolver.
+    internal int Instance { get; } = Interlocked.Increment(ref observations.ResolverInstances);
+
     public ValueTask<TenantContext?> ResolveAsync(
         HttpContext httpContext,
         CancellationToken cancellationToken

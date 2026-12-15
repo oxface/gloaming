@@ -1,14 +1,16 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.ActorIdentity.AspNetCore;
 
 internal static class HttpActorContextEstablishment
 {
+    // A null resolver or initializer is resolved from the request scope only when needed.
     internal static async ValueTask EnsureInitializedAsync(
         HttpContext context,
-        IHttpActorContextResolver resolver,
-        IActorContextInitializer initializer
+        IHttpActorContextResolver? resolver,
+        IActorContextInitializer? initializer
     )
     {
         CancellationToken cancellation = context.RequestAborted;
@@ -25,7 +27,9 @@ internal static class HttpActorContextEstablishment
 
         bool authenticated = principal.Identities.Any(identity => identity.IsAuthenticated);
         ActorContext? actor = authenticated
-            ? await resolver.ResolveAsync(context, cancellation)
+            ? await (
+                resolver ?? context.RequestServices.GetRequiredService<IHttpActorContextResolver>()
+            ).ResolveAsync(context, cancellation)
             : new ActorContext(Actor.Anonymous);
         cancellation.ThrowIfCancellationRequested();
         if (actor is null || (authenticated && actor.Actor.Kind == ActorKind.Anonymous))
@@ -37,7 +41,9 @@ internal static class HttpActorContextEstablishment
                 "Actor resolution must not replace the request principal."
             );
 
-        initializer.Initialize(actor);
+        (
+            initializer ?? context.RequestServices.GetRequiredService<IActorContextInitializer>()
+        ).Initialize(actor);
         context.Features.Set(new EstablishedActor(principal));
     }
 
