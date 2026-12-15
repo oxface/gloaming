@@ -117,6 +117,8 @@ fails until it has a reviewed row in the
 [package dependency table](Architecture.Tests/PackageDependencyTests.cs). Its boundary rows
 name the families, optional packages and third-party dependencies that each package's closure
 must exclude, so a change to a project file and its row together still fails a named intent.
+`Gloaming.Json` and `Gloaming.Messaging.RabbitMQ` also have an allowlist of compiled
+references, which catches a dependency that arrives transitively or through a declared project.
 Use executable adoption tests to verify a fixture's behavior.
 
 The [package guide](../eng/release/README.md) packs candidates with the native SDK and the
