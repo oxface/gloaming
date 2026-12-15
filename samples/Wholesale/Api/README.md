@@ -452,7 +452,9 @@ The migration uses the explicit `EnableTenantRowSecurity` helpers and has its ow
 `sales."__EFHttpPolicyMigrationsHistory"`, so only this optional deployment applies it and the
 ordinary Sales migrations stay policy-free. It does not reconcile policies installed outside
 that history. Keep this database separate from the [restricted-role CQRS test fixture](../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md).
-Policy changes are new migrations in the same history. Model declarations do not scaffold them:
+A policy change edits this single migration rather than adding one, as for every
+[sample context](../../../docs/conventions/repository.md#validation-and-compatibility).
+Model declarations do not scaffold it:
 the ordinary Sales migrations are generated from the model without row security and must stay
 policy-free for hosts that don't select it.
 

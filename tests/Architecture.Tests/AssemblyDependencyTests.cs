@@ -46,7 +46,7 @@ public sealed class AssemblyDependencyTests
             typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
             typeof(Gloaming.Messaging.Workflows.WorkflowStatus).Assembly,
             typeof(Gloaming.Messaging.EntityFrameworkCore.IOutbox<>).Assembly,
-            typeof(Gloaming.Messaging.EntityFrameworkCore.Hosting.OutboxWorkerOptions).Assembly,
+            typeof(Gloaming.Messaging.EntityFrameworkCore.Hosting.WorkerPollingOptions).Assembly,
             typeof(Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresOutboxServiceCollectionExtensions).Assembly,
             typeof(Samples.Messaging.Exports.ExportDbContext).Assembly,
             typeof(Samples.Messaging.Rendering.RenderDbContext).Assembly,

@@ -2,8 +2,6 @@
 
 Date: 2026-10-12. Status: Implemented.
 
-Persisted numeric status values and continuation identities are compatibility contracts.
-
 ## Decision
 
 Provide optional definitions and execution together in Gloaming.Messaging.Workflows.EntityFrameworkCore,

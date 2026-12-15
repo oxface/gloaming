@@ -3,7 +3,7 @@
 Gloaming publishes its .NET libraries together on NuGet. The optional
 `@oxface/modular-monolith-patterns` package has its own version on npm. Each component
 has its own changelog, tag and GitHub Release. Read [compatibility](compatibility.md)
-and migration notes before upgrading, and retain exact versions and locks.
+and the changelog's breaking changes before upgrading, and retain exact versions and locks.
 
 ## From PR to publish
 
@@ -20,8 +20,8 @@ decision; nothing reruns the suites afterwards and there is no per-release deplo
    squash-merged; see [commit messages](../eng/repository/README.md#commit-messages). Keep
    that subject when squash-merging; an edited one is linted only after it reaches `main`.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
-   **Approve workflows to run** on the PR. Approve only when you intend to release: for the
-   same-repository Release Please PR into `main`, **Repository integrity** requires the
+   **Approve workflows to run** on the PR. Approve only when you intend to release: for a
+   Release Please PR (any `release-please--` branch), **Repository integrity** requires the
    repository checks, including the npm skill check, and the
    [full validation](../.github/workflows/full-validation.yml): every Fast and Library test,
    the Wholesale system/browser suite and the NuGet package smoke. Wait for it to pass on the
@@ -60,8 +60,10 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 The [NuGet changelog](../CHANGELOG.md) describes changes relevant to package consumers.
 The root component in [Release Please's config](../release-please-config.json) excludes
 GitHub automation, repository checks, application patterns, and standalone sample, test, and
-benchmark directories. Add new standalone sample, test, and benchmark directories alongside
-libraries to the exclusion list. The npm component has its own selection.
+benchmark directories. The repository checks fail until every tracked directory in a
+`src/Gloaming.<Family>/` folder, other than its `Gloaming.*` package projects and `docs`, is on
+the exclusion list, and until every listed path exists. The npm component has its own
+selection.
 
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
@@ -92,11 +94,10 @@ that describe what consumers need to know.
      Gloaming packages with environment `nuget`, covering the released packages. Before merging
      a release PR that adds a new package ID, verify the policy allows first-time publishing
      for that ID. The first release containing [`Gloaming.Json`](../src/Gloaming.Json/README.md)
-     needs this scope because Messaging and EF event storage depend on it.
+     needs this scope because Messaging, EF event storage and EF auditing depend on it.
    - **npmjs.com → `@oxface/modular-monolith-patterns` → Settings → Trusted Publisher**:
      use GitHub Actions with environment `npm` and allow direct `npm publish`.
 
-   Remove bindings to earlier workflow files once the first release from `release.yml` succeeds.
    The workflow does not use registry tokens or repository secrets for publishing.
 
 ## Package smoke

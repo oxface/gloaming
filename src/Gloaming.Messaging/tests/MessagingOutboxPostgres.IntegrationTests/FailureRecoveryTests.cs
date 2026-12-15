@@ -151,10 +151,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
             var retried = await ReadAsync(connection, original.MessageId);
             release.SetResult();
-            if (oldFails)
-                await Assert.ThrowsAsync<IOException>(() => oldAttempt);
-            else
-                Assert.Equal(OutboxDispatchResult.ClaimLost, await oldAttempt);
+            Assert.Equal(OutboxDispatchResult.ClaimLost, await oldAttempt);
             Assert.True(accepted.Task.IsCompletedSuccessfully);
             var afterOld = await ReadAsync(connection, original.MessageId);
             Assert.Equal(retried.Revision, afterOld.Revision);
@@ -222,10 +219,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 "SELECT lease_until <= clock_timestamp() FROM messages.pending"
             );
             await locked!.CommitAsync(Token);
-            if (publicationFails)
-                Assert.Same(publication, await Assert.ThrowsAsync<IOException>(() => attempt));
-            else
-                Assert.Equal(OutboxDispatchResult.ClaimLost, await attempt);
+            Assert.Equal(OutboxDispatchResult.ClaimLost, await attempt);
         }
         finally
         {

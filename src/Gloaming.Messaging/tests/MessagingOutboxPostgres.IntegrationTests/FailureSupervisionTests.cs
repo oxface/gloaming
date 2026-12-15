@@ -168,7 +168,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RequestedCancellationDuringAccountingPreservesBothErrorsWithoutRecordingFailure()
+    public async Task RequestedCancellationDuringAccountingWaitsAndRecordsTheFailure()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -211,9 +211,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cancel-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             await cancellation.CancelAsync();
-            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() => attempt);
-            Assert.Same(publication, error.PublicationFailure);
-            Assert.IsAssignableFrom<OperationCanceledException>(error.AccountingFailure);
+            await locked!.DisposeAsync();
+            Assert.Equal(OutboxDispatchResult.FailureRecorded, await attempt);
         }
         finally
         {
@@ -222,12 +221,13 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }
 
         var row = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(0, row.FailureCount);
-        Assert.NotNull(row.LeaseToken);
+        Assert.Equal(1, row.FailureCount);
+        Assert.NotNull(row.DeadLetteredAt);
+        Assert.Null(row.LeaseToken);
     }
 
     [Fact]
-    public async Task WorkerShutdownDuringAccountingEndsWithoutAnotherPublication()
+    public async Task WorkerShutdownDuringAccountingWaitsAndRecordsTheFailure()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -275,19 +275,21 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 connection,
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'shutdown-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
-            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
-            Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
+            var stop = worker.StopAsync(Token);
+            await locked!.DisposeAsync();
+            await stop.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.False(worker.ExecuteTask!.IsFaulted);
         }
         finally
         {
-            await worker.StopAsync(Token);
             if (locked is not null)
                 await locked.DisposeAsync();
+            await worker.StopAsync(Token);
         }
 
         Assert.Equal(1, publications);
         var row = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(0, row.FailureCount);
-        Assert.NotNull(row.LeaseToken);
+        Assert.Equal(1, row.FailureCount);
+        Assert.Null(row.LeaseToken);
     }
 }

@@ -7,9 +7,9 @@ event codec. PostgreSQL is the verified runtime; other relational providers are 
 
 For [shared save composition](../../Gloaming.EntityFrameworkCore/README.md), required-inline-state
 configuration declares the event-streams requirement. Register AddEventStreamValidation<TContext>()
-and install ConfigureGloamingCapabilities<TContext>(provider) in native scoped options. The existing
-validator runs after preparation. Explicit overrides described below remain an alternative; do not
-install both recipes for the same validation. Store, reducer and native transaction contracts are unchanged.
+and install ConfigureGloamingCapabilities<TContext>(provider) in native scoped options. The
+validator then runs after preparation. Explicit overrides described below remain an alternative;
+do not install both recipes for the same validation.
 
 ## Model and save boundary
 

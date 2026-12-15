@@ -16,7 +16,7 @@ namespace Gloaming.Agents.Persistence.Tests;
 public sealed partial class PersistenceTests
 {
     [Fact]
-    public async Task Writers_MissingTransaction_RejectBeforeStoringRecords()
+    public async Task Transcript_MissingTransaction_RejectsBeforeStoringEntries()
     {
         await using var database = DemoContext.Open(await DatabaseAsync());
         var payload = JsonSerializer.SerializeToElement("value");
@@ -25,20 +25,28 @@ public sealed partial class PersistenceTests
                 .Transcript(database)
                 .AppendAsync(Guid.NewGuid(), "message", 1, payload, DateTimeOffset.UtcNow, Token)
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await new EfCheckpointStore<DemoContext>(
-                database,
-                "demo",
-                "document",
-                Token
-            ).CreateCheckpointAsync("session", payload)
-        );
+        Assert.Empty(await database.Set<ConversationEntry>().ToArrayAsync(Token));
+    }
+
+    [Fact]
+    public async Task AgentStores_WithoutTransaction_CommitEachWriteOnADedicatedContext()
+    {
+        var connection = await DatabaseAsync();
+        var payload = JsonSerializer.SerializeToElement(new { state = "checkpointed" });
         var agent = new ChatClientAgent(new RecordingClient());
         var session = await agent.CreateSessionAsync(Token);
-#pragma warning disable MAAI001 // Native successful-invocation hook verifies the storage transaction requirement.
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        CheckpointInfo checkpoint;
+        await using (var stores = DemoContext.Open(connection))
+        {
+            checkpoint = await new EfCheckpointStore<DemoContext>(
+                stores,
+                "demo",
+                "document",
+                cancellationToken: Token
+            ).CreateCheckpointAsync("session", payload);
+#pragma warning disable MAAI001 // Native successful-invocation hook stores one snapshot directly.
             await new EfChatHistoryProvider<DemoContext>(
-                database,
+                stores,
                 "demo",
                 "document",
                 "editor"
@@ -50,9 +58,28 @@ public sealed partial class PersistenceTests
                     [new(ChatRole.Assistant, "response")]
                 ),
                 Token
-            )
-        );
+            );
 #pragma warning restore MAAI001
+            Assert.Null(stores.Database.CurrentTransaction);
+        }
+
+        await using var fresh = DemoContext.Open(connection);
+        var restored = await new EfCheckpointStore<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            cancellationToken: Token
+        ).RetrieveCheckpointAsync("session", checkpoint);
+        Assert.Equal(payload.GetRawText(), restored.GetRawText());
+#pragma warning disable MAAI001 // Native loading hook restores the committed snapshot.
+        var messages = await new EfChatHistoryProvider<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            "editor"
+        ).InvokingAsync(new(agent, session, []), Token);
+#pragma warning restore MAAI001
+        Assert.Equal(["request", "response"], messages.Select(x => x.Text));
     }
 
     [Fact]
@@ -156,7 +183,7 @@ public sealed partial class PersistenceTests
                     database,
                     "demo",
                     "document",
-                    Token
+                    cancellationToken: Token
                 ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("value"));
                 await DemoProgram
                     .Transcript(database)
@@ -303,13 +330,10 @@ public sealed partial class PersistenceTests
         await using (var database = DemoContext.Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var client = new RecordingClient
-            {
-                BeforeResponse = _ =>
-                    throw new InvalidOperationException("deterministic-provider-failure"),
-            };
+            var failure = new InvalidOperationException("deterministic-provider-failure");
+            var client = new RecordingClient { BeforeResponse = _ => throw failure };
             var observed = new List<WorkflowEvent>();
-            await Assert.ThrowsAnyAsync<Exception>(() =>
+            var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
                 NativeWorkflowExecution.StartAsync(
                     DemoWorkflow.Build(database, client),
                     new DraftInput("failure"),
@@ -318,7 +342,20 @@ public sealed partial class PersistenceTests
                     Token
                 )
             );
-            Assert.Contains(observed, x => x is WorkflowErrorEvent or ExecutorFailedEvent);
+            Assert.Same(failure, thrown.GetBaseException());
+            Assert.Same(
+                observed
+                    .Select(x =>
+                        x switch
+                        {
+                            ExecutorFailedEvent failed => failed.Data as Exception,
+                            WorkflowErrorEvent error => error.Exception,
+                            _ => null,
+                        }
+                    )
+                    .First(x => x is not null),
+                thrown
+            );
             await transaction.RollbackAsync(Token);
         }
 

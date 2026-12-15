@@ -31,8 +31,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         for (int failure = 1; failure <= 3; failure++)
         {
             await using var database = ExportDbContext.Create(connection);
-            await Assert.ThrowsAsync<HttpRequestException>(() =>
-                Dispatch(database, sender, receiver.Endpoint).DispatchNextAsync(Token)
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await Dispatch(database, sender, receiver.Endpoint).DispatchNextAsync(Token)
             );
             var row = await ReadAsync(connection);
             Assert.Equal(failure, row.FailureCount);
@@ -183,8 +184,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         receiver.LoseResponse = true;
         using var sender = new HttpClient();
         await using (var database = ExportDbContext.Create(connection))
-            await Assert.ThrowsAsync<HttpRequestException>(() =>
-                Dispatch(database, sender, receiver.Endpoint).DispatchNextAsync(Token)
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await Dispatch(database, sender, receiver.Endpoint).DispatchNextAsync(Token)
             );
         Assert.Equal(message, Assert.Single(receiver.Messages).MessageId);
         var row = await ReadAsync(connection);
@@ -266,8 +268,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         for (int cycle = 0; cycle < 2; cycle++)
         {
             await using (var database = ExportDbContext.Create(connection))
-                await Assert.ThrowsAsync<InvalidDataException>(() =>
-                    Dispatch(database, sender, new Uri("http://127.0.0.1:1/unused"))
+                Assert.Equal(
+                    OutboxDispatchResult.FailureRecorded,
+                    await Dispatch(database, sender, new Uri("http://127.0.0.1:1/unused"))
                         .DispatchNextAsync(Token)
                 );
             var stopped = await ReadAsync(connection);

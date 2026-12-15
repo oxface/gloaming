@@ -38,8 +38,9 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             OnPublish = (_, _) => throw new InvalidOperationException("offline"),
         };
         await using (var failed = OutboxProof.Context(connection))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                RegisteredDispatcher
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await RegisteredDispatcher
                     .Create(
                         failed,
                         publisher,

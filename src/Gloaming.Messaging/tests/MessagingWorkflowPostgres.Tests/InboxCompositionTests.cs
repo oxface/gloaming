@@ -42,7 +42,7 @@ public sealed class InboxCompositionTests(PostgreSqlFixture fixture)
                 Token
             );
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => Process(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await Process(provider));
         await using (var observer = Context(connection))
         {
             Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));

@@ -49,7 +49,7 @@ builder
 await using var broker = role is "dispatch" or "receive"
     ? await BrokerSession.OpenAsync(builder.Configuration, createQueue: false, startup.Token)
     : null;
-var polling = new OutboxWorkerOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
 switch (role)
 {
     case "dispatch":
@@ -91,10 +91,7 @@ switch (role)
         string connection = WorkerSetup.Connection(builder.Configuration, "Rendering");
         await WorkerSetup.RequireRenderingAsync(connection, startup.Token);
         RenderServices.AddRendering(builder.Services, connection);
-        builder.Services.AddInboxWorker<RenderDbContext>(
-            RenderExportHandler.Subscription,
-            new(polling.IdleDelay, polling.FailureDelay)
-        );
+        builder.Services.AddInboxWorker<RenderDbContext>(RenderExportHandler.Subscription, polling);
         break;
     }
     default:
@@ -102,8 +99,16 @@ switch (role)
 }
 
 using var host = builder.Build();
+BackgroundService[] workers =
+[
+    .. host.Services.GetServices<IHostedService>().OfType<BackgroundService>(),
+];
 using var brokerObservation = broker?.Supervise(
     host.Services.GetRequiredService<IHostApplicationLifetime>(),
     host.Services.GetRequiredService<ILogger<BrokerSession>>()
 );
 await host.RunAsync();
+
+// StopHost stops the host after a worker fault but leaves the exit status at 0.
+if (workers.Any(worker => worker.ExecuteTask is { IsFaulted: true }))
+    Environment.ExitCode = 1;

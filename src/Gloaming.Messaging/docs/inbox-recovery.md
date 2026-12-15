@@ -41,7 +41,7 @@ that does not override this method, or no registered policy, dead-letters immedi
 `materialization-failed` (`MessagingFailureCodes.MaterializationFailed`). An override selects
 delayed retry or dead-letter using the same
 rules; a retry budget is consumer policy. The handler is never called for this row. After
-committing accounting the processor rethrows the original error. Later deliveries remain
+committing accounting the processor returns `FailureRecorded`. Later deliveries remain
 eligible; a redrive without repair repeats the same materialization and accounting.
 
 ## What commits after a failure
@@ -58,9 +58,12 @@ Retry sets database-clock AvailableAt; dead-letter state sets DeadLetteredAt and
 Success retains failure/redrive evidence and increments revision with completion. All recorded
 times come from PostgreSQL.
 
-Recorded failure still throws the original processing exception; dead-letter state is not Processed.
-The optional worker logs it, applies its operational delay and starts a fresh scope without
-resetting counts. Other processors skip the locked delivery and process unrelated work, including
+A recorded failure is a durable outcome, so the processor returns `FailureRecorded` and logs the
+original processing exception once; dead-letter state is not Processed. An exception from
+`ProcessNextAsync` means no durable outcome is known. The optional worker treats
+`FailureRecorded` as found work: it polls again at once in a fresh scope, without another log
+entry or its `FailureDelay`; the recorded retry delay already holds back the failed delivery.
+Other processors skip the locked delivery and process unrelated work, including
 while rollback/accounting is in progress.
 
 Rollback, policy, metadata SQL or accounting commit failure throws
@@ -70,7 +73,10 @@ in that order by InnerExceptions. Accounting was not confirmed: a lost commit re
 still leave the metadata committed. Disposal rolls back uncommitted work. No later transaction
 writes retry metadata after releasing the lock, so an obsolete attempt cannot overwrite a successor.
 
-Cancellation, connection loss and process death do not guarantee a recorded failure. A transaction
+Cancellation of the handler or its save, connection loss and process death do not guarantee a
+recorded failure. Once the handler has returned or thrown, savepoint rollback, accounting,
+completion and their commit run with `CancellationToken.None`; requested cancellation waits for
+these bounded writes instead of turning a known outcome into an uncertain one. A transaction
 that cannot recover its savepoint is disposed without another accounting write. Counts describe
 committed observations, not all handler entries/crashes. A cap limits recorded failures across
 replicas/restarts, not every execution. Noncooperative handlers can still hold locks/delay shutdown.
@@ -83,8 +89,8 @@ The optional AddInboxWorker stops polling, logs a distinct critical diagnostic, 
 its BackgroundService execution task on InboxFailureAccountingException. It does not apply
 FailureDelay or start another handler attempt for that fault. Repeated handler execution cannot
 repair a persistently broken accounting path or reliably consume its durable failure budget.
-Requested worker shutdown during accounting ends the worker without another poll; direct
-processor callers still receive both errors in the typed exception.
+Requested worker shutdown during accounting waits for the accounting to finish, then ends the
+worker without another poll.
 
 Native .NET HostOptions.BackgroundServiceExceptionBehavior governs the host's response.
 StopHost, the native default, begins shutdown of the whole host, including its other services.

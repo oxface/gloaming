@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDispatcher<TDbContext>
     where TDbContext : DbContext
 {
+    // The longest delay CancellationTokenSource.CancelAfter accepts.
+    private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
+
     private readonly TDbContext database;
     private readonly IMessagePublisher publisher;
     private readonly OutboxDispatchOptions options;
@@ -55,6 +59,9 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
     {
         cancellationToken.ThrowIfCancellationRequested();
         storage.RequireIndependentOperation();
+        // The lease starts on the database clock during the claim, so a local clock started
+        // before the claim never outlasts it.
+        long claimStarted = Stopwatch.GetTimestamp();
         var retained = await ClaimAsync(cancellationToken);
         if (retained is null)
             return OutboxDispatchResult.NoWork;
@@ -66,27 +73,44 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         }
         catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
         {
-            await DeadLetterUnreadableAsync(retained, rebuildFailure, cancellationToken);
-            throw;
+            return await DeadLetterUnreadableAsync(retained, rebuildFailure)
+                ? OutboxDispatchResult.FailureRecorded
+                : OutboxDispatchResult.ClaimLost;
         }
 
         using var attempt = MessagingInstrumentation.StartDispatch(claim.Message);
+        using var deadline = PublicationDeadline(claimStarted, cancellationToken);
         try
         {
+            Exception? publicationFailure = null;
             try
             {
-                await publisher.PublishAsync(claim.Message, cancellationToken);
+                await publisher.PublishAsync(claim.Message, deadline.Token);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // Acceptance can be ambiguous. Retain the claim for expiry rather than rewriting it.
                 throw;
             }
-            catch (Exception publicationFailure)
+            catch (OperationCanceledException timeout) when (deadline.IsCancellationRequested)
             {
+                publicationFailure = new TimeoutException(
+                    "Publication did not finish within three quarters of the outbox lease.",
+                    timeout
+                );
+            }
+            catch (Exception failure)
+            {
+                publicationFailure = failure;
+            }
+
+            if (publicationFailure is not null)
+            {
+                bool recorded;
                 try
                 {
-                    await RecordFailureAsync(claim, publicationFailure, cancellationToken);
+                    // The failure already happened; cancelling its record would only lose it.
+                    recorded = await RecordFailureAsync(claim, publicationFailure);
                 }
                 catch (Exception storageFailure)
                 {
@@ -97,13 +121,23 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
                     );
                 }
 
-                throw;
+                // A durable outcome is known, so this is a result: the failure was recorded under
+                // the claim's fence, or the claim was lost and the row is unchanged.
+                attempt.Fail(publicationFailure);
+                if (logger is not null)
+                    AttemptFailed(logger, "dispatch", claim.Message.MessageId, publicationFailure);
+
+                return recorded
+                    ? OutboxDispatchResult.FailureRecorded
+                    : OutboxDispatchResult.ClaimLost;
             }
 
             bool completed;
             try
             {
-                completed = await CompleteAsync(claim, cancellationToken);
+                // The publisher has accepted the message. Cancelling completion cannot undo
+                // that; it would only make the outcome uncertain and force a redelivery.
+                completed = await CompleteAsync(claim);
             }
             catch (Exception completionFailure)
             {
@@ -116,14 +150,6 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
             return completed ? OutboxDispatchResult.Published : OutboxDispatchResult.ClaimLost;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            attempt.Cancel();
-            throw;
-        }
-        catch (OutboxCompletionException failure)
-            when (cancellationToken.IsCancellationRequested
-                && failure.InnerException is OperationCanceledException
-            )
         {
             attempt.Cancel();
             throw;
@@ -148,6 +174,23 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         Guid messageId,
         Exception? failure
     );
+
+    // Publication may use three quarters of the lease. The rest keeps the failure record inside
+    // the lease that fences it, so a slow publisher is charged instead of republished forever.
+    private CancellationTokenSource PublicationDeadline(
+        long claimStarted,
+        CancellationToken cancellationToken
+    )
+    {
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var budget = options.LeaseDuration * 0.75 - Stopwatch.GetElapsedTime(claimStarted);
+        if (budget <= TimeSpan.Zero)
+            deadline.Cancel();
+        else if (budget <= TimerLimit)
+            deadline.CancelAfter(budget);
+
+        return deadline;
+    }
 
     internal static void ValidateOptions(OutboxDispatchOptions options)
     {
@@ -226,25 +269,19 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         return claim;
     }
 
-    private async Task DeadLetterUnreadableAsync(
+    private async Task<bool> DeadLetterUnreadableAsync(
         RetainedClaim claim,
-        Exception rebuildFailure,
-        CancellationToken cancellationToken
+        Exception rebuildFailure
     )
     {
         using var attempt = MessagingInstrumentation.StartDispatch(claim.MessageId);
+        bool recorded;
         try
         {
             // No envelope exists for the consumer policy to classify, and the same retained
             // values fail again on every claim. Stop the row with a fixed technical code.
-            await RecordFailureAsync(
-                claim.MessageId,
-                claim.Token,
-                (_, _) =>
-                    new OutboxFailureDecision.DeadLetter(
-                        MessagingFailureCodes.MaterializationFailed
-                    ),
-                cancellationToken
+            recorded = await RecordFailureAsync(claim.MessageId, claim.Token, (_, _) =>
+                new OutboxFailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed)
             );
         }
         catch (Exception storageFailure)
@@ -265,14 +302,16 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         // Validation messages can describe retained values; log the identity only.
         if (logger is not null)
             AttemptFailed(logger, "dispatch", claim.MessageId, null);
+
+        return recorded;
     }
 
-    private async Task<bool> CompleteAsync(Claim claim, CancellationToken cancellationToken)
+    private async Task<bool> CompleteAsync(Claim claim)
     {
         storage.RequireIndependentOperation();
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
-            cancellationToken
+            CancellationToken.None
         );
         // Establish the row lock before the final expiry predicate. A lock wait must not
         // allow a lease that expired while waiting to complete with an earlier clock value.
@@ -290,7 +329,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         {
             PostgresCommands.Parameter(locked, "id", claim.Message.MessageId);
             PostgresCommands.Parameter(locked, "token", claim.Token);
-            if (await locked.ExecuteScalarAsync(cancellationToken) is null)
+            if (await locked.ExecuteScalarAsync(CancellationToken.None) is null)
                 return false;
         }
 
@@ -306,17 +345,13 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         );
         PostgresCommands.Parameter(command, "id", claim.Message.MessageId);
         PostgresCommands.Parameter(command, "token", claim.Token);
-        int changed = await command.ExecuteNonQueryAsync(cancellationToken);
+        int changed = await command.ExecuteNonQueryAsync(CancellationToken.None);
         // A missing commit response is ambiguous; never classify it as a publication failure.
-        await transaction.CommitAsync(cancellationToken);
+        await transaction.CommitAsync(CancellationToken.None);
         return changed == 1;
     }
 
-    private Task RecordFailureAsync(
-        Claim claim,
-        Exception publicationFailure,
-        CancellationToken cancellationToken
-    ) =>
+    private Task<bool> RecordFailureAsync(Claim claim, Exception publicationFailure) =>
         RecordFailureAsync(
             claim.Message.MessageId,
             claim.Token,
@@ -328,21 +363,19 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
                     )
                     : failurePolicy.Decide(
                         new(claim.Message, publicationFailure, failureCount, failuresSinceRedrive)
-                    ),
-            cancellationToken
+                    )
         );
 
-    private async Task RecordFailureAsync(
+    private async Task<bool> RecordFailureAsync(
         Guid messageId,
         Guid token,
-        Func<long, long, OutboxFailureDecision> decide,
-        CancellationToken cancellationToken
+        Func<long, long, OutboxFailureDecision> decide
     )
     {
         storage.RequireIndependentOperation();
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
-            cancellationToken
+            CancellationToken.None
         );
         long failureCount;
         long failuresSinceRedrive;
@@ -360,9 +393,9 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         {
             PostgresCommands.Parameter(select, "id", messageId);
             PostgresCommands.Parameter(select, "token", token);
-            await using var reader = await select.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken))
-                return;
+            await using var reader = await select.ExecuteReaderAsync(CancellationToken.None);
+            if (!await reader.ReadAsync(CancellationToken.None))
+                return false;
 
             failureCount = checked(reader.GetInt64(0) + 1);
             failuresSinceRedrive = checked(reader.GetInt64(1) + 1);
@@ -387,9 +420,10 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         PostgresCommands.Parameter(command, "id", messageId);
         PostgresCommands.Parameter(command, "token", token);
         failure.AddParameters(command);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        int changed = await command.ExecuteNonQueryAsync(CancellationToken.None);
         // Do not issue compensating accounting after a missing commit response.
-        await transaction.CommitAsync(cancellationToken);
+        await transaction.CommitAsync(CancellationToken.None);
+        return changed == 1;
     }
 
     private sealed record Claim(OutgoingMessage Message, Guid Token);

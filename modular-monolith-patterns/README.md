@@ -7,8 +7,8 @@ use sibling documents and public library contracts.
 
 ## Install the skill
 
-The npm distribution is `@oxface/modular-monolith-patterns`; its first public version is
-0.1.0. Select a published version, then run from the consuming repository:
+The npm distribution is `@oxface/modular-monolith-patterns`. Select a published version, then
+run from the consuming repository:
 
 ```sh
 npx --yes @oxface/modular-monolith-patterns@VERSION install --dry-run

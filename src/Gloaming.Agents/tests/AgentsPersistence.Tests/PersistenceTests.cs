@@ -259,7 +259,12 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var connection = await DatabaseAsync();
         await using var database = DemoContext.Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var store = new EfCheckpointStore<DemoContext>(database, "demo", "document", Token);
+        var store = new EfCheckpointStore<DemoContext>(
+            database,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         using var value = JsonDocument.Parse(
             new string('[', 65) + new string(']', 65),
             new JsonDocumentOptions { MaxDepth = 128 }
@@ -286,7 +291,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                 database,
                 "demo",
                 "document",
-                Token
+                cancellationToken: Token
             ).CreateCheckpointAsync("session", value.RootElement);
             await transaction.CommitAsync(Token);
         }
@@ -296,7 +301,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             fresh,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).RetrieveCheckpointAsync("session", key);
         Assert.Equal(value.RootElement.GetRawText(), restored.GetRawText());
     }
@@ -306,7 +311,12 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     {
         var connection = await DatabaseAsync();
         await using var database = DemoContext.Open(connection);
-        var store = new EfCheckpointStore<DemoContext>(database, "demo", "document", Token);
+        var store = new EfCheckpointStore<DemoContext>(
+            database,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         using var value = JsonDocument.Parse(
             "{\"z\":1,\"nested\":{\"$type\":\"opaque\",\"a\":2},\"a\":3}"
         );
@@ -316,7 +326,12 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var third = await store.CreateCheckpointAsync("session", value.RootElement, first);
         await transaction.CommitAsync(Token);
         await using var fresh = DemoContext.Open(connection);
-        var reader = new EfCheckpointStore<DemoContext>(fresh, "demo", "document", Token);
+        var reader = new EfCheckpointStore<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         Assert.Equal(
             new[] { first.CheckpointId, second.CheckpointId, third.CheckpointId },
             (await reader.RetrieveIndexAsync("session")).Select(x => x.CheckpointId)
@@ -338,7 +353,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                 fresh,
                 scope.Item1,
                 scope.Item2,
-                Token
+                cancellationToken: Token
             );
             Assert.Empty(await foreign.RetrieveIndexAsync("session"));
             await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
@@ -448,6 +463,104 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task Transcript_NonUtcOccurrenceTime_StoresTheSameInstantAtOffsetZero()
+    {
+        var connection = await DatabaseAsync();
+        var occurredAt = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(3));
+        ConversationEntry appended;
+        await using (var database = DemoContext.Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            appended = await DemoProgram
+                .Transcript(database)
+                .AppendAsync(
+                    Guid.NewGuid(),
+                    "message",
+                    1,
+                    JsonSerializer.SerializeToElement("value"),
+                    occurredAt,
+                    Token
+                );
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var fresh = DemoContext.Open(connection);
+        var stored = Assert.Single(
+            await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
+        );
+        foreach (var value in new[] { appended.OccurredAt, stored.OccurredAt })
+        {
+            Assert.Equal(TimeSpan.Zero, value.Offset);
+            Assert.Equal(occurredAt.UtcDateTime, value.UtcDateTime);
+        }
+    }
+
+    public static TheoryData<string> TranscriptArgumentCases =>
+        [
+            "empty-id",
+            "blank-type",
+            "long-type",
+            "zero-schema-version",
+            "undefined-payload",
+            "negative-cursor",
+            "zero-max-count",
+            "large-max-count",
+        ];
+
+    [Theory]
+    [MemberData(nameof(TranscriptArgumentCases))]
+    public async Task Transcript_InvalidArgument_ThrowsItsArgumentExceptionBeforeStaging(
+        string name
+    )
+    {
+        await using var database = DemoContext.Open(await DatabaseAsync());
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var transcript = DemoProgram.Transcript(database);
+        Task Append(
+            Guid? id = null,
+            string type = "message",
+            int schemaVersion = 1,
+            JsonElement? payload = null
+        ) =>
+            transcript.AppendAsync(
+                id ?? Guid.NewGuid(),
+                type,
+                schemaVersion,
+                payload ?? JsonSerializer.SerializeToElement("value"),
+                DateTimeOffset.UtcNow,
+                Token
+            );
+
+        (Type Expected, string? Parameter, Func<Task> Call) invalid = name switch
+        {
+            "empty-id" => (typeof(ArgumentException), "id", () => Append(id: Guid.Empty)),
+            "blank-type" => (typeof(ArgumentException), "type", () => Append(type: " ")),
+            "long-type" => (typeof(ArgumentException), null, () => Append(type: new('t', 101))),
+            "zero-schema-version" => (typeof(ArgumentOutOfRangeException), "schemaVersion", () =>
+                Append(schemaVersion: 0)
+            ),
+            "undefined-payload" => (typeof(ArgumentException), null, () =>
+                Append(payload: default(JsonElement))
+            ),
+            "negative-cursor" => (typeof(ArgumentOutOfRangeException), "afterSequence", () =>
+                transcript.ReadAsync(-1, cancellationToken: Token)
+            ),
+            "zero-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadAsync(maxCount: 0, cancellationToken: Token)
+            ),
+            "large-max-count" => (typeof(ArgumentOutOfRangeException), "maxCount", () =>
+                transcript.ReadAsync(maxCount: 1001, cancellationToken: Token)
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
+
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(invalid.Call);
+        Assert.Equal(invalid.Expected, thrown.GetType());
+        Assert.Equal(invalid.Parameter, ((ArgumentException)thrown).ParamName);
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
+    [Fact]
     public async Task ConsumerLock_RejectsSecondAcquisitionUntilCommit_ThenAppendsInSequence()
     {
         var connection = await DatabaseAsync();
@@ -466,7 +579,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             first,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("first"));
         await DemoProgram
             .Transcript(first)
@@ -484,7 +597,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             second,
             "demo",
             "document",
-            Token
+            cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("second"), one);
         await DemoProgram
             .Transcript(second)
@@ -505,7 +618,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                     fresh,
                     "demo",
                     "document",
-                    Token
+                    cancellationToken: Token
                 ).RetrieveIndexAsync("session")
             ).Select(x => x.CheckpointId)
         );

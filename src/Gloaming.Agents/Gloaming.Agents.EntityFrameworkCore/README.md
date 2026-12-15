@@ -83,16 +83,23 @@ superseded snapshots remain consumer-owned; the provider never deletes rows.
 
 ## Transaction and failure contract
 
-Writes require the caller's existing native EF transaction and serialized conversation turns.
-Every accepted store call flushes **all** pending tracked changes through native
-`SaveChangesAsync`; it does not independently commit. Consumers may deliberately make several
-saves in that transaction. Scope the provider/context to one operation; never share a DbContext
-across runs.
+Writes require serialized conversation turns. Every accepted store call flushes **all**
+pending tracked changes through native `SaveChangesAsync`. In the caller's native EF
+transaction, it does not commit; consumers may deliberately make several saves in that
+transaction. Without a transaction, EF commits each snapshot by itself, so a turn does not have
+to hold a database transaction and its row locks across model calls; serialize such turns with a
+lock or lease that outlives one save, because a transaction-scoped lock cannot cover them. Use
+that mode only on a context dedicated to the agent stores, because the next store call commits
+anything else it tracks; a context that needs a transaction for other reasons, such as protected
+writes under PostgreSQL row-level security, still needs one. A snapshot written by a turn that
+later fails stays retained but unreferenced. Scope the provider/context to one operation; never
+share a DbContext across runs.
 
 After save/commit failure or rollback, discard the advanced session and failed context, then
-reconstruct from the last committed checkpoint. The provider does not undo in-memory state,
-retry an invocation or reconcile uncertain commits. Repeated successful invocations append
-new snapshots; no invocation-id deduplication or external-effect guarantee is supplied.
+reconstruct from the last committed checkpoint the consumer selected. The provider does not undo
+in-memory state, retry an invocation or reconcile uncertain commits. Repeated successful
+invocations append new snapshots; no invocation-id deduplication or external-effect guarantee
+is supplied.
 Failed-input presentation and separately retained failure entries remain consumer policy.
 
 See the [complete composition and proofs](../README.md#composition-and-proof).

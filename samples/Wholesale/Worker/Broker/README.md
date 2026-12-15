@@ -140,8 +140,8 @@ permissions/credentials. Shared demo credentials are not an authenticated produc
 The worker adds the Messaging meter and the Messaging and RabbitMQ activity sources to its
 native OpenTelemetry configuration. Transport adapters preserve diagnostic context. The
 workflow proofs do not verify telemetry export; the
-[Messaging observability guide](../../../../src/Gloaming.Messaging/docs/observability.md) describes
-the separate Collector-based proofs.
+[Messaging observability guide](../../../../src/Gloaming.Messaging/docs/observability.md) lists
+the in-process telemetry proofs.
 
 Malformed or unadmitted envelopes, input that the native inbox cannot store as JSONB/text,
 and deliveries that conflict with an existing inbox receipt are negatively acknowledged with

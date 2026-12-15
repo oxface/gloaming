@@ -21,6 +21,26 @@ public sealed class EstablishmentTests
         Assert.Empty(observations.MappingCalls);
     }
 
+    [Fact]
+    public async Task ResolverIsConstructedOnlyForSelectedEndpoints()
+    {
+        var observations = new RequestObservations();
+        await using var app = await TestApplication.StartAsync(observations: observations);
+        using var client = app.GetTestClient();
+        using var unmatched = await client.GetAsync(
+            "/unmatched",
+            TestContext.Current.CancellationToken
+        );
+        Assert.Equal(HttpStatusCode.NotFound, unmatched.StatusCode);
+        Assert.Equal(0, observations.ResolverInstances);
+
+        Assert.Equal(
+            "tenant-alpha",
+            await client.GetStringAsync("/optional/acme", TestContext.Current.CancellationToken)
+        );
+        Assert.Equal(1, observations.ResolverInstances);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -77,8 +77,8 @@ staged evidence and read nothing from the database. Event-sourcing maintenance n
 evidence either: its rebuild saves its own repair inside the caller's transaction
 ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)). The
 Agents and Conversations EF stores (`EfChatHistoryProvider`, `EfCheckpointStore`,
-`EfConversationTranscript`) require the caller's transaction and save their own rows inside
-it, so they keep no staged evidence.
+`EfConversationTranscript`) save their own rows in the same call that stages them, inside the
+caller's transaction when it has one, so they keep no staged evidence.
 
 ## Decision
 

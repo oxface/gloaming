@@ -149,8 +149,9 @@ fingerprint or a restorable frozen rules snapshot. The consumer verifies/pins th
 data source loaded by its host and passes its immutable artifact identity as `rulesVersion`.
 Include configured TZDIR or the platform's actual source in that attestation. The library does not
 modify process-wide zone settings, load arbitrary rule files or infer a trusted tzdata version.
-Cross-platform/runtime moves require an explicit deployment decision. The native fixture replaces
-an actual isolated host's TZif data and proves refusal before stored progress advances.
+Cross-platform/runtime moves require an explicit deployment decision. The provider tests change
+a zone's rules under the same zone ID and rules version and prove refusal before stored progress
+or occurrences change.
 
 `StopAsync(key, maximum, token)` locks the generation, disables planning and suppresses at most
 1..100 pending finite occurrences in the same transaction. Repeat fresh decisions until MoreWork
@@ -190,6 +191,7 @@ No exactly-once external effects follow from stable occurrence identity.
 Deploy tables/grants and compatible readers first, then selected writers/planners. Existing finite
 writers remain valid and do not acquire recurrence semantics. One provided format is supported.
 Before 1.0, a release may change it without reading recurrence rows stored by an earlier Gloaming
-version; its migration notes then state the consumer's migration or re-registration.
+version; the changelog's breaking changes then state the consumer's migration or
+re-registration.
 The [native fixtures](../tests/Fixtures/Recurrence/README.md) and provider tests exercise
 different obligations.

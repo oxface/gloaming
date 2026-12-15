@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
@@ -5,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
-/// <summary>Native immutable JSON checkpoints in a caller-owned EF transaction and serialized conversation.</summary>
+/// <summary>Native immutable JSON checkpoints saved through the caller's EF context, in its current transaction when it has one, for serialized conversation writes.</summary>
 public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     where TContext : DbContext
 {
@@ -13,23 +14,36 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     private readonly string partitionKey;
     private readonly string conversationKey;
     private readonly CancellationToken cancellationToken;
+    private readonly int maxCheckpointBytes;
 
     /// <summary>Binds one operation's context, trusted scope and cancellation to MAF's tokenless store interface.</summary>
+    /// <param name="database">The caller-owned context; writes use its current transaction when it has one.</param>
+    /// <param name="partitionKey">The trusted opaque partition key.</param>
+    /// <param name="conversationKey">The trusted opaque conversation key.</param>
+    /// <param name="maxCheckpointBytes">
+    /// The largest UTF-8 byte length of one checkpoint's JSON text. A larger checkpoint is
+    /// refused with <see cref="AgentCheckpointTooLargeException"/> before it is staged.
+    /// Defaults to 8 MiB.
+    /// </param>
+    /// <param name="cancellationToken">Cancels this operation's store calls.</param>
     public EfCheckpointStore(
         TContext database,
         string partitionKey,
         string conversationKey,
+        int maxCheckpointBytes = 8 * 1024 * 1024,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(database);
         AgentCheckpointRules.RequireKey(partitionKey, nameof(partitionKey));
         AgentCheckpointRules.RequireKey(conversationKey, nameof(conversationKey));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCheckpointBytes);
 
         this.database = database;
         this.partitionKey = partitionKey;
         this.conversationKey = conversationKey;
         this.cancellationToken = cancellationToken;
+        this.maxCheckpointBytes = maxCheckpointBytes;
     }
 
     private IQueryable<AgentCheckpoint> Query =>
@@ -70,14 +84,14 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
 
-        if (database.Database.CurrentTransaction is null)
-            throw new InvalidOperationException(
-                "Checkpoint writes require the caller's transaction."
-            );
+        // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
+        string payload = value.GetRawText();
+        var bytes = Encoding.UTF8.GetByteCount(payload);
+        if (bytes > maxCheckpointBytes)
+            throw new AgentCheckpointTooLargeException(bytes, maxCheckpointBytes);
 
         // Admit only documents the retained reader can restore, including when MAF was
         // configured with a larger serializer depth. Preserve the original text and ordering.
-        string payload = value.GetRawText();
         using var validated = JsonDocument.Parse(payload);
 
         if (parent is not null)

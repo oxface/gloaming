@@ -47,7 +47,7 @@ public sealed class EfConversationTranscript<TContext>
             .ToArrayAsync(cancellationToken);
     }
 
-    /// <summary>Appends consumer-serialized payload with explicit identity/version. Flushes all tracked changes without committing.</summary>
+    /// <summary>Appends consumer-serialized payload with explicit identity/version and the occurrence time converted to UTC. Flushes all tracked changes without committing.</summary>
     public async Task<ConversationEntry> AppendAsync(
         Guid id,
         string type,
@@ -80,7 +80,7 @@ public sealed class EfConversationTranscript<TContext>
             Type = type,
             SchemaVersion = schemaVersion,
             Payload = payload.GetRawText(),
-            OccurredAt = occurredAt,
+            OccurredAt = occurredAt.ToUniversalTime(),
         };
         database.Add(entry);
         await database.SaveChangesAsync(cancellationToken);

@@ -69,8 +69,8 @@ For authorized PR delivery, hand off a reviewed draft PR as a
 one. Record the PR and head on the card. If CI is deferred or
 pending, explicitly hand off the remaining action instead of polling or marking Done.
 After the maintainer marks it ready, verify the required check on the current head before
-completing the card. For local-only work, hand off the tested, uncommitted diff. Follow the
-[repository workflow](../conventions/repository.md); the maintainer performs merges.
+completing the card. For local-only work, hand off the tested, uncommitted diff. Merging
+follows the [repository workflow](../conventions/repository.md#pull-request-handoff).
 
 ## Tool mappings
 

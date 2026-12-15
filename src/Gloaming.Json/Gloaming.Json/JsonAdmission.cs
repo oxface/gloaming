@@ -1,5 +1,6 @@
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace Gloaming.Json;
 
@@ -54,7 +55,8 @@ public static class JsonAdmission
     /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
     /// </exception>
     /// <exception cref="JsonException">
-    /// <paramref name="value"/> nests more than 64 containers, exceeds the canonical size budget,
+    /// <paramref name="value"/> contains invalid UTF-8, nests more than 64 containers, exceeds
+    /// the canonical size budget,
     /// contains a number with more than 131,072 integer digits or 16,383 fraction digits in
     /// positional notation or with an exponent beyond ±1,073,741,822, contains an escaped NUL
     /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, repeats a property
@@ -73,17 +75,21 @@ public static class JsonAdmission
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("Supply a defined JSON value.", nameof(value));
 
-        byte[] utf8 = Encoding.UTF8.GetBytes(value.GetRawText());
-        // Match the retained readers' default 64-container depth even when the producer
-        // parsed or serialized its document with a larger limit.
-        using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { MaxDepth = Depth });
+        // The value's bytes in its source document; admission copies them once, when admitted.
+        ReadOnlySpan<byte> utf8 = JsonMarshal.GetRawUtf8Value(value);
+        // The parser that produced the value does not validate UTF-8 inside strings or names.
+        if (!Utf8.IsValid(utf8))
+            throw new JsonException($"The {subject} contains invalid UTF-8.");
+
         if (CanonicalLength(utf8, subject) > MaximumBytes)
             throw new JsonException(
                 $"The {subject} exceeds {MaximumBytes} bytes of canonical JSON."
             );
 
-        RequireUniqueProperties(document.RootElement, subject);
-        return document.RootElement.Clone();
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
+        var admitted = JsonElement.ParseValue(ref reader);
+        RequireUniqueProperties(admitted, subject);
+        return admitted;
     }
 
     // The native AllowDuplicateProperties parser option names the repeated property in its
@@ -117,8 +123,10 @@ public static class JsonAdmission
         }
     }
 
-    // Approximates PostgreSQL's jsonb text output: ", " and ": " separators and no other
+    // Counts the bytes of PostgreSQL's jsonb text output: ", " and ": " separators and no other
     // whitespace, numerics in positional notation and strings re-escaped by jsonb's rules.
+    // The reader also enforces standard JSON and the retained readers' default 64-container
+    // depth, even when the producer parsed or serialized its document with a larger limit.
     // Counting runs before repeated names are rejected, so every occurrence counts. Counting
     // stops once the budget is exceeded, so huge renderings are never materialized. A number
     // or string that jsonb cannot store throws when the count reaches it.

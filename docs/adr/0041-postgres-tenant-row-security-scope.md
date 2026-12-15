@@ -20,9 +20,10 @@ describes the supported setup and limits.
 - `UseRls<TContext>(provider)` installs one scoped interceptor. On `TransactionStarted`, it runs
   `pg_catalog.set_config(setting, tenant, true)` on the native transaction before EF publishes
   it. Setup refuses a non-empty baseline and verifies the returned value. If setup fails, it
-  disposes the native transaction. Setup and the adoption check call `pg_catalog` functions
-  by schema-qualified name, and the check compares under `pg_catalog."C"`, so same-named
-  functions or collations earlier on the search path can't replace them.
+  disposes the native transaction. Setup and the adoption check call `pg_catalog` functions by
+  schema-qualified name and compare with `OPERATOR(pg_catalog.=)`, and the check compares
+  under `pg_catalog."C"`, so same-named functions, operators or collations earlier on the search
+  path can't replace them.
 - By default, reader, non-query and scalar commands on a selected context require that
   context's own initialized transaction and `RequireTenant()`.
   [Connection scope](#opt-in-connection-scoped-reads) permits commands outside a transaction on
@@ -107,7 +108,7 @@ never inherits a previous tenant. The session value does stay on the idle backen
 Gloaming sends no `RESET` in `ConnectionClosing`; it would only be defense in depth, not the
 guarantee. No supported Npgsql API is known that discards a specific physical connection after a
 failed reset, so Gloaming makes no physical-disconnect promise. Proofs assert `pg_backend_pid`
-reuse and `current_setting` after reuse.
+reuse and `current_setting` after reuse on both reset paths.
 
 This adds one record per open connection lifetime. It is not a general connection-lease state
 machine. Cost: one extra round trip per EF-opened connection. In autocommit, EF opens a
@@ -220,6 +221,10 @@ reads without setup instead of returning no rows.
 checks the deployment with the restricted runtime login. In a read-only transaction, for every
 table selected or declared policy-only it checks:
 
+- that it is an ordinary table outside any partition or inheritance tree. A query that names
+  a partition, or an inheritance parent or child, applies only that relation's own policies,
+  so partitioned and inheritance tables are unsupported rather than checked relation by
+  relation;
 - `relrowsecurity` and `relforcerowsecurity`;
 - exactly the expected `gloaming_tenant` policy for the column, setting and type;
 - no other permissive policy except a [lane's](#tenantless-lanes-with-exempt-role-policies)
@@ -246,10 +251,14 @@ The verifier checks that the runtime login:
 - has none of `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, and no membership in
   `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`;
 - does not own the connected database, a selected table or that table's schema, and has no
-  `CREATE` on selected tables' schemas.
+  `CREATE` on selected tables' schemas;
+- holds no `TRUNCATE`, `REFERENCES` or `TRIGGER` on a selected table. Row security doesn't
+  limit `TRUNCATE`, creating triggers or foreign-key checks, so these privileges would reach
+  other tenants' rows even under a correct policy.
 
-Attribute, predefined-role and ownership checks include direct and transitive membership,
-regardless of `INHERIT` and `SET`. The same rule applies on every version: `SUPERUSER` and
+Attribute, predefined-role, ownership and privilege checks include direct and transitive
+membership, regardless of `INHERIT` and `SET`; privileges granted to `PUBLIC` count too. The
+same rule applies on every version: `SUPERUSER` and
 `BYPASSRLS` bypass RLS directly, physical replication operates outside row policies, and
 PostgreSQL reserves server file and program roles for trusted administrators. `CREATEROLE` had
 broader authority before [PostgreSQL 16](https://www.postgresql.org/docs/16/release-16.html); the
@@ -262,7 +271,8 @@ itself `CREATE` again, so schema ownership fails whatever `CREATE` the login hol
 
 Every table or role violation names the object and the rule. The verifier certifies only
 declared tables. Classifying every table as selected or deliberately global stays a consumer
-model test.
+model test, as does auditing the data grants (`SELECT`, `INSERT`, `UPDATE`, `DELETE`), which
+row security governs.
 
 Rejected alternative: hard-coding one reference expression per column type. That avoids
 `TEMPORARY` but ties verification to one version's deparser output.
@@ -312,8 +322,8 @@ role.
 - `exemptRoles` on `WithRls`, `WithRlsPolicy` and the migration helpers adds one more permissive
   policy, `gloaming_tenant_exempt ... FOR ALL TO <roles> USING (true) WITH CHECK (true)`. The
   verifier reports every exempt role per table and fails when the ordinary runtime login is a
-  member (`pg_has_role(..., 'MEMBER')`) of any exempt role. A login that isn't a member can't
-  `SET ROLE` to it.
+  role the model declares exempt or a member (`pg_has_role(..., 'MEMBER')`) of one. A login
+  that isn't a member can't `SET ROLE` to it.
 - `AddPostgresRowSecurityLane<TLane>()` and `UseRlsLane<TLane>(provider, exemptRole)` install a
   lane interceptor. It sets no tenant setting. On each connection EF opens, and on each
   transaction the lane begins, it asserts that `current_user` holds the role's privileges
@@ -375,6 +385,11 @@ Rejected alternatives:
 - Deploy policies, and provision the restricted runtime login, migration authority, exempt
   roles, the lane login and grants. Run `VerifyAsync` with the runtime login after migrations
   are applied, at deployment or startup.
+- Forcing row security keeps an owning login under the policy if verification is skipped. It
+  also covers the owner itself, so data migrations after the policies exist need a role that
+  bypasses row security (superuser or `BYPASSRLS`), a migration role declared exempt, or the
+  tenant setting per tenant. Run by the owner without one, `UPDATE` and `DELETE` affect no rows
+  and still succeed, and an `INSERT` that writes a row fails.
 - When a uuid table shares the setting, admit one spelling per tenant, for example
   `Guid.ToString("D")`, and write exactly that value to every text column under that setting,
   including Gloaming audit `tenant_key` and agent or conversation `PartitionKey`. Gloaming

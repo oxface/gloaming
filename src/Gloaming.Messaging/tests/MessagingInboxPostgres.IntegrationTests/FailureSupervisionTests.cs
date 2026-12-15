@@ -165,7 +165,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task CancellationDuringAccountingPreservesCallerErrorsAndLetsWorkerStop(
+    public async Task CancellationDuringAccountingWaitsAndRecordsTheFailure(
         bool worker,
         bool unreadable
     )
@@ -187,45 +187,45 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         await ReceiveAsync(provider, original);
         if (unreadable)
             await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
-        if (worker)
+        try
         {
-            var hosted = Assert.IsAssignableFrom<BackgroundService>(
-                Assert.Single(provider.GetServices<IHostedService>())
-            );
-            await hosted.StartAsync(Token);
-            try
+            if (worker)
             {
-                await rollback.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            }
-            finally
-            {
-                await hosted.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
-            }
+                var hosted = Assert.IsAssignableFrom<BackgroundService>(
+                    Assert.Single(provider.GetServices<IHostedService>())
+                );
+                await hosted.StartAsync(Token);
+                try
+                {
+                    await rollback.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+                    var stop = hosted.StopAsync(Token);
+                    rollback.Release.SetResult();
+                    await stop.WaitAsync(TimeSpan.FromSeconds(10), Token);
+                }
+                finally
+                {
+                    rollback.Release.TrySetResult();
+                    await hosted.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+                }
 
-            Assert.True(hosted.ExecuteTask!.IsCompletedSuccessfully);
-        }
-        else
-        {
-            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            var attempt = ProcessAsync(provider, cancellation.Token);
-            try
-            {
-                await rollback.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+                Assert.False(hosted.ExecuteTask!.IsFaulted);
             }
-            finally
-            {
-                await cancellation.CancelAsync();
-            }
-
-            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
-                attempt.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
-            if (unreadable)
-                Assert.IsType<ArgumentException>(failure.ProcessingFailure);
             else
-                Assert.Same(processingFailure, failure.ProcessingFailure);
-            Assert.IsAssignableFrom<OperationCanceledException>(failure.AccountingFailure);
-            Assert.Equal(original.MessageId, failure.MessageId);
+            {
+                using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                var attempt = ProcessAsync(provider, cancellation.Token);
+                await rollback.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+                await cancellation.CancelAsync();
+                rollback.Release.SetResult();
+                Assert.Equal(
+                    InboxProcessingResult.FailureRecorded,
+                    await attempt.WaitAsync(TimeSpan.FromSeconds(10), Token)
+                );
+            }
+        }
+        finally
+        {
+            rollback.Release.TrySetResult();
         }
 
         if (unreadable)
@@ -234,9 +234,41 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.Single(handler.Contexts);
         await using var read = Context(connection);
         var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
-        Assert.Equal(0, row.FailureCount);
-        Assert.Equal(0, row.Revision);
+        Assert.Equal(1, row.FailureCount);
+        Assert.Equal(1, row.Revision);
         Assert.Null(row.ProcessedAt);
+        Assert.Equal(unreadable, row.DeadLetteredAt is not null);
+    }
+
+    [Fact]
+    public async Task CancellationAfterTheHandlersSaveStillCompletesAndCommits()
+    {
+        string connection = await DatabaseAsync(postgres);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var handler = new HandlerScenario
+        {
+            OnHandle = (database, message, _) =>
+            {
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                // The handler's effects are saved in the processor's transaction before the
+                // token cancels; completion and commit no longer observe it.
+                database.SavedChanges += (_, _) => cancellation.Cancel();
+                return Task.CompletedTask;
+            },
+        };
+        await using var provider = Provider(connection, handler);
+        var original = Message();
+        await ReceiveAsync(provider, original);
+
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await ProcessAsync(provider, cancellation.Token)
+        );
+
+        Assert.True(cancellation.IsCancellationRequested);
+        await using var read = Context(connection);
+        Assert.Equal(7, (await read.Set<HandledItem>().SingleAsync(Token)).Value);
+        Assert.NotNull((await read.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
     }
 
     public sealed class ThrowingPolicy : IInboxFailurePolicy<InboxConsumer>
@@ -277,6 +309,9 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         internal TaskCompletionSource Entered { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        internal TaskCompletionSource Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public override async ValueTask<InterceptionResult> RollingBackToSavepointAsync(
             DbTransaction transaction,
             TransactionEventData eventData,
@@ -285,7 +320,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         )
         {
             Entered.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            // Hold accounting until the test has cancelled; a cancellable wait would return early.
+            await Release.Task.WaitAsync(cancellationToken);
             return result;
         }
     }

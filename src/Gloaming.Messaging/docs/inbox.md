@@ -26,7 +26,7 @@ services.AddPostgresInboxProcessor<RenderDbContext>(
 
 // Optional, after processor/handler and native logging.
 services.AddInboxWorker<RenderDbContext>("rendering.jobs",
-    new InboxWorkerOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
+    new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
 ```
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global
@@ -147,7 +147,9 @@ and sets causation to the incoming MessageId. Consumers perform this explicit ma
 no ambient Gloaming metadata runtime.
 
 The sequential worker validates processor/model/handler binding at startup, invokes fresh scoped
-attempts, logs ordinary processing failures and applies positive idle/failure delays.
+attempts and applies positive idle/failure delays. A recorded processing failure returns
+FailureRecorded, already logged by the processor, and the worker polls again at once; the failure
+delay follows only an exception, which means no durable outcome is known.
 InboxFailureAccountingException instead faults the worker without another poll. Native host
 supervision chooses the host response (StopHost by default); Ignore leaves the worker faulted.
 Repair/restart and health monitoring remain consumer-owned. It does not apply

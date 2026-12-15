@@ -56,13 +56,31 @@ same token, undispatched status and an unexpired lease. Stale publishers cannot 
 defer a successor's claim. No database transaction/row lock is held during network work.
 
 Publisher failure records lease-fenced failure observations and selects the consumer's delayed
-retry or dead-letter decision, then rethrows. Without a policy, the configured retry delay
-remains indefinite. Unconfirmed failure accounting and unconfirmed completion after normal
-publication return throw typed faults that stop the optional worker; see
+retry or dead-letter decision, then returns `FailureRecorded`. Without a policy, the configured
+retry delay remains indefinite. Unconfirmed failure accounting and unconfirmed completion after
+normal publication return throw typed faults that stop the optional worker; see
 [accounting and completion faults](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
 Publication cancellation or abandonment can leave retained claims for expiry; transport
 acceptance remains uncertain.
 RetryDelay may be zero; LeaseDuration must be positive. No hidden producer or transport retry.
+A zero RetryDelay, or a policy's `RetryAfter` with a zero delay, makes a failed message
+claimable again at once. The optional worker polls again at once after `FailureRecorded`, so a
+message that keeps failing with a zero delay is retried without pause, with one Error entry per
+attempt. Where the worker runs, use a positive delay or a policy that dead-letters after a
+bounded number of attempts.
+
+The dispatcher bounds publication by the lease: it cancels the token it passes to the publisher
+after three quarters of `LeaseDuration`, measured from before the claim, and records that
+publication as a failure whose exception is a `TimeoutException`. The failure policy then
+decides, `available_at` moves and later rows on the route are claimed. The last quarter keeps
+the record inside the lease that fences it. A publisher that ignores its token keeps running;
+if it outlasts the lease, its result is `ClaimLost` and a successor may publish again.
+
+Size the lease from the publisher's own deadline. Give the transport client a deadline well
+below three quarters of `LeaseDuration`, so that a slow transport fails with its own error
+before the dispatcher's deadline, and completion or accounting still fits inside the lease. The
+[Delivery sample](../samples/Delivery/README.md#guarantees-and-limits) pairs a 30-second lease
+with a five-second publication deadline.
 
 The schema has a stable GUID primary key, JSONB payload, optional tenant key, database-generated
 queued/available timestamps, dispatched timestamp, lease token/expiry and long attempts.

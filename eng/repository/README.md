@@ -12,16 +12,21 @@ npm --prefix eng/repository run check
 `check` verifies TypeScript types, tooling formatting, local references, that every
 third-party action in a workflow is pinned to a full commit SHA, that every job and service
 container image is pinned as `name:tag@sha256:digest`, the release workflow's tag selection,
-registry publication and announcement, and the pull-request [title check](#commit-messages).
+registry publication and announcement, that `Repository integrity` requires the full
+validation for every Release Please PR, that the NuGet pack accepts exactly the shipping
+packages and their symbols, and the pull-request [title check](#commit-messages).
 It also checks that every test project in `Gloaming.slnx` is an Nx project with a `test`
 target that matches exactly one suite name pattern; that case needs the root Nx install
 (`npm ci --ignore-scripts`) and is skipped outside CI when it is missing, as in
-the pre-commit snapshot. It checks suite and namespace names and that a Fast suite declares
-each xUnit fixture type once. `Repository integrity` includes the check, including for
+the pre-commit snapshot. It checks suite and namespace names, that a Fast suite declares
+each xUnit fixture type once, and that Release Please's
+[changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
+that holds no package. `Repository integrity` includes the check, including for
 documentation-only PRs. The pre-commit hook runs it for staged documentation, project,
 workflow and tooling inputs. The release cases run the workflow's shell with Bash and
 coreutils against stub `gh`, `dotnet` and `npm` commands; they do not publish, reach a
-registry or execute GitHub's expression engine.
+registry or execute GitHub's expression engine. The `Repository integrity` case evaluates its
+job conditions with a small stand-in that covers only the syntax those conditions use.
 
 ## Local commit checks
 
@@ -206,19 +211,26 @@ ignored output, linked fixtures and command exit status. They remove their fixtu
 ## Commit messages
 
 Commitlint uses `commitlint.config.mjs` and Conventional Commits: a recognized lowercase type,
-optional scope and nonempty subject. Subject capitalization is unrestricted, so both
-`chore: bump dependencies` and `chore: Bump dependencies` pass. Other rules from
-`@commitlint/config-conventional` remain enabled. CI and the commit hook use the same
-configuration; dependency bots receive no validation bypass.
+optional scope and nonempty subject. Subject capitalization and header length are
+unrestricted, so both `chore: bump dependencies` and `chore: Bump dependencies` pass, as do
+Dependabot titles that name several packages, paths and a group. Body and footer lines keep
+`@commitlint/config-conventional`'s 100-character limit, and its other rules remain enabled.
+CI and the commit hook use the same configuration; dependency bots receive no validation
+bypass.
 
 On a pull request, `Repository checks` lints each commit and the title, both alone and as
 the squash subject `<title> (#<number>)`. The repository's squash default uses the title as
-the subject on `main` when the PR has more than one commit, and the number counts toward the
-header length limit. The title is read from the event that started the run, and a re-run
-reuses that event, so after retitling push a commit or convert the PR to draft and mark it
-ready again. A `main` push lints its last commit, which is the only check of a subject edited
-in the merge dialog. [`pull-request-title.test.ts`](pull-request-title.test.ts) runs the
-workflow step against accepted and rejected titles.
+the subject on `main` when the PR has more than one commit. The title is read from the event
+that started the run, and a re-run reuses that event. Editing a ready PR therefore starts a
+new run of the whole workflow (the `edited` event), which cancels the run in progress; this
+also applies to body and base-branch edits, and to Release Please, which both pushes to and
+edits its PR on a refresh. Edits of a closed PR run no jobs. As on a draft, their skipped gate
+never reports under the required name, because branch protection counts a skipped job under
+that name as passing. GitHub shows a skipped job's `name` expression unevaluated; evaluated,
+it would read `Repository integrity (deferred)`. A `main` push lints its last commit,
+which is the only check of a subject edited in the merge dialog.
+[`pull-request-title.test.ts`](pull-request-title.test.ts) runs the workflow step against
+accepted and rejected titles and requires the `edited` trigger.
 
 ## Nx task graph and test selection
 

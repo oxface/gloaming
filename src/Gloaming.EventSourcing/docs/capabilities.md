@@ -2,10 +2,10 @@
 
 The supported model is append-only per-stream events plus one required transactionally updated
 inline command aggregate. Domain evolution and event encoding are consumer mappings. Native EF
-save validation enforces tracked header/event/state participation; the consumer must call it
-from both native save overrides and own the transaction and final save/commit. An append whose
-writer clock trails the stream's last append records that last time instead; see
-[append time](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#append-time).
+save validation enforces tracked header/event/state participation; the consumer registers it
+with the save coordinator or calls it from both native save overrides, and owns the transaction
+and final save/commit. An append whose writer clock trails the stream's last append records that
+last time instead; see [append time](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#append-time).
 
 Full replay is a separate explicit maintenance lane. The rebuilder inserts missing state or
 replaces state without decoding an old corrupt body, preserving retained facts/version/times.

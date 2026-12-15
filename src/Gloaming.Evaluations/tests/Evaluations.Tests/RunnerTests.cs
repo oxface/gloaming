@@ -293,6 +293,51 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
+    public async Task FailureObserver_ReceivesTheAttemptException_WhileTheLedgerKeepsOnlyItsType()
+    {
+        var failure = new InvalidOperationException("private prompt and credentials");
+        var observed = new List<EvaluationFailure>();
+        var report = await EvaluationRunner.RunAsync(
+            Suite(),
+            [Target("bad", (_, _, _) => throw failure), Target("good")],
+            new EvaluationRunOptions { FailureObserver = observed.Add },
+            Token
+        );
+
+        var seen = Assert.Single(observed);
+        Assert.Same(failure, seen.Exception);
+        Assert.Equal(("one", "bad", 1), (seen.CaseId, seen.TargetId, seen.Repetition));
+        Assert.Equal(
+            typeof(InvalidOperationException).FullName,
+            Assert.Single(report.Attempts, x => x.TargetId == "bad").ErrorType
+        );
+        using var ledger = new MemoryStream();
+        await report.WriteJsonAsync(ledger, cancellationToken: Token);
+        Assert.DoesNotContain(
+            "private prompt",
+            System.Text.Encoding.UTF8.GetString(ledger.ToArray()),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task FailureObserver_ExceptionFailsTheRun()
+    {
+        var thrown = new InvalidOperationException("observer failure");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            EvaluationRunner.RunAsync(
+                Suite(),
+                [Target("bad", (_, _, _) => throw new FormatException())],
+                new EvaluationRunOptions { FailureObserver = _ => throw thrown },
+                Token
+            )
+        );
+
+        Assert.Same(thrown, error);
+    }
+
+    [Fact]
     public async Task Cancellation_StopsAdmission_WaitsForCleanup_AndRetainsCompleteLedger()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);

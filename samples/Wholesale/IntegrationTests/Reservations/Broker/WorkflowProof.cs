@@ -54,6 +54,7 @@ internal sealed class WorkflowProof(
         string prefix = "proof." + Guid.NewGuid().ToString("N");
         var broker = await WorkflowBroker.OpenAsync(rabbit.ConnectionString, prefix, token);
         var services = new ServiceCollection();
+        RecordedFailures.Install(services);
         services.AddWorkflowDemo(sales, inventory, DemoOrganizations.Admitted());
         services.AddSingleton(broker);
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(

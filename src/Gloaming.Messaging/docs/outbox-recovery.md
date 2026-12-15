@@ -31,7 +31,7 @@ with code `publication-failed` (`MessagingFailureCodes.PublicationFailed`) and d
 observations. There is no default publisher-failure threshold.
 [Exports' policy](../tests/Fixtures/OutboxHost/ExportOutboxFailurePolicy.cs) illustrates consumer
 HTTP classification and a three-observation cycle budget; it does not govern RabbitMQ.
-Direct construction accepts an optional named `failurePolicy:` argument.
+The registered dispatcher resolves the policy from DI; the dispatcher type is internal.
 
 ## Counts, leases and uncertain outcomes
 
@@ -52,18 +52,25 @@ Dispatch commits an eligible row's fresh token, expiry, Attempts and Revision be
 the envelope. If the retained values fail JSON decoding or current OutgoingMessage admission,
 the dispatcher does not call the publisher or publication policy. It uses the same fenced
 accounting transaction to dead-letter the row with `materialization-failed`
-(`MessagingFailureCodes.MaterializationFailed`) and rethrows the
-original error. Provider or commit faults while claiming are not rebuild failures. Redriving an
+(`MessagingFailureCodes.MaterializationFailed`) and returns
+`FailureRecorded`. Provider or commit faults while claiming are not rebuild failures. Redriving an
 unrepaired envelope repeats current validation and can dead-letter it again; a corrupt route
 that cannot be selected by the operator store requires native repair.
 
-Dispatch holds no database transaction/row lock across transport work. After a publisher
+Dispatch holds no database transaction/row lock across transport work. The publisher's token
+is cancelled after three quarters of LeaseDuration, measured from before the claim; a
+publication cancelled by that deadline is an ordinary failure with a `TimeoutException`, so
+it is charged, the policy decides and the row's availability moves. After a publisher
 exception, a short ReadCommitted transaction locks the still-current unexpired claim, reads
 counts and invokes policy. The final UPDATE for either failure path rechecks identity, token,
 undispatched/non-dead-lettered state and database-clock expiry. Lock acquisition does not
 renew the lease. It increments failure counts/revision, records safe code/database time,
 sets delayed availability or dead-letter time, and clears the lease atomically. Lost or
-expired claims make no accounting change. Ordinary recorded failures still throw.
+expired claims make no accounting change; a publisher that ignores its cancelled token can
+still outlast the lease and lose its claim. A result is a durable outcome and an exception
+means no durable outcome is known: a recorded failure returns `FailureRecorded`, and a failure
+whose fence was already lost returns `ClaimLost`. The dispatcher logs the publication failure
+once either way.
 
 After normal publication return, completion locks the current row and rechecks the same
 fence at its final write. Published requires observed completion commit; zero changed rows
@@ -118,12 +125,18 @@ services.Configure<HostOptions>(options =>
 
 Callable consumers can catch OutboxCompletionException, record its MessageId, suspend that
 dispatch lane and inspect fresh storage after repair. Native completion SQL/IO errors are its
-InnerException. Completion-stage requested cancellation also throws this typed fault with the
-original OperationCanceledException inside; attempt telemetry still reports cancelled.
-Publication-stage requested cancellation throws OperationCanceledException. Requested shutdown
-during accounting or completion ends the optional worker normally without another poll.
-Direct callers still receive the typed fault. Ordinary claim/publication failures retain
-FailureDelay and fresh scopes, provided publication-failure accounting was confirmed.
+InnerException. Publication-stage requested cancellation throws OperationCanceledException and
+retains the claim. Once the publisher has returned or thrown, completion and failure accounting
+run with `CancellationToken.None`: cancelling them cannot undo the publication or the failure,
+so requested cancellation or worker shutdown waits for these bounded writes (each statement is
+bounded by the command timeout; the host's shutdown timeout still ends the process). The
+optional worker treats `FailureRecorded` and `ClaimLost` as found work and polls again at once,
+without a second log entry; the recorded retry delay holds back the failed message. A
+publisher failure whose fence is already gone returns `ClaimLost` and does not throw. The
+remaining exceptions mean no durable outcome is known: claim and other storage faults keep
+FailureDelay and fresh scopes, and requested cancellation stops the worker. A zero retry delay
+makes a failed message eligible again at once, so the worker retries it without pause, with
+one Error entry per attempt, while it keeps failing.
 
 Repair the failing dependency and inspect fresh state before restarting dispatch. A retained abandoned claim
 waits for expiry. A dead letter requires separately authorized retry; restarting a worker

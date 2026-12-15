@@ -413,7 +413,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
                 ? "ALTER TABLE sales.stock_issue_requests ADD CONSTRAINT reject_resolution CHECK (\"Status\" = 1)"
                 : "ALTER TABLE sales.inbox_messages ADD CONSTRAINT reject_resolution CHECK (processed_at IS NULL)";
         await WorkflowProof.SqlAsync(proof.SalesConnection, constraint, Token);
-        await Assert.ThrowsAnyAsync<Exception>(() =>
+        _ = await RecordedFailures.OfAsync(() =>
             proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
         );
         Assert.Equal(
@@ -458,8 +458,10 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         Assert.Equal(2, (await proof.ReadAsync(started.RequestId, Token))!.Version);
 
         await proof.IntakeAsync(WorkflowProof.Recorded(started, remaining: 1), Token);
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
+            )
         );
         Assert.Equal(4m, (await proof.ReadAsync(started.RequestId, Token))!.RemainingQuantity);
         Assert.Equal(
@@ -507,8 +509,10 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
             mismatch == "causation" ? Guid.NewGuid().ToString("D") : reply.CausationId
         );
         await proof.IntakeAsync(reply, Token);
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
+            )
         );
         Assert.Equal(
             StockIssueRequestStatus.AwaitingReply,
