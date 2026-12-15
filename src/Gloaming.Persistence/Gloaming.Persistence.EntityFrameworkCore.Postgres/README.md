@@ -524,6 +524,15 @@ confers database administration outside the runtime contract. A schema owner can
 its schema and grant itself `CREATE` again, so schema ownership fails even when `CREATE` has been
 revoked. The login must also have no `CREATE` on the selected tables' schemas and see an empty
 setting baseline, such as no `ALTER ROLE ... SET`.
+
+Row security doesn't limit `TRUNCATE`, creating triggers or foreign-key checks: `TRUNCATE`
+empties every tenant's rows, a foreign key the login adds against a selected table reveals which
+keys other tenants hold, and a trigger the login creates fires on other tenants' writes, in their
+sessions, and sees their rows. The login must hold none of `TRUNCATE`, `REFERENCES` (on the
+table or any column) or `TRIGGER` on a selected table, whether granted directly, to `PUBLIC` or
+to any role it is a member of. `GRANT ALL` includes all three, so grant the runtime login its
+data privileges by name.
+
 Detected table or role violations are collected in one `InvalidOperationException` naming each
 object and rule. A context that selects no tables is refused. If `TEMPORARY` is missing, an
 `InvalidOperationException` names the database and privilege, not a table violation. PostgreSQL
@@ -532,8 +541,9 @@ on a custom collation's schema produces `42501` (insufficient privilege). The pr
 back and verification does not certify the deployment.
 
 The verifier certifies only the tables the model selects. Classifying every table in the
-database as selected or deliberately global stays a consumer model test, as do grants, other
-credentials and functions or views over protected tables.
+database as selected or deliberately global stays a consumer model test, as do data grants
+(`SELECT`, `INSERT`, `UPDATE`, `DELETE`), other credentials and functions or views over
+protected tables.
 
 ## Tenantless lanes
 
@@ -664,7 +674,8 @@ don't change that.
 ## Limits and consumer obligations
 
 Use separate migration authority and a restricted runtime login: no owner/superuser/BYPASSRLS,
-privileged memberships, schema CREATE or policy-altering rights. Run the
+privileged memberships, schema CREATE, policy-altering rights or `TRUNCATE`, `REFERENCES` or
+`TRIGGER` on selected tables. Run the
 [verifier](#verify-the-deployment) with that login after every migration; runtime setup alone
 does not certify deployed policies/roles. Audit the tables the model doesn't select yourself.
 Missing/empty settings deny rows and reject inserts under the matching policies.

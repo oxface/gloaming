@@ -20,7 +20,9 @@ public static class TenantRowSecurityInventory
     /// membership, has no <c>SUPERUSER</c>, <c>BYPASSRLS</c>, <c>CREATEROLE</c>,
     /// <c>REPLICATION</c> or server file or program role, is no member of a declared exempt role,
     /// and does not own the database, a selected table or that table's schema. The login must
-    /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline. Run it after
+    /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline, and it must
+    /// hold no <c>TRUNCATE</c>, <c>REFERENCES</c> or <c>TRIGGER</c> on a selected table, which row
+    /// security doesn't govern. Run it after
     /// migrations, at deployment or startup. Tables the model doesn't select are not checked.
     /// <para>Catalog checks run in a read-only transaction. To compare policy expressions exactly,
     /// PostgreSQL then renders the expected policies on temporary probe tables in a separate
@@ -385,7 +387,19 @@ public static class TenantRowSecurityInventory
                     schema_owner.rolname::text, schema_owner.oid = r.oid,
                     NOT r.rolsuper AND pg_has_role(r.oid, schema_owner.oid, 'MEMBER'),
                     format_type(a.atttypid, a.atttypmod), collation_schema.nspname::text,
-                    col.collname::text
+                    col.collname::text,
+                    ARRAY(
+                        SELECT privilege.name
+                        FROM unnest(ARRAY['TRUNCATE', 'REFERENCES', 'TRIGGER'])
+                            WITH ORDINALITY AS privilege(name, position)
+                        WHERE NOT r.rolsuper AND EXISTS (
+                            SELECT 1 FROM pg_roles g
+                            WHERE (g.oid = r.oid OR pg_has_role(r.oid, g.oid, 'MEMBER'))
+                                AND CASE WHEN privilege.name = 'REFERENCES'
+                                    THEN has_any_column_privilege(g.oid, c.oid, privilege.name)
+                                    ELSE has_table_privilege(g.oid, c.oid, privilege.name) END)
+                        ORDER BY privilege.position
+                    )
                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                 JOIN pg_roles schema_owner ON schema_owner.oid = n.nspowner
                 JOIN pg_roles r ON r.rolname = current_user
@@ -431,6 +445,14 @@ public static class TenantRowSecurityInventory
             if (reader.GetBoolean(3))
                 violations.Add(
                     $"{table}: runtime role {role} owns it or is a member of its owner."
+                );
+
+            // Row security doesn't limit TRUNCATE, creating triggers or foreign-key checks. Like
+            // the role attributes, a privilege held through any membership or PUBLIC counts.
+            string[] ungoverned = reader.GetFieldValue<string[]>(15);
+            if (ungoverned.Length > 0)
+                violations.Add(
+                    $"{table}: runtime role {role} holds {string.Join(", ", ungoverned)}, which row security does not govern."
                 );
 
             // A schema owner can grant itself CREATE again and drop or rename objects in the

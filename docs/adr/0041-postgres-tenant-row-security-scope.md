@@ -246,10 +246,14 @@ The verifier checks that the runtime login:
 - has none of `SUPERUSER`, `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, and no membership in
   `pg_execute_server_program`, `pg_read_server_files` or `pg_write_server_files`;
 - does not own the connected database, a selected table or that table's schema, and has no
-  `CREATE` on selected tables' schemas.
+  `CREATE` on selected tables' schemas;
+- holds no `TRUNCATE`, `REFERENCES` or `TRIGGER` on a selected table. Row security doesn't
+  limit `TRUNCATE`, creating triggers or foreign-key checks, so these privileges would reach
+  other tenants' rows even under a correct policy.
 
-Attribute, predefined-role and ownership checks include direct and transitive membership,
-regardless of `INHERIT` and `SET`. The same rule applies on every version: `SUPERUSER` and
+Attribute, predefined-role, ownership and privilege checks include direct and transitive
+membership, regardless of `INHERIT` and `SET`; privileges granted to `PUBLIC` count too. The
+same rule applies on every version: `SUPERUSER` and
 `BYPASSRLS` bypass RLS directly, physical replication operates outside row policies, and
 PostgreSQL reserves server file and program roles for trusted administrators. `CREATEROLE` had
 broader authority before [PostgreSQL 16](https://www.postgresql.org/docs/16/release-16.html); the
@@ -262,7 +266,8 @@ itself `CREATE` again, so schema ownership fails whatever `CREATE` the login hol
 
 Every table or role violation names the object and the rule. The verifier certifies only
 declared tables. Classifying every table as selected or deliberately global stays a consumer
-model test.
+model test, as does auditing the data grants (`SELECT`, `INSERT`, `UPDATE`, `DELETE`), which
+row security governs.
 
 Rejected alternative: hard-coding one reference expression per column type. That avoids
 `TEMPORARY` but ties verification to one version's deparser output.
