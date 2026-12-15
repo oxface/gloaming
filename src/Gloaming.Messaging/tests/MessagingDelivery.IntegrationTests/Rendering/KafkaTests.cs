@@ -269,6 +269,61 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         restarted.Close();
     }
 
+    [Theory]
+    [InlineData(AutoOffsetReset.Earliest, true)]
+    [InlineData(null, false)]
+    public async Task WithoutACommittedPositionOnlyAReplayingResetPolicyRedeliversAFailedRecord(
+        AutoOffsetReset? reset,
+        bool replays
+    )
+    {
+        string receiver = await ReceiverAsync();
+        string topic = await kafka.TopicAsync();
+        using var producer = Producer();
+        var foreign = Record(Render());
+        Replace(foreign.Headers, "producer-module", Encoding.UTF8.GetBytes("billing"));
+        await producer.ProduceAsync(topic, foreign, Token);
+
+        string group = Guid.NewGuid().ToString();
+        await using var provider = Rendering(receiver);
+        using (var consumer = KafkaRenderReceiver.CreateConsumer(kafka.Consumer(group), topic))
+        {
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            bounded.CancelAfter(TimeSpan.FromSeconds(30));
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                new KafkaRenderReceiver(
+                    consumer,
+                    provider.GetRequiredService<IServiceScopeFactory>()
+                ).RunAsync(bounded.Token)
+            );
+            Assert.Equal(Offset.Unset, Committed(consumer, topic));
+            consumer.Close();
+        }
+
+        // The group has no committed position, so the restarted member's reset policy decides
+        // where it starts. Latest starts at the end of the partition whenever the member resets,
+        // so publish until a record arrives.
+        var config = kafka.Consumer(group);
+        config.AutoOffsetReset = reset;
+        using var restarted = KafkaRenderReceiver.CreateConsumer(config, topic);
+        var publisher = new KafkaExportPublisher(producer, topic);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        ConsumeResult<byte[], byte[]>? next = null;
+        while (next is null)
+        {
+            await publisher.PublishAsync(Render(), timeout.Token);
+            next = restarted.Consume(TimeSpan.FromSeconds(1));
+        }
+
+        if (replays)
+            Assert.Equal(new Offset(0), next.Offset);
+        else
+            Assert.True(next.Offset > new Offset(0), $"Restarted at offset {next.Offset}.");
+
+        restarted.Close();
+    }
+
     public static TheoryData<string> Defects =>
         [
             "missing-id",

@@ -85,9 +85,13 @@ public sealed class KafkaRenderReceiver(
 
     /// <summary>
     /// Commits the record's inbox intake, then commits the record's position for the group.
-    /// Any failure propagates before the position commit, so the group delivers the record
-    /// again after a restart; if its intake had committed, the inbox then reports it as
-    /// already received.
+    /// A failure before the position commit propagates without committing it, so a restarted
+    /// member resumes at this record, provided the group has a committed position or the host's
+    /// reset policy replays retained records (Confluent's default <c>Latest</c> does not: a
+    /// group with no committed position then starts after the record). If the intake had
+    /// committed, the inbox reports the redelivery as already received. A failure of the
+    /// position commit itself leaves its outcome uncertain; either outcome is safe, because the
+    /// intake has already committed.
     /// </summary>
     public async Task<InboxReceiveResult> ReceiveAsync(
         ConsumeResult<byte[], byte[]> record,
@@ -118,8 +122,9 @@ public sealed class KafkaRenderReceiver(
     /// Receives one record at a time until cancelled or until a record fails. A failure,
     /// including a permanently inadmissible record, stops the loop without committing that
     /// record's position. The consumer has already fetched past the record, so close it before
-    /// receiving again; a new consumer resumes from the committed position, and later records in
-    /// the partition are not acknowledged past the failed one.
+    /// receiving again. A new consumer resumes from the committed position; without one, it
+    /// starts where the host's reset policy says, which skips the failed record unless that
+    /// policy replays it. This loop never acknowledges later records past the failed one.
     /// <see cref="IConsumer{TKey, TValue}.Consume(CancellationToken)"/> blocks the calling
     /// thread while it waits, so run the loop on a thread of its own.
     /// </summary>

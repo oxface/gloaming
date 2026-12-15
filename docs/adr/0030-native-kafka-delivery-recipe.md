@@ -18,7 +18,12 @@ consumer policy.
 
 Unaccepted earlier records cannot be skipped by later position commits: the sample receiver
 stops at a failure, including an inadmissible record, without committing its position, and
-the host closes that consumer before receiving again.
+the host closes that consumer before receiving again. A restart redelivers such a record only
+from a committed position or under a reset policy that replays retained records; with neither,
+for example under Confluent's default `Latest`, the restarted member starts after it. The
+reset policy stays with the host, and the proofs show both outcomes.
+A failure of the position commit itself has an uncertain outcome, which is safe because intake
+has already committed.
 Committed receipts reconcile duplicates after uncertain database/offset outcomes; local inbox
 processing retains its independent atomic effects/completion protocol. Producer idempotence
 does not remove the need for receiving deduplication after fresh-process publication.
@@ -26,7 +31,8 @@ does not remove the need for receiving deduplication after fresh-process publica
 The Delivery suite proves the pair against `apache/kafka` and PostgreSQL containers: outbox
 dispatch through Kafka into the inbox, publication that Kafka does not confirm as persisted, a
 rollback and a crash between committed intake and the position commit, the fail-stop at an
-inadmissible record, and the admission rules. The recipe carries no code of its own; it links
+inadmissible record, a restart without a committed position under `Earliest` and under the
+default reset policy, and the admission rules. The recipe carries no code of its own; it links
 to the compiled adapters.
 
 ## Consequences

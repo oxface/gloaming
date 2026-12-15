@@ -97,7 +97,10 @@ Kafka. The publisher's producer requests acknowledgement from every in-sync repl
 (`Acks.All`) and is idempotent; the publisher returns only when the broker reports the record
 persisted. The receiver commits a record's inbox intake and then its position, one record at a
 time, and stops without committing at a failure or an inadmissible record. The host closes
-that consumer before receiving again, so later records are never acknowledged past it. The
+that consumer before receiving again, so later records are never acknowledged past it. A
+restarted member receives the failed record again only if the group has a committed position
+or the host's reset policy replays retained records; the proofs use `Earliest`, and under
+Confluent's default `Latest` a group with no committed position skips it. The
 worker roles above still run RabbitMQ; the Kafka pair is exercised by the
 [Kafka proofs](../../tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs). The
 [Kafka recipe](../../../../modular-monolith-patterns/kafka.md) describes the composition, its

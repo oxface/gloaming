@@ -54,11 +54,20 @@ delivery identity nor a credential.
 
 `KafkaRenderReceiver.CreateConsumer` builds a subscribed consumer with **both**
 `EnableAutoCommit` and `EnableAutoOffsetStore` disabled, so only committed intake advances the
-group. The host selects the consumer group and the bootstrap/reset policy; the proofs use
-`AutoOffsetReset.Earliest`, an example rather than a production retention/replay decision.
-Native prefetch may continue internally, but the receiver accepts one record at a time. See
-the native client's
+group. The host selects the consumer group and the bootstrap/reset policy. Native prefetch may
+continue internally, but the receiver accepts one record at a time. See the native client's
 [offset-management guidance](https://docs.confluent.io/kafka-clients/dotnet/current/overview.html).
+
+A restarted member resumes at the group's committed position. Where there is none (a new
+group, or a failure before the first position commit) or it is out of range (records removed
+by retention), the reset policy decides, and Confluent's default `Latest` starts after the
+records the partition already holds. Every redelivery guarantee below therefore requires a
+committed position or a reset policy that replays the retained, unaccepted work. The proofs
+use `AutoOffsetReset.Earliest`, and one of them shows the difference against
+`apache/kafka:4.3.1`: after a group's first record is rejected at offset 0, so that the group
+has no committed position, a restarted member receives offset 0 again under `Earliest`, but
+under the default it starts at a later record and offset 0 is skipped. Choosing the policy,
+and how far back to replay, is a production retention/replay decision that stays with the host.
 
 For each record, `ReceiveAsync`:
 
@@ -72,9 +81,15 @@ For each record, `ReceiveAsync`:
 3. Commits the record's position with `consumer.Commit(record)`. Both `Queued` and
    `AlreadyReceived` permit this; an unobserved or failed database commit does not.
 
+A failure before step 3 leaves the position where it was. A failure of `Commit(record)` itself
+is uncertain: the broker may or may not have stored the new position. Either outcome is safe,
+because the intake has committed: a restart either resumes after the record or redelivers it,
+and the inbox reports the redelivery as already received.
+
 `RunAsync` repeats this until cancellation or the first failure. The consumer has then fetched
 past the failed record, so close it (or seek back to that record) before receiving again; a
-new consumer resumes from the committed position. `Consume` blocks its thread while it waits,
+new consumer resumes from the committed position, or where the reset policy says when there is
+none (see above). `Consume` blocks its thread while it waits,
 so the host runs the loop on a thread of its own. Local business processing runs
 separately through `IInboxProcessor<TContext>` with its own fresh scopes and atomic local
 effects/completion. Do not hold Kafka intake across slow external work.
@@ -94,8 +109,10 @@ reading further. Do not catch a failure, continue and later commit a higher posi
 partition. Kafka commits a next position; it does not acknowledge arbitrary independent records.
 The sample supplies no parallel-intake watermark, batch acknowledgement or partition scheduler.
 
-A crash after committed intake but before the position commit redelivers the record; the inbox
-reports it as already received and the receiver then commits the position. Reconcile through
+A crash after committed intake but before the position commit redelivers the record, given a
+committed position or a replaying reset policy; the inbox reports it as already received and
+the receiver then commits the position. Without either, the restarted member skips the record,
+which is still safe for that record because its intake committed. Reconcile through
 retained intake in a fresh scope; do not repeat business work directly from the broker record.
 Ownership-loss errors such as Local_State or UnknownMemberId do not roll back the committed
 receipt. They must not become a blanket policy that ignores every Kafka exception. The host owns
@@ -109,10 +126,12 @@ after accepted intake; they cannot dispose an undecodable Kafka record.
 
 The sample fails stop: `Parse` throws `InvalidDataException`, `RunAsync` stops without
 committing that record's position, and later valid work in the partition stays unacknowledged
-until the deployment acts. An application may select a different explicit policy: commit a
-receiver-owned quarantine record before committing that position. Distinguish controlled
-reasons such as invalid envelopes and identity/content conflicts; database/storage failures
-still propagate.
+until the deployment acts. That holds only while a restart replays the record: with no
+committed position and a reset policy such as the default `Latest`, a restarted member starts
+after it and the record is skipped without any decision. An application may select a
+different explicit policy: commit a receiver-owned quarantine record before committing that
+position. Distinguish controlled reasons such as invalid envelopes and identity/content
+conflicts; database/storage failures still propagate.
 
 A quarantine record should retain a source-incarnation key, topic, partition, position, raw
 key/value bytes, ordered headers and broker timestamp. Repeating disposition should check
@@ -143,8 +162,10 @@ PostgreSQL effects.
 
 The proofs cover outbox dispatch through Kafka into the inbox, publication that Kafka does not
 confirm as persisted, a rollback and a crash between committed intake and the position commit,
-a fail-stop at an inadmissible record, and the admission rules. They use one broker, one
-partition per topic, the classic group protocol, local plaintext and sequential commits. A
+a fail-stop at an inadmissible record, a restart without a committed position under `Earliest`
+and under the default reset policy, and the admission rules. A failing position commit is
+reasoned about above, not exercised. They use one broker, one partition per topic, the classic
+group protocol, local plaintext and sequential commits. A
 crash is simulated by disposing a consumer without closing it, so it neither commits nor leaves
 the group, as after process loss. The sample's worker roles still run RabbitMQ; wiring Kafka
 into a host is the application's composition. Managed-service TLS/ACLs, the new consumer
