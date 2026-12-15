@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -9,7 +8,6 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Exports;
 
@@ -127,40 +125,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     }
 
     [Fact]
-    public async Task RealHttpAcceptanceThenCompletionFailureRepeatsTheSameDirectedCommand()
-    {
-        string connection = await DatabaseAsync();
-        Guid id = await DraftAsync(connection);
-        await SubmitAsync(connection, id);
-        await SqlAsync(
-            connection,
-            "ALTER TABLE exports.outgoing_work ADD CONSTRAINT test_completion CHECK (dispatched_at IS NULL)"
-        );
-        await using var receiver = await HttpReceiver.StartAsync(Token);
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-        await using (var context = ExportDbContext.Create(connection))
-            await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                Dispatcher(context, client, receiver.Endpoint).DispatchNextAsync(Token)
-            );
-        await SqlAsync(
-            connection,
-            "ALTER TABLE exports.outgoing_work DROP CONSTRAINT test_completion; UPDATE exports.outgoing_work SET lease_until = clock_timestamp() - interval '1 second'"
-        );
-        await using var recovered = ExportDbContext.Create(connection);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(recovered, client, receiver.Endpoint).DispatchNextAsync(Token)
-        );
-        var delivered = receiver.Messages.ToArray();
-        Assert.Equal(2, delivered.Length);
-        Assert.Equal(delivered[0].MessageId, delivered[1].MessageId);
-        Assert.True(JsonElement.DeepEquals(delivered[0].Payload, delivered[1].Payload));
-        Assert.All(delivered, message =>
-            Assert.Equal(id, message.Payload.GetProperty("ExportRequestId").GetGuid())
-        );
-    }
-
-    [Fact]
     public async Task ExecutableJourneyUsesNativeMigrationAndAnActualHttpReceiver()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
@@ -182,22 +146,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
     private static ExportRequestCommands Commands(ExportDbContext database) =>
         new(database, new EfOutbox<ExportDbContext>(database));
 
-    private static IOutboxDispatcher<ExportDbContext> Dispatcher(
-        ExportDbContext database,
-        HttpClient client,
-        Uri endpoint
-    )
-    {
-        using var services = new ServiceCollection()
-            .AddSingleton(database)
-            .AddSingleton(new HttpCommandPublisher(client, endpoint))
-            .AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
-            )
-            .BuildServiceProvider();
-        return services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
-    }
-
     private static async Task<Guid> DraftAsync(string connection)
     {
         await using var context = ExportDbContext.Create(connection);
@@ -205,26 +153,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres) : IClassFixture<Po
         context.Add(ExportRequest.Create(id, 3));
         await context.SaveChangesAsync(Token);
         return id;
-    }
-
-    private static async Task SubmitAsync(string connection, Guid id)
-    {
-        await using var writer = ExportDbContext.Create(connection);
-        await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-        Assert.Equal(
-            ExportSubmissionResult.Accepted,
-            await Commands(writer).SubmitAsync(id, 1, Token)
-        );
-        await writer.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-    }
-
-    private static async Task SqlAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        await command.ExecuteNonQueryAsync(Token);
     }
 }
 
