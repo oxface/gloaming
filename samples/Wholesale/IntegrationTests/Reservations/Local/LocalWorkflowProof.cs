@@ -6,6 +6,7 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Worker;
 using Gloaming.Samples.Wholesale.Worker.Local;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
@@ -22,15 +23,22 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
     internal const string Alpha = "wholesale-alpha";
     internal const string Beta = "wholesale-beta";
     internal ServiceProvider Services => services;
+
+    // The databases' owner, for setup and test observation only.
     internal string Sales => sales;
     internal string Inventory => inventory;
+
+    // The worker's restricted logins, which every non-setup child host runs on.
+    internal string SalesLogin { get; } = TestLogins.New(sales, "local_sales_");
+    internal string InventoryLogin { get; } = TestLogins.New(inventory, "local_inventory_");
+
     internal Dictionary<string, string> Environment =>
         DemoOrganizations.Admit(
             new()
             {
                 ["Transport"] = "local",
-                ["ConnectionStrings__Sales"] = sales,
-                ["ConnectionStrings__Inventory"] = inventory,
+                ["ConnectionStrings__Sales"] = SalesLogin,
+                ["ConnectionStrings__Inventory"] = InventoryLogin,
                 ["LeaseSeconds"] = "2",
             }
         );
@@ -46,8 +54,8 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         string inventory = await postgres.CreateDatabaseAsync(token);
         var services = new ServiceCollection();
         RecordedFailures.Install(services);
+        services.AddSalesDatabase(sales);
         services.AddLocalReservationDemo(
-            sales,
             inventory,
             DemoOrganizations.Admitted(),
             TimeSpan.FromSeconds(2)
@@ -68,7 +76,10 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         try
         {
             await LocalWorkflowSetup.MigrateAsync(provider, token);
-            return new(provider, sales, inventory);
+            var proof = new LocalWorkflowProof(provider, sales, inventory);
+            await WorkerLogins.CreateSalesAsync(sales, proof.SalesLogin, token);
+            await WorkerLogins.CreateInventoryAsync(inventory, proof.InventoryLogin, token);
+            return proof;
         }
         catch
         {

@@ -1,0 +1,93 @@
+using Gloaming.Samples.Wholesale.Sales;
+using Gloaming.Samples.Wholesale.Sales.RowSecurity;
+using Npgsql;
+
+namespace Gloaming.Samples.Wholesale.Api;
+
+// The HTTP host's two restricted logins: Access, which also reads the Inventory catalog, and
+// Sales, which works under the Sales HTTP row security policies. Finite setup creates both; every
+// HTTP startup verifies both before it accepts a request.
+public static class ApiLogins
+{
+    // Admission, membership administration with its audit, and the stock catalog.
+    internal static readonly TableGrant[] Access =
+    [
+        new("access.external_identities", "SELECT"),
+        new("access.organizations", "SELECT"),
+        // SELECT FOR UPDATE requires UPDATE on at least one Organization column.
+        new("access.organizations", "UPDATE", "id"),
+        new("access.memberships", "SELECT"),
+        new("access.memberships", "UPDATE", "status", "revision"),
+        new("access.audit_entries", "SELECT"),
+        new("access.audit_entries", "INSERT"),
+        new("inventory.stock_availability", "SELECT"),
+    ];
+
+    // Profiles and drafts under the tenant policies. Draft grants, audit entries and command
+    // receipts are append-only for this host, and it only reserves existing order allowances.
+    internal static readonly TableGrant[] Sales =
+    [
+        .. Writable("sales.customer_profiles"),
+        .. Writable("sales.customer_addresses"),
+        .. Writable("sales.draft_orders"),
+        .. Writable("sales.draft_order_lines"),
+        new("sales.draft_order_grants", "SELECT"),
+        new("sales.draft_order_grants", "INSERT"),
+        new("sales.customer_order_allowances", "SELECT"),
+        new("sales.customer_order_allowances", "UPDATE"),
+        new("sales.audit_entries", "SELECT"),
+        new("sales.audit_entries", "INSERT"),
+        new("sales.command_receipts", "SELECT"),
+        new("sales.command_receipts", "INSERT"),
+    ];
+
+    /// <summary>Applies the Sales HTTP policies and creates both logins with their grants. Run it
+    /// once, with the table owner's connection, after the module migrations.</summary>
+    public static async Task CreateAsync(
+        string ownerConnection,
+        string accessConnection,
+        string salesConnection,
+        CancellationToken cancellationToken
+    )
+    {
+        await SalesRowSecurityPolicies.ApplyHttpAsync(ownerConnection, cancellationToken);
+        await using (var owner = new NpgsqlConnection(ownerConnection))
+        {
+            await owner.OpenAsync(cancellationToken);
+            await using var transaction = await owner.BeginTransactionAsync(cancellationToken);
+            await RuntimeLogin.CreateAsync(
+                owner,
+                transaction,
+                accessConnection,
+                Access,
+                cancellationToken
+            );
+            await RuntimeLogin.CreateAsync(
+                owner,
+                transaction,
+                salesConnection,
+                Sales,
+                cancellationToken
+            );
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        await VerifyAsync(accessConnection, salesConnection, cancellationToken);
+    }
+
+    /// <summary>Certifies the Sales HTTP policies and both logins: neither may hold more or less
+    /// than its declared grants.</summary>
+    public static async Task VerifyAsync(
+        string accessConnection,
+        string salesConnection,
+        CancellationToken cancellationToken
+    )
+    {
+        await SalesRowSecurityPolicies.VerifyHttpAsync(salesConnection, cancellationToken);
+        await RuntimeLogin.VerifyAsync(salesConnection, Sales, cancellationToken);
+        await RuntimeLogin.VerifyAsync(accessConnection, Access, cancellationToken);
+    }
+
+    private static TableGrant[] Writable(string table) =>
+        [new(table, "SELECT"), new(table, "INSERT"), new(table, "UPDATE"), new(table, "DELETE")];
+}

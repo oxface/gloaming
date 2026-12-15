@@ -1,4 +1,6 @@
+using Gloaming.Samples.Wholesale.ServiceDefaults;
 using Gloaming.Samples.Wholesale.Worker.Maintenance;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Worker.Maintenance;
@@ -23,13 +25,12 @@ internal static class MaintenanceHost
                 return;
             }
 
-            string? maintenanceConnection = Environment.GetEnvironmentVariable(
-                "WHOLESALE_DEMO_CONNECTION_STRING"
-            );
+            var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+            string? maintenanceConnection = configuration["ConnectionStrings:Inventory"];
             if (string.IsNullOrWhiteSpace(maintenanceConnection))
             {
                 Console.Error.WriteLine(
-                    "Set WHOLESALE_DEMO_CONNECTION_STRING to the existing Inventory database."
+                    "Set ConnectionStrings__Inventory to the worker's Inventory login."
                 );
                 Environment.ExitCode = 64;
                 return;
@@ -44,6 +45,32 @@ internal static class MaintenanceHost
             Console.CancelKeyPress += cancel;
             try
             {
+                // Runs on the worker's restricted Inventory login, verified before any history
+                // is read.
+                try
+                {
+                    HostCredentials.RequireOnly(configuration, "stock regeneration", "Inventory");
+                    await WorkerLogins.VerifyInventoryAsync(
+                        maintenanceConnection,
+                        cancellation.Token
+                    );
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    // Ctrl+C before any history is read keeps the pre-commit cancellation status.
+                    Console.Error.WriteLine(
+                        "Stock regeneration was cancelled during its login check; nothing was read."
+                    );
+                    Environment.ExitCode = 130;
+                    return;
+                }
+                catch (InvalidOperationException refused)
+                {
+                    Console.Error.WriteLine(refused.Message);
+                    Environment.ExitCode = 64;
+                    return;
+                }
+
                 await using var maintenance = StockRegeneration
                     .CreateServices(maintenanceConnection)
                     .BuildServiceProvider(

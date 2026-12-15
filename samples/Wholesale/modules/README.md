@@ -43,8 +43,8 @@ bounded policy. This is not durable intermodule delivery or automatic domain-eve
 
 Sales owns relational draft children, complete-batch edits, root version concurrency and positive
 resource permissions. The [API](../Api/README.md) selects authenticated/admitted routes, antiforgery
-and late resource checks. Its optional restricted RLS composition retains narrower existing-draft
-and profile authority; it does not acquire create/submit authority from tenant context.
+and a late resource check for detail reads, and runs every draft operation under its restricted
+Sales login and row security. Tenant context grants no draft authority.
 
 ## Durable stock-issue progress
 

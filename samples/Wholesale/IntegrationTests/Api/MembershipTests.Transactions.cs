@@ -26,9 +26,7 @@ public sealed partial class CompositionTests
     {
         await using var app = await StartAsync();
         await PrepareMembershipsAsync(app);
-        await using var connection = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var connection = new NpgsqlConnection(Owner(app));
         await connection.OpenAsync(Token);
         await using var barrier = await connection.BeginTransactionAsync(Token);
         await using (
@@ -68,9 +66,7 @@ public sealed partial class CompositionTests
     {
         await using var app = await StartAsync();
         await PrepareMembershipsAsync(app, targetAdministrator: true);
-        await using var connection = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var connection = new NpgsqlConnection(Owner(app));
         await connection.OpenAsync(Token);
         await using var barrier = await connection.BeginTransactionAsync(Token);
         await using (
@@ -390,7 +386,7 @@ public sealed partial class CompositionTests
                 "INSERT INTO access.organizations (id, slug) VALUES ('foreign-proof', 'foreign-proof')"
             );
 
-        writer.ConnectionString = app.Configuration.GetConnectionString("Access")!;
+        writer.ConnectionString = Owner(app);
         writer.MoveOrganization = moveOrganization;
         writer.Armed = true;
         Assert.IsType<MembershipChangeResult.Conflict>(await ChangeMembershipAsync(app, true, 1));
@@ -449,9 +445,7 @@ public sealed partial class CompositionTests
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
-        await using var observer = new NpgsqlConnection(
-            app.Configuration.GetConnectionString("Access")
-        );
+        await using var observer = new NpgsqlConnection(Owner(app));
         await observer.OpenAsync(deadline.Token);
         await using var command = new NpgsqlCommand(
             """

@@ -22,7 +22,7 @@ The solution builds the application and its suites for adoption coverage. The
 The normal API's finite `--initialize-demo` applies the Access, Sales and Inventory migrations and
 seeds known Access/catalog/customer/draft data plus a EUR 1000 allowance for each sample customer.
 Setup supports a disposable database, not repeatable reconciliation of production data. Inventory
-operator commands use their Inventory connection string to that existing storage;
+operator commands use the worker's restricted Inventory login on that existing storage;
 they neither migrate nor seed. See [worker operations](Worker/README.md#module-operations).
 
 Each module context and the Sales outbox policy context have one migration. Before 1.0, a schema
@@ -31,17 +31,20 @@ forward one, so recreate sample databases after an update.
 
 All new draft writes require authentication, active Organization admission and actor-bound
 antiforgery. Creation grants the creating human its native module Edit permission; changes and
-submission use late resource authorization plus the module's own predicates. A failed allowance
+submission load the draft only through the caller's Edit grant, inside the transaction that
+saves them. A failed allowance
 reaction rolls back both draft and allowance. Changing a draft is a proposal until save/commit.
 The sample supplies initial allowances through finite setup; it supplies no allowance
 administration product or general permission engine.
 
-The optional restricted **Sales HTTP RLS** composition deliberately covers a narrower scope:
-profile reads/edits, private existing-draft reads and line changes. It does not register the
-create/submit routes or widen grant/allowance authority. Its separate role, provisioning and
-transaction-local setup remain explicit. This is a supported alternative composition, not the
-full Sales lifecycle deployment. Broker dispatch and reply processing retain their separate
-restricted credentials and startup rejection checks.
+The HTTP host runs only on two [restricted logins](Api/README.md#restricted-logins-and-sales-row-security),
+never as the database owner, and every Sales profile and draft operation, including create and
+submit, runs under PostgreSQL row security. Finite setup creates the logins; every startup
+verifies them. The worker's workflow roles, Inventory operator commands and stock regeneration run
+on the [worker's two logins](Worker/README.md), which its finite `--role setup` creates; broker
+dispatch and reply processing use their own. Every Wholesale login is created and verified by the
+[same helper](modules/Sales/Sales/RowSecurity/RuntimeLogin.cs), and every Wholesale runtime path
+refuses to proceed on a superuser or table-owner login.
 
 [Wholesale.IntegrationTests](IntegrationTests/README.md) owns application integration and
 capability scenarios. Finite child processes preserve crash/recovery assertions; the product

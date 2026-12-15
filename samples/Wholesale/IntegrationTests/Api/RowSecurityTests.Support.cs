@@ -1,101 +1,24 @@
-using Gloaming.Samples.Wholesale.Api;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 public sealed partial class CompositionTests
 {
+    // Row security proofs keep one pooled Sales backend, so consecutive requests reuse it.
     private async Task<RowSecurityHost> StartRowSecurityAsync(
         Action<WebApplication>? endpoints = null,
-        bool commandSetup = false,
-        bool prepareMemberships = false,
-        Func<WebApplication, Task>? prepare = null
+        bool prepareMemberships = false
     )
     {
-        string admin = await postgres.CreateDatabaseAsync(Token);
-        string suffix = Guid.NewGuid().ToString("N");
-        string salesRole = "http_sales_" + suffix;
-        string accessRole = "http_access_" + suffix;
-        string password = Guid.NewGuid().ToString("N");
-        var proof = new RowSecurityHost(admin, salesRole, accessRole);
+        var logins = await NewLoginsAsync(pooledSales: true);
+        var proof = new RowSecurityHost(logins);
         try
         {
-            // Migrations/seeding run only in this finite privileged fixture; neither runtime gets it.
-            await using (var setup = await StartAsync(connectionString: admin))
-            {
-                if (prepareMemberships)
-                    await PrepareMembershipsAsync(setup);
+            proof.App = await StartAsync(logins: logins, afterContext: endpoints);
+            if (prepareMemberships)
+                await PrepareMembershipsAsync(proof.App);
 
-                if (prepare is not null)
-                    await prepare(setup);
-            }
-
-            await proof.SqlAsync(
-                $"""
-                CREATE ROLE "{salesRole}" LOGIN PASSWORD '{password}'
-                    NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
-                CREATE ROLE "{accessRole}" LOGIN PASSWORD '{password}'
-                    NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
-                GRANT USAGE ON SCHEMA access, inventory TO "{accessRole}";
-                GRANT SELECT ON access.external_identities, access.organizations, access.memberships TO "{accessRole}";
-                GRANT UPDATE (id) ON access.organizations TO "{accessRole}";
-                GRANT UPDATE (status, revision) ON access.memberships TO "{accessRole}";
-                GRANT SELECT, INSERT ON access.audit_entries TO "{accessRole}";
-                GRANT SELECT ON inventory.stock_availability TO "{accessRole}";
-                """
-            );
-            proof.SalesConnection = new NpgsqlConnectionStringBuilder(admin)
-            {
-                Username = salesRole,
-                Password = password,
-                Pooling = true,
-                MaxPoolSize = 1,
-            }.ConnectionString;
-            string access = new NpgsqlConnectionStringBuilder(admin)
-            {
-                Username = accessRole,
-                Password = password,
-            }.ConnectionString;
-            if (commandSetup)
-            {
-                await using var process = new ChildHost(
-                    typeof(DemoComposition).Assembly,
-                    new()
-                    {
-                        ["ConnectionStrings__Access"] = access,
-                        ["ConnectionStrings__Sales"] = proof.SalesConnection,
-                        ["ConnectionStrings__SalesMigrations"] = admin,
-                    },
-                    "--initialize-sales-rls"
-                );
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                Assert.Equal(0, await process.WaitForExitAsync(timeout.Token));
-                Assert.Empty(process.StandardError);
-                Assert.Contains(
-                    "HTTP host was not started",
-                    process.StandardOutput,
-                    StringComparison.Ordinal
-                );
-            }
-            else
-                await SalesHttpRowSecurity.InstallAsync(admin, proof.SalesConnection, Token);
-
-            proof.App = await StartAsync(
-                connectionString: access,
-                initialize: false,
-                afterContext: endpoints,
-                configureHost: builder =>
-                    builder.Configuration.AddInMemoryCollection(
-                        new Dictionary<string, string?>
-                        {
-                            ["ConnectionStrings:Sales"] = proof.SalesConnection,
-                        }
-                    )
-            );
             return proof;
         }
         catch
@@ -105,20 +28,18 @@ public sealed partial class CompositionTests
         }
     }
 
-    private sealed class RowSecurityHost(string admin, string salesRole, string accessRole)
-        : IAsyncDisposable
+    private sealed class RowSecurityHost(TestLogins logins) : IAsyncDisposable
     {
         internal WebApplication App { get; set; } = null!;
-        internal string SalesConnection { get; set; } = "";
-
-        internal string SalesRole { get; } = salesRole;
-
-        internal Task VerifyPrivilegedAccessAsync() =>
-            SalesHttpRowSecurity.VerifyRuntimeAsync(SalesConnection, admin, Token);
+        internal string SalesConnection => logins.Sales;
+        internal string AccessConnection => logins.Access;
+        internal string OwnerConnection => logins.Owner;
+        internal string SalesRole => new NpgsqlConnectionStringBuilder(logins.Sales).Username!;
+        internal string AccessRole => new NpgsqlConnectionStringBuilder(logins.Access).Username!;
 
         internal async Task SqlAsync(string sql)
         {
-            await using var connection = new NpgsqlConnection(admin);
+            await using var connection = new NpgsqlConnection(logins.Owner);
             await connection.OpenAsync(Token);
             await using var command = new NpgsqlCommand(sql, connection);
             await command.ExecuteNonQueryAsync(Token);
@@ -126,7 +47,7 @@ public sealed partial class CompositionTests
 
         internal async Task<T> ScalarAsync<T>(string sql)
         {
-            await using var connection = new NpgsqlConnection(admin);
+            await using var connection = new NpgsqlConnection(logins.Owner);
             await connection.OpenAsync(Token);
             await using var command = new NpgsqlCommand(sql, connection);
             return (T)(await command.ExecuteScalarAsync(Token))!;
@@ -137,13 +58,9 @@ public sealed partial class CompositionTests
             if (App is not null)
                 await App.DisposeAsync();
 
-            if (SalesConnection.Length > 0)
-            {
-                using var pool = new NpgsqlConnection(SalesConnection);
-                NpgsqlConnection.ClearPool(pool);
-            }
-
-            var settings = new NpgsqlConnectionStringBuilder(admin);
+            using var pool = new NpgsqlConnection(logins.Sales);
+            NpgsqlConnection.ClearPool(pool);
+            var settings = new NpgsqlConnectionStringBuilder(logins.Owner);
             string database = settings.Database!;
             settings.Database = "postgres";
             using var identifiers = new NpgsqlCommandBuilder();
@@ -153,7 +70,7 @@ public sealed partial class CompositionTests
                 $"""
                 DROP DATABASE {identifiers.QuoteIdentifier(database)} WITH (FORCE);
                 DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(SalesRole)};
-                DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(accessRole)};
+                DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(AccessRole)};
                 """,
                 connection
             );

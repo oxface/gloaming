@@ -100,8 +100,8 @@ validation uses `IStockCatalog`; it never joins Inventory tables.
 ## Authorization and query cost
 
 Direct human and system grants and HTTP tests cover sparse grants, revocation,
-tenant-colliding IDs and count/page snapshot changes. The opt-in RLS mode has its
-own credentials, table inventory, transaction requirements and limits. Permission
+tenant-colliding IDs and count/page snapshot changes. The HTTP host's restricted Sales login
+adds row security, with its own table inventory, transaction requirements and limits. Permission
 is evaluated during each read or operation and can change before commit.
 
 The consumer owns registrations, operation scopes, native queries and transaction

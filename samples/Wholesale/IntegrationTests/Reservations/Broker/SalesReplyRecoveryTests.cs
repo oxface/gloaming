@@ -92,7 +92,11 @@ public sealed partial class SalesReplyTests
         await using (var worker = proof.StartWorker())
         {
             Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-            Assert.Contains("grants are unsafe", worker.Output, StringComparison.Ordinal);
+            Assert.Contains(
+                "login is not restricted to its declared privileges",
+                worker.Output,
+                StringComparison.Ordinal
+            );
         }
 
         await proof.SqlAsync(

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.ServiceDefaults;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -22,6 +23,9 @@ public static class BusinessOperations
         var organization = Required(configuration, "Organization");
         var operation = Required(configuration, "Operation");
         var connection = Required(configuration, "ConnectionStrings:Inventory");
+        // Runs on the worker's restricted Inventory login, verified before any business work.
+        HostCredentials.RequireOnly(configuration, "Inventory operations", "Inventory");
+        await WorkerLogins.VerifyInventoryAsync(connection, cancellationToken);
         var services = new ServiceCollection();
         services.AddScoped<TenantContextAccessor>();
         services.AddScoped<ITenantContextAccessor>(provider =>
