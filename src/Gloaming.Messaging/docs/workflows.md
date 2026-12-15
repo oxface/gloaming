@@ -42,6 +42,8 @@ and must not capture scoped services:
 
 ```csharp
 using Gloaming.Messaging.Workflows;
+using Gloaming.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
 services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
@@ -54,8 +56,11 @@ services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
 // OnModelCreating: schema/table belong to this module. JSONB is an explicit provider choice.
 modelBuilder.ConfigureWorkflows("orders", "workflow_instances", "jsonb");
 
-// The save coordinator runs the workflow guard, alongside the outbox and inbox guards:
+// The save coordinator runs each guard the model declares. ConfigureWorkflows declares the
+// workflow guard; a model that also maps the outbox and inbox registers their guards too.
 services.AddWorkflowValidation<OrdersDbContext>();
+services.AddOutboxValidation<OrdersDbContext>();
+services.AddInboxValidation<OrdersDbContext>();
 services.AddDbContext<OrdersDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersDbContext>(provider));
 ```
@@ -149,8 +154,8 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
   Commit ends the lease's workflow use: run the next turn in a fresh scope.
   Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
   writers. The loser discards its context/transaction and retries from fresh committed state.
-- **Register AddWorkflowValidation and install the save coordinator**, which runs the workflow
-  guard with the outbox and inbox guards on every save. It rejects direct tracked row edits, altered/detached process/request
+- **Register AddWorkflowValidation and install the save coordinator**, with the outbox and inbox
+  registrations the model needs; it runs every declared guard on every save. It rejects direct tracked row edits, altered/detached process/request
   proposals and changed transaction ownership. It cannot constrain raw SQL, deliberately bypassed
   guards or arbitrary external side effects. One accepted turn per instance/scope.
 - A failed `StartAsync`, `HandleReplyAsync` or `SignalAsync`, including a consumer method,

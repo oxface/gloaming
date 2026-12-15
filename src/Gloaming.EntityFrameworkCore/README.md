@@ -4,12 +4,15 @@ The save coordinator, through which Gloaming's save capabilities guard a context
 staged-participation API for capability authors. Dependencies are EF Core and DI Abstractions;
 this package depends on no feature family or provider.
 
-The save coordinator is the one place where Gloaming takes part in the consumer's `SaveChanges`.
+The save coordinator is Gloaming's installed integration with the consumer's `SaveChanges`.
 The consumer installs it per context, as a native EF interceptor, with
 `ConfigureGloamingCapabilities`. It discovers nothing: it runs only the capabilities the context's
 model declares, through the registrations the consumer added for that context. It fails closed:
 a save of a model that declares a capability with no registration throws before anything runs,
-and names the registration to add. A capability's save guard has no other public entry point.
+and names the registration to add. A capability's save guard has no other public entry point,
+except the outbox, inbox and command-receipt validators: [ADR 0050](../../docs/adr/0050-messaging-storage-seam.md)
+removes those capabilities from EF models, and they keep their public `Validate…Changes`
+methods until that removal lands.
 
 The independent [coordinator contract suite](tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj) uses
 only this library, native EF/Npgsql and DI, with no database connection or sample dependency:
@@ -68,13 +71,19 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 
 ## Execution and extension
 
-Both native sync and async paths run selected Prepare bindings, detect the completed tracked changes
-once, then run Validate bindings with automatic change detection suspended, so a validator's
+Both native sync and async paths run selected Prepare bindings, run one full change-detection
+pass, then run Validate bindings with automatic change detection suspended, so a validator's
 `Entries()` call doesn't scan the tracker again; EF's own detection still runs after the save
-coordinator. Registration order is preserved within each phase. Validators therefore see
-handler-created work even when registered first, and inspect the detected proposal rather than
-change it. Async validation defaults to the sync callback; asynchronous preparation supplies its
-own path. Domain handlers lacking sync support reject sync saves.
+coordinator when automatic detection is on. The save coordinator adds only that one pass. A
+guard that calls `DetectChanges()` itself still scans: a staged-participation scope's `Verify`
+(workflows, due intents, contributions, recurrence, command receipts) and the outbox and inbox
+guards do. The [workflow composition proof](../Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/ChangeDetectionTests.cs)
+records four passes per save with automatic detection off: one from the save coordinator and one
+per guard (workflow, outbox and inbox). Registration order is preserved within each phase.
+Validators therefore see handler-created work even when registered first, and inspect the
+detected proposal rather than change it. Async validation defaults to the sync callback;
+asynchronous preparation supplies its own path. Domain handlers lacking sync support reject
+sync saves.
 
 Feature authors declare RequireGloamingCapability(key, registration) during model construction and
 register TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync). Keys are ordinal,
@@ -242,8 +251,9 @@ local event reactions require a caller transaction before dispatch. On any failu
 the transaction and dispose the scope. Retry the whole business operation from fresh state.
 There is no acknowledgment, transaction binding, post-save drain or execution-strategy retry.
 
-SQL/bulk writes, direct ADO.NET and options omitting this extension bypass this integration. Explicit
-feature validators remain supported for consumers choosing their own save integration. Feature-specific native
+SQL/bulk writes, direct ADO.NET and options omitting this extension bypass this integration.
+Every runtime options instance that builds a saving context needs the save coordinator,
+including options built outside `AddDbContext` on a caller's connection. Feature-specific native
 interception is installed by the owning optional package, outside this save coordinator. No template
 preset is added.
 

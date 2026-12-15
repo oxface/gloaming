@@ -602,9 +602,8 @@ from the sketch in these ways:
   connection check with `ParticipationTransactions.Current`.
 
 The outbox keeps its row association, its field and exact payload-text checks for added rows and
-its messages. It adds `ValidateOutboxChangesAsync`, which its capability registration and due
-intents' manual async validator use, so async saves read asynchronously; the sync
-`ValidateOutboxChanges` stays valid in either override.
+its messages. It adds `ValidateOutboxChangesAsync`, which its capability registration uses, so
+async saves read asynchronously; sync saves use `ValidateOutboxChanges`.
 
 The stored check runs only while the transaction that enqueued the row is current. Once that
 transaction has ended, the dispatcher may claim the committed row and advance the generated

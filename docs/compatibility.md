@@ -133,38 +133,70 @@ reading can miss:
 ### Save capabilities run through the save coordinator
 
 Since 0.4.0 a save capability's guard runs only through the
-[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md); the public `Validate…Changes`
-methods that a context's save overrides called are gone. For each context, remove those calls,
-register every capability its model declares and install the save coordinator on its options:
+[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). The public `Validate…Changes`
+methods that a context's save overrides called are gone, except the outbox, inbox and
+command-receipt validators, which
+[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. For each context:
 
-```csharp
-services.AddTenantOwnershipValidation<HiringDbContext, Guid>(db => db.RequiredOrganization);
-services.AddAuditValidation<HiringDbContext>();
-services.AddDbContext<HiringDbContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<HiringDbContext>(provider));
-```
+1. Remove the `Validate…Changes` calls from its save overrides, including any remaining outbox,
+   inbox or receipt call; the save coordinator runs those guards once the capability is
+   registered. Keep the context's own checks: they now run before the Gloaming guards rather
+   than between them.
+2. Register every capability its model declares, in every composition that registers the
+   context. Each registration's type argument is its context.
+3. Install the save coordinator on every options instance that builds a context that saves.
+   With `AddDbContext` or `AddDbContextFactory`, use the overload that passes the provider:
+
+   ```csharp
+   services.AddTenantOwnershipValidation<HiringDbContext, Guid>(db => db.RequiredOrganization);
+   services.AddAuditValidation<HiringDbContext>();
+   services.AddAgentCheckpointsValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
+   services.AddAgentHistoryValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
+   services.AddConversationTranscriptValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
+   services.AddDbContext<HiringDbContext>((provider, options) =>
+       options.UseNpgsql(connection).ConfigureGloamingCapabilities<HiringDbContext>(provider));
+   ```
+
+   Options built outside the container need the same call, with a provider that holds the
+   context's registrations: a writer that opens a context on its caller's connection, or a test
+   that constructs a context directly. The save coordinator never opens, commits or rolls back a
+   transaction, so the context keeps the caller's connection and transaction:
+
+   ```csharp
+   // In AbsenceReportingWriter.RecordAsync, using the injected operation provider:
+   var connection = transaction.Connection
+       ?? throw new InvalidOperationException("Absence reporting requires an active transaction.");
+   var options = new DbContextOptionsBuilder<TimeReportingDbContext>()
+       .UseNpgsql(connection)
+       .ConfigureGloamingCapabilities<TimeReportingDbContext>(services)
+       .Options;
+   await using var db = new TimeReportingDbContext(options, tenants);
+   await db.Database.UseTransactionAsync(transaction, cancellationToken);
+   // … stage changes, then save; the caller commits.
+   await db.SaveChangesAsync(cancellationToken);
+   ```
+
+   Options used only to migrate, such as design-time factories and setup that calls
+   `MigrateAsync`, need no save coordinator.
 
 A context's declared capabilities are the `Gloaming:Requires:` annotations in its model
-snapshot, plus any its current model adds; a save that misses one fails with
-`Register the '<key>' capability for <context> with services.<registration>.` A context built by
-`AddDbContextFactory` installs the coordinator the same way; the coordinator keeps each context's
-operation apart. Umbrine's ten contexts need:
+snapshot, plus any its current model adds. A save that misses one fails before anything runs with
+`Register the '<key>' capability for <context> with services.<registration>.` Options that omit
+the save coordinator fail nothing: their saves run no Gloaming guard, so check every place that
+builds options. Umbrine's ten contexts need:
 
-| Context | Registrations |
-| --- | --- |
-| `AccessDbContext` | `AddAuditValidation`, `AddOutboxValidation` |
-| `OrganizationAvailabilityDbContext` | `AddAuditValidation` |
-| `OrganizationOperationsDbContext` | `AddAuditValidation` |
-| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddAgentCheckpointsValidation`, `AddAgentHistoryValidation` and `AddConversationTranscriptValidation`, each with `db => db.RequiredOrganizationKey` |
-| `HiringDbContext` | the same five registrations as `GrowthDbContext` |
-| `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` |
-| `PersonnelDbContext` | `AddTenantOwnershipValidation<PersonnelDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` |
-| `ProjectsDbContext` | `AddTenantOwnershipValidation<ProjectsDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` |
-| `TimeReportingDbContext` | `AddTenantOwnershipValidation<TimeReportingDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` |
-| `InferenceUsageDbContext` | `AddAuditValidation`, in each composition that registers the context |
-
-Each registration's type argument is its context. A context's own checks stay in its save
-overrides, which now run before the Gloaming guards rather than between them.
+| Context | Registrations | Options that save |
+| --- | --- | --- |
+| `AccessDbContext` | `AddAuditValidation`, `AddOutboxValidation` | `AddDbContextFactory` in `AddAccessPersistence` |
+| `OrganizationAvailabilityDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
+| `OrganizationOperationsDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
+| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddAgentCheckpointsValidation`, `AddAgentHistoryValidation` and `AddConversationTranscriptValidation`, each with `db => db.RequiredOrganizationKey` | `AddDbContext` in `GrowthRegistration` |
+| `HiringDbContext` | the five registrations in the example above | `AddDbContext` in `HiringRegistration` |
+| `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` | `AddDbContext` in `HandbookRegistration` |
+| `PersonnelDbContext` | `AddTenantOwnershipValidation<PersonnelDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` | `AddDbContext` in `PersonnelRegistration` |
+| `ProjectsDbContext` | `AddTenantOwnershipValidation<ProjectsDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` | `AddDbContext` in `ProjectsRegistration` |
+| `TimeReportingDbContext` | `AddTenantOwnershipValidation<TimeReportingDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` | `AddDbContext` in `TimeReportingRegistration`; the options `AbsenceReportingWriter` builds on its caller's transaction |
+| `InferenceUsageDbContext` | `AddAuditValidation` | `AddDbContext` in `AllowanceAdministrationRegistration`, `InferenceRegistration` and the integration-test `FoundationFixture`; the options the allowance tests build directly |
 
 Preserve original fixtures and verify native readers and provider behavior after dependency
 updates, even when the Gloaming implementation is unchanged. Regenerate fixtures only for a

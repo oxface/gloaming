@@ -39,7 +39,8 @@ services.AddDbContext<PersonnelDatabase>((provider, options) =>
 ```
 
 This registers due-intent and outbox validation, with native asynchronous reads in async saves.
-The save coordinator runs both on every native save overload. It opens transactions or commits. Raw/bulk SQL and deliberately omitted save wiring
+The save coordinator runs both on every native save overload. It never opens, commits or rolls
+back a transaction. Raw/bulk SQL and deliberately omitted save wiring
 remain outside the tracked-write contract.
 
 ## Occurrence, delivery and scope

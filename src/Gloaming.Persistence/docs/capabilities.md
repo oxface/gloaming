@@ -31,8 +31,8 @@ Select only the packages needed by the consumer:
 ## Consumer obligations
 
 Consumers populate ownership, establish a fixed operation key, map entities and relationships, own
-migrations and cover both sync/async saves through the documented shared capability binding
-or explicit native save overrides. They choose tenant admission,
+migrations and register the ownership capability with the save coordinator, which covers both
+sync/async saves. They choose tenant admission,
 same-tenant foreign keys, separate edit-version tokens and final transactions/save/commit. The provider-independent
 ownership package requires no Tenancy or ActorIdentity dependency. The optional PostgreSQL
 adapter reads Tenancy core through the host-provided immutable accessor; admission and
