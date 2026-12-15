@@ -9,8 +9,8 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 public static class MessagingFailureCodes
 {
     /// <summary>
-    /// A retained inbox or outbox envelope could not be rebuilt under current admission. It is the
-    /// default dead-letter code for unreadable rows.
+    /// A retained inbox or outbox envelope could not be rebuilt under current admission. Both
+    /// dead-letter such a row with this fixed code; no failure policy is consulted.
     /// </summary>
     public const string MaterializationFailed = "materialization-failed";
 

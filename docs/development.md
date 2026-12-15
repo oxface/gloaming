@@ -21,12 +21,13 @@ Restore the pinned tools and dependencies:
 ~~~bash
 dotnet tool restore
 npm ci --ignore-scripts
-npm ci --prefix eng/repository
+npm ci --prefix eng/repository --ignore-scripts
 dotnet restore Gloaming.slnx
 npm exec --offline --prefix eng/repository -- lefthook install
 ~~~
 
-The last command installs the Git hooks that check staged changes before each commit; see
+The last command installs the Git hooks that run before each commit. Staged paths select the
+checks, which then read the working-tree contents, not the staged snapshot; see
 [local commit checks](../eng/repository/README.md#local-commit-checks).
 
 Run the day-to-day commands from the repository root. Test projects belong to a suite by
@@ -143,9 +144,11 @@ For a new consuming application, start with
 ## Repository checks
 
 The [repository tooling](../eng/repository/README.md) checks verify tooling, the suite
-assignment of every test project, workflow action pins, and public Markdown and literal
-project/source links; `npm run verify` runs them with the Fast suite. Ignored local notes do
-not participate in published documentation. The native .NET checks run from the root:
+assignment of every test project, workflow action pins, and the local links in the
+repository's Markdown; `npm run verify` runs them with the Fast suite. Ignored local notes do
+not participate in published documentation. Project files are left to the .NET restore and
+build that CI runs: restore fails on a missing solution project, and the build fails on a
+missing `Import` or `ProjectReference`. The native .NET checks run from the root:
 
 ~~~bash
 dotnet csharpier check . --include-generated

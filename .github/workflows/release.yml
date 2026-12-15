@@ -59,45 +59,18 @@ jobs:
       nuget_version: ${{ steps.select.outputs.nuget_version }}
       nuget_sha: ${{ steps.select.outputs.nuget_sha }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: eng/release/release.sh
+          sparse-checkout-cone-mode: false
       - name: Require tags of commits on main
         id: select
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.tag }}
           NUGET_CREATED_TAG: ${{ needs.release-please.outputs.nuget_tag }}
-        run: |
-          set -euo pipefail
-          nuget="$NUGET_CREATED_TAG"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            case "$REQUESTED_TAG" in
-              gloaming-v*) nuget="$REQUESTED_TAG" ;;
-              *) printf '::error::%s is not a Gloaming release tag.\n' "$REQUESTED_TAG"; exit 1 ;;
-            esac
-          fi
-
-          select_tag() {
-            local name="$1" tag="$2" version sha status
-            [[ -n "$tag" ]] || return 0
-            version="${tag##*-v}"
-            if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              printf '::error::%s does not name a stable version.\n' "$tag"
-              return 1
-            fi
-            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq 'select(.object.type == "commit") | .object.sha')
-            if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              printf '::error::%s is not a lightweight tag of a commit.\n' "$tag"
-              return 1
-            fi
-            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$sha" --jq .status)
-            if [[ "$status" != identical && "$status" != behind ]]; then
-              printf '::error::%s does not point to a commit on main.\n' "$tag"
-              return 1
-            fi
-            printf '%s_tag=%s\n%s_version=%s\n%s_sha=%s\n' \
-              "$name" "$tag" "$name" "$version" "$name" "$sha" >> "$GITHUB_OUTPUT"
-            printf -- '- %s at `%s`\n' "$tag" "$sha" >> "$GITHUB_STEP_SUMMARY"
-          }
-          select_tag nuget "$nuget"
+        run: eng/release/release.sh select
 
   nuget:
     name: NuGet packages
@@ -159,11 +132,10 @@ jobs:
       NUGET_TAG: ${{ needs.select.outputs.nuget_tag }}
       NUGET_RESULT: ${{ needs.publish-nuget.result }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: eng/release/release.sh
+          sparse-checkout-cone-mode: false
       - name: Publish the draft once its registry upload succeeded
-        run: |
-          set -uo pipefail
-          if [[ "$NUGET_RESULT" != success ]]; then
-            printf '::error::%s stays a draft: its registry upload was %s.\n' "$NUGET_TAG" "$NUGET_RESULT"
-            exit 1
-          fi
-          gh release edit "$NUGET_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=true
+        run: eng/release/release.sh announce

@@ -28,13 +28,12 @@ pass. Each concern below states its current contract and boundary.
 | Local facts and reactions | [EventReactions](../src/Gloaming.EventReactions/docs/local-dispatch.md) provides explicit sources, ordered bounded waves and typed reactions. The caller owns the transaction and save/commit; complex dependency ordering belongs in explicit application orchestration. Replay emits no historical external effects. |
 | Event payloads and history | [Events](../src/Gloaming.Events/docs/capabilities.md) supplies independent JSON identity/upcasting and range validation. Consumers own payload semantics, queries, temporal selection and reader-before-writer rollout. Range integrity alone does not certify excluded rows or a database snapshot. |
 | Event-sourced writes and repair | [EventSourcing](../src/Gloaming.EventSourcing/docs/capabilities.md) stages append plus one required inline aggregate. Ordinary loads never repair. Full replay is explicit maintenance; the separately selected PostgreSQL feed owns serialized capture, bounded secondary projection turns and conditional generation cutover. |
-| Durable JSON admission | [Json](../src/Gloaming.Json/README.md) bounds a JSON value's depth and PostgreSQL JSONB rendering and returns an owned copy. Messaging envelopes, event store appends and audit entries apply it; other writers to the same tables apply it explicitly. It depends on no other Gloaming package. |
+| Durable JSON admission | [Json](../src/Gloaming.Json/README.md) bounds a JSON value's depth and PostgreSQL JSONB rendering and returns an owned copy. Messaging envelopes, event store appends and audit entries apply it; other writers to the same tables apply it explicitly. Its text rule bounds identity text to 256 UTF-16 code units that PostgreSQL text can store; message envelopes and audit entries apply it. It depends on no other Gloaming package. |
 | Accepted-change audit | [Auditing](../src/Gloaming.Auditing/docs/transactional-audit.md) stages explicitly selected attribution and JSON in the owning transaction. Business selection, action vocabulary, visibility and retention remain consumer policy. Native PostgreSQL JSONB configuration needs no separate adapter package. |
 | Durable delivery | [Messaging](../src/Gloaming.Messaging/docs/capabilities.md) separates retained intake, bounded local processing and external publication. Consumer transport adapters acknowledge after intake commit. Outbox lease fencing protects database completion; it cannot ensure external exactly-once effects. |
 | Finite due-time work | [Due-time intents](../src/Gloaming.Messaging/docs/due-intents.md) retain occurrence identity and its original envelope, with locked suppression and bounded same-transaction outbox handoff. Consumers own clock/cutoff, source relevance/generations, admission, native save/commit and polling. Scope is independent of optional envelope tenancy. |
 | Recurring work | The optional [recurrence module](../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md) retains immutable calendar generations and bounded forward progress, staging finite occurrences in the same native transaction. Consumers own verified calendar inputs, current-generation relevance and workers. |
 | Entity work exclusion | The [native application recipe](../modular-monolith-patterns/entity-work.md) uses a versioned complete consumer key and transaction advisory lock. No new reusable mechanism, FIFO guarantee or authority model is introduced. |
-| Queue wakeups | The [native PostgreSQL recipe](../modular-monolith-patterns/postgres-wakeups.md) adds optional dedicated LISTEN sessions and retained per-worker hints around typed inbox/outbox calls. Polling and existing accounting/fencing remain authoritative; there is no new reusable wrapper/runtime. |
 | Parallel contributions | [Technical contribution sets](../src/Gloaming.Messaging/docs/contributions.md) retain named content and one completion/timeout notice atomically. Consumers select participants/count and own authorization, business quorum/acceptance, relevance, readers and native transaction ownership. |
 | Durable continuations | The optional [combined EF package](../src/Gloaming.Messaging/docs/workflows.md) retains input/progress, invokes the saved continuation and stages one next request atomically. Consumer methods own branching and compensation; admission, save/commit and delivery remain explicit. No human-assignment model, scheduler or general replay engine is supplied. |
 
@@ -96,9 +95,9 @@ owns it, and packages grant internal access only to their own test assemblies
 ([ADR 0049](adr/0049-package-boundaries-without-friend-access.md)). PostgreSQL and RabbitMQ
 guarantees have real provider proofs; those results do not certify other providers or a
 transport matrix. The
-[native Kafka application recipe](../modular-monolith-patterns/kafka.md) is an untested
-example over the same inbox/outbox interfaces; it adds no Kafka runtime/package or general
-transport matrix.
+[native Kafka application recipe](../modular-monolith-patterns/kafka.md) links the Delivery
+sample's compiled Kafka adapters over the same inbox/outbox interfaces, proven against a real
+broker; it adds no Kafka runtime/package or general transport matrix.
 
 Callable messaging persistence/delivery remains usable without Hosting abstractions. The
 explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md)

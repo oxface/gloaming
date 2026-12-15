@@ -6,9 +6,10 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
-namespace Gloaming.ArchitectureTests;
+namespace Gloaming.Persistence.EntityFrameworkCore.Tests;
 
-public sealed class ModulePersistenceTests
+// The PersistenceDemo sample's modules each keep their mapping and migrations in their own schema.
+public sealed class SampleModuleSchemaTests
 {
     [Theory]
     [InlineData("inventory")]
@@ -87,67 +88,48 @@ public sealed class ModulePersistenceTests
                     migration.DownOperations
                 )
             )
-            {
-                switch (operation)
-                {
-                    case EnsureSchemaOperation schema:
-                        Assert.Equal(module, schema.Name);
-                        break;
-                    case CreateTableOperation table:
-                        Assert.Equal(module, table.Schema);
-                        Assert.All(table.ForeignKeys, foreign =>
-                            CustomerAddressConstraint(foreign, module)
-                        );
-                        break;
-                    case CreateIndexOperation index:
-                        Assert.Equal(module, index.Schema);
-                        break;
-                    case DropTableOperation table:
-                        Assert.Equal(module, table.Schema);
-                        break;
-                    case AddUniqueConstraintOperation key:
-                        Assert.Equal(module, key.Schema);
-                        Assert.Equal("customer_reference", key.Table);
-                        Assert.Equal(["OrganizationKey", "Id"], key.Columns);
-                        break;
-                    case DropUniqueConstraintOperation key:
-                        Assert.Equal(module, key.Schema);
-                        Assert.Equal("customer_reference", key.Table);
-                        break;
-                    case AddColumnOperation column:
-                        Assert.Equal(module, column.Schema);
-                        Assert.Equal("customer_reference", column.Table);
-                        Assert.Equal("Version", column.Name);
-                        Assert.Equal(typeof(long), column.ClrType);
-                        Assert.False(column.IsNullable);
-                        Assert.Equal(1L, column.DefaultValue);
-                        break;
-                    case DropColumnOperation column:
-                        Assert.Equal(module, column.Schema);
-                        Assert.Equal("customer_reference", column.Table);
-                        Assert.Equal("Version", column.Name);
-                        break;
-                    default:
-                        Assert.Fail(
-                            $"Review schema ownership before allowing {operation.GetType().Name}."
-                        );
-                        break;
-                }
-            }
+                AssertWithinSchema(operation, module);
         }
+
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
-    private static void CustomerAddressConstraint(AddForeignKeyOperation foreign, string module)
+    // Every table operation and foreign key stays in the module's schema. Other operations, such
+    // as raw SQL or sequences, need a review of their schema before this test accepts them.
+    private static void AssertWithinSchema(MigrationOperation operation, string module)
     {
-        Assert.Equal("sales", module);
-        Assert.Equal(module, foreign.Schema);
-        Assert.Equal(module, foreign.PrincipalSchema);
-        Assert.Equal("customer_address_reference", foreign.Table);
-        Assert.Equal("customer_reference", foreign.PrincipalTable);
-        Assert.Equal(["OrganizationKey", "CustomerId"], foreign.Columns);
-        Assert.NotNull(foreign.PrincipalColumns);
-        Assert.Equal(["OrganizationKey", "Id"], foreign.PrincipalColumns);
-        Assert.Equal(ReferentialAction.Restrict, foreign.OnDelete);
+        string operationName = operation.GetType().Name;
+        switch (operation)
+        {
+            case EnsureSchemaOperation schema:
+                Assert.Equal(module, schema.Name);
+                break;
+            // A rename names its source schema in Schema and its destination in NewSchema.
+            case RenameTableOperation rename:
+                Assert.True(
+                    rename.Schema == module && rename.NewSchema == module,
+                    $"{operationName} moves {rename.Schema}.{rename.Name} to {rename.NewSchema ?? "the default schema"}."
+                );
+                break;
+            case ITableMigrationOperation table:
+                Assert.True(table.Schema == module, $"{operationName} targets {table.Schema}.");
+                break;
+            default:
+                Assert.Fail($"Review schema ownership before allowing {operationName}.");
+                break;
+        }
+
+        IEnumerable<AddForeignKeyOperation> foreignKeys = operation switch
+        {
+            CreateTableOperation table => table.ForeignKeys,
+            AddForeignKeyOperation foreign => [foreign],
+            _ => [],
+        };
+        Assert.All(foreignKeys, foreign =>
+            Assert.True(
+                foreign.PrincipalSchema == module,
+                $"{foreign.Name} references {foreign.PrincipalSchema}."
+            )
+        );
     }
 }

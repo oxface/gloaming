@@ -1,8 +1,11 @@
 # Package tooling
 
 The .NET SDK builds Gloaming packages; GitHub Actions and native registry commands publish them.
-This directory holds the shared pack arguments. It does not operate a local publishing service or
-define a release-manifest protocol.
+This directory holds the shared pack arguments and [`release.sh`](release.sh), which the
+[release workflow](../../.github/workflows/release.yml) runs to select the release tag it
+publishes and to publish its draft GitHub Release; its tests are in
+[`release.test.ts`](../repository/release.test.ts). It does not operate a local publishing
+service or define a release-manifest protocol.
 
 ## Prepare package candidates
 

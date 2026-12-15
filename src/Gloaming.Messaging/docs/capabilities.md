@@ -5,11 +5,6 @@ Worker registration and polling options are supplied by the explicitly selected
 `Gloaming.Messaging.EntityFrameworkCore.Hosting` namespace. Callable persistence/delivery
 operations remain independently usable without this package.
 
-The [native PostgreSQL wakeup recipe](../../../modular-monolith-patterns/postgres-wakeups.md)
-optionally shortens idle waits around those callable roles, with dedicated sessions, retained
-per-worker hints, reconnect registration and independent polling. It introduces no library runtime
-or dependency in provider-free hosting; eligibility and typed completion/accounting remain unchanged.
-
 The family separates [outbox enqueue/dispatch](../README.md), [inbox intake/processing](inbox.md),
 [inbox recovery](inbox-recovery.md), [outbox recovery](outbox-recovery.md) and optional workers.
 Completion/accounting uncertainty faults the selected worker; native host options and consumer
@@ -237,9 +232,10 @@ branch and does not release resources it did not create.
 
 The [Kafka application recipe](../../../modular-monolith-patterns/kafka.md) composes existing
 inbox/outbox interfaces with native Confluent clients for sequential commit-before-offset
-intake. It is an untested example: the repository does not compile or run it. It adds no Kafka
-package or reusable mechanism. Producer trust, source retention, migrations, quarantine,
-replay, host lifecycle and the Kafka composition's own tests remain consumer-owned.
+intake. Its adapters are compiled code in the [Delivery sample](../samples/Delivery/README.md),
+and the Delivery suite runs them against a real broker. It adds no Kafka package or reusable
+mechanism. Producer trust, source retention, migrations, quarantine, replay and host lifecycle
+remain consumer-owned.
 
 ## Unsupported capabilities
 

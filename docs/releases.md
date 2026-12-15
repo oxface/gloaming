@@ -119,6 +119,9 @@ package artifacts for 30 days.
   release the next patch version with a new release PR. If no releasable commit has merged
   since the tag, use the `Release-As` override. The partly published version keeps its tag
   and its draft GitHub Release; never move or delete a tag that a registry has accepted.
+  Packages are pushed in file-name order, so a pushed package can depend on a sibling that
+  was never pushed: unlist the partly published version's packages on NuGet.org so that new
+  installs do not select it.
 - If the run can no longer be rerun, or its Release Please job failed after creating the tag,
   open **Actions → Release → Run workflow** on `main` and enter the tag, such as
   `gloaming-v0.1.3`. Recovery packs that tag, publishes it and then publishes the draft. It

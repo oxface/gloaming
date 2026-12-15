@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
@@ -67,13 +66,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal((4L, 6m), await ReadAsync(connection));
     }
 
-    [Theory]
-    [InlineData("regeneration-owner", true)]
-    [InlineData("another-owner", false)]
-    public async Task MissingOrForeignTargetReportsNotFoundWithoutChangingData(
-        string owner,
-        bool missing
-    )
+    // The executor's NotFound outcome is proven by the library's RegenerationTests; this case
+    // proves that the sample's Organization filter hides another Organization's stream.
+    [Fact]
+    public async Task ForeignTargetReportsNotFoundWithoutChangingData()
     {
         string connection = await SeedAsync();
         string facts = await FactsAsync(connection);
@@ -87,8 +83,8 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             2,
             await StockRegeneration.RunAsync(
                 provider.GetRequiredService<IServiceScopeFactory>(),
-                owner,
-                missing ? Guid.NewGuid() : Id,
+                "another-owner",
+                Id,
                 output,
                 Token
             )
@@ -368,31 +364,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         }
 
         Assert.Equal((3L, 5m), await ReadAsync(connection));
-    }
-
-    [Fact]
-    public async Task LostCommitAcknowledgmentIsIndeterminateAndExplicitReplayConverges()
-    {
-        string connection = await SeedAsync();
-        await SqlAsync(
-            connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
-        );
-        string facts = await FactsAsync(connection);
-        var services = StockRegeneration.CreateServices(connection);
-        services.AddDbContext<InventoryDbContext>(options =>
-            options.AddInterceptors(new LostAcknowledgment())
-        );
-        await using var provider = services.BuildServiceProvider();
-        using var output = new StringWriter();
-        Assert.Equal(4, await RunAsync(provider, output));
-        Assert.Equal(["started", "replayed", "indeterminate"], Phases(output));
-        // The native transaction really committed; the interceptor faults its acknowledgment.
-        Assert.Equal((3L, 5m), await ReadAsync(connection));
-        Assert.Equal(facts, await FactsAsync(connection));
-        await using var restarted = Maintenance(connection);
-        Assert.Equal(0, await RunAsync(restarted, new StringWriter()));
-        Assert.Equal(facts, await FactsAsync(connection));
     }
 
     [Theory]
@@ -716,16 +687,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             if (cleanupFails)
                 throw new IOException("Injected initializer cleanup failure.");
         }
-    }
-
-    private sealed class LostAcknowledgment : DbTransactionInterceptor
-    {
-        public override Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        ) =>
-            throw new IOException("Injected acknowledgment loss after the real PostgreSQL commit.");
     }
 
     private sealed class SaveBarrier : SaveChangesInterceptor

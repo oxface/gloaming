@@ -64,7 +64,7 @@ source attributes and grants added by imports. It accepts no other grant.
 | Shared code | Public owner |
 | --- | --- |
 | Native messaging attempt instrumentation | `MessagingInstrumentation` in `Gloaming.Messaging`, for transports and providers: the `ActivitySource` and `Meter` names, and starting and completing an attempt with its outcome. The PostgreSQL inbox processor and outbox dispatcher use it. |
-| Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security helpers use it. |
+| Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security package uses it. |
 | The provided-table model check | `PostgresProvidedTable.RequireMapping<TRecord>` in `Gloaming.Messaging.EntityFrameworkCore.Postgres`; the recurrence package calls it. It stays there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
 | Staged participation ([0047](0047-shared-staged-participation.md)) | The public extension API for capability authors in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. |
 
@@ -82,9 +82,8 @@ source attributes and grants added by imports. It accepts no other grant.
   assemblies. What a provider needs is public, but some of it sits in `*.Internal` namespaces
   whose documentation says it is not subject to the same compatibility standards as public APIs
   and may change without notice in any release; the EF1001 analyzer warns at each use. The
-  relational package and the Npgsql provider use such types from EF Core. Gloaming's own
-  row-security migration scaffolding uses the Npgsql provider's: it derives from
-  `NpgsqlAnnotationProvider`, which is in a `.Internal` namespace, with EF1001 suppressed.
+  relational package and the Npgsql provider use such types from EF Core. Gloaming's packages
+  use none; no package suppresses EF1001.
   Rejected for Gloaming's own packages because it is a weaker contract than option 1: the member
   is public in the binary but unsupported in the documentation, so a provider author can't tell
   what is stable, and a change to it carries no breaking-change entry.

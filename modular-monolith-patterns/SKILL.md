@@ -18,8 +18,8 @@ Read only the branches needed for the requested change:
 - Module or aggregate work: [modules](modules.md). For a first protected state-stored
   operation, use [the first-module walkthrough](first-module.md).
 - Durable cross-module work: [messaging](messaging.md). Select the
-  [Kafka recipe](kafka.md), [entity-work exclusion](entity-work.md) or
-  [PostgreSQL wakeups](postgres-wakeups.md) when their protocols are needed.
+  [Kafka recipe](kafka.md) or [entity-work exclusion](entity-work.md) when their protocols are
+  needed.
 - Gloaming adoption: [library integration](gloaming.md), checked against the package
   versions actually consumed. Application structure and business policy remain consumer-owned.
 

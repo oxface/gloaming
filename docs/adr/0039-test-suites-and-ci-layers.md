@@ -19,7 +19,7 @@ A test project's name selects its suite:
 | Suffix | Suite | Contents | Runs |
 | --- | --- | --- | --- |
 | `.Tests` | Fast | Unit, application and in-process integration; the fixture rule is at most one shared PostgreSQL container per project. | Affected on every ready PR and `main` push; all on the release PR and nightly. |
-| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races, deployment compatibility or anything slow. | Same as Fast. |
+| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ and Kafka brokers, timing races, deployment compatibility or anything slow. | Same as Fast. |
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
 | `.PerformanceTests` | Performance | BenchmarkDotNet suites; the Wholesale load test runs as the `performance` target of `Wholesale.SystemTests`. Reports only, no threshold. | Manual nightly run. |
 
@@ -70,7 +70,10 @@ verifiers.
 The path map, scope job and selection modes; the release version-only classifier; the fast
 project list; Nx selection proofs, replaced by the suite membership test; performance run
 wrappers and report verifiers; host-smoke and separate system/browser runs; package smoke on
-ordinary PRs; and workflow-shell regression tests other than release tag selection.
+ordinary PRs; and workflow-shell regression tests, except those of the NuGet pack and
+publishing steps, the `Repository integrity` gate and the pull-request title check. The
+release workflow's tag selection and announcement run a [script](../../eng/release/release.sh)
+whose tests call it directly.
 
 ## Consequences
 

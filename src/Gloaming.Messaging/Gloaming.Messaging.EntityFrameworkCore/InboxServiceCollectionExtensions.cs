@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <summary>Module-typed, subscription-keyed consumer handler registration.</summary>
 public static class InboxServiceCollectionExtensions
 {
-    /// <summary>Registers scoped consumer classification for one subscription; omission retries handler failures and dead-letters unreadable deliveries.</summary>
+    /// <summary>Registers scoped consumer classification of one subscription's handler, save and completion failures; omission retries them after the configured delay. Unreadable deliveries are dead-lettered either way.</summary>
     public static IServiceCollection AddInboxFailurePolicy<TDbContext, TPolicy>(
         this IServiceCollection services,
         string subscriptionKey
