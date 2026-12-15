@@ -1,7 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <IsPackable>false</IsPackable>
-  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3.assert" />
     <Using Include="Xunit" />

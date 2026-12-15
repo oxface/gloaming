@@ -125,8 +125,7 @@ Reminder recipient/content checks and manual responsibility reassignment remain 
 
 [Wholesale HTTP](../../Api/README.md#membership-administration) exposes native
 authenticated point-read and antiforgery-protected POST intents after existing admission.
-The forward MembershipAdministration migration adds revision=1, grant=false and audit storage.
-It preserves populated pre-administration identities/memberships and grants no existing user
+The Access migration creates revision=1, grant=false and audit storage. It grants no user
 administration authority. Explicit finite demo seeding grants Alpha administration in North
 and Beta administration in South; Alpha's South membership demonstrates a separate target.
 Normal startup never migrates/seeds. Real provisioning remains explicitly consumer-owned.

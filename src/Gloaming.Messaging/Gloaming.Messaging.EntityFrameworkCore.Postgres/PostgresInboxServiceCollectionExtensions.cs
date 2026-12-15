@@ -33,7 +33,12 @@ public static class PostgresInboxServiceCollectionExtensions
     }
 
     /// <summary>Registers scoped processing; register subscription-keyed handlers independently.</summary>
-    /// <remarks>Owns one ReadCommitted transaction per attempt. Does not start a worker or create tables.</remarks>
+    /// <remarks>
+    /// Owns one ReadCommitted transaction per attempt. Does not start a worker or create tables.
+    /// A container holds one processor per context: a second registration for the same context
+    /// throws rather than dropping its options.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">A processor is already registered for <typeparamref name="TDbContext"/>.</exception>
     public static IServiceCollection AddPostgresInboxProcessor<TDbContext>(
         this IServiceCollection services,
         InboxProcessingOptions options
@@ -47,7 +52,16 @@ public static class PostgresInboxServiceCollectionExtensions
                 nameof(options),
                 "Use a positive inbox retry delay."
             );
-        services.TryAddScoped<IInboxProcessor<TDbContext>>(
+        if (
+            services.Any(item =>
+                item.ServiceType == typeof(IInboxProcessor<TDbContext>) && !item.IsKeyedService
+            )
+        )
+            throw new InvalidOperationException(
+                "An inbox processor is already registered for this context."
+            );
+
+        services.AddScoped<IInboxProcessor<TDbContext>>(
             provider => new PostgresInboxProcessor<TDbContext>(
                 provider.GetRequiredService<TDbContext>(),
                 provider,

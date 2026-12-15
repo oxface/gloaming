@@ -36,7 +36,7 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
         var proof = new SalesDispatchProof(workflow, runtime);
         try
         {
-            // Apply the six-table business policies without granting dispatch any access.
+            // Apply the HTTP business policies without granting dispatch any access.
             await SalesRowSecurityPolicies.MigrateHttpAsync(workflow.SalesConnection, token);
 
             await using var setup = new ChildHost(
@@ -75,6 +75,7 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
     internal ServiceProvider DispatchServices()
     {
         var services = new ServiceCollection();
+        RecordedFailures.Install(services);
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(runtime));
         services.AddSingleton(workflow.Broker);
         services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, SalesCommandPublisher>(

@@ -121,8 +121,9 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
                 InboxProof.ProcessAsync(provider, cancellation.Token)
             );
         else
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                InboxProof.ProcessAsync(provider)
+            Assert.Equal(
+                InboxProcessingResult.FailureRecorded,
+                await InboxProof.ProcessAsync(provider)
             );
 
         await using (var read = InboxProof.Context(connection))
@@ -206,7 +207,10 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         }
         else
         {
-            await Assert.ThrowsAsync<ArgumentException>(() => InboxProof.ProcessAsync(provider));
+            Assert.Equal(
+                InboxProcessingResult.FailureRecorded,
+                await InboxProof.ProcessAsync(provider)
+            );
         }
 
         var failed = Assert.Single(probe.Spans);

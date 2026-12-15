@@ -97,7 +97,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             )
         );
         Assert.Equal(
-            6,
+            7,
             await proof.CountAsync(
                 "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'sales' AND c.relrowsecurity AND c.relforcerowsecurity",
                 token
@@ -226,8 +226,8 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         );
         string queue = proof.Environment["QueuePrefix"] + ".inventory.issue-stock";
         await channel.QueueDeleteAsync(queue, cancellationToken: token);
-        var failure = await Assert.ThrowsAsync<PublishReturnException>(() =>
-            SalesDispatchProof.DispatchAsync(services, token)
+        var failure = Assert.IsType<PublishReturnException>(
+            await RecordedFailures.OfAsync(() => SalesDispatchProof.DispatchAsync(services, token))
         );
         Assert.True(failure.IsReturn);
         Assert.Equal(312, failure.ReplyCode);

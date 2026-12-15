@@ -51,11 +51,20 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":\"\\u0000\"}"
     )]
     [InlineData("exports", 1, ValidV1, "conver\0sation")]
+    // Latin-1 writes ÿ as the lone byte 0xFF, which is invalid UTF-8 inside a JSON string.
+    [InlineData(
+        "exports",
+        1,
+        "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3,\"Note\":\"\u00ff\"}",
+        null,
+        true
+    )]
     public async Task PermanentlyInadmissibleBrokerWorkIsRejectedWithoutRequeueAndLaterWorkProceeds(
         string producer,
         int schema,
         string json,
-        string? correlation = null
+        string? correlation = null,
+        bool latin1Body = false
     )
     {
         string receiver = await ReceiverAsync();
@@ -84,7 +93,9 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
                 ["schema-version"] = schema,
             },
         };
-        byte[] body = System.Text.Encoding.UTF8.GetBytes(json);
+        byte[] body = latin1Body
+            ? System.Text.Encoding.Latin1.GetBytes(json)
+            : System.Text.Encoding.UTF8.GetBytes(json);
         await channel.BasicPublishAsync("", queue, true, properties, body, Token);
         var valid = OutgoingMessage.FromPayload(
             Guid.NewGuid(),
@@ -442,7 +453,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             provider.GetRequiredService<IServiceScopeFactory>()
         ).ReceiveAsync(await DeliveryAsync(channel, queue), Token);
         Assert.Null(await channel.BasicGetAsync(queue, autoAck: false, Token));
-        await Assert.ThrowsAsync<DbUpdateException>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         await using (var observer = RenderDbContext.Create(receiver))
         {
             Assert.Empty(await observer.Set<RenderJob>().ToArrayAsync(Token));

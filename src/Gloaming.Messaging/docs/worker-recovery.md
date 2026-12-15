@@ -10,7 +10,7 @@ consumer owns its publisher/receiver, recovery choice, cancellation and process 
 Retrying an operation in a fresh database scope cannot repair a permanently closed channel.
 
 The [standalone worker](../samples/Delivery/README.md) selects fail-stop
-using RabbitMQ.Client 7.2.2 and native Generic Host APIs. Optional
+using the repository's pinned RabbitMQ.Client and native Generic Host APIs. Optional
 [Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md) supplies shared native
 session/channel ownership, phase-timeout setup, terminal observation and cleanup. Queue/role,
 host stop/status and recovery policy stay editable consumer composition. Core/EF remain
@@ -43,9 +43,10 @@ and worker retry. An open session is not a health or acceptance guarantee.
 
 Supervise each role and restart it after repair/broker recovery. Configure backoff and restart
 admission outside the library. Restart unexpected exits even when status is 0: native
-BackgroundService StopHost begins shutdown but does not universally set failure exit status.
-The broker-terminal path specifically sets 1. Accounting/completion/handler supervision retains
-its separately documented native host behavior. Ignore does not restart a faulted worker.
+BackgroundService StopHost begins shutdown but leaves the exit status at 0. The sample worker
+sets 1 when the broker session ends and when a hosted worker faulted, using the
+[Hosting recipe](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md#select-a-worker).
+Ignore does not restart a faulted worker.
 
 After recovery, launch the same executable/role/settings to obtain a fresh session:
 
@@ -102,8 +103,7 @@ before shutdown. These are bounded tests of the selected composition, not certif
 every network blackhole, cluster failover or arbitrary cancellation implementation.
 The [session package](../Gloaming.Messaging.RabbitMQ/README.md) defines its own public lifecycle contract.
 
-The existing unavailable-collector scenario is reused with its one-second OTLP timeout and
-a separate fifteen-second budget for stopping the three worker roles. Its business-progress
-oracle remains. This does not prove bounded flushing for arbitrary exporters or diagnostic
-delivery after process death. Existing completion-after-acceptance, native commit-before-ack,
-lease fencing and accounting-supervision tests retain their distinct obligations.
+Export is host configuration, so no test runs a collector: none covers an unreachable collector,
+bounded flushing for arbitrary exporters or diagnostic delivery after process death. Existing
+completion-after-acceptance, native commit-before-ack, lease fencing and accounting-supervision
+tests retain their distinct obligations.

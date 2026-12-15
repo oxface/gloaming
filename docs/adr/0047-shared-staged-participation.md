@@ -74,8 +74,8 @@ rows after a save the feed itself owns, so no staged evidence crosses a caller's
 tenant ownership, event-stream append and event-reaction guards validate tracked state without
 staged evidence; the append guard reads stored timestamps only for omitted append times. The
 Agents and Conversations EF stores (`EfChatHistoryProvider`, `EfCheckpointStore`,
-`EfConversationTranscript`) require the caller's transaction and save their own rows inside
-it, so they keep no staged evidence.
+`EfConversationTranscript`) save their own rows in the same call that stages them, inside the
+caller's transaction when it has one, so they keep no staged evidence.
 
 ## Decision
 
@@ -656,12 +656,12 @@ when they are `Unchanged`, beside the capability's own full read. Due intents' r
 installs it.
 
 Wholesale carries the obligations. The Sales reply producer's finite provisioning and startup
-verification add `SELECT` on `message_id`. A new migration in the Sales reply policy history
-replaces the `wholesale_outbox_read` expression, which until this step was `USING (true)`: it
-admits every row to a role with table-wide `SELECT`, which the separately granted dispatcher
-holds, and otherwise only the operation tenant's rows. The shared `SalesOutboxPolicies` verifier,
-used by both role checks, compares that expression as PostgreSQL renders it, so a dispatcher on a
-database with the reply policies starts only once the reply policy migrations are current.
+verification add `SELECT` on `message_id`. The Sales reply policy migration's
+`wholesale_outbox_read` expression admits every row to a role with table-wide `SELECT`, which the
+separately granted dispatcher holds, and otherwise only the operation tenant's rows. The shared
+`SalesOutboxPolicies` verifier, used by both role checks, compares that expression as PostgreSQL
+renders it, so a dispatcher on a database with the reply policies starts only once that migration
+is applied.
 
 Due intents keep their own stored check for a native cancellation. The stored reads verify a
 participant through its tracked entry, comparing stored values with the entry's current values.

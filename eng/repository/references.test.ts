@@ -1,4 +1,3 @@
-import "./git-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -57,6 +56,28 @@ function outsideDirectory(
 }
 
 const unreadSource = "source is not a regular file inside the repository";
+
+// node:test's `timeout` cannot stop a synchronous scan, so a linear-time case runs the check
+// in a child process that is stopped after this budget. Each case takes milliseconds; the
+// quadratic and exponential scans these cases replaced took seconds to minutes.
+const linearTimeBudget = 10_000;
+
+function checkWithinBudget(root: string): ReturnType<typeof checkRepository> {
+  const run = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `import { checkRepository } from ${JSON.stringify(import.meta.resolve("./references.ts"))};
+process.stdout.write(JSON.stringify(checkRepository(process.argv[1])));`,
+      root,
+    ],
+    { encoding: "utf8", maxBuffer: 64 << 20, timeout: linearTimeBudget },
+  );
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
 
 test("checks inline links, images and reference definitions with encoded or escaped paths", () => {
   repository(
@@ -500,16 +521,14 @@ test("scans repeated link openers in linear time", async (t) => {
   // `](` openers on one line ran out of memory. A scan that does not stop at the next `<`,
   // or that rescans a destination's line more than once, is quadratic in the others.
   const timed = (markdown: string, lines: number[]) =>
-    repository({ "README.md": markdown }, (root) => {
-      const start = performance.now();
-      const issues = checkRepository(root).issues;
-      const elapsed = performance.now() - start;
+    repository({ "README.md": markdown }, (root) =>
       assert.deepEqual(
-        issues.map((issue) => ("line" in issue ? issue.line : 0)),
+        checkWithinBudget(root).issues.map((issue) =>
+          "line" in issue ? issue.line : 0,
+        ),
         lines,
-      );
-      assert.ok(elapsed < 500, `took ${Math.round(elapsed)} ms`);
-    });
+      ),
+    );
   await t.test("repeated `](` on one line", () =>
     timed(`[a](${"](".repeat(5_000)}\n[z](missing.md)`, [1, 2]),
   );
@@ -897,9 +916,7 @@ test("numbers lines in linear time for large Markdown and project files", () => 
       "ok.md": "",
     },
     (root) => {
-      const start = performance.now();
-      const result = checkRepository(root);
-      const elapsed = performance.now() - start;
+      const result = checkWithinBudget(root);
       assert.deepEqual(result.issues, [
         {
           file: "Example.props",
@@ -916,34 +933,29 @@ test("numbers lines in linear time for large Markdown and project files", () => 
       ]);
       assert.equal(result.markdownTargets, 2 * references + 1);
       assert.equal(result.projectTargets, references + 1);
-      assert.ok(elapsed < 3_000, `took ${Math.round(elapsed)} ms`);
     },
   );
 });
 
 test("blanks unclosed project-file comments, CDATA sections and processing instructions in linear time", () => {
-  // Searching for the end of every unclosed opener took about 1 second for this file, or
-  // 6 seconds with processing instructions searched too; one pass takes milliseconds.
+  // Searching for the end of every unclosed opener is quadratic in their number: the scans
+  // before one pass, with or without processing instructions, ran past the time budget for
+  // this file. One pass takes milliseconds.
   repository(
     {
       "Unclosed.props":
         '<Project><None Include="missing.json" />' +
-        "<!--<?<![CDATA[".repeat(30_000),
+        "<!--<?<![CDATA[".repeat(90_000),
     },
-    (root) => {
-      const start = performance.now();
-      const issues = checkRepository(root).issues;
-      const elapsed = performance.now() - start;
-      assert.deepEqual(issues, [
+    (root) =>
+      assert.deepEqual(checkWithinBudget(root).issues, [
         {
           file: "Unclosed.props",
           line: 1,
           target: "missing.json",
           reason: "target does not exist",
         },
-      ]);
-      assert.ok(elapsed < 500, `took ${Math.round(elapsed)} ms`);
-    },
+      ]),
   );
 });
 

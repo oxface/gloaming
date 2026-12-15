@@ -26,12 +26,13 @@ services.AddPostgresInboxProcessor<RenderDbContext>(
 
 // Optional, after processor/handler and native logging.
 services.AddInboxWorker<RenderDbContext>("rendering.jobs",
-    new InboxWorkerOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
+    new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
 ```
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global
 handler registry. All services are typed by the owning context; handler bindings additionally
-use native keyed DI by subscription. Duplicate handler registration is a configuration error.
+use native keyed DI by subscription. Duplicate handler registration is a configuration error, and
+so is a second processor registration for the same context.
 Each context maps one provided inbox record/table and keeps the
 [provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables).
 Its public getters permit native EF diagnostics;
@@ -117,12 +118,17 @@ IInboxHandler<TDbContext>.HandleAsync receives the retained envelope. The consum
 admits/establishes any tenant context before business queries and stages bounded local effects
 on its owning injected context. It may enqueue a reply through IOutbox<TDbContext> in the same
 transaction. Normal return permits processor save and completion; a handled business refusal
-may therefore count as Processed. Handler exceptions fail the attempt.
+may therefore count as Processed. Handler exceptions fail the attempt. A normal return after the
+processing token is cancelled rolls back before the processor saves and records no failure, so
+the delivery stays claimable.
 
 Handlers must retain the processor's transaction and must not commit, roll back, replace it or
 perform external effects in it. Enqueue external work instead. The processor checks transaction
 association before final save; this is a contract for trusted application code, not a sandbox
-against manual native commits/SQL. Another context's writes are not made atomic by resolving it
+against manual native commits/SQL. A handler that commits or rolls back the transaction also ends
+the processor's savepoint, so the attempt throws InboxFailureAccountingException, which faults the
+worker: the delivery stays pending with no recorded failure, and anything the handler committed
+stays committed. Another context's writes are not made atomic by resolving it
 in the same DI scope. Different deliveries touching the same business row still need consumer
 constraints/version predicates; inbox exclusion is only per retained delivery.
 
@@ -147,7 +153,9 @@ and sets causation to the incoming MessageId. Consumers perform this explicit ma
 no ambient Gloaming metadata runtime.
 
 The sequential worker validates processor/model/handler binding at startup, invokes fresh scoped
-attempts, logs ordinary processing failures and applies positive idle/failure delays.
+attempts and applies positive idle/failure delays. A recorded processing failure returns
+FailureRecorded, already logged by the processor, and the worker polls again at once; the failure
+delay follows only an exception, which means no durable outcome is known.
 InboxFailureAccountingException instead faults the worker without another poll. Native host
 supervision chooses the host response (StopHost by default); Ignore leaves the worker faulted.
 Repair/restart and health monitoring remain consumer-owned. It does not apply

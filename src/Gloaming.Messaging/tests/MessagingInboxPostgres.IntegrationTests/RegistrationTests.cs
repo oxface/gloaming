@@ -66,6 +66,18 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
+    public void ASecondProcessorForOneContextRejectsInsteadOfDroppingItsOptions()
+    {
+        var services = new ServiceCollection();
+        services.AddPostgresInboxProcessor<InboxConsumer>(new(TimeSpan.FromSeconds(1)));
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            services.AddPostgresInboxProcessor<InboxConsumer>(new(TimeSpan.FromSeconds(2)))
+        );
+        Assert.Equal("An inbox processor is already registered for this context.", failure.Message);
+        Assert.Single(services, item => item.ServiceType == typeof(IInboxProcessor<InboxConsumer>));
+    }
+
+    [Fact]
     public void MissingProviderOrAlteredMappingFailsBeforeOpeningAnyDatabaseConnection()
     {
         var services = new ServiceCollection();

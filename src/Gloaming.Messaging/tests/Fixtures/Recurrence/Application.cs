@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
@@ -31,73 +30,6 @@ public static class Application
             new DbContextOptionsBuilder<RecurrenceDatabase>().UseNpgsql(connection).Options
         );
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        if (args[0].StartsWith("zone-", StringComparison.Ordinal))
-        {
-            string path = Path.Combine(
-                Environment.GetEnvironmentVariable("TZDIR")!,
-                "Gloaming",
-                "Test"
-            );
-            var zone = TimeZoneInfo.FindSystemTimeZoneById("Gloaming/Test");
-            string rules = Convert.ToHexStringLower(
-                SHA256.HashData(await File.ReadAllBytesAsync(path, token))
-            );
-            Console.WriteLine(
-                "ZONE_OFFSET:"
-                    + zone.GetUtcOffset(anchor).TotalMinutes.ToString(CultureInfo.InvariantCulture)
-            );
-            definition = RecurrenceDefinition.Cron(
-                "pinned-host-v1",
-                anchor,
-                "0 0 * * *",
-                RecurrenceCronFormat.FiveFields,
-                zone,
-                rules,
-                MissedOccurrences.Skip
-            );
-            if (args[0] == "zone-register")
-            {
-                new PostgresRecurringIntents<RecurrenceDatabase>(database).Register(
-                    key,
-                    definition
-                );
-                await database.SaveChangesAsync(token);
-                await transaction.CommitAsync(token);
-                return;
-            }
-
-            try
-            {
-                var planned = await new PostgresRecurringIntents<RecurrenceDatabase>(
-                    database
-                ).PlanAsync(
-                    key,
-                    definition,
-                    anchor,
-                    10,
-                    occurrence =>
-                        new(
-                            occurrence.MessageId,
-                            "zone-worker",
-                            "zone.indicate",
-                            1,
-                            JsonSerializer.SerializeToElement(new { nominal = occurrence.DueAt })
-                        ),
-                    token
-                );
-                await database.SaveChangesAsync(token);
-                await transaction.CommitAsync(token);
-                Console.WriteLine("ZONE_STAGED:" + planned.Staged);
-            }
-            catch (InvalidOperationException)
-            {
-                Console.WriteLine("INCOMPATIBLE_CALENDAR");
-                Environment.ExitCode = 42;
-            }
-
-            return;
-        }
-
         var result = await new PostgresRecurringIntents<RecurrenceDatabase>(database).PlanAsync(
             key,
             definition,

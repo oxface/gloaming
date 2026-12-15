@@ -9,10 +9,16 @@ checkpoint reference its exact context; restoring an earlier branch must not loa
 conversation messages. Text storage deliberately preserves native JSON metadata order.
 
 Keep lifecycle helpers EF-free, history independent of workflow execution, and visible
-transcript storage MAF-free. Consumers select each mapping in their own context/schema,
-serialize conversation writes and own the native transaction. Stores flush tracked changes
-without committing. Advanced in-memory state is discarded after rollback; external calls
-cannot be rolled back and have no exactly-once guarantee.
+transcript storage MAF-free. Consumers select each mapping in their own context/schema and
+serialize conversation writes. Stores flush tracked changes through the caller's context without
+committing its transaction. The transcript requires the caller's native transaction. The
+checkpoint and history stores also run without one, on a context dedicated to them: EF then
+commits each write by itself, so a turn need not hold a database transaction and its row locks
+across model calls; the consumer then serializes turns with a lock or lease that outlives one
+save. Retained rows are immutable and the consumer's head decides which checkpoint
+is current, so rows written by a failed turn are unreferenced rather than harmful. Advanced
+in-memory state is discarded after rollback; external calls cannot be rolled back and have no
+exactly-once guarantee.
 
 This adds reusable native checkpoint/history and ordered transcript persistence. It adds no
 agent runtime, graph DSL, scheduler, provider selection, business head/authorization model or
@@ -36,7 +42,7 @@ deliberate copies under [0044](0044-json-admission-package.md): the packages sha
 Gloaming dependency, and publishing an append-only partition guard from the feature-independent
 coordinator would add a reusable mechanism that no consumer has needed.
 
-## Amendment 2026-12-11: per-snapshot byte budget
+## Byte budgets
 
 A reducer bounds the number of retained messages, not their size, and the provider accepts no
 reducer at all. So each history store measures the UTF-8 bytes of the reduced snapshot's
@@ -58,3 +64,15 @@ accepts.
 
 The budget bounds one snapshot, not a conversation. Cumulative retention, quotas and pruning stay
 consumer-owned, and incremental history remains deferred.
+
+A workflow checkpoint is also an immutable full copy of state, written at every superstep, so the
+checkpoint store applies the same kind of budget: it measures the UTF-8 bytes of each
+checkpoint's JSON text before staging it, refuses a larger one with a typed exception and adds
+nothing. The constructor option defaults to 8 MiB, and restoration does not measure. Measured on
+Umbrine: a run of its 768 integration tests (767 passed; the failure was an unrelated Personnel
+test) wrote 2,034 checkpoints of at most 185 KiB (average 14 KiB). A criterion proposal whose
+pasted instruction was the largest Umbrine's
+input admission accepts produced checkpoints of at most 1.51 MiB for ASCII text and 1.59 MiB for
+text that MAF's checkpoint options escape as `\uXXXX`. Those checkpoints carry the turn's input
+about three times; the history snapshot is stored separately and only referenced. 8 MiB admits
+these with room for larger workflow state, so the default matches the history budget.

@@ -13,16 +13,10 @@ application applies these boundaries.
 
 ## Library boundaries
 
-A library should remove meaningful technical complexity after accounting for registration,
-configuration, failure handling and support cost. An explicitly selected operation may own
-bounded execution, including a transaction and consumer callback, when its guarantees and
-consumer obligations are clear. There is no required root runtime, automatic module discovery,
-mediator, generic repository or workflow language.
-
-Consumers own domain rules, module Contracts, tenant admission, resource permissions,
-payload meaning, schemas/migrations, transport routes, deployment and operational policy.
-A fixed technical table or provider-specific protocol can be a useful library mechanism;
-it must state its supported model rather than promise arbitrary storage/provider authority.
+The [library design conventions](conventions/library-design.md) define what "library, not
+framework" means for Gloaming, what the consumer owns, and the
+[library test](conventions/library-design.md#library-test) every new capability and guard must
+pass. Each concern below states its current contract and boundary.
 
 | Concern | Current contract and boundary |
 | --- | --- |
@@ -75,16 +69,17 @@ typed cases across ordinary code, agents, workflows and recorded outputs. It use
 Microsoft metrics without MAF, EF or a provider dependency. Consumers own rubrics, clients,
 fresh application scopes, acceptance thresholds and report disclosure; the runner owns finite
 matrix execution, strict metric completeness, cooperative lifecycle and wrapped actual-call
-caps. See [ADR 0032](adr/0032-typed-evaluation-execution.md) for the decision and review status.
+caps. See [ADR 0032](adr/0032-typed-evaluation-execution.md) for the decision.
 
 [Native agent persistence](../src/Gloaming.Agents/README.md) optionally integrates MAF's own
 checkpoint/history interfaces. The independent
 [Conversations family](../src/Gloaming.Conversations/README.md) retains visible transcripts of
 generic consumer payloads without a MAF dependency. Context snapshots, native checkpoints, visible
-entries and the business-selected head compose in a caller-owned transaction; graph definitions,
+entries and the business-selected head compose in a caller-owned transaction, or the agent stores
+commit each write by themselves on a dedicated context; graph definitions,
 admission, model calls and external-effect recovery remain consumer responsibilities. Existing core
 packages acquire no AI dependencies. See [ADR 0031](adr/0031-native-agent-persistence.md) for the
-decision and review status.
+decision.
 
 A family's package READMEs, with its capability guide where it has one, form its contract. A
 package README specifies public types, explicit integration steps, errors and unsupported
@@ -128,9 +123,8 @@ See [ADR 0003](adr/0003-access-registry-and-operation-admission.md) and
 [ADR 0004](adr/0004-module-contracts-and-native-composition.md).
 
 Family examples demonstrate focused public-interface adoption. Fault-injection and process
-hosts are test-owned. Before 1.0, Gloaming-owned stored formats may change without
-retained-data compatibility, so tests do not keep data written by earlier Gloaming versions.
-Consumers own their migrations and the fixtures for their own payloads.
+hosts are test-owned. The [repository workflow](conventions/repository.md#validation-and-compatibility)
+states what pre-1.0 stored formats mean for tests and sample migrations.
 
 [Modular monolith patterns](../modular-monolith-patterns/README.md) provide document-driven
 application initialization and module tasks. They define a preferred consumer layout without

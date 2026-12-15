@@ -20,7 +20,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     private readonly ProviderSessionState<HistoryState> state;
 
     /// <summary>Creates a scoped provider. Consumer keys grant no authority; writers must serialize conversation turns.</summary>
-    /// <param name="database">The caller-owned context; writes use its existing transaction.</param>
+    /// <param name="database">The caller-owned context; writes use its current transaction when it has one.</param>
     /// <param name="partitionKey">The trusted opaque partition key.</param>
     /// <param name="conversationKey">The trusted opaque conversation key.</param>
     /// <param name="agentKey">The agent key, which also names the native session state.</param>
@@ -73,9 +73,6 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         CancellationToken cancellationToken = default
     )
     {
-        if (database.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("History writes require the caller's transaction.");
-
         var current = Restore(context.Session);
         var messages = await ReadAsync(current, cancellationToken);
         messages.AddRange(context.RequestMessages);

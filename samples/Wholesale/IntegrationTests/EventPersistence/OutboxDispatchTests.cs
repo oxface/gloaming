@@ -88,8 +88,9 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         );
         await using var provider = Services(connectionString, channel);
         await using (var scope = provider.CreateAsyncScope())
-            await Assert.ThrowsAsync<PublishReturnException>(() =>
-                Dispatcher(scope).DispatchNextAsync(Token)
+            Assert.Equal(
+                OutboxDispatchResult.FailureRecorded,
+                await Dispatcher(scope).DispatchNextAsync(Token)
             );
         await DeclareAsync(channel);
         await using (var scope = provider.CreateAsyncScope())

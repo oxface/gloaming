@@ -1,38 +1,21 @@
 # 0049: Package boundaries without friend access
 
-Date: 2026-12-12. Status: Implemented. The architecture test that limits `InternalsVisibleTo` to
-each package's own test assemblies is in effect with no exceptions. The public messaging
-instrumentation and the public `SupportsTenantOwnership()` in
-`Gloaming.Persistence.EntityFrameworkCore` replaced the two friend pairs, and the public
-`PostgresProvidedTable.RequireMapping<TRecord>` is the one provided-table check. The public form
-of the [0047](0047-shared-staged-participation.md) module is in `Gloaming.EntityFrameworkCore`,
-and the recurrence package's copy of the due-intent transaction check is removed; 0047 tracks
-the remaining capabilities' adoption.
+Date: 2026-12-12. Status: Implemented.
 
 ## Context
 
 A Gloaming package can read a sibling package's internal members when the sibling grants it
-`InternalsVisibleTo`. Two shipped packages grant such _friend access_ on `main`:
-
-- `Gloaming.Messaging` grants `Gloaming.Messaging.EntityFrameworkCore.Postgres` its native
-  attempt instrumentation, `MessagingTelemetry`
-  ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)). The PostgreSQL inbox
-  processor and outbox dispatcher start and complete attempts through it.
-- `Gloaming.Persistence.EntityFrameworkCore` grants
-  `Gloaming.Persistence.EntityFrameworkCore.Postgres` `TenantOwnershipShape`, the rule for which
-  entity mappings tenant ownership supports. The row-security helpers apply it so that they and
-  the ownership declaration accept the same tables
-  ([0041](0041-postgres-tenant-row-security-scope.md)).
-
-[0047](0047-shared-staged-participation.md) adds a third form for sharing code between packages:
-an internal staged-participation module in `Gloaming.EntityFrameworkCore`, reached by seven
-capability packages through reviewed grants. Its pilot has not landed.
-[0044](0044-json-admission-package.md) also allows a mechanism to be duplicated deliberately.
-`Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` carries a copy of the due-intent
-transaction check, and the change that holds each provided Messaging table to its
-`Configure` mapping ([#232](https://github.com/oxface/gloaming/pull/232)) drafted an internal
-model check, `FixedTable`, in `Gloaming.Messaging.EntityFrameworkCore.Postgres` and a copy,
-identical apart from its namespace and a note, in the recurrence package.
+`InternalsVisibleTo`. Before this decision, two shipped packages granted such _friend access_:
+`Gloaming.Messaging` gave its PostgreSQL package the native attempt instrumentation
+([0012](0012-durable-diagnostic-context-and-native-telemetry.md)), and
+`Gloaming.Persistence.EntityFrameworkCore` gave its PostgreSQL package the rule for which entity
+mappings tenant ownership supports ([0041](0041-postgres-tenant-row-security-scope.md)).
+[0047](0047-shared-staged-participation.md) planned a third form of sharing: grants from
+`Gloaming.EntityFrameworkCore` to seven capability packages for an internal staged-participation
+module. [0044](0044-json-admission-package.md) allowed deliberate copies: the recurrence package
+carried a copy of the due-intent transaction check, and the change that holds each provided
+Messaging table to its `Configure` mapping ([#232](https://github.com/oxface/gloaming/pull/232))
+drafted a copy of its model check.
 
 Friend access between shipped packages has three costs:
 
@@ -78,15 +61,12 @@ source attributes and grants added by imports. It accepts no other grant.
 
 ### Current uses
 
-| Shared code | Today | Becomes |
-| --- | --- | --- |
-| `MessagingTelemetry` | Internal in `Gloaming.Messaging`; read by `Gloaming.Messaging.EntityFrameworkCore.Postgres` through friend access. | Public instrumentation in `Gloaming.Messaging` for transports and providers: the `ActivitySource` and `Meter` names, and starting and completing an attempt with its outcome. Span and metric names, attributes and log messages don't change. |
-| `TenantOwnershipShape` | Internal in `Gloaming.Persistence.EntityFrameworkCore`; read by its PostgreSQL package through friend access. | A public metadata accessor in `Gloaming.Persistence.EntityFrameworkCore` that providers read from the EF model, as EF providers read model metadata through public extensions. Another row-security provider can use it. |
-| `PostgresProvidedTable.RequireMapping<TRecord>` | Public in `Gloaming.Messaging.EntityFrameworkCore.Postgres`; the recurrence package calls it and keeps no copy. | No change. It stays there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
-| Staged participation ([0047](0047-shared-staged-participation.md)) | Eight private implementations in seven packages; the recurrence package copies the due-intent transaction check. | A public extension API in `Gloaming.EntityFrameworkCore` for capability authors, adopted in 0047's order ([amendment](0047-shared-staged-participation.md#amendment-2026-12-12-public-extension-api-instead-of-friend-access)). |
-
-Each follow-up change settles its public names and signatures in its own review and shows its
-public API difference.
+| Shared code | Public owner |
+| --- | --- |
+| Native messaging attempt instrumentation | `MessagingInstrumentation` in `Gloaming.Messaging`, for transports and providers: the `ActivitySource` and `Meter` names, and starting and completing an attempt with its outcome. The PostgreSQL inbox processor and outbox dispatcher use it. |
+| Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security helpers use it. |
+| The provided-table model check | `PostgresProvidedTable.RequireMapping<TRecord>` in `Gloaming.Messaging.EntityFrameworkCore.Postgres`; the recurrence package calls it. It stays there, not in `Gloaming.EntityFrameworkCore`, because it needs EF Relational, which that package doesn't reference. |
+| Staged participation ([0047](0047-shared-staged-participation.md)) | The public extension API for capability authors in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. |
 
 ### Considered options
 
@@ -129,7 +109,7 @@ Without friend access, a mixed install can no longer bind one package to a sibli
 from another release. Mixed Gloaming versions remain unsupported, and the consumer keeps every
 Gloaming package on one version ([one Gloaming version](../compatibility.md#one-gloaming-version)).
 
-This amends [0012](0012-durable-diagnostic-context-and-native-telemetry.md), whose PostgreSQL
-assembly uses the internal instrumentation through friend access;
-[0044](0044-json-admission-package.md), whose deliberate duplication is withdrawn; and
+This amends [0012](0012-durable-diagnostic-context-and-native-telemetry.md), whose
+instrumentation becomes public; [0044](0044-json-admission-package.md), whose deliberate
+duplication is withdrawn; and
 [0047](0047-shared-staged-participation.md), whose module becomes a public extension API.

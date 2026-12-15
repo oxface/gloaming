@@ -2,7 +2,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
-    <IsPackable>false</IsPackable>
     <!-- Keep generated code out of a root namespace that would hide a referenced type. -->
     <RootNamespace>Gloaming.Events.History.Tests</RootNamespace>
   </PropertyGroup>

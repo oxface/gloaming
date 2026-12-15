@@ -19,8 +19,13 @@ dotnet run --project src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersi
 `GLOAMING_AGENT_TEST_CONNECTION_STRING` is required. `EnsureCreated` is explicit disposable
 proof setup; production modules own versioned migrations/provisioning and runtime grants.
 The sample uses a fixed PostgreSQL transaction advisory lock namespace for its one document.
-Real consumers choose complete lock keys, admission and contention behavior, and account for
-holding a native transaction/connection across inference. This sample is not a deployment model.
+Real consumers choose complete lock keys, admission and contention behavior. The sample holds
+one native transaction and connection across inference; a consumer can instead run the
+checkpoint and history stores without a transaction on a context dedicated to them, serialize
+turns with a lock or lease that outlives one save, and update its head in a short transaction of
+its own (see the
+[checkpoint store](../../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md#ordering-writes-and-recovery)).
+This sample is not a deployment model.
 
 The [owning tests](../../tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj) add isolation,
 older-history branching, native tools/reduction, atomic rollback, grants/guards, concurrency,

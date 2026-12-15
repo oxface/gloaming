@@ -14,7 +14,7 @@ public static class SalesRowSecurityPolicies
     /// <summary>The PostgreSQL setting that carries the operation's Organization.</summary>
     public const string TenantSetting = "app.tenant_key";
 
-    /// <summary>Applies the profile/draft HTTP policies to six Sales tables. Run it with the
+    /// <summary>Applies the profile/draft HTTP policies to seven Sales tables. Run it with the
     /// Sales table owner after the ordinary Sales migrations.</summary>
     public static async Task MigrateHttpAsync(
         string ownerConnection,

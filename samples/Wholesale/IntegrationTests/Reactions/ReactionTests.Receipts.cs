@@ -9,8 +9,6 @@ using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
@@ -314,29 +312,6 @@ public sealed partial class ReactionTests
             Commands(attempt).SubmitAsync(new(First, 1, Guid.NewGuid()), Token)
         );
         Assert.Equal(0, await ReceiptCountAsync(connection));
-    }
-
-    [Fact]
-    public async Task PopulatedPrototypeTableKeepsItsResultsThroughTheLibraryMappingMigration()
-    {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
-        var request = new SubmitDraftOrder(First, 1, Guid.NewGuid());
-        var original = await SubmitReceiptedAsync(provider, request);
-        await using (var migration = DomainEventComposition.CreateScope(provider))
-        {
-            var migrator = Db(migration).GetService<IMigrator>();
-            await migrator.MigrateAsync("20261023125654_AddSalesCommandReceipts", Token);
-            await migrator.MigrateAsync(cancellationToken: Token);
-        }
-
-        var retained = await SubmitReceiptedAsync(provider, request);
-        Assert.Equal(
-            JsonSerializer.Serialize(original.Proposed),
-            JsonSerializer.Serialize(retained.Proposed)
-        );
-        Assert.Equal(1, await ReceiptCountAsync(connection));
-        await AssertStateAsync(provider, First, true, 40, 2);
     }
 
     private static async Task<DraftOrderChangeResult.Changed> SubmitReceiptedAsync(

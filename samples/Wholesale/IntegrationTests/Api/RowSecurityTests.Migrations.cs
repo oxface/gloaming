@@ -28,6 +28,7 @@ public sealed partial class CompositionTests
             string.Join(
                 ",",
                 "audit_entries:gloaming_tenant",
+                "command_receipts:gloaming_tenant",
                 "customer_addresses:gloaming_tenant",
                 "customer_profiles:gloaming_tenant",
                 "draft_order_grants:gloaming_tenant",
@@ -42,6 +43,7 @@ public sealed partial class CompositionTests
             string.Join(
                 ",",
                 "audit_entries:gloaming_tenant",
+                "command_receipts:gloaming_tenant",
                 "customer_addresses:gloaming_tenant",
                 "customer_profiles:gloaming_tenant",
                 "draft_order_grants:gloaming_tenant",

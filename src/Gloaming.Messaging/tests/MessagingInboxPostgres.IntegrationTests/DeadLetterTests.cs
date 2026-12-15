@@ -355,7 +355,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         }
 
         Assert.Null(await letters.GetAsync("render", "exports", message.MessageId, Token));
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         var again = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
         Assert.Equal(before.FailureCount + 1, again.FailureCount);
         Assert.Equal(before.Revision + 2, again.Revision);
@@ -421,7 +421,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             .ListAsync("render", "exports", new(2, After: page.NextCursor), Token);
         Assert.Empty(continued.Items);
         Assert.Null(continued.NextCursor);
-        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(restarted));
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(restarted));
         Assert.Single((await letters.ListAsync("render", "exports", new(), Token)).Items);
     }
 
@@ -462,8 +462,9 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     )
     {
         await ReceiveAsync(provider, message, subscription);
-        await Assert.ThrowsAsync<IOException>(() =>
-            ProcessAsync(provider, subscription: subscription)
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await ProcessAsync(provider, subscription: subscription)
         );
     }
 

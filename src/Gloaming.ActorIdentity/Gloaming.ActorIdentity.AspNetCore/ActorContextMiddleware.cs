@@ -9,16 +9,15 @@ public sealed class ActorContextMiddleware(RequestDelegate next)
     private readonly RequestDelegate _next = next ?? throw new ArgumentNullException(nameof(next));
 
     /// <summary>Completes actor context on requests not already initialized by native policy evaluation, then invokes the next middleware.</summary>
-    public async Task InvokeAsync(
-        HttpContext context,
-        IHttpActorContextResolver resolver,
-        IActorContextInitializer initializer
-    )
+    public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(resolver);
-        ArgumentNullException.ThrowIfNull(initializer);
-        await HttpActorContextEstablishment.EnsureInitializedAsync(context, resolver, initializer);
+        // The resolver and holder come from the request scope only when establishment needs them.
+        await HttpActorContextEstablishment.EnsureInitializedAsync(
+            context,
+            resolver: null,
+            initializer: null
+        );
         await _next(context);
     }
 }

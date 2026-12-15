@@ -4,8 +4,9 @@ using Microsoft.Extensions.Hosting;
 namespace Gloaming.Messaging.EntityFrameworkCore.Hosting;
 
 // The polling loop shared by the inbox and outbox workers. Each attempt resolves its operation
-// in a fresh async scope that is disposed before any delay. Found work re-polls at once, no work
-// waits the idle delay, and an ordinary failure is logged and waits the failure delay.
+// in a fresh async scope that is disposed before any delay. Found work, including a recorded
+// failure, re-polls at once; no work waits the idle delay. An exception means the operation knows
+// no durable outcome: it is logged and waits the failure delay.
 // Resolution failures and faults the operation could not confirm escape the loop to native
 // host supervision without another poll; requested shutdown stops the loop without a fault.
 internal abstract class SequentialWorker<TOperation>(

@@ -214,6 +214,7 @@ public static class EvaluationRunner
         catch (Exception error)
         {
             failure = error;
+            options.FailureObserver?.Invoke(new(item.Id, target.Id, repetition, error));
         }
 
         var status =
@@ -266,6 +267,7 @@ public static class EvaluationRunner
             MaxModelCalls = options.MaxModelCalls,
             IncludeJudges = options.IncludeJudges,
             BaselineTargetId = options.BaselineTargetId,
+            FailureObserver = options.FailureObserver,
         };
     }
 

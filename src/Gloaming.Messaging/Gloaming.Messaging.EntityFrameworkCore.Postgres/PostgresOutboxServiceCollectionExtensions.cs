@@ -39,9 +39,14 @@ public static class PostgresOutboxServiceCollectionExtensions
     }
 
     /// <summary>Registers a scoped dispatcher and publisher binding for this module only.</summary>
-    /// <remarks>Does not register a global IMessagePublisher or start a worker. Existing typed registrations are retained.</remarks>
+    /// <remarks>
+    /// Does not register a global IMessagePublisher or start a worker. A container holds one
+    /// dispatcher per context: a second registration for the same context throws rather than
+    /// dropping its publisher and routes. An existing <typeparamref name="TPublisher"/> registration is kept.
+    /// </remarks>
     /// <typeparam name="TDbContext">The separately registered owning Npgsql context.</typeparam>
     /// <typeparam name="TPublisher">Consumer publisher interpreting routing keys and defining transport acceptance.</typeparam>
+    /// <exception cref="InvalidOperationException">A dispatcher is already registered for <typeparamref name="TDbContext"/>.</exception>
     public static IServiceCollection AddPostgresOutboxDispatcher<TDbContext, TPublisher>(
         this IServiceCollection services,
         OutboxDispatchOptions options
@@ -52,8 +57,17 @@ public static class PostgresOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
         PostgresOutboxDispatcher<TDbContext>.ValidateOptions(options);
+        if (
+            services.Any(item =>
+                item.ServiceType == typeof(IOutboxDispatcher<TDbContext>) && !item.IsKeyedService
+            )
+        )
+            throw new InvalidOperationException(
+                "An outbox dispatcher is already registered for this context."
+            );
+
         services.TryAddScoped<TPublisher>();
-        services.TryAddScoped<IOutboxDispatcher<TDbContext>>(
+        services.AddScoped<IOutboxDispatcher<TDbContext>>(
             provider => new PostgresOutboxDispatcher<TDbContext>(
                 provider.GetRequiredService<TDbContext>(),
                 provider.GetRequiredService<TPublisher>(),

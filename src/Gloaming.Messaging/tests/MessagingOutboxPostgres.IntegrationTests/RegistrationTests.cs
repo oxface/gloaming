@@ -51,6 +51,28 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         Assert.Empty(provider.GetServices<IHostedService>());
     }
 
+    [Fact]
+    public void ASecondDispatcherForOneContextRejectsInsteadOfDroppingItsRoutes()
+    {
+        var services = new ServiceCollection();
+        services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["first"] }
+        );
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            services.AddPostgresOutboxDispatcher<OutboxConsumer, OtherPublisher>(
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["second"] }
+            )
+        );
+        Assert.Equal(
+            "An outbox dispatcher is already registered for this context.",
+            failure.Message
+        );
+        Assert.Single(services, item =>
+            item.ServiceType == typeof(IOutboxDispatcher<OutboxConsumer>)
+        );
+        Assert.DoesNotContain(services, item => item.ServiceType == typeof(OtherPublisher));
+    }
+
     public sealed class RegisteredPolicy : IOutboxFailurePolicy<OutboxConsumer>
     {
         public OutboxFailureDecision Decide(OutboxFailure failure) =>

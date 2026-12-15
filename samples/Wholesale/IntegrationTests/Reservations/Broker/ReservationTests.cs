@@ -206,10 +206,12 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             ReservationProof.Redelivery(accepted, payload: conflicting),
             Token
         );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.Workflow.ProcessAsync<SalesDbContext>(
-                StockReservationReplyAdmission.Subscription,
-                Token
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.Workflow.ProcessAsync<SalesDbContext>(
+                    StockReservationReplyAdmission.Subscription,
+                    Token
+                )
             )
         );
         Assert.Equal(
@@ -270,10 +272,12 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
                 Token
             )
         );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.Workflow.ProcessAsync<InventoryDbContext>(
-                StockReservationAdmission.Subscription,
-                Token
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.Workflow.ProcessAsync<InventoryDbContext>(
+                    StockReservationAdmission.Subscription,
+                    Token
+                )
             )
         );
         Assert.Equal(0, (await proof.StockAsync(first, Token)).Reserved);
@@ -396,39 +400,6 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         Assert.Equal(4, (await proof.StockAsync(first, Token)).Version);
     }
 
-    [Fact]
-    public async Task HistoricalInlineJsonWithoutReservedStillLoadsFiltersAndReserves()
-    {
-        await using var proof = await ProofAsync();
-        Guid first = await proof.Workflow.SeedAsync(Token);
-        Guid second = await proof.Workflow.SeedAsync(Token);
-        await WorkflowProof.SqlAsync(
-            proof.Workflow.InventoryConnection,
-            "UPDATE inventory.stock_position_current SET state = state - 'reserved'",
-            Token
-        );
-        await using (var scope = proof.Workflow.Scope())
-        {
-            Assert.Equal(
-                2,
-                (
-                    await scope
-                        .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-                        .ReadAvailableAsync(5, Token)
-                ).Count
-            );
-        }
-
-        Assert.Equal(0, (await proof.StockAsync(first, Token)).Reserved);
-        await proof.StartAsync(Request(first, second), Token);
-        await proof.StepAsync(Token);
-        Assert.Equal(2, (await proof.StockAsync(first, Token)).Reserved);
-        Assert.Equal(
-            await proof.StockAsync(first, Token),
-            await proof.StockAsync(first, Token, history: true)
-        );
-    }
-
     [Theory]
     [InlineData("cause")]
     [InlineData("correlation")]
@@ -465,10 +436,12 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             invalid,
             Token
         );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            proof.Workflow.ProcessAsync<SalesDbContext>(
-                StockReservationReplyAdmission.Subscription,
-                Token
+        Assert.IsType<InvalidDataException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.Workflow.ProcessAsync<SalesDbContext>(
+                    StockReservationReplyAdmission.Subscription,
+                    Token
+                )
             )
         );
         Assert.Equal(

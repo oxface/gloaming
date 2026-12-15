@@ -57,8 +57,8 @@ retry are consumer policy; no distributed transaction or general workflow engine
 ## Event-history reads
 
 [Inventory persistence proofs](../IntegrationTests/Scenarios/EventPersistence/README.md) retain
-literal histories, tenant-isolated current/version/as-of reads, captured-head consistency,
-invalid history and forward migration of the existing catalog. History reconstruction remains
+literal histories, tenant-isolated current/version/as-of reads, captured-head consistency and
+invalid history. History reconstruction remains
 separate from command loading through required inline state.
 
 ## Explicit event commands

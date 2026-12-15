@@ -34,7 +34,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         var retained = await RetainedAsync(connection, unreadable.MessageId);
         var publisher = new RecordingPublisher();
 
-        await DispatchUnreadableAsync(connection, publisher, defect);
+        await DispatchUnreadableAsync(connection, publisher);
         var stopped = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(1, stopped.Attempts);
         Assert.Equal(1, stopped.FailureCount);
@@ -81,7 +81,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
                 store.RetryAsync("exports", unreadable.MessageId, stopped.Revision, Token)
             )
         );
-        await DispatchUnreadableAsync(connection, publisher, defect);
+        await DispatchUnreadableAsync(connection, publisher);
         var again = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(2, again.Attempts);
         Assert.Equal(2, again.FailureCount);
@@ -99,8 +99,9 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         var unreadable = await EnqueueAsync(connection);
         await CorruptAsync(connection, unreadable.MessageId, "name");
         await using (var database = Intercepted(connection, new ExpireBeforeAccounting(connection)))
-            await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-                Dispatcher(database, new()).DispatchNextAsync(Token)
+            Assert.Equal(
+                OutboxDispatchResult.ClaimLost,
+                await Dispatcher(database, new()).DispatchNextAsync(Token)
             );
 
         // The accounting fence rejected the expired claim; expiry alone makes it claimable.
@@ -112,7 +113,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         Assert.Null(expired.LastFailureCode);
         Assert.NotNull(expired.LeaseToken);
 
-        await DispatchUnreadableAsync(connection, new(), "name");
+        await DispatchUnreadableAsync(connection, new());
         var stopped = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(2, stopped.Attempts);
         Assert.Equal(1, stopped.FailureCount);
@@ -190,7 +191,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
             if (accountingFails)
                 await Assert.ThrowsAsync<OutboxFailureAccountingException>(() => dispatch);
             else
-                await Assert.ThrowsAnyAsync<ArgumentException>(() => dispatch);
+                Assert.Equal(OutboxDispatchResult.FailureRecorded, await dispatch);
         }
 
         var failed = Assert.Single(probe.Spans);
@@ -212,8 +213,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
 
     private static async Task DispatchUnreadableAsync(
         string connection,
-        RecordingPublisher publisher,
-        string defect
+        RecordingPublisher publisher
     )
     {
         await using var database = Context(connection);
@@ -225,10 +225,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
                 failurePolicy: Forbidden
             )
             .DispatchNextAsync(Token);
-        if (defect == "name")
-            await Assert.ThrowsAnyAsync<ArgumentException>(() => dispatch);
-        else
-            await Assert.ThrowsAnyAsync<JsonException>(() => dispatch);
+        Assert.Equal(OutboxDispatchResult.FailureRecorded, await dispatch);
     }
 
     private static Task CorruptAsync(string connection, Guid messageId, string defect)

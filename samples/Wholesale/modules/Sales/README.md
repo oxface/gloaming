@@ -17,12 +17,8 @@ Profile name, address and audit commit in the existing service-owned transaction
 saves roll back the operation; a retry uses a fresh scope. The profile version remains the
 native concurrency token for profile changes.
 
-Sales publishes no customer directory and has no listing/publication policy. Its forward
-`RetireCustomerDirectory` migration drops only `delivery_listed` and preserves profile/address
-data, audit records and outbox envelopes. Directory envelopes already in the outbox are not
-automatically deleted, redriven or consumed. `Down` recreates a default-true column; it cannot
-restore listing decisions. The stock/reservation compositions register and dispatch their
-workflow outbox explicitly.
+Sales publishes no customer directory and has no listing/publication policy. The
+stock/reservation compositions register and dispatch their workflow outbox explicitly.
 
 ## Private draft access
 
@@ -64,27 +60,19 @@ Privileged/raw/bulk writes and code bypassing these Contracts can bypass busines
 Draft visibility governs the lines/customer display fields returned here; independently
 protected fields need their own selected capability and proof.
 
-The separate [opt-in PostgreSQL RLS consumer](../../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md)
-adds database tenant equality on six Sales tables, including append-only command receipts,
-under restricted credentials and explicit transaction-local setup. It proves reads/existing-draft
-edits and receipt replay; ordinary module registration,
-default HTTP, creation/submission and workers do not adopt those credentials/policies. It supplies
-no within-tenant permission, authentication or protection from tenant-setting forgery by
-the credential holder.
-
-The optional [Tenancy/PostgreSQL extension](../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-establishes transaction-local context explicitly. The executable owns that adapter reference
-and invokes it inside each native transaction; Sales permissions remain module-owned.
-
 The separate [Sales HTTP RLS composition](../../Api/README.md#optional-sales-http-row-security)
 calls `AddSalesDatabase(connection, useRowSecurity: true)`. A stateless native EF model
-customizer selects six existing ownership mappings with `.WithRls`, including profile audit;
+customizer selects seven existing ownership mappings with `.WithRls`, including profile audit
+and append-only command receipts;
 EF caches this model separately from ordinary Sales options. No relational table/column or
 snapshot changes. Registration installs the optional capability and `UseRls` once.
 This mode requires caller-owned transactions for all EF commands, including queries and
 authorization checks. Its finite host installer applies the module's HTTP policy migration and
-grants restricted credentials; it does not enable grant administration, draft creation/submission,
-transport or workflow rights. The normal registration remains filter/save-validation based.
+grants restricted credentials; it does not enable grant administration, draft creation,
+recording new submissions, transport or workflow rights. Receipts are read-only, so an already
+recorded submission replays its retained result. The normal registration remains
+filter/save-validation based. Database tenant equality supplies no within-tenant permission,
+authentication or protection from tenant-setting forgery by the credential holder.
 
 The separate [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses
 `AddSalesReservationReplyDatabase` and `AddAdmittedStockReservationReplies` with a host-established
@@ -98,7 +86,7 @@ worker bootstrap.
 
 Both selected models use one setting, `SalesRowSecurityPolicies.TenantSetting`. Their policies are
 versioned Sales migrations outside the ordinary Sales history:
-[HTTP policies](Sales/RowSecurity/HttpPolicies/20261211033834_EnableHttpPolicies.cs) for the six
+[HTTP policies](Sales/RowSecurity/HttpPolicies/20261211033834_EnableHttpPolicies.cs) for the seven
 profile/draft tables and
 [reply policies](Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs) for
 workflow, inbox and command-specific outbox policies. Each has its own context and history table
@@ -115,4 +103,4 @@ because the assembly also contains the two policy contexts.
 
 - [HTTP identity/admission](../../Api/README.md#private-draft-permissions) composes late resource checks, queries and antiforgery-protected versioned edits.
 - [CQRS consumer](../../IntegrationTests/Scenarios/Cqrs/README.md) exercises complete permitted selection and native snapshot timing.
-- [Optional RLS setup](../../IntegrationTests/Scenarios/Cqrs/TenantIsolation/README.md) exercises restricted-role enforcement and its credential limits.
+- [HTTP RLS proofs](../../IntegrationTests/Api/RowSecurityTests.cs) exercise restricted-role enforcement through `UseRls`, including receipt replay.

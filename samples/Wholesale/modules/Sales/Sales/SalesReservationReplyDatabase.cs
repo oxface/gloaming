@@ -18,7 +18,7 @@ public static class SalesReservationReplyDatabase
     {
         services.AddSalesDatabase(connection, useRowSecurity: true);
         // Native EF applies later configuration last. Reuse the registered capabilities/interceptor
-        // while selecting this consumer model instead of the separate HTTP six-table model.
+        // while selecting this consumer model instead of the separate HTTP seven-table model.
         return services.ConfigureDbContext<SalesDbContext>(options =>
             options.ReplaceService<IModelCustomizer, ReservationReplyRowSecurityModelCustomizer>()
         );

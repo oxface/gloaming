@@ -72,19 +72,23 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         );
         if (fault == "completion")
         {
-            var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                proof.Workflow.ProcessAsync<InventoryDbContext>(
-                    StockReservationAdmission.Subscription,
-                    Token
+            var failure = Assert.IsType<PostgresException>(
+                await RecordedFailures.OfAsync(() =>
+                    proof.Workflow.ProcessAsync<InventoryDbContext>(
+                        StockReservationAdmission.Subscription,
+                        Token
+                    )
                 )
             );
             Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
         }
         else
-            await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
-                proof.Workflow.ProcessAsync<InventoryDbContext>(
-                    StockReservationAdmission.Subscription,
-                    Token
+            Assert.IsAssignableFrom<DbUpdateException>(
+                await RecordedFailures.OfAsync(() =>
+                    proof.Workflow.ProcessAsync<InventoryDbContext>(
+                        StockReservationAdmission.Subscription,
+                        Token
+                    )
                 )
             );
         var state = await proof.StockAsync(first, Token);
@@ -168,10 +172,12 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
             "ALTER TABLE sales.outbox_messages ADD CONSTRAINT wf2_failure CHECK (false) NOT VALID",
             Token
         );
-        await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
-            proof.Workflow.ProcessAsync<SalesDbContext>(
-                StockReservationReplyAdmission.Subscription,
-                Token
+        Assert.IsAssignableFrom<DbUpdateException>(
+            await RecordedFailures.OfAsync(() =>
+                proof.Workflow.ProcessAsync<SalesDbContext>(
+                    StockReservationReplyAdmission.Subscription,
+                    Token
+                )
             )
         );
         var unchanged = await proof.ReadAsync(order.OrderId, Token);

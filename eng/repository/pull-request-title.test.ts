@@ -13,7 +13,10 @@ type Step = {
   env?: Record<string, string>;
   run?: string;
 };
-type Workflow = { jobs: Record<string, { steps?: Step[] }> };
+type Workflow = {
+  on: { pull_request?: { types?: string[] } };
+  jobs: Record<string, { steps?: Step[] }>;
+};
 
 const ci = load(
   readFileSync(new URL(".github/workflows/ci.yml", root), "utf8"),
@@ -49,6 +52,8 @@ function lint(
 }
 
 test("the required checks job lints each pull-request title from the event", () => {
+  // A retitle starts a new run, because a re-run reuses the event of the run it repeats.
+  assert(ci.on.pull_request?.types?.includes("edited"));
   assert(step, "ci.yml checks job has no pull-request title step");
   assert.equal(step.if, "github.event_name == 'pull_request'");
   assert.deepEqual(step.env, {
@@ -67,8 +72,9 @@ test("a pull-request title passes only as a conventional squash subject", async 
     "fix(tooling): close HTML comments that end at their opener",
     "chore: release main",
     "chore(deps): Bump the npm group with 3 updates",
-    // 100 characters with the number, the configured header limit.
-    `fix: ${"x".repeat(88)}`,
+    // Dependabot titles name packages, paths and groups; a header has no length limit.
+    "chore(deps-dev): Bump @types/node from 26.6.5 to 26.6.6 in /tools/repository in the repository-tools group",
+    "chore(deps): Bump Microsoft.Extensions.Hosting and Microsoft.EntityFrameworkCore.Relational in /tests/Support in the runtime group",
   ];
   const rejected = [
     ["Chore/ci followups", "type-empty"],
@@ -76,10 +82,9 @@ test("a pull-request title passes only as a conventional squash subject", async 
     ["feature: unknown type", "type-enum"],
     // The number alone would otherwise fill the subject.
     ["fix:", "subject-empty"],
-    // Valid alone; the appended number makes the subject 101 characters.
-    [`fix: ${"x".repeat(89)}`, "header-max-length"],
     ['ci followups"; exit 0; "$(true)', "type-empty"],
   ] as const;
+  assert.equal(accepted[4]!.length, 130);
 
   const [passes, failures] = await Promise.all([
     Promise.all(accepted.map(lint)),

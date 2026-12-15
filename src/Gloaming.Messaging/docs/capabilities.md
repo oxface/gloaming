@@ -58,7 +58,9 @@ a universal Gloaming transaction scope. Multiple DbContexts require explicit nat
 connection/transaction setup to coordinate; the outbox supports one owning producer context.
 
 Dispatch commits a lease before transport work and fences completion/retry with its token
-and expiry. Expiry may allow a successor to publish while the old publisher is still running;
+and expiry. It cancels the publisher's token after three quarters of the lease and charges
+that publication as a failure. A publisher that ignores cancellation can outlast the lease, and
+expiry may then allow a successor to publish while the old publisher is still running;
 fencing protects database completion, not external exactly-once effects. Best-effort ordering
 does not imply FIFO or a global backlog-empty assertion. Recovery tests use real PostgreSQL;
 they do not certify arbitrary providers. Consumer process proofs described below cover the
@@ -99,9 +101,11 @@ fields, operation outcomes, timing options and registration responsibilities.
   HTTP adopter omits it. The messaging package itself does not interpret it, admit tenants,
   bind execution context or include it in the outbox primary key.
 - NoWork means no row was currently claimable, not an empty backlog. Published means transport
-  acceptance and a committed outbox completion. ClaimLost means publication returned normally
-  but the claim expired or changed before completion could be recorded. Failures throw;
-  successful dispatch does not prove downstream business processing.
+  acceptance and a committed outbox completion. ClaimLost means the claim expired or changed
+  before the outcome could be recorded, whether publication returned or failed.
+  FailureRecorded means a publication or rebuild failure was recorded under the claim's fence.
+  Other failures throw, which means no durable outcome is known; successful dispatch does not
+  prove downstream business processing.
 - OutboxCompletionException reports completion that was not confirmed after the publisher
   returned normally; [outbox recovery](outbox-recovery.md#accounting-and-completion-faults-supervision)
   states its contract. ClaimLost stays an ordinary result.

@@ -5,7 +5,8 @@ separate module-owned persistence. Run its [Api](Api/README.md), [Worker](Worker
 finite setup/maintenance roles. [AppHost](AppHost/README.md) orchestrates local PostgreSQL,
 optional Keycloak and the API; it never runs migrations/seeds as an API startup side effect.
 
-The [sample build properties](Directory.Build.props) mark the Wholesale projects as non-packable.
+Wholesale projects are not packable: no solution project packs unless
+[`src/Directory.Build.props`](../../src/Directory.Build.props) opts in a Gloaming library.
 The solution builds the application and its suites for adoption coverage. The
 [local NuGet pack command](../../eng/release/README.md) delivers the library projects under `src/`.
 
@@ -23,6 +24,10 @@ seeds known Access/catalog/customer/draft data plus a EUR 1000 allowance for eac
 Setup supports a disposable database, not repeatable reconciliation of production data. Inventory
 operator commands use their Inventory connection string to that existing storage;
 they neither migrate nor seed. See [worker operations](Worker/README.md#module-operations).
+
+Each module context and each Sales policy context has one migration. Before 1.0, a schema change
+regenerates that migration, or edits the hand-written policy migration, instead of adding a forward
+one, so recreate sample databases after an update.
 
 All new draft writes require authentication, active Organization admission and actor-bound
 antiforgery. Creation grants the creating human its native module Edit permission; changes and

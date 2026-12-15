@@ -56,11 +56,18 @@ strings and queue authority.
 ## Guarantees and limits
 
 The worker host selects native StopHost supervision and one operation at a time per role.
+StopHost leaves the exit status at 0, so the worker sets 1 when a hosted worker faulted.
 Dispatch leases default to 30 seconds (`Worker__LeaseSeconds`); native publication has a
 five-second deadline. Idle polling is 100 ms, ordinary failure delay one second. Rendering
 owns its failure budget and classification; dispatch keeps indefinite publisher retries.
 Broker sessions disable automatic recovery and stop their host after terminal failure.
 The deployment owns restart/backoff, credentials/TLS, admission and shutdown deadlines.
+
+The receive role polls the queue with `BasicGet` as a deliberate simplification. A production
+consumer would normally subscribe with a long-lived `BasicConsume` consumer, which
+[RabbitMQ recommends](https://www.rabbitmq.com/docs/consumers) over polling. With a prefetch
+of 1, the sample's choice for sequential processing, a consumer keeps the same
+commit-before-acknowledgement order without idle polling.
 
 The receive role rejects a permanently inadmissible delivery without requeue: invalid
 transport metadata, a foreign producer, an unsupported schema, a malformed body or a render
@@ -89,9 +96,9 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 ```
 
 The delivery suite retains transaction/adoption, migration, schema, broker, operational and
-process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers;
-OTLP proofs also start a real Collector. Set `DOCKER_HOST` to the user socket for rootless
-Podman. Tests use private databases/queues and terminate only their own processes.
+process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers.
+Set `DOCKER_HOST` to the user socket for rootless Podman. Tests use private databases/queues
+and terminate only their own processes.
 
 HTTP/operator/maintenance hosts and finite broker journeys are
 [test fixtures](../../tests/Fixtures/README.md), rather than additional advertised applications.

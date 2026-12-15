@@ -15,13 +15,23 @@ public sealed partial class PersistenceTests
     {
         var connection = await DatabaseAsync();
         var winner = await CommitOneOfTwoAppendsAsync(connection, (database, text, token) =>
-            new EfCheckpointStore<DemoContext>(database, "demo", "document", token)
+            new EfCheckpointStore<DemoContext>(
+                database,
+                "demo",
+                "document",
+                cancellationToken: token
+            )
                 .CreateCheckpointAsync("session", JsonSerializer.SerializeToElement(text))
                 .AsTask()
         );
 
         await using var fresh = DemoContext.Open(connection);
-        var store = new EfCheckpointStore<DemoContext>(fresh, "demo", "document", Token);
+        var store = new EfCheckpointStore<DemoContext>(
+            fresh,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
         var retained = Assert.Single(await store.RetrieveIndexAsync("session"));
         Assert.Equal(winner.CheckpointId, retained.CheckpointId);
     }

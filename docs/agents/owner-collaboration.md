@@ -71,7 +71,7 @@ its agent review passed on the exact head. Each package contains:
 
 1. **A report in the PR body,** following the [pull request handoff](../conventions/repository.md#pull-request-handoff):
    - affected behaviors: new, changed and removed, in consumer terms;
-   - ADRs added, amended or superseded, with links;
+   - ADRs added, edited or retired, with links;
    - new mechanisms, patterns and dependencies, citing the maintainer's approval;
    - decisions made for the maintainer;
    - what was not tested;

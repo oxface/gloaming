@@ -192,7 +192,7 @@ public sealed partial class RetentionTests
         );
         await ReleaseSqlAsync(gate, 282003);
         if (rejectCompletion)
-            await Assert.ThrowsAsync<PostgresException>(() => processing);
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await processing);
         else
             Assert.Equal(InboxProcessingResult.Processed, await processing);
 

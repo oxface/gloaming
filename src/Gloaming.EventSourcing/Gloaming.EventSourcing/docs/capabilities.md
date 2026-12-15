@@ -28,7 +28,7 @@ until the consumer's actual persistence commit. No automatic clearing/retry or d
 | Package | Selected responsibility |
 | --- | --- |
 | EventSourcing | Aggregate proposal/bookkeeping; no EF, JSON, HTTP, tenancy or host dependency. |
-| EventSourcing.EntityFrameworkCore | Optional native write store, bounded history reader, append/rebuild/regeneration and required inline aggregate participation. References this core, Events.History, EF Relational and DI abstractions. |
+| EventSourcing.EntityFrameworkCore | Optional native write store, bounded history reader, append/rebuild/regeneration and required inline aggregate participation. References this core, Events.History, Gloaming.Json, Gloaming.EntityFrameworkCore, EF Relational and DI abstractions. |
 | Events.Serialization | Optional explicit durable name/schema registry and native JSON codec. Used by Wholesale; not required by either EventSourcing package. |
 | Events.History | Package-free ordered-range metadata validation. Required by the EF adapter's bounded reader; independent of the aggregate core and JSON serialization. |
 
@@ -48,7 +48,7 @@ Generic lifecycle extensions require a real caller and failure/recovery proof be
 
 The optional EF package implements independent full replay into its one inline aggregate.
 Snapshot-plus-tail and persisted progress are beyond this in-memory contract. Optional secondary/
-multi-stream processing now belongs to the separately selected PostgreSQL feed; upcasting and
+multi-stream processing belongs to the separately selected PostgreSQL feed; upcasting and
 logical command idempotency belong to their independent selected packages. Their current
 contracts are linked from the family capability record. A projected summary and the
 aggregate's persisted state are views of the same stream, not additional command aggregates.
