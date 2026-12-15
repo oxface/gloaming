@@ -25,13 +25,15 @@ internal static class HttpActorContextEstablishment
                     throw new InvalidOperationException(
                         "An established actor cannot be reused with a different request principal."
                     );
+
                 return;
             }
 
             // Error handling re-executed the pipeline in a fresh scope (CreateScopeForErrors,
-            // createScopeForStatusCodePages). Its holder is empty and its authentication built
-            // a new principal for the same request, so publish the first actor without resolving
-            // again; the principal check in that scope starts from here.
+            // createScopeForStatusCodePages), whose holder is empty. Its authentication may
+            // present the first pass's principal, a new object for the same identity or, with
+            // other schemes, a different user. Publish the first actor without resolving again;
+            // the principal check in this scope starts from the principal present here.
             initializer.Initialize(established.Actor);
             established.Scopes.Add(initializer, principal);
             return;

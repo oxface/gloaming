@@ -40,8 +40,14 @@ policy enforcement. Correct composition requires the wrapper and completion midd
 there is no automatic registration or hidden policy evaluation pass. Consumer-selected inner
 evaluators remain explicit, and the host chooses mapping-failure presentation.
 
-One request has one immutable actor context. Principal replacement after publication is
-rejected; mutation in place and identity-changing re-execution are outside this composition.
+One request has one immutable actor context from at most one successful resolution. When error
+handling re-executes the pipeline in a fresh request scope (`CreateScopeForErrors`,
+`createScopeForStatusCodePages`), that scope's holder receives the first actor without a second
+resolution. Principal replacement after publication is rejected within each request scope. A
+fresh scope's check starts from the principal its own authentication presents, which can be a
+different effective user when it runs other schemes; attribution still stays with the first
+actor, and keeping schemes consistent across error paths is the consumer's responsibility.
+Mutation in place and identity rebinding are outside this composition.
 Full remote OIDC/session topology and tenant admission need separate evidence.
 
 See [the adapter recipe](../../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md) for setup and executable request proofs.
