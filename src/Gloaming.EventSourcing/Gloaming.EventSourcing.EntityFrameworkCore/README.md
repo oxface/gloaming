@@ -325,7 +325,8 @@ A failed save of the rebuild permits retry only when
 [EventStreamConflicts](#classifying-a-lost-race) classifies it as a lost race and every entry it
 names belongs to that attempt's context; replay reads header and state in one statement, so it
 raises no conflict of its own. An InvalidDataException, such as state ahead of its header, a
-concurrency entry from another context or an unrelated SQL constraint is not contention. Two
+concurrency entry from another context, a serialization failure or deadlock, or an unrelated
+SQL constraint is not contention. Two
 repairs inserting the same missing state lose with a unique violation on the state row, which
 is contention too. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
@@ -370,9 +371,12 @@ a `DbUpdateConcurrencyException`, or a `DbUpdateException` whose inner `DbExcept
 is `23505` (unique violation), when every entry the failure names is a stream header, an event
 envelope or an inline-state row. That covers a stale header token, a lost event position and a
 lost stream creation. After true, dispose the context and aggregate, reload and decide again.
-Npgsql 11 reports a serialization failure (`40001`) or deadlock (`40P01`) during the save as a
-`DbUpdateConcurrencyException` too, so either one among stream rows also returns true; both
-leave nothing committed, and reloading decides again.
+A serialization failure (`40001`) or deadlock (`40P01`) is not a stream conflict. Npgsql 11
+reports both as a `DbUpdateConcurrencyException`; the classifier still returns false for them,
+whatever exception type the provider uses, so its answer doesn't depend on the provider version.
+The optional executor returns `Failed` after that attempt instead of retrying. Retrying a
+database-level transient failure is the caller's policy: check the inner `DbException.SqlState`
+in your own `catch`.
 
 ```csharp
 catch (DbUpdateException failure) when (EventStreamConflicts.IsStreamConflict(failure))
