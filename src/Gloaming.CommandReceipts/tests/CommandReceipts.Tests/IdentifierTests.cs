@@ -2,7 +2,7 @@ using System.Text;
 using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.CommandReceipts.IntegrationTests;
+namespace Gloaming.CommandReceipts.Tests;
 
 public sealed class IdentifierTests
 {

@@ -11,9 +11,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using IsolationLevel = System.Data.IsolationLevel;
 
-namespace Gloaming.CommandReceipts.IntegrationTests;
+namespace Gloaming.CommandReceipts.Tests;
 
-public sealed class ReceiptTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class ReceiptTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -191,6 +191,39 @@ public sealed class ReceiptTests(PostgreSqlFixture postgres) : IClassFixture<Pos
         await transaction.CommitAsync(Token);
         Assert.Equal("consumer-owned-text", await competing);
         await AssertCountsAsync(connection, 1);
+    }
+
+    [Fact]
+    public async Task CurrentV1LockVectorCoordinatesThePublicStore()
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using var database = new LockVectorDatabase(connection);
+        await database.Database.EnsureCreatedAsync(Token);
+        await using var holder = new NpgsqlConnection(connection);
+        await holder.OpenAsync(Token);
+        await using var held = await holder.BeginTransactionAsync(Token);
+        // The current V1 frame from the package README, calculated independently of the library:
+        // deployment, logical_actions, admitted-tenant, publish and the ID below.
+        await using (
+            var command = new NpgsqlCommand(
+                "SELECT pg_advisory_xact_lock(-2187035804754743166::bigint)",
+                holder,
+                held
+            )
+        )
+            await command.ExecuteNonQueryAsync(Token);
+
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var acquiring = new PostgresCommandReceipts<LockVectorDatabase>(database).AcquireAsync(
+            new("admitted-tenant", "publish", Guid.Parse("1d700000-0000-0000-0000-000000000001")),
+            "input",
+            Token
+        );
+        var waiting = WaitForWaiterAsync(connection, Token);
+        Assert.Same(waiting, await Task.WhenAny(acquiring, waiting));
+        await waiting;
+        await held.CommitAsync(Token);
+        Assert.Null((await acquiring).Result);
     }
 
     [Fact]

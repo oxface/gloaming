@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.CommandReceipts.IntegrationTests;
+namespace Gloaming.CommandReceipts.Tests;
 
 // Independent native adopter: no Sales, Messaging, actor, ownership or tenancy dependency.
 internal sealed class PublishDatabase(DbContextOptions<PublishDatabase> options)
@@ -46,6 +46,16 @@ internal sealed class ManualPublishDatabase(string connection) : DbContext
         this.ValidateCommandReceiptChanges();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
+}
+
+// The table of the current V1 lock vector, whose frame includes the schema and table names.
+internal sealed class LockVectorDatabase(string connection) : DbContext
+{
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.UseNpgsql(connection);
+
+    protected override void OnModelCreating(ModelBuilder model) =>
+        model.ConfigureCommandReceipts("deployment", "logical_actions");
 }
 
 internal sealed class Publication
