@@ -6,6 +6,8 @@ using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -236,6 +238,114 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         }
 
         Assert.Equal(cleared, await PoolProbeAsync(proof));
+    }
+
+    // A failed session setup closes the connection before EF counts the open, on the
+    // synchronous path as on the asynchronous one, so the context can't use an unverified
+    // session.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedSessionSetupClosesTheConnectionItOpened(bool asynchronous)
+    {
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await proof.AuthorizingRoleDefaultAsync(Token);
+        await using var operation = Open(proof, ProofDatabase.Alpha);
+        var database = operation.Database;
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            if (asynchronous)
+                await database.Database.OpenConnectionAsync(Token);
+            else
+                database.Database.OpenConnection();
+        });
+        Assert.Equal(
+            "RLS requires an empty tenant baseline and successful tenant setup.",
+            failure.Message
+        );
+        Assert.Equal(ConnectionState.Closed, database.Database.GetDbConnection().State);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            database.Notes.IgnoreQueryFilters().CountAsync(Token)
+        );
+    }
+
+    // A split query runs one command per included collection on the one connection EF opened.
+    // The session record covers every command, and the policy hides a foreign child row from
+    // the second command too.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASplitQueryRunsEachCommandOnTheInitializedConnection(bool asynchronous)
+    {
+        await using var proof = await ProofDatabase.CreateAsync(
+            postgres,
+            FolderDatabase.ProvisionAsync,
+            FolderDatabase.Tables,
+            Token
+        );
+        var trace = new CommandTrace();
+        var services = new ServiceCollection();
+        services.AddScoped<TenantContextAccessor>();
+        services.AddScoped<ITenantContextAccessor>(provider =>
+            provider.GetRequiredService<TenantContextAccessor>()
+        );
+        services.AddPostgresTenantRowSecurity<FolderDatabase>();
+        services.AddDbContext<FolderDatabase>(
+            (provider, options) =>
+                options
+                    .UseNpgsql(proof.Runtime, npgsql =>
+                        npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
+                    )
+                    .AddInterceptors(trace)
+                    .UseRls<FolderDatabase>(provider, RlsScope.TransactionOrConnection)
+        );
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true }
+        );
+        await using var scope = provider.CreateAsyncScope();
+        scope
+            .ServiceProvider.GetRequiredService<TenantContextAccessor>()
+            .Initialize(TenantContext.ForTenant(new(ProofDatabase.Alpha)));
+        var database = scope.ServiceProvider.GetRequiredService<FolderDatabase>();
+
+        var query = database.Folders.Include(folder => folder.Files).OrderBy(folder => folder.Name);
+        var folders = asynchronous ? await query.ToListAsync(Token) : query.ToList();
+        var folder = Assert.Single(folders);
+        Assert.Equal("Alpha folder", folder.Name);
+        Assert.Equal(["Alpha file"], folder.Files.Select(file => file.Name));
+        Assert.Equal((1, 2), (trace.Opens, trace.Readers));
+        Assert.Null(database.Database.CurrentTransaction);
+    }
+
+    // The session record belongs to one context type's interceptor. A context of another
+    // selected type on that connection sees the session tenant as a non-empty baseline and is
+    // refused, whatever its tenant; it joins the first context's transaction by adoption.
+    [Fact]
+    public async Task AnotherSelectedContextTypeOnAnInitializedConnectionIsRefused()
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await using var operation = new AdoptionOperation(
+            proof,
+            ProofDatabase.Alpha,
+            RlsScope.TransactionOrConnection
+        );
+        var notes = operation.Notes;
+        await notes.Database.OpenConnectionAsync(Token);
+        var connection = notes.Database.GetDbConnection();
+        await using var journal = operation.Adopting<JournalDatabase>(connection);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            journal.Database.BeginTransactionAsync(Token)
+        );
+        Assert.Equal(
+            "RLS requires an empty tenant baseline and successful tenant setup.",
+            failure.Message
+        );
+        Assert.Null(journal.Database.CurrentTransaction);
+
+        await using var transaction = await notes.Database.BeginTransactionAsync(Token);
+        await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), Token);
+        Assert.Equal(1, await journal.Entries.IgnoreQueryFilters().CountAsync(Token));
+        await transaction.RollbackAsync(Token);
     }
 
     [Fact]
@@ -525,5 +635,136 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             source.Cancel();
             return Task.CompletedTask;
         }
+    }
+
+    // Counts the connections EF opens and the readers it executes, after RLS interception.
+    private sealed class CommandTrace : DbCommandInterceptor, IDbConnectionInterceptor
+    {
+        internal int Opens { get; private set; }
+        internal int Readers { get; private set; }
+
+        public void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData) =>
+            Opens++;
+
+        public Task ConnectionOpenedAsync(
+            DbConnection connection,
+            ConnectionEndEventData eventData,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Opens++;
+            return Task.CompletedTask;
+        }
+
+        public override DbDataReader ReaderExecuted(
+            DbCommand command,
+            CommandExecutedEventData eventData,
+            DbDataReader result
+        )
+        {
+            Readers++;
+            return result;
+        }
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command,
+            CommandExecutedEventData eventData,
+            DbDataReader result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Readers++;
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    // Two policy-only tables with a collection navigation. Alpha's folder also holds Beta's
+    // file, so only the policy on the child table hides it.
+    private sealed class FolderDatabase(DbContextOptions<FolderDatabase> options)
+        : DbContext(options)
+    {
+        internal const string Tables = "workspace.folders, workspace.folder_files";
+
+        internal DbSet<Folder> Folders => Set<Folder>();
+
+        internal static async Task ProvisionAsync(ProofDatabase proof, CancellationToken token)
+        {
+            await proof.AdminSqlAsync(
+                $"""
+                CREATE SCHEMA workspace;
+                CREATE TABLE workspace.folders (id uuid PRIMARY KEY, tenant_key text, name text NOT NULL);
+                CREATE TABLE workspace.folder_files (id uuid PRIMARY KEY,
+                    folder_id uuid NOT NULL REFERENCES workspace.folders, tenant_key text,
+                    name text NOT NULL);
+                INSERT INTO workspace.folders VALUES
+                    ('a0000000-0000-0000-0000-000000000001', '{Literal(
+                    ProofDatabase.Alpha
+                )}', 'Alpha folder'),
+                    ('b0000000-0000-0000-0000-000000000001', '{Literal(
+                    ProofDatabase.Beta
+                )}', 'Beta folder');
+                INSERT INTO workspace.folder_files VALUES
+                    (gen_random_uuid(), 'a0000000-0000-0000-0000-000000000001', '{Literal(
+                    ProofDatabase.Alpha
+                )}', 'Alpha file'),
+                    (gen_random_uuid(), 'a0000000-0000-0000-0000-000000000001', '{Literal(
+                    ProofDatabase.Beta
+                )}', 'Beta file'),
+                    (gen_random_uuid(), 'b0000000-0000-0000-0000-000000000001', '{Literal(
+                    ProofDatabase.Beta
+                )}', 'Beta file');
+                """,
+                token
+            );
+            var migration = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
+            migration.EnableTenantRowSecurity(
+                "folders",
+                "tenant_key",
+                ProofDatabase.Setting,
+                "workspace"
+            );
+            migration.EnableTenantRowSecurity(
+                "folder_files",
+                "tenant_key",
+                ProofDatabase.Setting,
+                "workspace"
+            );
+            await proof.ApplyAsync(migration, token);
+        }
+
+        private static string Literal(string value) =>
+            value.Replace("'", "''", StringComparison.Ordinal);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var folders = modelBuilder.Entity<Folder>().ToTable("folders", "workspace");
+            folders.Property(row => row.Id).HasColumnName("id");
+            folders.Property(row => row.TenantKey).HasColumnName("tenant_key");
+            folders.Property(row => row.Name).HasColumnName("name");
+            folders.HasMany(row => row.Files).WithOne().HasForeignKey(row => row.FolderId);
+            folders.WithRlsPolicy(nameof(Folder.TenantKey), ProofDatabase.Setting);
+            var files = modelBuilder.Entity<FolderFile>().ToTable("folder_files", "workspace");
+            files.Property(row => row.Id).HasColumnName("id");
+            files.Property(row => row.FolderId).HasColumnName("folder_id");
+            files.Property(row => row.TenantKey).HasColumnName("tenant_key");
+            files.Property(row => row.Name).HasColumnName("name");
+            files.WithRlsPolicy(nameof(FolderFile.TenantKey), ProofDatabase.Setting);
+        }
+    }
+
+    private sealed class Folder
+    {
+        public Guid Id { get; set; }
+        public string? TenantKey { get; set; }
+        public string Name { get; set; } = "";
+        public List<FolderFile> Files { get; } = [];
+    }
+
+    private sealed class FolderFile
+    {
+        public Guid Id { get; set; }
+        public Guid FolderId { get; set; }
+        public string? TenantKey { get; set; }
+        public string Name { get; set; } = "";
     }
 }
