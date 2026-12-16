@@ -319,10 +319,12 @@ Every package that issues raw SQL follows these rules:
    which RLS already uses (`TenantRowSecurityExtensions.cs:242-251`); on SQL Server brackets
    with `]` doubled, on SQLite double quotes with `"` doubled. The prototype's table names
    contain `"` and `]`. It replaces EF's `ISqlGenerationHelper` in Messaging.
-4. **One public error classifier per database package** (`PostgresErrors`, `SqlServerErrors`,
-   `SqliteErrors`). `DbException.SqlState` identifies a unique violation only on Npgsql; it is
-   null on SqlClient (`Number` 2627 or 2601) and Microsoft.Data.Sqlite (code 19, extended 1555
-   or 2067).
+4. **One public error classifier per database package that classifies errors** (`PostgresErrors`,
+   `SqlServerErrors`, `SqliteErrors`). `DbException.SqlState` identifies a unique violation only
+   on Npgsql; it is null on SqlClient (`Number` 2627 or 2601) and Microsoft.Data.Sqlite (code 19,
+   extended 1555 or 2067). The command-receipt stores classify none: they make no retry or
+   outcome decision on a database error and let the driver's exception propagate, so they have
+   no classifier.
 5. **No EF raw SQL** (`ExecuteSql…`, `FromSql…`, `SqlQuery…`) in storage that serves non-EF
    callers. That removes it from command receipts (`PostgresCommandReceipts.cs:70` and its LINQ
    read). Due intents, contribution sets and recurrence serve only EF callers for now and keep
@@ -410,7 +412,10 @@ SQLite, which is one more reason the dead-letter readers become SQL.
 
 - PostgreSQL: `pg_advisory_xact_lock` on a hash of the table identity and full key, as today.
 - SQL Server: `sp_getapplock` with `@LockMode = 'Exclusive'` and `@LockOwner = 'Transaction'`
-  on a hashed resource name (the limit is 255 characters).
+  on a hashed resource name of the full key (the limit is 255 characters). Application locks
+  belong to the database, and the name leaves out the table: SQL Server resolves a table name
+  through the database collation and ignores trailing spaces, so a hash of the spelling would
+  give one table several locks. Receipt tables in one database share the lock space.
 - SQLite: the database write lock, taken by the first statement.
 
 All three release with the caller's transaction. In the prototype, eight concurrent attempts on
@@ -422,7 +427,9 @@ Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict t
 `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is removed, so the package contract
 [0023](0023-logical-command-receipts.md) names changes, and so does its decision to stage the
 receipt beside the business changes. The core package exists
-because the three database packages share those types (0049).
+because the three database packages share those types and the receipt rules (0049): the text
+rule for comparison input and results, and the replay decision. Each database package keeps its
+own SQL, lock and type mapping.
 
 ### Scope (Y2)
 
@@ -445,15 +452,13 @@ contribution sets, recurrence and the event feed on SQL Server, on SQLite and wi
   [0010](0010-durable-inbox-local-processing.md) and
   [0018](0018-serialized-inbox-failure-recovery.md), which the downstream cards edit when
   they land.
-- Two more records become false and are edited in place by the downstream cards that change
-  their subject. [0023](0023-logical-command-receipts.md) names
-  `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` as its package contract and decides
-  an EF/PostgreSQL package that stages its receipt beside the business changes and guards the
-  tracked save (lines 4, 17, 20, 34, 39-45 and 51). [0047](0047-shared-staged-participation.md)
-  lists `OutboxEnqueueRegistry`, outbox rows staged by `IOutbox.Enqueue`, the released outbox
-  row in `DueIntentScope`, the outgoing rows of contributions and workflows, and `ReceiptScope`
-  as staged participants: in its status line, participant table and differences (lines 8-11,
-  44-51 and 55-68), adoption step 7, its consequences, its outbox step and its outcomes for
+- Two more records are edited in place by the downstream cards that change their subject.
+  [0023](0023-logical-command-receipts.md) names the three receipt stores and their insert on the
+  caller's transaction, and [0047](0047-shared-staged-participation.md) no longer lists
+  `ReceiptScope`. 0047 still lists `OutboxEnqueueRegistry`, outbox rows staged by
+  `IOutbox.Enqueue`, the released outbox row in `DueIntentScope`, and the outgoing rows of
+  contributions and workflows as staged participants: in its status line, participant table and
+  differences, its adoption steps, its consequences, its outbox step and its outcomes for
   natively ended transactions. Those participants leave staged participation; due intents,
   contributions, recurrence, Workflows, audit and event-sourcing maintenance stay in it.
 - The SQL Server claim needs an index in the claim's `ORDER BY` order. In the first prototype

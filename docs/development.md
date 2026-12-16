@@ -84,9 +84,9 @@ can install the version selected by global.json. Keep SDK selection explicit.
 
 ## Native provider and process tests
 
-PostgreSQL, RabbitMQ and SQL Server tests use Testcontainers and require a reachable
-Docker-compatible runtime. The SQL Server suite's `mssql/server` image is about 1.7 GB and
-needs about 2 GB of memory. Rootless Podman can use its user socket through `DOCKER_HOST`, for example
+PostgreSQL, SQL Server and RabbitMQ tests use Testcontainers and require a reachable
+Docker-compatible runtime; the SQLite suites need none. Rootless Podman can use its user
+socket through `DOCKER_HOST`, for example
 `export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock`.
 
 The fixtures dispose their containers during normal test teardown, including when a test
