@@ -5,6 +5,12 @@ messaging trace/metric instrumentation for transports and providers. The only de
 [Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission. No EF, hosting,
 transport, tenancy, actor identity or event-sourcing dependency.
 
+It also holds the storage-neutral runner contract of
+[durable continuations](../docs/workflows.md): `IWorkflow<TStart,TState>`, `WorkflowKey`,
+`WorkflowSnapshot<TState>` and `WorkflowStatus`, in the `Gloaming.Messaging.Workflows` namespace.
+The EF runner that implements it is
+[Gloaming.Messaging.Workflows.EntityFrameworkCore](../Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md).
+
 ```csharp
 var message = OutgoingMessage.FromPayload(
     Guid.NewGuid(), "exports.render", "exports.render", 1,

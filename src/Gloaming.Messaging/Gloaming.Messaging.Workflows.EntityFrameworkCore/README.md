@@ -7,8 +7,11 @@ the existing EF messaging roles, Gloaming.EntityFrameworkCore, EF Relational and
 There is no Npgsql, transport or Hosting dependency.
 
 Import `Gloaming.Messaging.Workflows` for definition/turn/snapshot types and
-`Gloaming.Messaging.Workflows.EntityFrameworkCore` for native EF setup and execution. Both
-namespaces are supplied by this assembly.
+`Gloaming.Messaging.Workflows.EntityFrameworkCore` for native EF setup and execution. This
+assembly supplies both namespaces, except the runner contract `IWorkflow<TStart,TState>` and its
+`WorkflowKey`, `WorkflowSnapshot<TState>` and `WorkflowStatus`: they are storage-neutral and live
+in [Gloaming.Messaging](../Gloaming.Messaging/README.md), in the `Gloaming.Messaging.Workflows`
+namespace.
 
 Use `WorkflowBuilder<TStart,TState>` to bind ordinary start/reply/signal methods and stable
 wire names. Return `WorkflowTurn<TState>.Request`, `.Complete` or `.WaitForInput`. Business

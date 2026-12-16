@@ -6,7 +6,10 @@ Date: 2026-10-12. Status: Implemented.
 
 Provide optional definitions and execution together in Gloaming.Messaging.Workflows.EntityFrameworkCore,
 retaining the two public namespaces. Definitions take its EF dependency; ordinary Messaging
-remains independent. Execute only a saved, typed continuation method. Do not replay an entry point,
+remains independent. The runner contract (`IWorkflow<TStart,TState>`, `WorkflowKey`,
+`WorkflowSnapshot<TState>`, `WorkflowStatus`) mentions only Messaging envelopes, so it lives in
+Gloaming.Messaging under the same `Gloaming.Messaging.Workflows` namespace
+([0050](0050-messaging-storage-seam.md)). Execute only a saved, typed continuation method. Do not replay an entry point,
 interpret a graph or generate a handler harness. Consumers use ordinary C# for branching and compensation, stable wire names
 for reply bindings, and explicit typed signal bindings for external input. Operator recovery
 is one consumer use of an input pause; the technical status does not imply business failure.

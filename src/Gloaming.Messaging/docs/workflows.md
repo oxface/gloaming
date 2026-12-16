@@ -2,8 +2,11 @@
 
 The optional `Gloaming.Messaging.Workflows.EntityFrameworkCore` package supplies definitions
 and native EF execution together, in the `Gloaming.Messaging.Workflows` and
-`Gloaming.Messaging.Workflows.EntityFrameworkCore` namespaces. Definition-only consumers also
-take the EF dependency; ordinary messaging/hosting consumers do not depend on this package.
+`Gloaming.Messaging.Workflows.EntityFrameworkCore` namespaces. The storage-neutral contracts
+`IWorkflow<TStart,TState>`, `WorkflowKey`, `WorkflowSnapshot<TState>` and `WorkflowStatus` are
+in `Gloaming.Messaging`, in the same `Gloaming.Messaging.Workflows` namespace, so code that only
+calls a runner needs no EF reference. Definition-only consumers take the EF dependency;
+ordinary messaging/hosting consumers do not depend on this package.
 
 Execute named consumer methods from a stored process. A new reply invokes only its saved
 continuation. Start and earlier methods are not replayed. Business branching and compensation
