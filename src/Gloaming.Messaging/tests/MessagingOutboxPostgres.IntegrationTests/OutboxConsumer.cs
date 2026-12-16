@@ -10,8 +10,10 @@ using Npgsql;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[CollectionDefinition("Messaging PostgreSQL")]
-public sealed class MessagingPostgresProofs : ICollectionFixture<PostgreSqlFixture>;
+// Proofs that listen to every Gloaming.Messaging activity and instrument in the process run
+// alone, so no other test's work reaches their listeners.
+[CollectionDefinition("Outbox telemetry", DisableParallelization = true)]
+public sealed class OutboxTelemetryProofs;
 
 public sealed class OutboxConsumer(DbContextOptions<OutboxConsumer> options) : DbContext(options)
 {

@@ -13,7 +13,6 @@ using Npgsql;
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Exports;
 
 public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private const string OperatorToken = "outbox-proof-operator-credential-0123456789";

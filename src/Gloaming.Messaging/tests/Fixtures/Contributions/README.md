@@ -7,11 +7,11 @@ readers and duplicate outcome handling belong to the consumer, not the library.
 
 The executable host lets the provider suite kill only its own process after staging, SQL save or
 commit; fresh retries recover retained contribution and notice identity and terminal state
-([process tests](../../MessagingOutboxPostgres.IntegrationTests/ContributionConsumerTests.cs)).
-[Contract tests](../../MessagingOutboxPostgres.IntegrationTests/ContributionTests.cs) cover
+([process tests](../../MessagingContributionsPostgres.IntegrationTests/ContributionConsumerTests.cs)).
+[Contract tests](../../MessagingContributionsPostgres.IntegrationTests/ContributionTests.cs) cover
 consumer-selected counts, duplicate and changed content, timeout and last-arrival lock winners,
 participant guards, rollback, response loss and JSONB boundaries.
 
-Run `MessagingOutboxPostgres.IntegrationTests` from the root. The
+Run `MessagingContributionsPostgres.IntegrationTests` from the root. The
 [public contract](../../../docs/contributions.md) defines the mapping, transaction, authority and
 retention obligations.

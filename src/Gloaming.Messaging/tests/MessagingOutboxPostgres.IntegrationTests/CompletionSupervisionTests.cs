@@ -12,7 +12,7 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
+[Collection("Outbox telemetry")]
 public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
 {
     [Theory]
@@ -164,14 +164,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'blocked-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             if (backendDies)
             {
                 Assert.True(
                     await ScalarAsync(
                         connection,
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'blocked-completion'"
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion'"
                     )
                 );
                 var error = await Assert.ThrowsAsync<OutboxCompletionException>(() => attempt);
@@ -275,14 +275,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'shutdown-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             var stop = worker.StopAsync(Token);
             if (backendDies)
                 Assert.True(
                     await ScalarAsync(
                         connection,
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'shutdown-completion'"
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-completion'"
                     )
                 );
             else

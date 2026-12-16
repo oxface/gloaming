@@ -51,6 +51,9 @@ Tests run from the repository root:
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingContributionsPostgres.IntegrationTests/MessagingContributionsPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj
@@ -58,10 +61,11 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-Provider tests require a reachable Docker-compatible runtime. The inbox suite uses a
-shared container with separate databases and bounded parallelism; the outbox suite uses a
-sequential collection. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
-proofs start a Kafka broker. Architecture tests remain repository-owned.
+Provider tests require a reachable Docker-compatible runtime. The inbox, outbox, due-intent,
+contribution and recurrence suites each share one PostgreSQL container, with separate databases
+and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
+proofs start a Kafka broker; that suite shares one container of each kind. Architecture tests
+remain repository-owned.
 
 See [durable message observability](docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.

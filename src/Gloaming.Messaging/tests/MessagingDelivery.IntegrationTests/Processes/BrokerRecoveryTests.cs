@@ -6,10 +6,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 
-public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, BrokerRecoveryFixture rabbit)
-    : IClassFixture<PostgreSqlFixture>,
-        IClassFixture<BrokerRecoveryFixture>
+// The tests stop the shared broker's application and raise its memory alarm, so they run
+// alone.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class BrokerOutages;
+
+[Collection(typeof(BrokerOutages))]
+public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixture broker)
 {
+    private readonly BrokerControl rabbit = new(broker);
+
     [Fact]
     public async Task ConfirmationTimeoutAccountsFailureAndSameOpenSessionProgressesAfterAlarmClears()
     {

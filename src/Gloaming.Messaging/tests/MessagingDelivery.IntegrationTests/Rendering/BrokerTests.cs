@@ -16,9 +16,8 @@ using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.AdoptionTest
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
 
-[Collection("Rendering PostgreSQL")]
+[Collection("Rendering")]
 public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
-    : IClassFixture<RabbitMqFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

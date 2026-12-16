@@ -10,7 +10,6 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 {
     [Fact]
@@ -212,7 +211,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'expiry-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'expiry-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             await WaitAsync(
                 connection,
@@ -462,12 +461,12 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'terminate-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'terminate-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             Assert.True(
                 await ScalarAsync(
                     connection,
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'terminate-accounting'"
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'terminate-accounting'"
                 )
             );
             var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() => attempt);

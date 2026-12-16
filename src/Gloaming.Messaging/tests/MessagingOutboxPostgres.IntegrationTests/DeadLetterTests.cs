@@ -10,7 +10,6 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
@@ -279,7 +278,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT count(*) = 2 FROM pg_stat_activity WHERE application_name = 'competing-operators' AND cardinality(pg_blocking_pids(pid)) > 0"
+                "SELECT count(*) = 2 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'competing-operators' AND cardinality(pg_blocking_pids(pid)) > 0"
             );
             Assert.Equal(
                 stopped,

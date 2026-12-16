@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
 
-[Collection("Rendering PostgreSQL")]
+[Collection("Rendering")]
 public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 {
     private const string OperatorToken = "test-operator-credential-with-at-least-32-characters";

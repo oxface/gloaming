@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 public sealed class SchemaCompatibilityProcessTests(
     PostgreSqlFixture postgres,
     RabbitMqFixture rabbit
-) : IClassFixture<PostgreSqlFixture>, IClassFixture<RabbitMqFixture>
+)
 {
     // Independent historical JSON, not produced by today's DTO or decoder.
     private const string OldOutgoing = """

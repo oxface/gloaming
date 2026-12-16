@@ -7,10 +7,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.ContributionsPostgres.IntegrationTests;
 
 // Only direct SQL can retain a set definition or contribution that current rules reject.
-[Collection("Messaging PostgreSQL")]
 public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
 {
     private const string InvalidDefinition =

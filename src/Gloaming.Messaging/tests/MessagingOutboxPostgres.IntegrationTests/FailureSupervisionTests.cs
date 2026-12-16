@@ -11,7 +11,6 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
 {
     [Theory]
@@ -145,7 +144,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'held-accounting' AND wait_event = 'advisory')"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'held-accounting' AND wait_event = 'advisory')"
             );
             await using var successor = Context(connection);
             Assert.Equal(
@@ -218,7 +217,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cancel-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cancel-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             await cancellation.CancelAsync();
             await locked!.DisposeAsync();
@@ -283,7 +282,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'shutdown-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             var stop = worker.StopAsync(Token);
             await locked!.DisposeAsync();

@@ -12,10 +12,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
 
-[CollectionDefinition("Rendering PostgreSQL")]
-public sealed class RenderingPostgresProofs : ICollectionFixture<PostgreSqlFixture>;
+// The in-process Rendering proofs run one at a time. BrokerTests' activity listener records
+// every RabbitMQ publication in this process.
+[CollectionDefinition("Rendering")]
+public sealed class RenderingProofs;
 
-[Collection("Rendering PostgreSQL")]
+[Collection("Rendering")]
 public sealed class AdoptionTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

@@ -12,8 +12,6 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 // Sequential process proofs share only the infrastructure fixtures. Each uses new module
 // databases and a private durable queue; there is no shared module state or global DbContext.
 public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
-    : IClassFixture<PostgreSqlFixture>,
-        IClassFixture<RabbitMqFixture>
 {
     [Fact]
     public async Task StartupRequiresExplicitSetupAndNeverSeedsBusinessWork()
