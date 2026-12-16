@@ -12,8 +12,10 @@ replaces state without decoding an old corrupt body, preserving retained facts/v
 Appends and rebuilds change a native header concurrency stamp. Same-version repair invalidates
 stale decisions at save. This optimistic contract permits overlap and native conflicts; it
 provides no pre-read exclusion. Dispose and reload after failure. Read access never saves repairs.
-The EF adapter contains no Npgsql dependency; PostgreSQL is the runtime proved by family and
-consumer integration tests. No portability certification or pessimistic provider seam is claimed.
+The EF adapter contains no Npgsql dependency; PostgreSQL, SQL Server and SQLite are the runtimes
+its behaviour suite proves, and PostgreSQL also the one proved by consumer integration tests
+([database support](../../../docs/compatibility.md#database-support)). No pessimistic provider
+seam is claimed.
 
 Consumers can reconstruct live views on access with the provided bounded EF history reader and
 their own decoders/reducers. The reader uses complete mapped keys, captured version bounds, native
@@ -40,10 +42,11 @@ The EF store has no serialization dependency.
 The [stock-position command](../../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md)
 demonstrates one finite operation with a terminal outcome, bounded native-conflict retries, cancellation
 and process restart. The optional `AggregateRegenerator<TAggregate,TContext>` owns fresh
-attempt scopes/read-committed transactions, replay and its save, commit, cleanup and typed
+attempt scopes and transactions that request read committed, replay and its save, commit, cleanup and typed
 outcomes over the provided rebuilder. An independent ledger adopts it without tenancy/codec
 dependencies. A rebuild save that loses a stream race in the attempt's own context permits
-retry; state ahead of its header and unrelated failures remain terminal. Acknowledged commit is retained
+retry when `EventStreamConflicts` recognizes it (on SQL Server it doesn't recognize a lost insert
+of missing state); state ahead of its header and unrelated failures remain terminal. Acknowledged commit is retained
 even if cleanup fails; uncertain commit is not automatically retried. See
 [the package contract](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations).
 The regeneration executor supplies no scheduler, durable job queue, multi-target progress or scaling. Admission,

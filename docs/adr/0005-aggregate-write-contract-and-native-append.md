@@ -43,6 +43,8 @@ Different view shapes retain different reducers; business Contracts and policies
 
 Pure immutable consumer state/facts/evolution are required for candidate atomicity. Persistence
 failure or rollback requires disposal and fresh loading/redecision; no pending reset, retry,
-ambiguous-commit recovery or arbitrary side-effect rollback is supplied. PostgreSQL is the
-proved provider. State-stored adopters need no event-sourcing dependency. Future engine/reader/
+ambiguous-commit recovery or arbitrary side-effect rollback is supplied. The append contract is
+proven on PostgreSQL, SQL Server and SQLite, and a competing writer only on PostgreSQL and SQL
+Server; [database support](../compatibility.md#database-support) lists what each database does not
+prove. State-stored adopters need no event-sourcing dependency. Future engine/reader/
 projector capabilities need separate evidence and owner review.

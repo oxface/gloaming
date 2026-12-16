@@ -18,12 +18,14 @@ dependency.
 The [independent document-editor consumer](samples/AgentPersistenceDemo/README.md) composes
 these packages with the Conversations transcript. It configures one module-owned context/schema
 and commits checkpoints, history, visible entries and its business-selected head together. Its
-context registers the three save guards with the save coordinator. The
-[native PostgreSQL tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)
-exercise restoration, branching/isolation, tool protocol, reduction, checkpoint and history byte
-budgets, rollback, store writes without a transaction, database grants, tracked-save guards,
-consumer lock acquisition, sequence-index collisions between unlocked appends, multiple pending
-ports, failure and cancellation. A test-owned context with the
+context registers the three save guards with the save coordinator. One
+[behaviour suite](tests/TestSupport) runs on PostgreSQL
+([AgentsPersistence.Tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)), SQLite
+and SQL Server, and exercises restoration, branching/isolation, tool protocol, reduction,
+checkpoint and history byte budgets, rollback, store writes without a transaction, tracked-save
+guards, the unique sequence index, multiple pending ports, failure and cancellation. Consumer
+lock acquisition and sequence collisions between concurrent unlocked appends are proved on
+PostgreSQL and SQL Server, database grants on PostgreSQL. A test-owned context with the
 [save coordinator](../Gloaming.EntityFrameworkCore/README.md) proves each store's appends,
 guard rejections, missing registrations and key bounds.
 
@@ -32,8 +34,10 @@ definitions/versions, selected heads, model configuration, quotas, schema/migrat
 An AI agent is a native execution component; it is not Gloaming's actor attribution or an
 authorization rule. Private model context is not automatically visible history or business audit.
 
-EF mappings avoid provider-specific SQL. PostgreSQL is the verified provider; other providers need
-their own proofs. Persist native payloads as text without JSON reordering.
+EF mappings avoid provider-specific SQL. PostgreSQL, SQL Server and SQLite are the verified
+providers; the [database support table](../../docs/compatibility.md#database-support) states what
+each proves and each database's limits, such as SQL Server's case-insensitive default collation
+for scope keys. Persist native payloads as text without JSON reordering.
 Full snapshots trade storage for exact historical restoration. Retention/pruning, incremental
 history, background scheduling, durable hosting, automatic retries and exactly-once external
 effects are outside this contract. Data conversions and backfills are not supplied.

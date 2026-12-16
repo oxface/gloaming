@@ -62,11 +62,11 @@ public sealed class AdoptionDependencyTests
     }
 
     [Fact]
-    public void IndependentStorageMappingDeclaresOnlyStorageAndNativeProviderPackages() =>
+    public void IndependentStorageMappingDeclaresOnlyTheStoragePackage() =>
         Check(
             "src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj",
             projects: ["Gloaming.EventSourcing.EntityFrameworkCore"],
-            packages: ["Npgsql.EntityFrameworkCore.PostgreSQL"]
+            packages: []
         );
 
     // The family suites are the executable adopters: beyond test infrastructure, the codec suite
@@ -80,30 +80,49 @@ public sealed class AdoptionDependencyTests
             packages: ["xunit.v3.mtp-v2"]
         );
 
+    // The reactions behaviour suite is shared by one suite per database; each derives it only.
     [Fact]
     public void ReactionsSuiteAdoptsOnlyReactionsAndADependencyFreeModel()
     {
         Check(
-            "src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj",
+            "src/Gloaming.EventReactions/tests/TestSupport/EventReactions.TestSupport.csproj",
             projects:
             [
                 "Gloaming.EventReactions",
                 "Gloaming.EventReactions.EntityFrameworkCore",
                 "ReactionFacts.Proof",
-                "TestSupport.PostgreSql",
+                "TestSupport.EntityFrameworkCore",
             ],
-            packages:
-            [
-                "Npgsql.EntityFrameworkCore.PostgreSQL",
-                "Testcontainers.PostgreSql",
-                "xunit.v3.mtp-v2",
-            ]
+            packages: ["xunit.v3.assert", "xunit.v3.extensibility.core"]
         );
-        // The shared container fixture brings no Gloaming family with it.
+        Check(
+            "src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj",
+            projects: ["EventReactions.TestSupport", "Gloaming.EventReactions"],
+            packages: ["xunit.v3.mtp-v2"]
+        );
+        foreach (
+            string suite in new[]
+            {
+                "src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj",
+                "src/Gloaming.EventReactions/tests/EventReactionsSqlServer.IntegrationTests/EventReactionsSqlServer.IntegrationTests.csproj",
+            }
+        )
+            Check(suite, projects: ["EventReactions.TestSupport"], packages: ["xunit.v3.mtp-v2"]);
+
+        // The shared provider harness and container fixtures bring no Gloaming family with them.
+        Assert.Equal(
+            ["TestSupport.PostgreSql", "TestSupport.SqlServer"],
+            RepositoryProjects
+                .Load("tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj")
+                .Projects
+        );
         Assert.Empty(
             RepositoryProjects
                 .Load("tests/Support/PostgreSql/TestSupport.PostgreSql.csproj")
                 .Projects
+        );
+        Assert.Empty(
+            RepositoryProjects.Load("tests/Support/SqlServer/TestSupport.SqlServer.csproj").Projects
         );
     }
 

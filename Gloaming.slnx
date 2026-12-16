@@ -16,6 +16,9 @@
   </Folder>
   <Folder Name="/Libraries/Agents/Tests/">
     <Project Path="src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/AgentsSqlite.Tests/AgentsSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/AgentsSqlServer.IntegrationTests/AgentsSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/TestSupport/Agents.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Agents/Samples/">
     <Project Path="src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersistenceDemo.csproj" />
@@ -37,6 +40,10 @@
   </Folder>
   <Folder Name="/Libraries/EntityFrameworkCore/Tests/">
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj" />
+    <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCorePostgres.Tests/EntityFrameworkCorePostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCoreSqlite.Tests/EntityFrameworkCoreSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCoreSqlServer.IntegrationTests/EntityFrameworkCoreSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.EntityFrameworkCore/tests/TestSupport/EntityFrameworkCore.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/EventReactions/">
     <Project Path="src/Gloaming.EventReactions/Gloaming.EventReactions/Gloaming.EventReactions.csproj" />
@@ -44,6 +51,9 @@
   </Folder>
   <Folder Name="/Libraries/EventReactions/Tests/">
     <Project Path="src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj" />
+    <Project Path="src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.EventReactions/tests/EventReactionsSqlServer.IntegrationTests/EventReactionsSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.EventReactions/tests/TestSupport/EventReactions.TestSupport.csproj" />
     <Project Path="src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
   </Folder>
   <Folder Name="/Libraries/Auditing/">
@@ -51,6 +61,9 @@
   </Folder>
   <Folder Name="/Libraries/Auditing/Tests/">
     <Project Path="src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/TestSupport/Auditing.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/">
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
@@ -104,6 +117,9 @@
     <Project Path="src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/PersistenceSqlite.Tests/PersistenceSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/PersistenceSqlServer.IntegrationTests/PersistenceSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/TestSupport/Persistence.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Persistence/Tests/Fixtures/">
     <Project Path="src/Gloaming.Persistence/tests/Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />
@@ -128,7 +144,10 @@
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/TestSupport/EventSourcing.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Json/">
     <Project Path="src/Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
@@ -159,9 +178,11 @@
   </Folder>
   <Folder Name="/Tests/Support/">
     <Project Path="tests/Support/Benchmarks/TestSupport.Benchmarks.csproj" />
+    <Project Path="tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <Project Path="tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
     <Project Path="tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
+    <Project Path="tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
   </Folder>
   <Folder Name="/Samples/Messaging/">
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />

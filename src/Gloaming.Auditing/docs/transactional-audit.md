@@ -83,7 +83,8 @@ ConfigureAudit supplies the native tenant/type/item/time/ID index by default as
 ix_audit_subject_timeline. Consumers can rename or
 replace it with native EF configuration.
 Read permission and tenant visibility remain consumer policy; there is no timeline service.
-PostgreSQL consumers select Details JSONB with native HasColumnType("jsonb").
+PostgreSQL consumers select Details JSONB with native HasColumnType("jsonb"); SQL Server and
+SQLite consumers map it as text with a value converter.
 Relational mapping returns editable native builders and requires explicit
 provider configuration. Named V1 payload records keep schema
 version selection in each wrapper, beside the payload fields; callers provide business values.

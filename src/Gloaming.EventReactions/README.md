@@ -17,14 +17,17 @@ A consumer can compose PendingEvents into an existing class hierarchy, select a 
 request, or raise plain facts through IEventSink<TModule>. The generic tag selects subscriptions and
 the operation sink; it need not represent a module or impose a repository structure.
 
-The [native EF tests](tests/EventReactions.Tests/EntityFrameworkCore) raise plain-record facts
+The [native EF tests](tests/TestSupport) raise plain-record facts
 from a [dependency-free model](tests/Fixtures/ReactionFacts/README.md) and retain consumer-owned
-inheritance and scoped non-entity source variants. The
+inheritance and scoped non-entity source variants. EventReactions.Tests runs them on PostgreSQL,
+EventReactionsSqlite.Tests on SQLite and EventReactionsSqlServer.IntegrationTests on SQL Server. The
 [Sales consumer](../../samples/Wholesale/IntegrationTests/Scenarios/DomainEvents/README.md) supplies private domain facts
 without making them framework types.
 
 ```sh
 dotnet test --project src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj
+dotnet test --project src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj
+dotnet test --project src/Gloaming.EventReactions/tests/EventReactionsSqlServer.IntegrationTests/EventReactionsSqlServer.IntegrationTests.csproj
 ```
 
 Read the [execution contract](docs/local-dispatch.md). Event sourcing, durable delivery,
