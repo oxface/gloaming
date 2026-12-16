@@ -1,10 +1,12 @@
 using System.Text.Json;
-using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
+using Gloaming.CommandReceipts;
+using Gloaming.CommandReceipts.Postgres;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.DueTimeProof;
@@ -15,15 +17,12 @@ internal abstract class NativeDatabase(DbContextOptions options) : DbContext(opt
     {
         NativeDueIntents.Map(model, schema);
         model.ConfigurePostgresOutbox(schema, "outgoing");
-        model.ConfigureCommandReceipts(schema);
     }
 
     // The registered guards resolve no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
         .AddPostgresDueIntents<PersonnelDatabase>()
-        .AddPostgresCommandReceipts<PersonnelDatabase>()
         .AddPostgresDueIntents<GrowthDatabase>()
-        .AddPostgresCommandReceipts<GrowthDatabase>()
         .BuildServiceProvider();
 
     // Each call builds new options, and so a new save coordinator.
@@ -90,6 +89,10 @@ internal sealed class ReminderNotice
 internal static class Personnel
 {
     internal const string Route = "personnel.reminder";
+
+    // Personnel's receipt table, created from the store's DDL beside the EF schema.
+    internal static readonly PostgresCommandReceipts Receipts = new("personnel_proof");
+
     private static readonly JsonSerializerOptions CommandJson = new()
     {
         RespectRequiredConstructorParameters = true,
@@ -123,12 +126,11 @@ internal static class Personnel
             },
             CommandJson
         );
-        var attempt = await new PostgresCommandReceipts<PersonnelDatabase>(database).AcquireAsync(
-            new(scope, "replace-reminder", operationId),
-            input,
-            token
-        );
-        if (attempt.Result is { } retained)
+        var transaction = database.Database.CurrentTransaction?.GetDbTransaction()
+            ?? throw new InvalidOperationException("Begin the reschedule through the context.");
+        var key = new CommandReceiptKey(scope, "replace-reminder", operationId);
+        var retained = await Receipts.AcquireAsync(transaction, key, input, token);
+        if (retained is not null)
         {
             if (retained.FormatVersion != 1)
                 throw new InvalidDataException("Deploy a compatible reschedule result reader.");
@@ -143,7 +145,13 @@ internal static class Personnel
 
         var result = await ReplaceAsync(database, scope, id, assignee, due, token);
         var response = new Replacement(result.Occurrence, result.Previous);
-        attempt.Retain(new(1, JsonSerializer.Serialize(response, CommandJson)));
+        await Receipts.RetainAsync(
+            transaction,
+            key,
+            input,
+            new(1, JsonSerializer.Serialize(response, CommandJson)),
+            token
+        );
         return response;
     }
 

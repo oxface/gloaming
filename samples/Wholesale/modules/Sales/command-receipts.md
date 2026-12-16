@@ -1,7 +1,7 @@
 # Sales command receipts
 
 Sales uses
-[Gloaming.CommandReceipts.EntityFrameworkCore.Postgres](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
+[Gloaming.CommandReceipts.Postgres](../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/README.md)
 so that a client can retry selected commands with the same operation ID and receive the original
 result. The library owns same-key serialization, input comparison and result retention.
 [SalesCommandReceipts](Sales/SalesCommandReceipts.cs) owns the Sales input and result encoding
@@ -39,9 +39,12 @@ policies protect `sales.command_receipts`, because the operator roles carry the 
 
 ## Composition and authorization
 
-`AddSalesDatabase`, `AddSalesHttpDatabase` and `AddSalesOperatorDatabase` register receipt save
-validation with the save coordinator. The Sales model maps receipts to `sales.command_receipts`,
-names the scope column `organization_key` and applies Sales tenant ownership to it. The API's
+Sales registers nothing for receipts. [SalesCommandReceipts](Sales/SalesCommandReceipts.cs) runs
+the store on the transaction the caller began through `SalesDbContext`, so the tenant setting of
+the row-security transaction applies to its SQL. The Sales model maps `sales.command_receipts` with
+the store's columns and Sales tenant ownership on `scope_key`, only so that the Sales migration
+creates the table and the HTTP row-security selection covers it; no Sales code reads or writes it
+through EF. The API's
 [Sales login](../../Api/README.md#restricted-logins-and-sales-row-security) holds SELECT and
 INSERT on that table under a tenant policy, so it records and replays only its Organization's
 results and can't replace or delete them.
@@ -50,7 +53,7 @@ Submission checks the current Edit grant before acquiring the receipt, so an ina
 returns NotFound even when a retained result exists. Creation checks the current Edit grant on
 the retained draft before returning it. A retained result grants no authority.
 
-A new result is retained before the save and commits in the same Sales transaction as the
+A new result is inserted before the save and commits in the same Sales transaction as the
 business change: the draft, lines and creator grant for creation, the allowance reservation for
 submission, and workflow progress and the next outgoing request for a compensation retry. A
 rollback leaves no receipt.
@@ -68,6 +71,6 @@ invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecu
 replays a receipt under PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
 exercise create replay, rollback, admission, creator scoping, permission checks and the 409
 response for a reused operation ID with different input. The library's
-[independent suite](../../../../src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj)
-covers the receipt protocol in process: the lock, explicit rollback and an ambiguous commit. It
-kills no process; the draft proofs above own real process death.
+[behaviour suite](../../../../src/Gloaming.CommandReceipts/tests/TestSupport/ReceiptBehaviour.cs)
+covers the receipt protocol in process on each database: the lock, explicit rollback and replay
+from a new transaction. It kills no process; the draft proofs above own real process death.

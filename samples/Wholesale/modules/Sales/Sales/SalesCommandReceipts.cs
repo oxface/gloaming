@@ -1,13 +1,21 @@
+using System.Data.Common;
+using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
+using Gloaming.CommandReceipts;
+using Gloaming.CommandReceipts.Postgres;
+using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Samples.Wholesale.Sales;
 
 // Sales owns its payload meanings/readers and translates the technical conflict at its Contract boundary.
 internal static class SalesCommandReceipts
 {
+    internal static readonly PostgresCommandReceipts Receipts = new("sales");
+
     private static readonly JsonSerializerOptions Json = new()
     {
         RespectRequiredConstructorParameters = true,
@@ -20,6 +28,8 @@ internal static class SalesCommandReceipts
 
     internal static string Input<T>(T value) => JsonSerializer.Serialize(value, Json);
 
+    // Runs on the transaction the caller began through the context, so the receipt commits and
+    // rolls back with the saved business changes and the row-security setting applies to it.
     internal static async Task<SalesCommandReceipt<TResult>> AcquireAsync<TResult>(
         SalesDbContext database,
         string operation,
@@ -29,16 +39,17 @@ internal static class SalesCommandReceipts
     )
         where TResult : class
     {
+        var transaction = database.Database.CurrentTransaction?.GetDbTransaction()
+            ?? throw new InvalidOperationException(
+                "Begin the Sales command's transaction through its context."
+            );
+        var key = new CommandReceiptKey(database.RequiredOrganizationKey, operation, operationId);
         try
         {
-            var attempt = await new PostgresCommandReceipts<SalesDbContext>(database).AcquireAsync(
-                new(database.RequiredOrganizationKey, operation, operationId),
-                input,
-                cancellationToken
-            );
-            return new(attempt);
+            var retained = await Receipts.AcquireAsync(transaction, key, input, cancellationToken);
+            return new(transaction, key, input, retained);
         }
-        catch (Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.CommandReceiptConflictException)
+        catch (Gloaming.CommandReceipts.CommandReceiptConflictException)
         {
             throw new Contracts.CommandReceiptConflictException();
         }
@@ -47,12 +58,21 @@ internal static class SalesCommandReceipts
     internal sealed class SalesCommandReceipt<TResult>
         where TResult : class
     {
-        private readonly CommandReceiptAttempt attempt;
+        private readonly DbTransaction transaction;
+        private readonly CommandReceiptKey key;
+        private readonly string input;
 
-        internal SalesCommandReceipt(CommandReceiptAttempt attempt)
+        internal SalesCommandReceipt(
+            DbTransaction transaction,
+            CommandReceiptKey key,
+            string input,
+            CommandReceiptContent? retained
+        )
         {
-            this.attempt = attempt;
-            if (attempt.Result is not { } retained)
+            this.transaction = transaction;
+            this.key = key;
+            this.input = input;
+            if (retained is null)
                 return;
 
             if (retained.FormatVersion != 1)
@@ -68,7 +88,60 @@ internal static class SalesCommandReceipts
 
         internal TResult? Result { get; }
 
-        internal void Retain(TResult result) =>
-            attempt.Retain(new(1, JsonSerializer.Serialize(result, Json)));
+        internal Task RetainAsync(TResult result, CancellationToken cancellationToken) =>
+            Receipts.RetainAsync(
+                transaction,
+                key,
+                input,
+                new(1, JsonSerializer.Serialize(result, Json)),
+                cancellationToken
+            );
+    }
+}
+
+// Sales maps the receipt table in its own model only so that its migration creates the table and
+// its row-security selection covers it. The columns are those of Receipts.CreateTableSql(); no
+// Sales code reads or writes the rows through EF.
+internal sealed class SalesCommandReceiptRow
+{
+    public string ScopeKey { get; private set; } = null!;
+
+    public string Operation { get; private set; } = null!;
+
+    public Guid OperationId { get; private set; }
+
+    public int FormatVersion { get; private set; }
+
+    public string Input { get; private set; } = null!;
+
+    public string Result { get; private set; } = null!;
+
+    internal static void Configure(ModelBuilder model, Expression<Func<string>> organization)
+    {
+        var row = model.Entity<SalesCommandReceiptRow>();
+        row.ToTable("command_receipts", "sales", table =>
+            table.HasCheckConstraint("ck_command_receipt_format", "format_version > 0")
+        );
+        row.HasKey(value => new
+        {
+            value.ScopeKey,
+            value.Operation,
+            value.OperationId,
+        });
+        row.Property(value => value.ScopeKey)
+            .HasColumnName("scope_key")
+            .HasMaxLength(256)
+            .UseCollation("C");
+        row.Property(value => value.Operation)
+            .HasColumnName("operation")
+            .HasMaxLength(128)
+            .UseCollation("C");
+        row.Property(value => value.OperationId)
+            .HasColumnName("operation_id")
+            .ValueGeneratedNever();
+        row.Property(value => value.FormatVersion).HasColumnName("format_version");
+        row.Property(value => value.Input).HasColumnName("input").HasColumnType("text");
+        row.Property(value => value.Result).HasColumnName("result").HasColumnType("text");
+        row.HasTenantOwnership(value => value.ScopeKey, organization, "OrganizationScope");
     }
 }

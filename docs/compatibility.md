@@ -147,13 +147,15 @@ reading can miss:
 ### Save capabilities run through the save coordinator
 
 Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are
-gone, except the outbox, inbox and command-receipt validators, which
-[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. Every other save
-capability's guard runs only where the consumer installs the
-[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). For each context:
+gone, except the outbox and inbox validators, which
+[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. Command receipts
+no longer take part in a save: their stores insert on the caller's transaction
+([0023](adr/0023-logical-command-receipts.md)). Every other save capability's guard runs only
+where the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md).
+For each context:
 
-1. Remove the `Validate…Changes` calls from its save overrides, including any remaining outbox,
-   inbox or receipt call; the save coordinator runs those guards once the capability is
+1. Remove the `Validate…Changes` calls from its save overrides, including any remaining outbox
+   or inbox call; the save coordinator runs those guards once the capability is
    registered. Keep the context's own checks: they now run before the Gloaming guards rather
    than between them.
 2. Register every capability its model declares, in every composition that registers the

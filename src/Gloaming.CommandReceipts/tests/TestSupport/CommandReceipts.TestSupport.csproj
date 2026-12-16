@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- One receipt behaviour suite as abstract xUnit classes; each database suite derives it. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,59 @@
+# Gloaming.CommandReceipts.SqlServer
+
+Logical-command receipts on SQL Server over the caller's Microsoft.Data.SqlClient transaction.
+The [family contract](../README.md) states the operation, identity, retention, authorization and
+deployment obligations; this page adds what is specific to SQL Server. The package references
+`Gloaming.CommandReceipts`, Microsoft.Data.SqlClient and, because SqlClient 8.0.0 asks for a
+version with a known advisory, the fixed `Microsoft.Bcl.Cryptography`. It references no EF.
+
+## Setup
+
+```csharp
+var receipts = new SqlServerCommandReceipts("orders", "command_results");
+string ddl = receipts.CreateTableSql(); // copy into a migration you own
+```
+
+The schema and table names are quoted with brackets. Each must be nonblank, contain no NUL and
+have at most 128 characters; the constructor rejects any other name with an `ArgumentException`
+for that parameter. The DDL creates the table in an existing schema:
+
+```sql
+CREATE TABLE [orders].[command_results] (
+    scope_key nvarchar(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    operation nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    operation_id uniqueidentifier NOT NULL,
+    format_version int NOT NULL CHECK (format_version > 0),
+    input nvarchar(max) NOT NULL,
+    result nvarchar(max) NOT NULL,
+    PRIMARY KEY (scope_key, operation, operation_id)
+);
+```
+
+The binary collation keeps key equality ordinal; under a database's default case-insensitive
+collation, `Tenant` and `tenant` would be one key. SQL Server still ignores trailing spaces
+when it compares text, which is why `CommandReceiptKey` rejects them.
+
+Pass a transaction that is active and `ReadCommitted`, SqlClient's default: `AcquireAsync`
+rejects any other isolation level, because a `Snapshot` transaction could read from before the
+previous holder's commit. Both settings of `READ_COMMITTED_SNAPSHOT` are supported; with it on,
+the read after the lock still uses a new statement snapshot.
+
+## V1 application lock
+
+`AcquireAsync` calls `sp_getapplock` with `@LockMode = 'Exclusive'` and
+`@LockOwner = 'Transaction'`, so the lock ends with the caller's transaction. A resource name has
+at most 255 characters, so the resource is `Gloaming.CommandReceipts/v1/` followed by the
+uppercase hex SHA-256 of the UTF-8 text `Gloaming.CommandReceipts/SqlServer/v1`, schema, table,
+scope, operation and the lowercase `D` GUID, each followed by one NUL; none of them can contain
+NUL. The wait follows the session's `LOCK_TIMEOUT` and the connection string's command timeout.
+When `sp_getapplock` refuses the lock (status -1 to -3 or -999: its timeout, a cancelled request
+or a deadlock victim), `AcquireAsync` throws `InvalidOperationException` with that status; a
+command timeout or cancelled token surfaces as SqlClient's own exception. Either way the caller
+disposes the transaction.
+
+## Proofs
+
+The [SQL Server suite](../tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
+runs the shared behaviour suite twice, with `READ_COMMITTED_SNAPSHOT` off and on, and checks the
+isolation and identifier rules. It starts one `mssql/server:2022` container, which needs about
+2 GB of memory, so it is a Library suite.

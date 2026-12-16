@@ -86,19 +86,18 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
             Personnel.ReplaceOnceAsync(database, Scope, action, id, "new-hr", Due.AddDays(7), Token)
         );
         Assert.Equal(original, replay);
-        await Assert.ThrowsAsync<Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.CommandReceiptConflictException>(
-            () =>
-                WriteAsync(connection, database =>
-                    Personnel.ReplaceOnceAsync(
-                        database,
-                        Scope,
-                        action,
-                        id,
-                        "new-hr",
-                        Due.AddDays(8),
-                        Token
-                    )
+        await Assert.ThrowsAsync<Gloaming.CommandReceipts.CommandReceiptConflictException>(() =>
+            WriteAsync(connection, database =>
+                Personnel.ReplaceOnceAsync(
+                    database,
+                    Scope,
+                    action,
+                    id,
+                    "new-hr",
+                    Due.AddDays(8),
+                    Token
                 )
+            )
         );
         await using (var read = PersonnelContext(connection))
         {
@@ -370,6 +369,7 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var personnel = PersonnelContext(connection);
         await personnel.Database.EnsureCreatedAsync(Token);
+        await personnel.Database.ExecuteSqlRawAsync(Personnel.Receipts.CreateTableSql(), Token);
         await using var growth = GrowthContext(connection);
         await growth.Database.ExecuteSqlRawAsync(growth.Database.GenerateCreateScript(), Token);
         return connection;

@@ -1,0 +1,248 @@
+using System.Data;
+using System.Text;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+
+namespace Gloaming.CommandReceipts.Postgres.Tests;
+
+// What only the PostgreSQL store does: the advisory-lock frame, its isolation and text rules,
+// its identifier limit, and an EF caller passing the context's transaction.
+public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
+{
+    private const string IdentifierRule =
+        "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.";
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public static TheoryData<string> AcceptedNames =>
+        [new string('a', 63), new string('é', 31) + "a"];
+
+    public static TheoryData<string> RejectedNames =>
+        [new string('a', 64), new string('é', 32), "receipts\0shadow", "", "   ", "\t\u00A0"];
+
+    [Fact]
+    public async Task CurrentV1LockVectorCoordinatesTheStore()
+    {
+        var harness = new PostgresHarness(postgres);
+        await harness.CreateDatabaseAsync(Token);
+        var store = new PostgresCommandReceipts("deployment", "logical_actions");
+        await using var holder = new NpgsqlConnection(harness.ConnectionString);
+        await holder.OpenAsync(Token);
+        await using (var schema = new NpgsqlCommand("CREATE SCHEMA deployment", holder))
+            await schema.ExecuteNonQueryAsync(Token);
+        await using (var table = new NpgsqlCommand(store.CreateTableSql(), holder))
+            await table.ExecuteNonQueryAsync(Token);
+
+        await using var held = await holder.BeginTransactionAsync(Token);
+        // The current V1 frame from the package README, calculated independently of the library:
+        // deployment, logical_actions, admitted-tenant, publish and the ID below.
+        await using (
+            var command = new NpgsqlCommand(
+                "SELECT pg_advisory_xact_lock(-2187035804754743166::bigint)",
+                holder,
+                held
+            )
+        )
+            await command.ExecuteNonQueryAsync(Token);
+
+        await using var connection = new NpgsqlConnection(harness.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var transaction = await connection.BeginTransactionAsync(Token);
+        var acquiring = store.AcquireAsync(
+            transaction,
+            new("admitted-tenant", "publish", Guid.Parse("1d700000-0000-0000-0000-000000000001")),
+            "input",
+            Token
+        );
+        var waiting = PostgresHarness.WaitForLockWaiterAsync(harness.ConnectionString, Token);
+        Assert.Same(waiting, await Task.WhenAny(acquiring, waiting));
+        await waiting;
+        await held.CommitAsync(Token);
+        Assert.Null(await acquiring);
+    }
+
+    [Theory]
+    [InlineData(IsolationLevel.RepeatableRead)]
+    [InlineData(IsolationLevel.Serializable)]
+    public async Task AcquireRequiresAReadCommittedTransaction(IsolationLevel isolation)
+    {
+        var harness = new PostgresHarness(postgres);
+        await harness.CreateDatabaseAsync(Token);
+        await using var connection = await harness.OpenAsync(Token);
+        await using var transaction = await connection.BeginTransactionAsync(isolation, Token);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            PostgresHarness.Store.AcquireAsync(transaction, Key(), "input", Token)
+        );
+        Assert.Equal("Acquire a command receipt in a ReadCommitted transaction.", error.Message);
+    }
+
+    [Fact]
+    public async Task InputAndResultTextRejectNul()
+    {
+        var harness = new PostgresHarness(postgres);
+        await harness.CreateDatabaseAsync(Token);
+        await using var connection = await harness.OpenAsync(Token);
+        await using var transaction = await connection.BeginTransactionAsync(Token);
+        var store = PostgresHarness.Store;
+
+        Assert.Equal(
+            "input",
+            (
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    store.AcquireAsync(transaction, Key(), "in\0put", Token)
+                )
+            ).ParamName
+        );
+        Assert.Equal(
+            "result",
+            (
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    store.RetainAsync(transaction, Key(), "input", new(1, "res\0ult"), Token)
+                )
+            ).ParamName
+        );
+    }
+
+    [Theory]
+    [MemberData(nameof(AcceptedNames))]
+    public void StoreAcceptsNamesOfAtMost63Utf8Bytes(string name)
+    {
+        Assert.Equal(63, Encoding.UTF8.GetByteCount(name));
+
+        Assert.Contains(
+            new NpgsqlCommandBuilder().QuoteIdentifier(name),
+            new PostgresCommandReceipts(name, name).CreateTableSql(),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Theory]
+    [MemberData(nameof(RejectedNames))]
+    public void StoreRejectsInvalidNamesWithTheRuleForThatParameter(string name)
+    {
+        AssertRule("schema", () => new PostgresCommandReceipts(name));
+        AssertRule("table", () => new PostgresCommandReceipts("receipts", name));
+    }
+
+    [Fact]
+    public async Task AnEfCallerCommitsAndRollsBackTheReceiptWithItsSavedChanges()
+    {
+        var harness = new PostgresHarness(postgres);
+        await harness.CreateDatabaseAsync(Token);
+        var key = Key();
+        foreach (bool commit in new[] { false, true })
+        {
+            await using var database = new EffectDatabase(harness.ConnectionString);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var native = transaction.GetDbTransaction();
+            Assert.Null(await PostgresHarness.Store.AcquireAsync(native, key, "input", Token));
+            database.Add(new Effect { Id = Guid.NewGuid().ToString("D") });
+            await database.SaveChangesAsync(Token);
+            await PostgresHarness.Store.RetainAsync(native, key, "input", new(1, "saved"), Token);
+            if (commit)
+                await transaction.CommitAsync(Token);
+            else
+                await transaction.RollbackAsync(Token);
+        }
+
+        await using var connection = await harness.OpenAsync(Token);
+        await using var replay = await connection.BeginTransactionAsync(Token);
+        Assert.Equal(
+            new CommandReceiptContent(1, "saved"),
+            await PostgresHarness.Store.AcquireAsync(replay, key, "input", Token)
+        );
+        await using var count = new NpgsqlCommand(
+            "SELECT count(*) FROM effects",
+            (NpgsqlConnection)connection,
+            (NpgsqlTransaction)replay
+        );
+        Assert.Equal(1L, await count.ExecuteScalarAsync(Token));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ResultReadersMustHavePositiveFormatIdentities(int version) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new CommandReceiptContent(version, "r"));
+
+    [Fact]
+    public void KeysAndResultsRejectUnsupportedBoundaryValues()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            new CommandReceiptKey("", "publish", Guid.NewGuid())
+        );
+        Assert.Throws<ArgumentException>(() => new CommandReceiptKey("scope", "", Guid.NewGuid()));
+        Assert.Throws<ArgumentException>(() =>
+            new CommandReceiptKey(new string('a', 257), "publish", Guid.NewGuid())
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new CommandReceiptKey("scope", new string('a', 129), Guid.NewGuid())
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new CommandReceiptKey("scope\0", "publish", Guid.NewGuid())
+        );
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new CommandReceiptKey("scope", "publish", Guid.Empty)
+        );
+        Assert.Throws<ArgumentNullException>(() => new CommandReceiptContent(1, null!));
+    }
+
+    // SQL Server ignores trailing spaces when it compares nvarchar, Npgsql refuses an unpaired
+    // surrogate and Microsoft.Data.Sqlite replaces it, so no key may carry either.
+    public static TheoryData<string> UnstorableKeyText =>
+        ["trailing-space", "unpaired-high", "unpaired-low", "reversed-pair"];
+
+    [Theory]
+    [MemberData(nameof(UnstorableKeyText))]
+    public void KeyTextMustCompareTheSameOnEveryDatabase(string name)
+    {
+        string text = name switch
+        {
+            "trailing-space" => "tenant ",
+            "unpaired-high" => "tenant\uD800",
+            "unpaired-low" => "\uDC00tenant",
+            _ => "tenant\uDC00\uD800",
+        };
+
+        Assert.Throws<ArgumentException>(() =>
+            new CommandReceiptKey(text, "publish", Guid.NewGuid())
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new CommandReceiptKey("tenant", text, Guid.NewGuid())
+        );
+        Assert.Equal(
+            " leading\uD83D\uDE00",
+            new CommandReceiptKey(" leading\uD83D\uDE00", "publish ok", Guid.NewGuid()).ScopeKey
+        );
+    }
+
+    private static CommandReceiptKey Key() => new("tenant-a", "publish", Guid.NewGuid());
+
+    private static void AssertRule(string parameter, Func<object> configure)
+    {
+        var error = Assert.Throws<ArgumentException>(configure);
+        Assert.Equal(parameter, error.ParamName);
+        Assert.Equal(new ArgumentException(IdentifierRule, parameter).Message, error.Message);
+    }
+
+    private sealed class EffectDatabase(string connection) : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+            options.UseNpgsql(connection);
+
+        protected override void OnModelCreating(ModelBuilder model)
+        {
+            var effect = model.Entity<Effect>().ToTable("effects");
+            effect.HasKey(row => row.Id);
+            effect.Property(row => row.Id).HasColumnName("id");
+        }
+    }
+
+    private sealed class Effect
+    {
+        public string Id { get; set; } = "";
+    }
+}

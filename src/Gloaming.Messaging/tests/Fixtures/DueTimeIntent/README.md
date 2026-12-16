@@ -10,8 +10,9 @@ Test-owned consumers of the public finite occurrence operations
 - [Growth](Growth.cs) is a second module in its own schema. It stages caller-computed preparation
   dates and accepts a due occurrence by recording a preparation indication.
 
-Each module owns its context, business tables, due-intent table, receipts and outbox in a separate
-schema. Their relevance and notification rules are fixture policy. The executable host
+Each module owns its context, business tables, due-intent table and outbox in a separate schema,
+and Personnel its receipt table. Their relevance and notification rules are fixture policy. The
+executable host
 ([Application](Application.cs)) runs one release or receive step per process and can pause after
 staging, save or commit so the parent test can kill it; exit 12 means the receiver found the
 occurrence not yet due.

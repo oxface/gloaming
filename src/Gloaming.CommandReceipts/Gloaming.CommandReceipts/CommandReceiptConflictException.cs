@@ -1,4 +1,4 @@
-namespace Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
+namespace Gloaming.CommandReceipts;
 
 /// <summary>The retained logical key belongs to different comparison input.</summary>
 public sealed class CommandReceiptConflictException : InvalidOperationException

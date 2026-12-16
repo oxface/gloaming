@@ -1,4 +1,4 @@
-namespace Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
+namespace Gloaming.CommandReceipts;
 
 /// <summary>Opaque, immutable consumer result with an explicitly selected reader version.</summary>
 public sealed record CommandReceiptContent
@@ -8,9 +8,6 @@ public sealed record CommandReceiptContent
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(formatVersion, 1);
         ArgumentNullException.ThrowIfNull(payload);
-
-        if (payload.Contains('\0', StringComparison.Ordinal))
-            throw new ArgumentException("PostgreSQL text cannot contain NUL.", nameof(payload));
 
         FormatVersion = formatVersion;
         Payload = payload;

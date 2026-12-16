@@ -1,7 +1,7 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Accepted. Nothing is in effect on `main` yet; the
-[downstream cards](#downstream-cards) implement it.
+Date: 2026-12-15. Status: Accepted. Command receipts are in effect on `main`; the other
+[downstream cards](#downstream-cards) implement the rest.
 
 ## Context
 
@@ -36,7 +36,8 @@ This record settles the shape before any contract moves. Line references are to 
   save (`OutboxModelExtensions.cs:84-193`, registered by `AddOutboxValidation`). Workflows, due
   intents and contribution sets enqueue the same way and then inspect the tracked row
   (`EfWorkflow.cs:261`, `PostgresDueIntents.cs:186-217`, `PostgresContributionSets.cs:202`).
-  Command receipts stage their result row the same way (`CommandReceiptAttempt.cs:31-52`).
+  Command receipts staged their result row the same way (`CommandReceiptAttempt.cs:31-52`, since
+  removed by the receipts card below).
 
 The [library test](../conventions/library-design.md) applies: the consumer can call each
 operation with its own connection and transaction without registering anything, it runs only
