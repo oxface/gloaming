@@ -14,9 +14,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class RecurrenceTests(PostgreSqlFixture postgres)
 {
     private const string InvalidProgress = "Unsupported or invalid retained recurrence progress.";

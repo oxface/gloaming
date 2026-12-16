@@ -16,10 +16,10 @@ schema. Their relevance and notification rules are fixture policy. The executabl
 staging, save or commit so the parent test can kill it; exit 12 means the receiver found the
 occurrence not yet due.
 
-The [outbox suite](../../MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj)
-owns the tests: [provider and composition](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.cs),
-[races](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Races.cs),
-[process recovery and opaque payloads](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs)
-and the [library contract](../../MessagingOutboxPostgres.IntegrationTests/DueIntentContractTests.cs).
+The [due-intent suite](../../MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj)
+owns the tests: [provider and composition](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.cs),
+[races](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.Races.cs),
+[process recovery and opaque payloads](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs)
+and the [library contract](../../MessagingDueIntentsPostgres.IntegrationTests/DueIntentContractTests.cs).
 The [due-intent contract](../../../docs/due-intents.md) states the setup, transaction, clock,
 failure, lifetime and deployment obligations.

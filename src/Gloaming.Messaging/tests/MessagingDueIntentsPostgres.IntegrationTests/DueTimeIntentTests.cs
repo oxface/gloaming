@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.DueTimeProof;
@@ -6,11 +7,11 @@ using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -430,13 +431,25 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
     {
         await using var database = PersonnelContext(connection);
         var publisher = new RecordingPublisher();
-        var dispatcher = RegisteredDispatcher.Create(
-            database,
-            publisher,
+        var services = new ServiceCollection().AddSingleton(database).AddSingleton(publisher);
+        services.AddPostgresOutboxDispatcher<PersonnelDatabase, RecordingPublisher>(
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
+        await using var provider = services.BuildServiceProvider();
+        var dispatcher = provider.GetRequiredService<IOutboxDispatcher<PersonnelDatabase>>();
         Assert.Equal(OutboxDispatchResult.Published, await dispatcher.DispatchNextAsync(Token));
         return Assert.Single(publisher.Messages);
+    }
+
+    private sealed class RecordingPublisher : IMessagePublisher
+    {
+        public ConcurrentQueue<OutgoingMessage> Messages { get; } = new();
+
+        public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
+        {
+            Messages.Enqueue(message);
+            return Task.CompletedTask;
+        }
     }
 
     private static async Task WaitForBlockedAsync(string connection)

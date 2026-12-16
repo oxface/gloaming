@@ -7,7 +7,6 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
 {
     [Fact]

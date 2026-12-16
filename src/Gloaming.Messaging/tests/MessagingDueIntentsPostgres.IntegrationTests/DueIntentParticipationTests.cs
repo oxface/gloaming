@@ -8,15 +8,15 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
 
 // ADR 0047's lease, pin, latch and transaction-requirement rules are proven once, without a
-// database, in EntityFrameworkCore.Tests. These cases prove that contribution sets take part
-// in each rule under their own name, and prove the stored read, which needs a database.
-[Collection("Messaging PostgreSQL")]
-public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
+// database, in EntityFrameworkCore.Tests. These cases prove that due intents take part in each
+// rule under their own name, and prove the stored read, which needs a database.
+public sealed class DueIntentParticipationTests(PostgreSqlFixture postgres)
 {
-    private const string Capability = "contribution";
+    private const string Capability = "due-intent";
+    private static readonly DateTimeOffset Due = new(2026, 12, 13, 0, 0, 0, TimeSpan.Zero);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -116,25 +116,24 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
         Assert.Equal(0, await CountAsync(connection));
     }
 
-    // EF's wrapper stays current when its native transaction ends underneath it. A save rejects
-    // a natively rolled-back transaction with this capability's message, and the save coordinator
-    // then rejects the next save before any guard runs. The due-intent and recurrence cases end
-    // the transaction the other two ways.
+    // EF's wrapper stays current when its native transaction ends underneath it. Staging rejects
+    // a natively committed transaction with this capability's message and latches its scope,
+    // which the next save reports. The contribution and recurrence cases end the transaction
+    // the other two ways, at save.
     [Fact]
-    public async Task ANativelyRolledBackTransactionIsRejectedAtSaveAndLatches()
+    public async Task ANativelyCommittedTransactionIsRejectedAtStagingAndLatches()
     {
         string connection = await SetupAsync();
         await using var database = new ParticipationDatabase(Options(connection));
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Stage(database, 1);
-        await transaction.GetDbTransaction().RollbackAsync(Token);
+        await transaction.GetDbTransaction().CommitAsync(Token);
 
         Assert.Equal(
             $"Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for {Capability} operations.",
-            await RejectedAsync(database, asynchronous: false)
+            Assert.Throws<InvalidOperationException>(() => Stage(database, 1)).Message
         );
         Assert.Equal(
-            "Discard a failed capability operation; nested saving is unsupported.",
+            $"Dispose failed {Capability} operation state before recovery.",
             await RejectedAsync(database, asynchronous: true)
         );
         Assert.Equal(0, await CountAsync(connection));
@@ -148,38 +147,27 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
         return connection;
     }
 
-    // Each operation registers exactly one contribution set.
+    // Each operation stages exactly one due intent.
     private static void Stage(ParticipationDatabase database, int number)
     {
         var id = Guid.Parse($"00000000-0000-0000-0000-{number:D12}");
-        new PostgresContributionSets<ParticipationDatabase>(database).Register(
+        new PostgresDueIntents<ParticipationDatabase>(database).Stage(
             new("participation", id, id),
-            new(
-                ["a"],
-                1,
-                new(
-                    id,
-                    "participation",
-                    "participation.due",
-                    1,
-                    JsonSerializer.SerializeToElement(id)
-                ),
-                null
-            )
+            Due,
+            new(id, "participation", "participation.due", 1, JsonSerializer.SerializeToElement(id))
         );
     }
 
     private static async Task<int> CountAsync(string connection)
     {
         await using var read = new ParticipationDatabase(Options(connection));
-        Assert.Equal(0, await read.Set<DueIntentRecord>().CountAsync(Token));
         Assert.Equal(0, await read.Set<OutboxMessageRecord>().CountAsync(Token));
-        return await read.Set<ContributionSetRecord>().CountAsync(Token);
+        return await read.Set<DueIntentRecord>().CountAsync(Token);
     }
 
     // The registered guards resolve no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddPostgresContributions<ParticipationDatabase>()
+        .AddPostgresDueIntents<ParticipationDatabase>()
         .BuildServiceProvider();
 
     // The pool keeps one set of options; its save coordinator gives each lease its own operation.
@@ -209,7 +197,6 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
         {
             modelBuilder.ConfigurePostgresOutbox("participation", "outbox");
             modelBuilder.ConfigurePostgresDueIntents("participation");
-            modelBuilder.ConfigurePostgresContributions("participation");
         }
     }
 }

@@ -4,9 +4,8 @@ using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.ContributionsPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class ContributionConsumerTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

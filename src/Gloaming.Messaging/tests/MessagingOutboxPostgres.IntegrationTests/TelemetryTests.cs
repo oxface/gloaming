@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
+[Collection("Outbox telemetry")]
 public sealed class TelemetryTests(PostgreSqlFixture postgres)
 {
     private const string Parent = "00-12345678901234567890123456789012-1234567890123456-01";

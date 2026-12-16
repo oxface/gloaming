@@ -1,23 +1,21 @@
+using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.ContributionsPostgres.IntegrationTests;
 
 // ADR 0047's lease, pin, latch and transaction-requirement rules are proven once, without a
-// database, in EntityFrameworkCore.Tests. These cases prove that recurring intents take part
+// database, in EntityFrameworkCore.Tests. These cases prove that contribution sets take part
 // in each rule under their own name, and prove the stored read, which needs a database.
-[Collection("Messaging PostgreSQL")]
-public sealed class RecurrenceParticipationTests(PostgreSqlFixture postgres)
+public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
 {
-    private const string Capability = "recurrence";
-    private static readonly DateTimeOffset Anchor = new(2026, 12, 13, 0, 0, 0, TimeSpan.Zero);
+    private const string Capability = "contribution";
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -117,22 +115,22 @@ public sealed class RecurrenceParticipationTests(PostgreSqlFixture postgres)
         Assert.Equal(0, await CountAsync(connection));
     }
 
-    // EF's wrapper stays current when its native transaction ends underneath it. An asynchronous
-    // save rejects a natively disposed transaction with this capability's message, and the save
-    // coordinator then rejects the next save before any guard runs. The due-intent and
-    // contribution cases end the transaction the other two ways.
+    // EF's wrapper stays current when its native transaction ends underneath it. A save rejects
+    // a natively rolled-back transaction with this capability's message, and the save coordinator
+    // then rejects the next save before any guard runs. The due-intent and recurrence cases end
+    // the transaction the other two ways.
     [Fact]
-    public async Task ANativelyDisposedTransactionIsRejectedAtSaveAndLatches()
+    public async Task ANativelyRolledBackTransactionIsRejectedAtSaveAndLatches()
     {
         string connection = await SetupAsync();
         await using var database = new ParticipationDatabase(Options(connection));
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Stage(database, 1);
-        await transaction.GetDbTransaction().DisposeAsync();
+        await transaction.GetDbTransaction().RollbackAsync(Token);
 
         Assert.Equal(
             $"Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for {Capability} operations.",
-            await RejectedAsync(database, asynchronous: true)
+            await RejectedAsync(database, asynchronous: false)
         );
         Assert.Equal(
             "Discard a failed capability operation; nested saving is unsupported.",
@@ -149,17 +147,23 @@ public sealed class RecurrenceParticipationTests(PostgreSqlFixture postgres)
         return connection;
     }
 
-    // Each operation registers exactly one recurring intent.
+    // Each operation registers exactly one contribution set.
     private static void Stage(ParticipationDatabase database, int number)
     {
         var id = Guid.Parse($"00000000-0000-0000-0000-{number:D12}");
-        new PostgresRecurringIntents<ParticipationDatabase>(database).Register(
+        new PostgresContributionSets<ParticipationDatabase>(database).Register(
             new("participation", id, id),
-            RecurrenceDefinition.Every(
-                "participation-v1",
-                Anchor,
-                TimeSpan.FromMinutes(5),
-                MissedOccurrences.Skip
+            new(
+                ["a"],
+                1,
+                new(
+                    id,
+                    "participation",
+                    "participation.due",
+                    1,
+                    JsonSerializer.SerializeToElement(id)
+                ),
+                null
             )
         );
     }
@@ -169,12 +173,12 @@ public sealed class RecurrenceParticipationTests(PostgreSqlFixture postgres)
         await using var read = new ParticipationDatabase(Options(connection));
         Assert.Equal(0, await read.Set<DueIntentRecord>().CountAsync(Token));
         Assert.Equal(0, await read.Set<OutboxMessageRecord>().CountAsync(Token));
-        return await read.Set<RecurringIntentRecord>().CountAsync(Token);
+        return await read.Set<ContributionSetRecord>().CountAsync(Token);
     }
 
     // The registered guards resolve no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddPostgresRecurrence<ParticipationDatabase>()
+        .AddPostgresContributions<ParticipationDatabase>()
         .BuildServiceProvider();
 
     // The pool keeps one set of options; its save coordinator gives each lease its own operation.
@@ -204,7 +208,7 @@ public sealed class RecurrenceParticipationTests(PostgreSqlFixture postgres)
         {
             modelBuilder.ConfigurePostgresOutbox("participation", "outbox");
             modelBuilder.ConfigurePostgresDueIntents("participation");
-            modelBuilder.ConfigurePostgresRecurrence("participation");
+            modelBuilder.ConfigurePostgresContributions("participation");
         }
     }
 }

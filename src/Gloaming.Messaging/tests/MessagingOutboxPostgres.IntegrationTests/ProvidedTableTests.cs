@@ -1,6 +1,5 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
@@ -127,13 +126,13 @@ public sealed class ProvidedTableTests
     {
         using var database = Faulty("none");
         Assert.Equal(
-            "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add indexes, check constraints and annotations.",
+            "Keep the ContributionSetRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    ProvidedTable.RequireMapping<RecurringIntentRecord>(
+                    ProvidedTable.RequireMapping<ContributionSetRecord>(
                         database,
-                        nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
-                        model => model.ConfigurePostgresRecurrence("fixed")
+                        nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
+                        model => model.ConfigurePostgresContributions("fixed")
                     )
                 )
                 .Message

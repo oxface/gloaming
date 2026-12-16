@@ -298,10 +298,10 @@ Its proofs:
   `EntityFrameworkCore.Tests`;
 - in each pilot package's suite, its release check rejecting a differing grantor version, and
   running on every entry path before the package's first internal call;
-- the existing PostgreSQL contracts in `MessagingOutboxPostgres.IntegrationTests` for due intents,
-  contributions and recurrence (premature acceptance, savepoint rollback, repeated saves,
-  native async reads), passing without edits to their assertions;
-- new contracts in that suite for each of the three capabilities: a pooled context reused in
+- the existing PostgreSQL contracts in the due-intent, contribution and recurrence suites
+  (premature acceptance, savepoint rollback, repeated saves, native async reads), passing
+  without edits to their assertions;
+- new contracts in those suites for each of the three capabilities: a pooled context reused in
   another lease, a save in the same lease under a replaced transaction with no earlier
   failure, and a failed operation followed by a save in the same transaction;
 - mutations in the module that remove the lease reset, the pin, the latch or the stored read.
