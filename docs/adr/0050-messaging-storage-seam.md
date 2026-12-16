@@ -1,7 +1,9 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Accepted. Command receipts and the ADO.NET pass over RLS and the feed
-are in effect on `main`; the other [downstream cards](#downstream-cards) implement the rest.
+Date: 2026-12-15. Status: Accepted. Command receipts, the ADO.NET pass over RLS and the feed,
+and the contract moves are in effect on `main`; the other [downstream cards](#downstream-cards)
+implement the rest, including the removal of the EF mapping of the Messaging tables, which lands
+with PostgreSQL storage.
 
 ## Context
 
@@ -244,6 +246,13 @@ Into `Gloaming.Messaging`:
 `OutboxEnqueueRegistry`, both save validators and both capability registrations are deleted: no
 EF model maps the Messaging tables any more.
 
+The contract moves and the mapping removal land in different steps. Until the PostgreSQL stores
+read a table identity, query dead letters with SQL and publish their DDL, they take the table name
+and the dead-letter reads from the EF mapping, and the mapping creates the tables in migrations.
+So the table identity type, the public shared rules, and the deletion of the two records,
+`ConfigureOutbox`, `ConfigureInbox` and their PostgreSQL variants land with PostgreSQL storage,
+which replaces each of them ([downstream cards](#downstream-cards)).
+
 **Hosting becomes EF-free** and is renamed `Gloaming.Messaging.Hosting`. Its workers resolve the
 role in a fresh scope, as today, and take one consumer-supplied delegate with BCL types that
 yields the open connection (outbox) or runs one step in a transaction (inbox). The processing
@@ -266,7 +275,8 @@ Dapper needs no package: it is the consumer's extension methods on the same conn
 storage packages don't reference it.
 
 `Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps only what stays PostgreSQL- and EF-only
-for now: due intents, contribution sets and `PostgresProvidedTable.RequireMapping`. Its outbox,
+for now: due intents and contribution sets, which check their mapping with
+`ProvidedTable.RequireMapping` from `Gloaming.Messaging.EntityFrameworkCore`. Its outbox,
 inbox, dead letters, retention and diagnostics move to `Gloaming.Messaging.Postgres`, which it
 then references for the outbox handoff. Recurrence keeps its package and builds on it. Workflows
 stays provider-neutral EF (`Gloaming.Messaging.Workflows.EntityFrameworkCore`), enqueues through
@@ -484,9 +494,10 @@ contribution sets, recurrence and the event feed on SQL Server, on SQLite and wi
 EfOutbox<AccessDbContext>(db).Enqueue(...)`, `AddPostgresOutboxDispatcher`,
 `AddOutboxFailurePolicy` and `AddOutboxWorker` (`AccessDbContext.cs:35,45,57`,
 `OrganizationInvitations.cs:93`, `AccessRegistration.cs:144-150`, `Umbrine.Worker/Program.cs:18`).
-It changes package references and `using`s, makes the enqueue asynchronous on its transaction,
-drops the outbox mapping and validator, and writes a migration that keeps the existing table
-when the model stops mapping it. It also makes these changes:
+It changes package references and `using`s, makes the enqueue asynchronous on its transaction and
+drops the validator with the contract moves. With PostgreSQL storage it drops the outbox mapping
+and writes a migration that keeps the existing table when the model stops mapping it. It also
+makes these changes:
 
 - `AddOutboxWorker<AccessDbContext>` (`Program.cs:18`) gains the connection delegate, using the
   EF adapter's body for `AccessDbContext`.
@@ -504,34 +515,44 @@ when the model stops mapping it. It also makes these changes:
 
 ## Downstream cards
 
-**Contract moves (X1, X3).** Move the nine interfaces, unconstrained, with their result enums,
-the 18 EF-free files, a table identity type, the public failure-decision and envelope-rebuild
-rules and the continuation contracts into `Gloaming.Messaging`. Change `IOutbox`, `IInbox`,
-`IInboxProcessor`, `IInboxHandler`, `IOutboxDispatcher` and both dead-letter readers to take the
+**Contract moves (X1, X3).** In effect on `main`. The nine interfaces moved into
+`Gloaming.Messaging` unconstrained, with their result enums, the EF-free option, failure,
+dead-letter and exception types, and the continuation contracts. `IOutbox`, `IInbox`,
+`IInboxProcessor`, `IInboxHandler`, `IOutboxDispatcher` and both dead-letter readers take the
 caller's transaction or open connection as this record states, with `FailureRecorded` for
-accounted failures (decision B3 for the dispatcher). Delete the EF mapping of the Messaging
-tables, the two record types, `EfOutbox`, the registry, the save validators and their capability
-registrations, and reduce `Gloaming.Messaging.EntityFrameworkCore` to the thin adapter. Rename
-Hosting to `Gloaming.Messaging.Hosting`, without an EF reference, with its delegate-based
-workers and the three registration helpers. Move Workflows, due intents and contribution sets to
-`EnqueueAsync` on the context's transaction and drop their outbox-row tracking. Update the
-design guide, the Messaging READMEs and 0009, 0010, 0018, 0019 and 0047: remove
-`OutboxEnqueueRegistry`, the `IOutbox.Enqueue` staging and its verification, and the outbox rows
-of due intents, contributions and workflows from 0047's participants. State the Umbrine
-changes above in the `BREAKING CHANGE` footer.
+accounted failures (decision B3 for the dispatcher). `EfOutbox`, the registry, the save
+validators and their capability registrations are deleted, and `IOutbox` is implemented by
+`PostgresOutbox<TContext>`, an insert on the given transaction that still reads its table from
+the context's model. Hosting is renamed
+`Gloaming.Messaging.Hosting`, without an EF reference, with its delegate-based workers and the
+three registration helpers. Workflows, due intents and contribution sets enqueue with
+`EnqueueAsync` on the context's transaction and no longer track outbox rows. The design guide,
+the Messaging READMEs and 0009, 0010, 0018, 0019 and 0047 describe this: 0047 no longer lists
+`OutboxEnqueueRegistry`, the `IOutbox.Enqueue` staging and its verification, or the outbox rows
+of due intents, contributions and workflows among its participants. This step kept the EF
+mapping of the Messaging tables, `OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`
+and `ConfigureInbox`; PostgreSQL storage removes them with their replacements.
 
 **PostgreSQL storage with the non-EF path.** Create `Gloaming.Messaging.Postgres` with no EF
 reference: outbox, dispatcher, inbox, processing step, dead-letter readers and retry, retention,
 diagnostics, DDL text and `PostgresErrors`, following the ADO.NET convention. Dead-letter reads
-become SQL with the same cursor and ordering. Prove the Dapper path with a caller-owned
-connection and transaction, and the EF path with the context's, in the shared behaviour suite.
+become SQL with the same cursor and ordering. Add the table identity type and make the
+failure-decision normalization and envelope rebuild public shared rules in `Gloaming.Messaging`,
+and bind every store to a table identity instead of the EF model. Then delete the EF mapping of
+the Messaging tables: `OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`,
+`ConfigureInbox` and `ConfigurePostgresOutbox`/`ConfigurePostgresInbox`, reducing
+`Gloaming.Messaging.EntityFrameworkCore` to the thin adapter. Proof fixtures and the sample
+contexts that mapped the tables create them from the DDL text, and each sample's single migration
+is regenerated. Prove the Dapper path with a caller-owned connection and transaction, and the EF
+path with the context's, in the shared behaviour suite.
 For the dispatcher on an RLS lane context, prove what this record keeps and say what it drops:
 a login without the exempt role fails at the EF adapter's open, before any claim command is
 sent; the adapter refuses a context connection that is already open; a verified lane
 connection publishes. State in the package README that the dispatcher begins its transactions
 with ADO.NET, so EF transaction interceptors, including the lane's per-transaction check, don't
-run for them. Keep `Gloaming.Messaging.EntityFrameworkCore.Postgres` for due intents,
-contribution sets and `RequireMapping`, referencing the new package for its handoff.
+run for them. Keep `Gloaming.Messaging.EntityFrameworkCore.Postgres` for due intents and
+contribution sets, referencing the new package for its handoff. State the Umbrine mapping
+removal and table identity changes above in the `BREAKING CHANGE` footer.
 
 **SQL Server.** Create `Gloaming.Messaging.SqlServer` on Microsoft.Data.SqlClient with
 `UPDLOCK, READPAST, ROWLOCK` claims, `OUTPUT`, `SYSDATETIMEOFFSET()`, bracket quoting and
