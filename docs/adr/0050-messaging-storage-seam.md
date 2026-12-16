@@ -182,8 +182,10 @@ connection is opened and verified per call. The loss is acceptable for these rea
   (`PostgresTenantInterceptor.cs:110-116`, `:423-444`), so a tenantless dispatcher there already
   fails at its first transaction (`:377-378`), or at the open under
   `RlsScope.TransactionOrConnection` (`:64-69`). A dispatcher running inside a tenant operation
-  loses the per-transaction setting. No Messaging table reads it once the tables leave EF models
-  with PostgreSQL storage, because no `WithRls` selection can cover them then.
+  no longer gets an EF-set tenant value at native transaction begin. The storage package neither
+  provides nor consults EF mappings. A consumer may still map its own policy metadata, and the
+  database enforces installed RLS policies under the caller's login. A dispatch lane must use a
+  login and policies that authorize its intended rows without EF's transaction setup.
 - A non-EF caller gets no lane check at all. The lane is an EF installation, and that caller's
   login is its own connection string.
 
@@ -464,11 +466,11 @@ contribution sets, recurrence and the event feed on SQL Server, on SQLite and wi
 
 ## Consequences
 
-- With PostgreSQL storage, the Messaging tables leave EF models. Consumers apply the published
-  DDL in their own migrations, and EF LINQ access to outbox and inbox rows ends.
-- With PostgreSQL storage, dead-letter reads become SQL and no longer apply consumer query
-  filters; database row security still applies. Until then `GetAsync` and `ListAsync` stay EF
-  LINQ queries through the context.
+- The PostgreSQL inbox and outbox no longer depend on EF mappings. Consumers apply the published
+  DDL in their own migrations and own any EF mappings they keep for read views or policy metadata.
+- Dead-letter reads use SQL and do not apply EF query filters. Database row security still applies.
+  A consumer that previously relied on EF filters for tenant-scoped recovery must verify equivalent
+  PostgreSQL row policies under its recovery login or use separate tenant stores.
 - The inbox processor no longer owns its transaction. This changed the ownership statement in
   [the design guide](../design.md#operation-and-transaction-ownership) and parts of
   [0010](0010-durable-inbox-local-processing.md) and
