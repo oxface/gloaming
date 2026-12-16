@@ -163,15 +163,14 @@ initialized for the same tenant is rejected too: it carries the tenant, but Gloa
 it begin.
 
 The adopting context is bound to that one lifetime, and only the owner ends it. The adopting
-context's commit and rollback are rejected: ending the native transaction behind the owner
-would leave the owner's EF transaction pointing at a native object that a later transaction can
-reuse. For the same reason, while the lifetime is open, every other context carrying the
-interceptor is refused commit and rollback of its native transaction before any SQL, leaving
-the lifetime open. This covers a `UseRls` context without a setting: it performs no setup and
-no adoption check, so EF lets it adopt any transaction. It also covers a context built with
-another operation scope's provider, which can't see the owner's scope: each lifetime's owner is
-also recorded process-wide, keyed weakly by native transaction and holding the owner's EF
-connection weakly, and the end check consults that record. Its own transactions are unaffected.
+context's commit and rollback are rejected before any SQL, leaving the lifetime open: ending the
+native transaction behind the owner would leave the owner's EF transaction pointing at a native
+object that a later transaction can reuse. The refusal reads only the operation scope's
+adoption record, so ending the transaction through any other context is not refused: a `UseRls`
+context without a setting, which performs no setup and no adoption check, so EF lets it adopt
+any transaction. That ending is unsupported, like ending the transaction on the native object.
+A selected context from another operation scope can't reach it: its adoption check finds no
+open lifetime in its own scope and rejects the transaction.
 Disposing an adopted EF transaction doesn't end the native transaction, because EF doesn't own
 it. The adopting context's command guard, save check and savepoint operations require the
 lifetime to still be open on the same native object. Npgsql reuses one native transaction
@@ -182,13 +181,12 @@ adoption check records nothing and leaves the transaction to its owner, which en
 it.
 
 This is per-owner lifetime state, one record per open owner transaction in the operation scope,
-plus the process-wide owner record that only the end check reads; adoption stays bound to the
-operation scope. It is not lifecycle state shared across participants: there is no join count,
-commit coordination or participant registry, and the owner's own command guard is unchanged.
-Gloaming observes lifetimes through EF. Committing, rolling back or disposing the native
-transaction directly, with transaction-control SQL, or through a context built without `UseRls`
-bypasses that observation and is unsupported; it already leaves the owner's own EF transaction
-stale.
+plus each adopter's binding; none of it is process-wide. It is not lifecycle state shared
+across participants: there is no join count, commit coordination or participant registry, and
+the owner's own command guard is unchanged. Gloaming observes lifetimes through EF.
+Committing, rolling back or disposing the native transaction directly, with
+transaction-control SQL, or through a context built without `UseRls` bypasses that
+observation and is unsupported; it already leaves the owner's own EF transaction stale.
 
 There's no separate adoption API. The adopting context is built on the shared connection with
 `UseNpgsql(connection).UseRls<TContext>(provider)`, using the operation's scoped
@@ -208,6 +206,11 @@ Rejected alternatives:
   and it doesn't bind the adopter to one lifetime either.
 - An adoption opt-in (`RlsAdoption`) passed to `UseRls`: it gates the same check, adds no
   isolation, and every context of one type in an operation scope had to repeat the same value.
+- Refusing every non-owner's commit and rollback through a process-wide owner record, keyed by
+  native transaction: it closes only one of the routes to the same state (the native object,
+  transaction-control SQL and contexts without `UseRls` stay open), and it was the package's
+  only process-wide record of consumer transactions. The binding that holds isolation is on the
+  adopter side and stays.
 - Lifecycle state shared across participants, such as join counts or coordinated commit: the
   owner already decides the outcome, and binding each adopter to the owner's lifetime is
   enough to reject stale use.

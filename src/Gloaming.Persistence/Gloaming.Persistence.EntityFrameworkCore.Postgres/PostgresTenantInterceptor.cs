@@ -16,12 +16,11 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 // transaction for protected commands. With RlsScope.TransactionOrConnection it also initializes
 // each connection EF opens and records that open lifetime's tenant until the connection leaves
 // the Open state. That record is the only connection state; there is no lease state machine.
-// Every initialized transaction is recorded in the scope's RlsTransactionLifetimes, and its owner
-// in the process-wide RlsTransactionOwners, which refuses every other context's commit and
-// rollback while that lifetime is open. An adopted transaction is accepted only while such a
-// record is open for the same setting and tenant, and the adopting context stays bound to that
-// one record: once the owner's lifetime ends, the adopter's commands and transaction operations
-// are rejected even if Npgsql reuses the native object for a new transaction.
+// Every initialized transaction is recorded in the scope's RlsTransactionLifetimes. An adopted
+// transaction is accepted only while such a record is open for the same setting and tenant, and
+// the adopting context stays bound to that one record: it can't commit or roll back the
+// transaction, and once the owner's lifetime ends, the adopter's commands and transaction
+// operations are rejected even if Npgsql reuses the native object for a new transaction.
 // Disposing the operation scope unsubscribes from connections that are still open, so a
 // connection that outlives the scope does not keep the interceptor or its provider alive.
 internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provider, RlsScope scope)
@@ -174,16 +173,16 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     }
 
     // Only the owner ends the transaction: its EF connection then drops it, which the lifetime
-    // check observes. Any other context's commit or rollback would end the native transaction
-    // behind the owner's back, so both are rejected before EF touches the native object. That
-    // includes a context that carries this interceptor but has no setting, as it adopts freely.
+    // check observes. An adopting context's commit or rollback would end the native transaction
+    // behind the owner's back, so both are rejected before EF touches the native object. Ending
+    // it any other way, including through a context without a setting, is unsupported.
     public override InterceptionResult TransactionCommitting(
         DbTransaction transaction,
         TransactionEventData eventData,
         InterceptionResult result
     )
     {
-        RejectForeignEnding(eventData, transaction);
+        RejectForeignEnding(eventData);
         return result;
     }
 
@@ -194,7 +193,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         CancellationToken cancellationToken = default
     )
     {
-        RejectForeignEnding(eventData, transaction);
+        RejectForeignEnding(eventData);
         return ValueTask.FromResult(result);
     }
 
@@ -204,7 +203,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         InterceptionResult result
     )
     {
-        RejectForeignEnding(eventData, transaction);
+        RejectForeignEnding(eventData);
         return result;
     }
 
@@ -215,7 +214,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         CancellationToken cancellationToken = default
     )
     {
-        RejectForeignEnding(eventData, transaction);
+        RejectForeignEnding(eventData);
         return ValueTask.FromResult(result);
     }
 
@@ -505,24 +504,14 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         && eventData.Context is { } context
         && ReferenceEquals(context.GetService<IRelationalConnection>(), lifetime.Owner);
 
-    // Rejects an adopter bound to a lifetime, even after that lifetime ended, and any context
-    // but the owner while a lifetime is open on the native transaction. A context without a
-    // setting adopts without a check or an adoption record, so only the lifetime catches it.
-    // That context may come from another operation scope, so the process-wide owner record is
-    // consulted rather than this scope's lifetimes.
-    private void RejectForeignEnding(TransactionEventData eventData, DbTransaction transaction)
+    // Rejects an adopter bound to a lifetime, even after that lifetime ended. A context without a
+    // setting adopts without a check or an adoption record, so it isn't refused here.
+    private void RejectForeignEnding(TransactionEventData eventData)
     {
         if (
-            (
-                eventData.Context is { } context
-                && _adopted.TryGetValue(context, out var adoption)
-                && adoption.TransactionId == eventData.TransactionId
-            )
-            || RlsTransactionOwners.HeldByAnother(
-                transaction,
-                eventData.TransactionId,
-                eventData.Context?.GetService<IRelationalConnection>()
-            )
+            eventData.Context is { } context
+            && _adopted.TryGetValue(context, out var adoption)
+            && adoption.TransactionId == eventData.TransactionId
         )
             throw new InvalidOperationException(
                 "An adopting context can't commit or roll back the adopted RLS transaction; its owner ends it."
