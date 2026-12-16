@@ -261,8 +261,12 @@ rebuild that has read the stream but not yet saved; that rebuild then throws the
 DbUpdateConcurrencyException, which
 [EventStreamConflicts](#classifying-a-lost-race) classifies. Two repairs compete through the same
 token. This is optimistic online
-maintenance: operations can overlap and fail at save; they do not block before loading. Repair
-cannot undo a bad command already committed before capture. Consumers may add operational
+maintenance: Gloaming adds no gate before the read. On PostgreSQL and on SQL Server with
+`READ_COMMITTED_SNAPSHOT` on, the setups the suites prove, overlapping operations load and the
+loser fails at save. SQLite allows one writer at a time: the `BEGIN` above waits for an open
+writer and can fail with `SQLITE_BUSY` before anything loads, and the transaction runs
+serializable (a read-committed request is reported as Serializable). Repair cannot undo a bad
+command already committed before capture. Consumers may add operational
 exclusion, retries from fresh loads or maintenance windows as their policy requires.
 
 ## Complete regeneration operations

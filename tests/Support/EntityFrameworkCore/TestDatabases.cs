@@ -194,7 +194,8 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
     public override string AllowInsertsSql(string schema, string table, string name) =>
         $"DROP TRIGGER {Quote(name)}";
 
-    // EF's SQLite provider stores DateTimeOffset as text and refuses to order or compare it.
+    // EF's SQLite provider stores DateTimeOffset as text and refuses to order it or translate a
+    // range comparison over it; equality still translates.
     public override bool TranslatesDateTimeOffsetOrdering => false;
 
     public override bool SingleWriter => true;
