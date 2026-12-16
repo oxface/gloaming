@@ -196,8 +196,8 @@ their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/
 ## Executable examples
 
 - Aggregate writes: [StockPositionCommands](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCommands.cs)
-  shows load/create, state-dependent decisions and append; [StockIssueJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/StockIssueJourney.cs)
-  supplies explicit transactions, save/commit and rollback.
+  shows load/create, state-dependent decisions and append; [Inventory issue tests](../../../samples/Wholesale/IntegrationTests/EventPersistence/AppendTests.StateDependent.cs)
+  supply explicit transactions, save/commit and rollback.
 - Required inline aggregate: [StockPositionStateMapping](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionStateMapping.cs)
   converts domain/persistence state; [StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
   filters and joins that stored state with native EF. This is the single required aggregate,

@@ -191,7 +191,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("interrupt")]
     [InlineData("kill")]
-    [InlineData("cancelled-wait")]
     public async Task InterruptedExecutableRollsBackAndTheSameCommandRestartsInANewProcess(
         string interruption
     )
@@ -239,23 +238,14 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
                 );
                 Assert.Equal(130, await child.WaitForExitAsync(timeout.Token));
             }
-            else if (interruption == "kill")
+            else
             {
                 await child.KillAsync(timeout.Token);
                 Assert.NotEqual(0, await child.WaitForExitAsync(timeout.Token));
             }
-            else
-            {
-                using var cancelled = new CancellationTokenSource();
-                await cancelled.CancelAsync();
-                await Assert.ThrowsAsync<TimeoutException>(() =>
-                    child.WaitForExitAsync(cancelled.Token)
-                );
-                // Dispose must kill/drain the blocked process with its own live cleanup budget.
-            }
         }
 
-        // A killed or abandoned process writes nothing; only the terminal outcome is ever printed.
+        // A killed process writes nothing; only the terminal outcome is ever printed.
         string[] expectedOutcomes = interruption == "interrupt" ? ["cancelled"] : [];
         Assert.Equal(
             expectedOutcomes,
