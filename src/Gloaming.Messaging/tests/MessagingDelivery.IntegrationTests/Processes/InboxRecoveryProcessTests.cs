@@ -10,8 +10,6 @@ using Npgsql;
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 
 public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
-    : IClassFixture<PostgreSqlFixture>,
-        IClassFixture<RabbitMqFixture>
 {
     [Fact]
     public async Task AccountingSqlFaultStopsProcessAndRepairAllowsRestartWithTheSameDelivery()

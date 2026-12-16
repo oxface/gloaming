@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Exports;
 
 public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
