@@ -221,7 +221,7 @@ public sealed partial class CompositionTests
             .Database.SqlQuery<string>(
                 $"""
                 SELECT input AS "Value" FROM sales.command_receipts
-                WHERE organization_key = 'wholesale-alpha' AND operation_id = {create.OperationId}
+                WHERE scope_key = 'wholesale-alpha' AND operation_id = {create.OperationId}
                 """
             )
             .SingleAsync(Token);

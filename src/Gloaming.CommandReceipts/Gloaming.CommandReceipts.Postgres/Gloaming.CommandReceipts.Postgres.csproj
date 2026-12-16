@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Logical-command receipts on PostgreSQL over the caller's ADO.NET transaction: equal retries return the retained result and different input under the same identity conflicts.</Description>
+    <PackageTags>command-receipts;idempotency;postgresql</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+</Project>

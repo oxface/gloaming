@@ -10,8 +10,8 @@ Test-owned consumers of the public finite occurrence operations
 - [Growth](Growth.cs) is a second module in its own schema. It stages caller-computed preparation
   dates and accepts a due occurrence by recording a preparation indication.
 
-Each module owns its context, business tables, due-intent table, receipts and outbox in a separate
-schema. Their relevance and notification rules are fixture policy.
+Each module owns its context, business tables, due-intent table and outbox in a separate schema,
+and Personnel its receipt table. Their relevance and notification rules are fixture policy.
 
 The [due-intent suite](../../MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj)
 owns the tests: [provider and composition](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.cs),

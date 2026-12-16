@@ -20,10 +20,6 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
             modelBuilder
                 .HasDefaultSchema("sales")
                 .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
-                .HasAnnotation(
-                    "Gloaming:Requires:command-receipts.postgres.v1",
-                    "AddPostgresCommandReceipts"
-                )
                 .HasAnnotation("Gloaming:Requires:event-reactions", "AddEventReactions")
                 .HasAnnotation("Gloaming:Requires:inbox", "AddInboxValidation")
                 .HasAnnotation("Gloaming:Requires:outbox", "AddOutboxValidation")
@@ -106,57 +102,51 @@ namespace Gloaming.Samples.Wholesale.Sales.Migrations
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
             });
 
-            modelBuilder.Entity(
-                "Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.CommandReceiptRecord",
-                b =>
+            modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.SalesCommandReceiptRow", b =>
+            {
+                b.Property<string>("ScopeKey")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("scope_key")
+                    .UseCollation("C");
+
+                b.Property<string>("Operation")
+                    .HasMaxLength(128)
+                    .HasColumnType("character varying(128)")
+                    .HasColumnName("operation")
+                    .UseCollation("C");
+
+                b.Property<Guid>("OperationId").HasColumnType("uuid").HasColumnName("operation_id");
+
+                b.Property<int>("FormatVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("format_version");
+
+                b.Property<string>("Input")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("input");
+
+                b.Property<string>("Result")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("result");
+
+                b.HasKey("ScopeKey", "Operation", "OperationId");
+
+                b.ToTable("command_receipts", "sales", t =>
                 {
-                    b.Property<string>("ScopeKey")
-                        .IsConcurrencyToken()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("organization_key")
-                        .UseCollation("C");
+                    t.HasCheckConstraint("ck_command_receipt_format", "format_version > 0");
+                });
 
-                    b.Property<string>("Operation")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("operation")
-                        .UseCollation("C");
-
-                    b.Property<Guid>("OperationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("operation_id");
-
-                    b.Property<int>("FormatVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("format_version");
-
-                    b.Property<string>("Input")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("input");
-
-                    b.Property<string>("Result")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("result");
-
-                    b.HasKey("ScopeKey", "Operation", "OperationId");
-
-                    b.ToTable("command_receipts", "sales", t =>
-                    {
-                        t.HasCheckConstraint("ck_command_receipt_format", "format_version > 0");
-                    });
-
-                    b.HasAnnotation("command-receipts.postgres.v1", true)
-                        .HasAnnotation(
-                            "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                        )
-                        .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
-                        .HasAnnotation("Gloaming:TenantOwnershipProperty", "ScopeKey");
-                }
-            );
+                b.HasAnnotation(
+                        "Gloaming:TenantContextMember",
+                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
+                    )
+                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "ScopeKey");
+            });
 
             modelBuilder.Entity("Gloaming.Messaging.EntityFrameworkCore.InboxMessageRecord", b =>
             {

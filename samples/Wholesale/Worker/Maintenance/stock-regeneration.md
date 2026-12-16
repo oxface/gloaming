@@ -40,8 +40,10 @@ completion ledger.
 Invalid arguments, a missing `ConnectionStrings__Inventory` or a login the startup check refuses
 (another connection string, a superuser, or grants other than declared) print a message to stderr
 and exit with 64 before any attempt. A login that cannot connect fails as an unhandled provider
-error. Ctrl+C requests cancellation; during the startup login check it exits 130 with one stderr
-line and no stdout. A hard kill writes no line.
+error. Ctrl+C requests cancellation. During the startup login check it exits 130 with one stderr
+line and no stdout once Npgsql observes the cancellation; Npgsql does not observe it while a
+connection is authenticating, so a login stalled there ends at the connection string's `Timeout`
+as that unhandled provider error. A hard kill writes no line.
 
 ## Host choices
 

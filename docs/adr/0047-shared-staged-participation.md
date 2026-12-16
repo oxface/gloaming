@@ -5,12 +5,14 @@ that limits `InternalsVisibleTo` to each package's own test assemblies
 ([0049](0049-package-boundaries-without-friend-access.md)), the Messaging pilot, in which due
 intents, contributions and recurrence use the public API in
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)),
-command receipts and Workflows on the same API, audit, which verifies
+Workflows on the same API, audit, which verifies
 its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)),
 and the outbox, which verifies rows `IOutbox.Enqueue` staged with the narrower read
 ([outbox step](#outbox-step-2026-12-13-key-and-generated-reads)). Event-sourcing maintenance
 adopted the API and then left it ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)): its
-rebuild saves its own repair. The
+rebuild saves its own repair. Command receipts adopted it too and then left it: under
+[0050](0050-messaging-storage-seam.md) they insert on the caller's ADO.NET transaction and stage
+nothing. The
 [first 2026-12-12 amendment](#amendment-2026-12-12-one-gloaming-version-without-pins) removes the
 exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
@@ -31,21 +33,21 @@ transaction. A _context lease_ is one use of a `DbContext` instance, identified 
 `DbContext.ContextId`; a pooled instance receives a new lease each time it is rented. A
 participant that EF already reports as `Unchanged` may be a genuine earlier save, premature
 `AcceptAllChanges`, or a save undone by a savepoint rollback
-([0008](0008-native-optimistic-aggregate-rebuilding.md),
-[0023](0023-logical-command-receipts.md)). Only its native stored values in the original
-transaction tell these apart.
+([0008](0008-native-optimistic-aggregate-rebuilding.md)). Only its native stored values in the
+original transaction tell these apart.
 
-Eight private implementations of this mechanism exist in seven packages. Six attach evidence to
+Seven private implementations of this mechanism exist in six packages. Five attach evidence to
 the `DbContext` instance and two attach it to the staged row. Each repeats the lease check and
-transaction pinning. Seven verify `Unchanged` participants against stored values; the outbox
-guard skips them. Their guarantees differ in ways no contract records.
+transaction pinning. Six verify `Unchanged` participants against stored values; the outbox guard
+skips them. Their guarantees differ in ways no contract records. Command receipts had an
+eighth, `ReceiptScope`, until [0050](0050-messaging-storage-seam.md) moved them to the caller's
+ADO.NET transaction.
 
 | Implementation                                                                    | Association                                                           | Transaction checked at save                                                     | Failure latch                                      | `Unchanged` participants                                         | Value comparison                                                                                                            |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `DueIntentScope` in `Gloaming.Messaging.EntityFrameworkCore.Postgres`             | Context lease: occurrence and its released outbox row                 | Pinned wrapper; connected, ReadCommitted, no ambient or enlisted transaction    | Operation and save failures                        | Stored values, sync and async                                    | Property comparer, structural JSON rejecting an undefined element, exact `DateTimeOffset`; generated outbox columns ignored |
 | `ContributionScope` in the same package                                           | Context lease: set, contributions and outgoing rows                   | Same check, shared with due intents                                             | Operation and save failures                        | Stored values, sync and async                                    | As due intents, plus structural comparison of `jsonb` text                                                                  |
 | `RecurrenceScope` in `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context lease: generation row                                         | Same shape, from a private copy of the due-intent check                         | Operation and save failures                        | Stored values, sync and async                                    | CLR `Equals`                                                                                                                |
-| `ReceiptScope` in `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres`         | Context lease: one receipt                                            | Wrapper pinned at acquisition; connected, ReadCommitted, no ambient transaction | Operation failures only                            | Stored values, sync and async                                    | CLR `Equals`                                                                                                                |
 | `WorkflowChangeRegistry` in `Gloaming.Messaging.Workflows.EntityFrameworkCore`    | Context lease: process and outgoing request                           | Wrapper identity only                                                           | None                                               | Stored values, sync and async; generated request fields excluded | Structural JSON, otherwise CLR `Equals`                                                                                     |
 | `MaintenanceWriteRegistry` in `Gloaming.EventSourcing.EntityFrameworkCore`        | Context lease: one header/state pair, which must be the whole tracker | Wrapper identity only                                                           | One write per lease; no latch on failed validation | Stored values, sync and async                                    | Property comparer, structural JSON, exact `DateTimeOffset`                                                                  |
 | `AuditStageRegistry` in `Gloaming.Auditing.EntityFrameworkCore`                   | Staged row, with its context lease                                    | Wrapper identity; connected                                                     | None                                               | Stored values for registered rows, sync and async                | Pending: exact JSON text. Stored: PostgreSQL microsecond timestamps and JSONB normalization                                 |
@@ -57,11 +59,9 @@ The differences that change a guarantee:
   savepoint rollback undid, passes the outbox guard. The business change can commit without
   its message. Outbox rows staged by due intents, contributions and workflows are verified by
   those scopes.
-- Command receipts never reject an enlisted `System.Transactions` transaction: not at
-  acquisition, retention or save. A failed save-time check doesn't latch the scope.
 - Workflows, maintenance and outbox compare only the transaction wrapper at save, and audit
   also requires a connection. Any other shape check happens at staging, or not at all.
-- Recurrence, receipts and, for non-JSON values, workflows compare with CLR `Equals`. This is
+- Recurrence and, for non-JSON values, workflows compare with CLR `Equals`. This is
   exact for their current columns, but would drift from the others for a JSON or timestamp
   column.
 - Row-keyed guards visit only rows the context still tracks. A staged audit or outbox row
@@ -89,7 +89,7 @@ capability keeps its proposal shape, its rules and its messages.
 The decision has three parts that stand together:
 
 - the module is internal, reached only through reviewed `InternalsVisibleTo` grants;
-- the seven packages that hold an implementation above pin the exact version of
+- the packages that hold an implementation above pin the exact version of
   `Gloaming.EntityFrameworkCore`;
 - each of those friend packages runs its own release check before it first reaches the
   module ([Visibility](#visibility)); the two existing friend pairs carry the same pin and
@@ -135,7 +135,7 @@ Each capability keeps:
   capability package;
 - its exception messages and its public registration, through which the save coordinator runs
   its guard. The save coordinator is the capability's only save integration, except for the
-  outbox, inbox and command-receipt validators: they keep public `Validate…Changes` methods
+  outbox and inbox validators: they keep public `Validate…Changes` methods
   until [ADR 0050](0050-messaging-storage-seam.md) removes those capabilities from EF models.
 
 The interface is internal. The sketch shows signatures only; names settle in the pilot review:
@@ -326,8 +326,9 @@ name any tightened guarantee.
    existing pairs: `Gloaming.Messaging` to `Gloaming.Messaging.EntityFrameworkCore.Postgres`,
    and `Gloaming.Persistence.EntityFrameworkCore` to its PostgreSQL package.
 2. Messaging due intents, contributions and recurrence: the pilot.
-3. Command receipts (`NativeReadCommitted`). Acquisition, retention and save reject an enlisted
-   transaction, and a failed save-time check latches the scope.
+3. Command receipts: none. They adopted the API (`NativeReadCommitted`) and left it when
+   [0050](0050-messaging-storage-seam.md) moved them to the caller's ADO.NET transaction, where
+   `RetainAsync` inserts at once and no staged proposal crosses a caller's save.
 4. Workflows (`Native`). Staging and save also require a connected transaction, save re-checks
    the ambient and enlisted rules that staging already applies, and failures latch. The stored
    check also compares generated request columns, as due intents already do for their outbox
@@ -693,7 +694,7 @@ What the check can't detect:
 Public failures that change, under a native transaction committed, rolled back or disposed
 underneath EF's wrapper:
 
-- Due intents, contributions, recurrence, command receipts and Workflows reject an
+- Due intents, contributions, recurrence and Workflows reject an
   acquisition, staging operation or save with the capability's requirement message,
   `Use the original active native ... for {name} operations.`, before any command. The
   `NativeReadCommitted` capabilities used to fail with Npgsql's `This NpgsqlTransaction has

@@ -294,38 +294,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CtrlCDuringTheLoginCheckExitsCancelledBeforeAnyWork()
-    {
-        // A server that accepts the login check's connection and never answers holds the
-        // executable inside verification, so the signal can only land there.
-        using var stalled = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        stalled.Start();
-        int port = ((System.Net.IPEndPoint)stalled.LocalEndpoint).Port;
-        await using var child = new ChildHost(
-            typeof(StockRegeneration).Assembly,
-            new()
-            {
-                ["ConnectionStrings__Inventory"] =
-                    $"Host=127.0.0.1;Port={port};Database=inventory;Username=stalled;Timeout=60;SSL Mode=Disable",
-            },
-            "--regenerate-stock",
-            Owner,
-            Id.ToString()
-        );
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        using var connection = await stalled.AcceptTcpClientAsync(timeout.Token);
-
-        await child.SignalAsync("-INT", timeout.Token);
-        Assert.True(await child.WaitForExitAsync(timeout.Token) == 130, child.Output);
-        Assert.True(child.StandardOutput.Trim().Length == 0, child.StandardOutput);
-        Assert.Equal(
-            "Stock regeneration was cancelled during its login check; nothing was read.",
-            child.StandardError.Trim()
-        );
-    }
-
-    [Fact]
     public async Task RegenerationRefusesTheSetupLoginBeforeReadingHistory()
     {
         string connection = await SeedAsync();

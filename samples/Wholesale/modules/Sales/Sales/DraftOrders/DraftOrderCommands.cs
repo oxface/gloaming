@@ -159,7 +159,9 @@ internal sealed class DraftOrderCommands(
             }
         );
         var proposed = candidate.ToView();
-        receipt?.Retain(proposed);
+        if (receipt is not null)
+            await receipt.RetainAsync(proposed, cancellationToken);
+
         return new DraftOrderChangeResult.Changed(proposed);
     }
 
@@ -299,7 +301,8 @@ internal sealed class DraftOrderCommands(
         row.Version = candidate.Version;
         row.IsSubmitted = candidate.IsSubmitted;
         events.Raise(submitted);
-        receipt?.Retain(candidate.ToView());
+        if (receipt is not null)
+            await receipt.RetainAsync(candidate.ToView(), cancellationToken);
 
         return new DraftOrderChangeResult.Changed(candidate.ToView());
     }

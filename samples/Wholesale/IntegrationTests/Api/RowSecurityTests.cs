@@ -474,7 +474,7 @@ public sealed partial class CompositionTests
                 ["wholesale-alpha"],
                 await database
                     .Database.SqlQueryRaw<string>(
-                        "SELECT organization_key AS \"Value\" FROM sales.command_receipts"
+                        "SELECT scope_key AS \"Value\" FROM sales.command_receipts"
                     )
                     .ToArrayAsync(Token)
             );

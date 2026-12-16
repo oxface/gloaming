@@ -1,4 +1,4 @@
-namespace Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
+namespace Gloaming.CommandReceipts;
 
 /// <summary>A consumer-selected logical action, scoped independently of transport or entity identity.</summary>
 public sealed record CommandReceiptKey
@@ -15,22 +15,24 @@ public sealed record CommandReceiptKey
         OperationId = operationId;
     }
 
-    /// <summary>Consumer-selected tenant or other admitted namespace.</summary>
+    /// <summary>Consumer-selected tenant or other admitted namespace: at most 256 UTF-16 code units of well-formed text, with no NUL and no trailing space.</summary>
     public string ScopeKey { get; }
 
-    /// <summary>Stable command kind within that namespace.</summary>
+    /// <summary>Stable command kind within that namespace: at most 128 UTF-16 code units of well-formed text, with no NUL and no trailing space.</summary>
     public string Operation { get; }
 
     /// <summary>Stable identity of one action; equal retries reuse it.</summary>
     public Guid OperationId { get; }
 
-    internal static void ValidateText(string text, int maximum)
+    // Every store must keep distinct keys distinct. SQL Server compares nvarchar ignoring
+    // trailing spaces; the shared text rule covers NUL and unpaired surrogates.
+    private static void ValidateText(string text, int maximum)
     {
         ArgumentException.ThrowIfNullOrEmpty(text);
 
-        if (text.Length > maximum || text.Contains('\0', StringComparison.Ordinal))
+        if (text.Length > maximum || text[^1] == ' ' || !CommandReceiptRules.IsStorable(text))
             throw new ArgumentException(
-                "Receipt key text exceeds its limit or contains NUL.",
+                "Receipt key text exceeds its limit, is not well-formed UTF-16, or contains NUL or a trailing space.",
                 nameof(text)
             );
     }

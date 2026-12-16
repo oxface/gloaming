@@ -49,7 +49,7 @@ public partial class InitialSales : Migration
             schema: "sales",
             columns: table => new
             {
-                organization_key = table.Column<string>(
+                scope_key = table.Column<string>(
                     type: "character varying(256)",
                     maxLength: 256,
                     nullable: false,
@@ -70,7 +70,7 @@ public partial class InitialSales : Migration
             {
                 table.PrimaryKey("PK_command_receipts", x => new
                 {
-                    x.organization_key,
+                    x.scope_key,
                     x.operation,
                     x.operation_id,
                 });
