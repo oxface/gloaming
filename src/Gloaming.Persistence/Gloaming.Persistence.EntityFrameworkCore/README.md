@@ -247,11 +247,13 @@ and shared/inherited/split entity mapping shapes need their own proofs.
 ## Optional PostgreSQL row security
 
 The separate [PostgreSQL adapter](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-adds `.HasTenantOwnership(...).WithRls(settingName)` for unconverted `string` ownership on `text`
+adds `.HasTenantOwnership(...).WithRls()`, under one `HasRlsSetting(settingName)` per context,
+for unconverted `string` ownership on `text`
 or `varchar` and `Guid` ownership on `uuid`, policy-only tables, read/write policy
 deployment from the model, a deployed-policy verifier and tenantless lanes.
 `UseRls` and a native interceptor set the tenant transaction-locally by default, with opt-in
-connection scope and same-tenant adoption. Transactions remain caller-owned. This base
+connection scope, and let a selected context adopt another one's transaction for the same
+setting and tenant. Transactions remain caller-owned. This base
 ownership package stays independent of Tenancy and Npgsql; providers read its model metadata
 through the public extensions below.
 

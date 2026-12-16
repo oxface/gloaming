@@ -65,7 +65,7 @@ public sealed class MappingBoundaryTests
             row.Ignore(x => x.Children);
             row.HasTenantOwnership(x => x.Tenant, () => RequiredTenant, "Scope");
             if (selectRlsFirst)
-                row.WithRls("graph.tenant");
+                row.WithRls();
 
             if (collection)
                 row.OwnsMany(
@@ -81,7 +81,9 @@ public sealed class MappingBoundaryTests
                 row.OwnsOne(x => x.Detail, detail => detail.ToTable("graph_details"));
 
             if (!selectRlsFirst)
-                row.WithRls("graph.tenant");
+                row.WithRls();
+
+            modelBuilder.HasRlsSetting("graph.tenant");
         }
     }
 

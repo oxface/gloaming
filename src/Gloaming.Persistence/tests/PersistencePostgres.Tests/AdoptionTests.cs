@@ -11,9 +11,9 @@ using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
 
-// RlsAdoption.SameSettingAndTenant: a selected context joins, through UseTransaction, the open
-// transaction that another selected context in the same operation scope began on the shared
-// connection, and only for that owner's observed lifetime.
+// Adoption: a selected context joins, through UseTransaction, the open transaction that another
+// selected context in the same operation scope began on the shared connection, and only for that
+// owner's observed lifetime.
 public sealed class AdoptionTests(PostgreSqlFixture postgres)
 {
     private const string SettingSql = """
@@ -331,7 +331,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     }
 
     // Each mode produces a transaction that must not be adopted:
-    // default: the adopting context did not opt in;
     // raw: the caller began it on the connection, so no owner initialized it;
     // session: like raw, but on a connection-scope session that already carries the tenant;
     // unselected: a context without an RLS selection began it, so no setup ran;
@@ -340,7 +339,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     // empty, tenant: the owner's transaction setting was cleared, or set to another tenant;
     // ambient: a System.Transactions scope is active.
     [Theory]
-    [InlineData("default", true)]
     [InlineData("raw", true)]
     [InlineData("raw", false)]
     [InlineData("session", true)]
@@ -390,7 +388,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
 
         DbContext adopting = mode switch
         {
-            "default" => operation.Adopting<JournalDatabase>(connection, RlsAdoption.Reject),
             "setting" => operation.Adopting<LedgerDatabase>(connection),
             _ => operation.Adopting<JournalDatabase>(connection),
         };
@@ -413,7 +410,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
                 Assert.IsType<InvalidOperationException>(failure);
                 string? expected = mode switch
                 {
-                    "default" => "RlsAdoption.SameSettingAndTenant",
                     "empty" or "tenant" => Unset,
                     "ambient" => null,
                     _ => Unobserved,
@@ -745,31 +741,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             using var pool = new NpgsqlConnection(settings.ConnectionString);
             NpgsqlConnection.ClearPool(pool);
         }
-    }
-
-    [Fact]
-    public void OneDbContextTypeUsesOneAdoptionPerOperationScope()
-    {
-        var services = new ServiceCollection();
-        services.AddScoped<ITenantContextAccessor, TenantContextAccessor>();
-        services.AddPostgresTenantRowSecurity<JournalDatabase>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        new DbContextOptionsBuilder<JournalDatabase>().UseRls<JournalDatabase>(
-            scope.ServiceProvider,
-            adoption: RlsAdoption.SameSettingAndTenant
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            new DbContextOptionsBuilder<JournalDatabase>().UseRls<JournalDatabase>(
-                scope.ServiceProvider
-            )
-        );
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new DbContextOptionsBuilder<JournalDatabase>().UseRls<JournalDatabase>(
-                scope.ServiceProvider,
-                adoption: (RlsAdoption)0
-            )
-        );
     }
 
     private static void AssertCannotEnd(Exception? failure)

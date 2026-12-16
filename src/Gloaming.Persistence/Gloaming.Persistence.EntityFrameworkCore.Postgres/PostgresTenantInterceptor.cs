@@ -18,14 +18,13 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 // the Open state. That record is the only connection state; there is no lease state machine.
 // Every initialized transaction is recorded in the scope's RlsTransactionLifetimes, and its owner
 // in the process-wide RlsTransactionOwners, which refuses every other context's commit and
-// rollback while that lifetime is open. With
-// RlsAdoption.SameSettingAndTenant, an adopted transaction is accepted only while such a record
-// is open for the same setting and tenant, and the adopting context stays bound to that one
-// record: once the owner's lifetime ends, the adopter's commands and transaction operations are
-// rejected even if Npgsql reuses the native object for a new transaction.
+// rollback while that lifetime is open. An adopted transaction is accepted only while such a
+// record is open for the same setting and tenant, and the adopting context stays bound to that
+// one record: once the owner's lifetime ends, the adopter's commands and transaction operations
+// are rejected even if Npgsql reuses the native object for a new transaction.
 // Disposing the operation scope unsubscribes from connections that are still open, so a
 // connection that outlives the scope does not keep the interceptor or its provider alive.
-internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provider)
+internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provider, RlsScope scope)
     : DbTransactionInterceptor,
         IDbConnectionInterceptor,
         IDbCommandInterceptor,
@@ -37,7 +36,6 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // Adopting context -> the EF transaction id EF gave the adopted wrapper and the owner
     // lifetime it joined. Replaced only by a later successful adoption.
     private readonly ConditionalWeakTable<DbContext, Adoption> _adopted = new();
-    private (RlsScope Scope, RlsAdoption Adoption)? _selected;
 
     private sealed record Adoption(Guid TransactionId, RlsTransactionLifetime Lifetime);
 
@@ -47,16 +45,6 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             connection.StateChange -= Ended;
 
         _sessions.Clear();
-    }
-
-    internal void Use(RlsScope scope, RlsAdoption adoption)
-    {
-        if (_selected is { } selected && selected != (scope, adoption))
-            throw new InvalidOperationException(
-                "Use one RlsScope and RlsAdoption for a DbContext type within an operation scope."
-            );
-
-        _selected = (scope, adoption);
     }
 
     public void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
@@ -372,7 +360,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             : throw new InvalidOperationException("Use context-specific PostgreSQL RLS options.");
 
     private string? SessionSetting(DbContext? context) =>
-        _selected?.Scope == RlsScope.TransactionOrConnection ? Setting(context) : null;
+        scope == RlsScope.TransactionOrConnection ? Setting(context) : null;
 
     private string Tenant =>
         provider.GetRequiredService<ITenantContextAccessor>().Current.RequireTenant().Value;
@@ -485,20 +473,15 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             )
         );
 
-    // Adoption needs the opt-in and an open lifetime that a selected context in this operation
-    // scope began and initialized for this setting and tenant. A native transaction that no such
-    // owner began, including one begun on an initialized session, has no lifetime and is rejected.
+    // Adoption needs an open lifetime that a selected context in this operation scope began and
+    // initialized for this setting and tenant. A native transaction that no such owner began,
+    // including one begun on an initialized session, has no lifetime and is rejected.
     private RlsTransactionLifetime Adoptable(
         DbConnection connection,
         DbTransaction transaction,
         string setting
     )
     {
-        if (_selected?.Adoption != RlsAdoption.SameSettingAndTenant)
-            throw new InvalidOperationException(
-                "Begin the RLS transaction through this DbContext; adopted transactions are unsupported without RlsAdoption.SameSettingAndTenant."
-            );
-
         if (Lifetimes.Find(transaction) is not { } lifetime || !IsJoinable(lifetime, setting))
             throw new InvalidOperationException(
                 "Adopt only an open RLS transaction that a selected context in this operation scope began for this context's setting and the operation tenant."

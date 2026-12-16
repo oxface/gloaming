@@ -45,7 +45,7 @@ profiles and addresses, drafts, draft lines, draft grants, order allowances, aud
 command receipts. Every EF command, including queries, then needs a transaction that the caller
 began. The [API](../../Api/README.md#restricted-logins-and-sales-row-security) uses it with its
 restricted Sales login. The Worker's one-Organization operator roles call
-`AddSalesOperatorDatabase(connection)`: the same model with `UseRls` in
+`AddSalesOperatorDatabase(connection)`: the same model registered with
 `RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also
 carry the Organization. `AddSalesDatabase` without row security remains for trusted hosts that rely
 on EF filters and save validation: the workers' finite setup on the table owner's connection,

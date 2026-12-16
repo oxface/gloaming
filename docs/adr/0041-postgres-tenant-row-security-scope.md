@@ -15,9 +15,12 @@ describes the supported setup and limits.
 
 ## Transaction-local baseline
 
-- `HasTenantOwnership(...).WithRls(settingName)` selects a context for setup. One context uses
-  one qualified lowercase setting name.
-- `UseRls<TContext>(provider)` installs one scoped interceptor. On `TransactionStarted`, it runs
+- `modelBuilder.HasRlsSetting(settingName)` declares the context's one qualified lowercase
+  setting name, and `HasTenantOwnership(...).WithRls()` selects a table, and with it the
+  context, for setup. Every selected table uses the declared setting, so two settings in one
+  context can't be expressed.
+- `AddPostgresTenantRowSecurity<TContext>()` registers and `UseRls<TContext>(provider)`
+  installs one scoped interceptor. On `TransactionStarted`, it runs
   `pg_catalog.set_config(setting, tenant, true)` on the native transaction before EF publishes
   it. Setup refuses a non-empty baseline and verifies the returned value. If setup fails, it
   disposes the native transaction. Setup and the adoption check call `pg_catalog` functions by
@@ -29,9 +32,9 @@ describes the supported setup and limits.
   [Connection scope](#opt-in-connection-scoped-reads) permits commands outside a transaction on
   an initialized connection. Saves still require a caller transaction.
 - Commit or full rollback ends the setting. Savepoints are created after setup and keep it.
-- By default the package rejects adopted transactions (`TransactionUsed`);
-  [same-tenant adoption](#same-setting-same-tenant-adoption) adds an opt-in.
-  It also rejects ambient transactions, `Multiplexing` and `NoResetOnClose`.
+- The package accepts an adopted transaction (`TransactionUsed`) only under
+  [same-tenant adoption](#same-setting-same-tenant-adoption).
+  It rejects ambient transactions, `Multiplexing` and `NoResetOnClose`.
 - Policies are deployed from the model by
   [`ApplyAsync`](#policy-deployment-from-the-model), not by migrations. They enable and force
   RLS and create one `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
@@ -82,8 +85,10 @@ Rejected alternatives:
 
 ### Opt-in connection-scoped reads
 
-`UseRls<TContext>(provider, scope: RlsScope.TransactionOrConnection)` opts in. The default,
-`RlsScope.Transaction`, keeps the baseline behavior.
+`AddPostgresTenantRowSecurity<TContext>(RlsScope.TransactionOrConnection)` opts a context type
+in at registration. The default, `RlsScope.Transaction`, keeps the baseline behavior. The scope
+is a registration value rather than an argument to each `UseRls` call, so contexts of one type
+can't disagree about it within an operation scope.
 
 - When EF opens a connection itself outside a transaction (`ConnectionOpened`/`Async`), the
   interceptor sets the tenant with `pg_catalog.set_config(setting, tenant, false)` and verifies
@@ -98,8 +103,8 @@ Rejected alternatives:
 - The command guard accepts either a self-begun initialized transaction or a connection this
   interceptor initialized for the current tenant. `SaveChanges` still requires a caller
   transaction.
-- The rejections of adopted transactions, ambient transactions, `Multiplexing` and
-  `NoResetOnClose` stay. `TransactionUsed` is relaxed only by same-tenant adoption.
+- The rejections of ambient transactions, `Multiplexing` and `NoResetOnClose` stay. Adopted
+  transactions follow same-tenant adoption.
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
 `DISCARD ALL`, or its prepared-statement-preserving equivalent, and sends it ahead of the first
@@ -129,9 +134,8 @@ Rejected alternatives:
 
 ### Same-setting, same-tenant adoption
 
-`UseRls<TContext>(provider, adoption: RlsAdoption.SameSettingAndTenant)` opts in. The default,
-`RlsAdoption.Reject`, keeps the baseline behavior: `TransactionUsed` rejects every adopted
-transaction.
+Every selected context applies the adoption check below to `TransactionUsed`; there is no
+opt-in. A flag would only turn the check's success into a rejection, so it adds no isolation.
 
 Adoption is accepted only for an EF transaction whose whole lifetime Gloaming observes. The
 owner is a participating context: a selected context in the same operation scope that began the
@@ -146,7 +150,7 @@ also ends when the owner's EF connection no longer holds that transaction, which
 and owner-context disposal, and when a selected owner begins a new transaction on the same
 native object.
 
-With the opt-in, `TransactionUsed`/`Async` accepts a transaction only when it is an open owner
+`TransactionUsed`/`Async` accepts a transaction only when it is an open owner
 lifetime for the adopting context's setting name and the operation tenant. It then reads
 `pg_catalog.current_setting(setting, true)` on the transaction, which must still equal the
 tenant. That read rejects a value cleared or changed after setup; it reads the effective value
@@ -187,7 +191,7 @@ bypasses that observation and is unsupported; it already leaves the owner's own 
 stale.
 
 There's no separate adoption API. The adopting context is built on the shared connection with
-`UseNpgsql(connection).UseRls<TContext>(provider, adoption: ...)`, using the operation's scoped
+`UseNpgsql(connection).UseRls<TContext>(provider)`, using the operation's scoped
 provider. Building options by hand without `UseRls` is unsupported. The adopting context
 receives the shared connection already open, so it gets no open callback for that open
 lifetime, and connection mode doesn't initialize it for the adopting context; adoption relies on
@@ -202,19 +206,21 @@ Rejected alternatives:
   saw.
 - A second transaction-local marker setting: the marker can be forged like the tenant setting,
   and it doesn't bind the adopter to one lifetime either.
+- An adoption opt-in (`RlsAdoption`) passed to `UseRls`: it gates the same check, adds no
+  isolation, and every context of one type in an operation scope had to repeat the same value.
 - Lifecycle state shared across participants, such as join counts or coordinated commit: the
   owner already decides the outcome, and binding each adopter to the owner's lifetime is
   enough to reject stale use.
 
 ### Policy-only tables and a deployed-policy verifier
 
-`entity.WithRlsPolicy(propertyName, settingName)` works on any `EntityTypeBuilder`. A consumer
+`entity.WithRlsPolicy(propertyName)` works on any `EntityTypeBuilder`. A consumer
 applies it to entities that other Gloaming packages configure: audit history, agent checkpoints,
 agent history and conversation entries. Those packages gain no dependency on the RLS package.
 The declaration doesn't require `HasTenantOwnership`. The column may be `text`, `varchar` or
 `uuid`, and may be nullable. Rows with NULL are invisible, and inserting NULL is rejected.
 
-A policy-only table participates in the one-setting rule. It also selects the context for
+A policy-only table uses the context's declared setting. It also selects the context for
 runtime setup, like `WithRls`, so a context that has only policy-only tables fails closed on
 reads without setup instead of returning no rows.
 
@@ -341,9 +347,9 @@ role.
   verifier reports every exempt role per table and fails when the ordinary runtime login is a
   role the model declares exempt or a member (`pg_has_role(..., 'MEMBER')`) of one. A login
   that isn't a member can't `SET ROLE` to it.
-- `AddPostgresRowSecurityLane<TLane>()` and `UseRlsLane<TLane>(provider, exemptRole)` install a
-  lane interceptor. It sets no tenant setting. On each connection EF opens, and on each
-  transaction the lane begins, it asserts that `current_user` holds the role's privileges
+- `AddPostgresRowSecurityLane<TLane>(exemptRole)` registers and `UseRlsLane<TLane>(provider)`
+  installs a lane interceptor. It sets no tenant setting. On each connection EF opens, and on
+  each transaction the lane begins, it asserts that `current_user` holds the role's privileges
   (`pg_has_role(current_user, role, 'USAGE')`, which is how PostgreSQL applies `TO <role>`
   policies) and is neither a superuser nor `BYPASSRLS`. Commands on a connection the lane hasn't
   verified are rejected. A misconfigured login therefore fails, instead of silently reading
@@ -411,7 +417,7 @@ Rejected alternatives:
 - Connection mode needs reset-enabled, non-multiplexed Npgsql. It is unsupported behind
   transaction-mode or statement-mode external poolers, which would leak session settings and
   which Gloaming can't detect. Budget the extra round trip per EF-opened connection.
-- Build adopting contexts with `UseRls(..., adoption: ...)` on the shared connection, in the
+- Build adopting contexts with `UseRls(provider)` on the shared connection, in the
   owner's operation scope. End the transaction only through the owner.
 - A migration that retypes or drops a policy column drops the policy first. A table the model
   stops selecting has its policies removed by the consumer's own migration.

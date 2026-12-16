@@ -36,7 +36,8 @@ internal sealed class ReservationReplyRowSecurityModelCustomizer(
                 sales => sales.RequiredOrganizationKey,
                 "OrganizationScope"
             )
-            .WithRls(SalesRowSecurityPolicies.TenantSetting);
-        modelBuilder.Entity<InboxMessageRecord>().WithRls(SalesRowSecurityPolicies.TenantSetting);
+            .WithRls();
+        modelBuilder.Entity<InboxMessageRecord>().WithRls();
+        modelBuilder.HasRlsSetting(SalesRowSecurityPolicies.TenantSetting);
     }
 }

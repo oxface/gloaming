@@ -16,14 +16,14 @@ internal sealed class SalesRowSecurityModelCustomizer(ModelCustomizerDependencie
     public override void Customize(ModelBuilder modelBuilder, DbContext context)
     {
         base.Customize(modelBuilder, context);
-        const string setting = SalesRowSecurityPolicies.TenantSetting;
-        modelBuilder.Entity<CustomerRow>().WithRls(setting);
-        modelBuilder.Entity<AddressRow>().WithRls(setting);
-        modelBuilder.Entity<DraftOrderRow>().WithRls(setting);
-        modelBuilder.Entity<DraftOrderLineRow>().WithRls(setting);
-        modelBuilder.Entity<DraftOrderGrantRow>().WithRls(setting);
-        modelBuilder.Entity<OrderAllowanceRow>().WithRls(setting);
-        modelBuilder.Entity<AuditRecord>().WithRls(setting);
-        modelBuilder.Entity<CommandReceiptRecord>().WithRls(setting);
+        modelBuilder.HasRlsSetting(SalesRowSecurityPolicies.TenantSetting);
+        modelBuilder.Entity<CustomerRow>().WithRls();
+        modelBuilder.Entity<AddressRow>().WithRls();
+        modelBuilder.Entity<DraftOrderRow>().WithRls();
+        modelBuilder.Entity<DraftOrderLineRow>().WithRls();
+        modelBuilder.Entity<DraftOrderGrantRow>().WithRls();
+        modelBuilder.Entity<OrderAllowanceRow>().WithRls();
+        modelBuilder.Entity<AuditRecord>().WithRls();
+        modelBuilder.Entity<CommandReceiptRecord>().WithRls();
     }
 }

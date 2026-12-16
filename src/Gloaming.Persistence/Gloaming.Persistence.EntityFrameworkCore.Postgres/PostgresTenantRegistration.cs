@@ -10,14 +10,21 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 public static class PostgresTenantRegistration
 {
     /// <summary>Registers automatic tenant setup for caller-owned native transactions.</summary>
+    /// <param name="services">The application's services.</param>
+    /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
+    /// for a <typeparamref name="TContext"/>. It applies to every context of that type; a
+    /// repeated registration for the same type keeps the first value.</param>
     public static IServiceCollection AddPostgresTenantRowSecurity<TContext>(
-        this IServiceCollection services
+        this IServiceCollection services,
+        RlsScope scope = RlsScope.Transaction
     )
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+        if (!Enum.IsDefined(scope))
+            throw new ArgumentOutOfRangeException(nameof(scope), scope, "Unknown RLS scope.");
 
-        services.TryAddScoped<PostgresTenantInterceptor<TContext>>();
+        services.TryAddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
         services.TryAddScoped<RlsTransactionLifetimes>();
         return services.TryAddGloamingCapability<TContext>(
             TenantRowSecurityExtensions.Capability,
@@ -30,39 +37,31 @@ public static class PostgresTenantRegistration
     }
 
     /// <summary>Installs the native transaction/connection/command interceptor and existing save
-    /// capabilities. Use scoped, unpooled DbContext options with the operation's provider,
-    /// including for a context built on another context's connection.</summary>
+    /// capabilities with the scope that
+    /// <see cref="AddPostgresTenantRowSecurity{TContext}(IServiceCollection, RlsScope)"/>
+    /// registered. Use scoped, unpooled DbContext options with the operation's provider,
+    /// including for a context built on another context's connection.
+    /// <para>Such a context may adopt, through <c>UseTransaction</c>, the open transaction that
+    /// another selected context in the same operation scope began and initialized for this
+    /// context's setting and the operation tenant, while the transaction's setting still equals
+    /// that tenant. The adopting context is bound to that one owner lifetime: it can't commit or
+    /// roll back the transaction, and after the owner commits, rolls back or disposes it, the
+    /// adopting context's commands and savepoints are rejected, even if the native transaction
+    /// object is reused. Transactions no participating owner began, including ones begun on a
+    /// connection-scope session, and ambient transactions are rejected.</para></summary>
     /// <param name="options">The context's scoped options.</param>
     /// <param name="provider">The operation's scoped service provider.</param>
-    /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
-    /// for this context. Every context of one type within an operation scope uses the same value.</param>
-    /// <param name="adoption">Whether this context may adopt, through <c>UseTransaction</c>, an open
-    /// transaction that another selected context in the same operation scope began and initialized
-    /// for this context's setting and the operation tenant. Every context of one type within an
-    /// operation scope uses the same value.</param>
     public static DbContextOptionsBuilder UseRls<TContext>(
         this DbContextOptionsBuilder options,
-        IServiceProvider provider,
-        RlsScope scope = RlsScope.Transaction,
-        RlsAdoption adoption = RlsAdoption.Reject
+        IServiceProvider provider
     )
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(provider);
-        if (!Enum.IsDefined(scope))
-            throw new ArgumentOutOfRangeException(nameof(scope), scope, "Unknown RLS scope.");
-
-        if (!Enum.IsDefined(adoption))
-            throw new ArgumentOutOfRangeException(
-                nameof(adoption),
-                adoption,
-                "Unknown RLS adoption."
-            );
 
         options.ConfigureGloamingCapabilities<TContext>(provider);
         var interceptor = provider.GetRequiredService<PostgresTenantInterceptor<TContext>>();
-        interceptor.Use(scope, adoption);
         if (
             options
                 .Options.FindExtension<CoreOptionsExtension>()

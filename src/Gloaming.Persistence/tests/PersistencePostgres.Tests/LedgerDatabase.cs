@@ -35,9 +35,8 @@ internal sealed class LedgerDatabase(
         entries.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         entries.Property(row => row.Owner).HasColumnName("Owner\"Id");
         entries.Property(row => row.Body).HasColumnName("body");
-        entries
-            .HasTenantOwnership(row => row.Owner, () => RequiredTenant, "OwnerScope")
-            .WithRls(Setting);
+        entries.HasTenantOwnership(row => row.Owner, () => RequiredTenant, "OwnerScope").WithRls();
+        modelBuilder.HasRlsSetting(Setting);
 
         // Not tenant-owned in EF: like Gloaming audit history, only its deployed text policy
         // scopes it, which WithRlsPolicy declares for the verifier. It matches only the exact
@@ -48,7 +47,7 @@ internal sealed class LedgerDatabase(
         audits.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         audits.Property(row => row.TenantKey).HasColumnName("tenant_key");
         audits.Property(row => row.Action).HasColumnName("action");
-        audits.WithRlsPolicy(nameof(LedgerAudit.TenantKey), Setting);
+        audits.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
     }
 
     internal static Task<ProofDatabase> CreateProofAsync(

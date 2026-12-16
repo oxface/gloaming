@@ -22,7 +22,8 @@ Select only the packages needed by the consumer:
 
 - [Gloaming.Persistence.EntityFrameworkCore](../Gloaming.Persistence.EntityFrameworkCore/README.md)
 - [Gloaming.Persistence.EntityFrameworkCore.Postgres](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md):
-  explicit `.WithRls(settingName)` and policy-only `WithRlsPolicy` selection, read/write
+  one `HasRlsSetting(settingName)` per context, explicit `.WithRls()` and policy-only
+  `WithRlsPolicy` selection, read/write
   policies applied from the model with a deployed-policy verifier,
   automatic admitted-tenant context using native EF interceptors (transaction-local by default,
   with opt-in connection scope and same-tenant adoption) and tenantless lanes with exempt-role

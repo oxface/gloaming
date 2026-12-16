@@ -32,7 +32,8 @@ internal sealed class AccountsDatabase(
         var accounts = Account.Map(modelBuilder);
         accounts
             .HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
-            .WithRls(Setting, exemptRoles: [LaneRole]);
+            .WithRls(exemptRoles: [LaneRole]);
+        modelBuilder.HasRlsSetting(Setting);
     }
 }
 
@@ -202,15 +203,12 @@ internal sealed class AccountsOperation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<AccountsDatabase>();
+        services.AddPostgresTenantRowSecurity<AccountsDatabase>(RlsScope.TransactionOrConnection);
         services.AddTenantOwnershipValidation<AccountsDatabase, Guid>(context =>
             context.RequiredTenant
         );
         services.AddDbContext<AccountsDatabase>(
-            (provider, options) =>
-                options
-                    .UseNpgsql(connection)
-                    .UseRls<AccountsDatabase>(provider, RlsScope.TransactionOrConnection)
+            (provider, options) => options.UseNpgsql(connection).UseRls<AccountsDatabase>(provider)
         );
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
@@ -243,7 +241,8 @@ internal sealed class LaneOperation<TLane> : IAsyncDisposable
     internal LaneOperation(
         Action<IServiceProvider, DbContextOptionsBuilder> configure,
         TenantContext? context = null,
-        bool registerTenantRls = false
+        bool registerTenantRls = false,
+        string role = AccountsDatabase.LaneRole
     )
     {
         var services = new ServiceCollection();
@@ -251,8 +250,8 @@ internal sealed class LaneOperation<TLane> : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresRowSecurityLane<TLane>();
-        services.AddPostgresRowSecurityLane<TLane>(); // Idempotent registration.
+        services.AddPostgresRowSecurityLane<TLane>(role);
+        services.AddPostgresRowSecurityLane<TLane>(role); // Idempotent registration.
         if (registerTenantRls)
             services.AddPostgresTenantRowSecurity<TLane>();
 
@@ -273,10 +272,11 @@ internal sealed class LaneOperation<TLane> : IAsyncDisposable
         new(
             (provider, options) =>
             {
-                options.UseNpgsql(connection).UseRlsLane<TLane>(provider, role);
-                options.UseRlsLane<TLane>(provider, role); // Idempotent installation.
+                options.UseNpgsql(connection).UseRlsLane<TLane>(provider);
+                options.UseRlsLane<TLane>(provider); // Idempotent installation.
             },
-            context
+            context,
+            role: role
         );
 
     public async ValueTask DisposeAsync()

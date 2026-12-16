@@ -13,6 +13,7 @@ public static class TenantRowSecurityExtensions
 {
     internal const string Capability = "postgres-tenant-rls";
     internal const string SettingAnnotation = "Gloaming:PostgresTenantRlsSetting";
+    internal const string SelectedAnnotation = "Gloaming:PostgresTenantRls";
     internal const string PolicyPropertyAnnotation = "Gloaming:PostgresTenantRlsPolicyProperty";
     internal const string ExemptRolesAnnotation = "Gloaming:PostgresTenantRlsExemptRoles";
     internal const string Policy = "gloaming_tenant";
@@ -32,39 +33,40 @@ public static class TenantRowSecurityExtensions
         IReadOnlyList<string> ExemptRoles
     );
 
-    /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
-    /// a <c>string</c> on <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>.
-    /// Deploy its policy with <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
-    public static EntityTypeBuilder<TEntity> WithRls<TEntity>(
-        this EntityTypeBuilder<TEntity> entity,
-        string settingName
-    )
-        where TEntity : class => entity.WithRls(settingName, exemptRoles: []);
+    /// <summary>Declares the context's one tenant setting, which every table selected with
+    /// <c>WithRls</c> or <c>WithRlsPolicy</c> uses. It selects no table by itself; a later call
+    /// replaces the name.</summary>
+    /// <param name="modelBuilder">The context's model.</param>
+    /// <param name="settingName">A qualified lowercase PostgreSQL custom setting name, such as
+    /// <c>app.tenant_id</c>.</param>
+    public static ModelBuilder HasRlsSetting(this ModelBuilder modelBuilder, string settingName)
+    {
+        ArgumentNullException.ThrowIfNull(modelBuilder);
+        ValidateSetting(settingName, nameof(settingName));
+        modelBuilder.HasAnnotation(SettingAnnotation, settingName);
+        return modelBuilder;
+    }
 
-    /// <summary>Selects an explicitly tenant-owned table like
-    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, string)"/> and declares the roles
-    /// whose separate <c>gloaming_tenant_exempt</c> policy lets a tenantless lane read and write
-    /// every row. The deployed-policy verifier then expects that policy and fails when the
-    /// runtime login is a member of any of these roles.
-    /// <see cref="TenantRowSecurityInventory.ApplyAsync"/> deploys it.</summary>
+    /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
+    /// a <c>string</c> on <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>, under the
+    /// setting that <see cref="HasRlsSetting"/> declares. Deploy its policy with
+    /// <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
     /// <param name="entity">The tenant-owned entity.</param>
-    /// <param name="settingName">The context's one qualified lowercase tenant setting.</param>
-    /// <param name="exemptRoles">Unquoted lowercase PostgreSQL role names, each listed once.
-    /// <c>public</c>, <c>none</c> and <c>pg_</c> roles are refused. An empty collection declares
-    /// no exempt policy.</param>
+    /// <param name="exemptRoles">Optional roles whose separate <c>gloaming_tenant_exempt</c>
+    /// policy lets a tenantless lane read and write every row: unquoted lowercase PostgreSQL role
+    /// names, each listed once. <c>public</c>, <c>none</c> and <c>pg_</c> roles are refused. The
+    /// deployed-policy verifier then expects that policy and fails when the runtime login is a
+    /// member of any of these roles. Null or empty declares no exempt policy.</param>
     public static EntityTypeBuilder<TEntity> WithRls<TEntity>(
         this EntityTypeBuilder<TEntity> entity,
-        string settingName,
-        IReadOnlyCollection<string> exemptRoles
+        IReadOnlyCollection<string>? exemptRoles = null
     )
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(entity);
-        ArgumentNullException.ThrowIfNull(exemptRoles);
-        ValidateSetting(settingName, nameof(settingName));
-        string[] roles = ValidateExemptRoles(exemptRoles, nameof(exemptRoles));
+        string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
         ValidateOwnership(entity.Metadata);
-        Select(entity, settingName, roles);
+        Select(entity, roles);
         return entity;
     }
 
@@ -72,27 +74,24 @@ public static class TenantRowSecurityExtensions
     /// <c>text</c>/<c>varchar</c> or a <c>Guid</c> property on <c>uuid</c>; either may be nullable,
     /// and NULL rows are invisible. Use it on entities another package configures, such as audit
     /// history, without <c>HasTenantOwnership</c>. Like
-    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, string)"/>, it uses the context's
-    /// one setting and selects runtime setup. Deploy its policy with
-    /// <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
+    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>, it
+    /// uses the setting that <see cref="HasRlsSetting"/> declares and selects runtime setup.
+    /// Deploy its policy with <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
     /// <param name="entity">The entity whose table the policy scopes.</param>
     /// <param name="propertyName">The mapped policy property.</param>
-    /// <param name="settingName">The context's one qualified lowercase tenant setting.</param>
     /// <param name="exemptRoles">Optional roles of a tenantless lane, as for
-    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, string, IReadOnlyCollection{string})"/>.</param>
+    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>.</param>
     public static EntityTypeBuilder WithRlsPolicy(
         this EntityTypeBuilder entity,
         string propertyName,
-        string settingName,
         IReadOnlyCollection<string>? exemptRoles = null
     )
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
-        ValidateSetting(settingName, nameof(settingName));
         string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
         ValidatePolicyProperty(entity.Metadata, propertyName);
-        Select(entity, settingName, roles);
+        Select(entity, roles);
         entity.HasAnnotation(PolicyPropertyAnnotation, propertyName);
         return entity;
     }
@@ -227,24 +226,12 @@ public static class TenantRowSecurityExtensions
         }
     }
 
-    private static void Select(EntityTypeBuilder entity, string settingName, string[] exemptRoles)
+    private static void Select(EntityTypeBuilder entity, string[] exemptRoles)
     {
-        if (entity.Metadata.FindAnnotation(SettingAnnotation) is not null)
+        if (entity.Metadata.FindAnnotation(SelectedAnnotation) is not null)
             throw new InvalidOperationException("RLS is already declared for this entity.");
 
-        if (
-            entity
-                .Metadata.Model.GetEntityTypes()
-                .Any(other =>
-                    other.FindAnnotation(SettingAnnotation)?.Value is string existing
-                    && existing != settingName
-                )
-        )
-            throw new InvalidOperationException(
-                "One DbContext must use one authoritative RLS setting."
-            );
-
-        entity.HasAnnotation(SettingAnnotation, settingName);
+        entity.HasAnnotation(SelectedAnnotation, true);
         if (exemptRoles.Length > 0)
             entity.HasAnnotation(ExemptRolesAnnotation, exemptRoles);
 
@@ -258,25 +245,23 @@ public static class TenantRowSecurityExtensions
     // ApplyAsync and the verifier.
     private static List<PolicyTarget> SelectedTables(IModel model)
     {
-        string? setting = null;
         var targets = new List<PolicyTarget>();
         foreach (var entity in model.GetEntityTypes())
         {
-            if (entity.FindAnnotation(SettingAnnotation)?.Value is not string selected)
+            if (entity.FindAnnotation(SelectedAnnotation) is null)
                 continue;
 
+            if (model.FindAnnotation(SettingAnnotation)?.Value is not string setting)
+                throw new InvalidOperationException(
+                    "Declare the context's RLS setting with modelBuilder.HasRlsSetting."
+                );
+
+            ValidateSetting(setting, nameof(setting));
             var property = entity.FindAnnotation(PolicyPropertyAnnotation)?.Value
                 is string policyProperty
                 ? ValidatePolicyProperty(entity, policyProperty)
                 : ValidateOwnership(entity);
             var columnType = ColumnType(property);
-            ValidateSetting(selected, nameof(setting));
-            if (setting is not null && setting != selected)
-                throw new InvalidOperationException(
-                    "One DbContext must use one authoritative RLS setting."
-                );
-
-            setting = selected;
             string table = entity.GetTableName()!;
             string? schema = entity.GetSchema();
             string column = property.GetColumnName(StoreObjectIdentifier.Table(table, schema))
@@ -287,7 +272,7 @@ public static class TenantRowSecurityExtensions
                 entity.FindAnnotation(ExemptRolesAnnotation)?.Value as string[] ?? [],
                 ExemptRolesAnnotation
             );
-            targets.Add(new(schema, table, column, selected, columnType, exemptRoles));
+            targets.Add(new(schema, table, column, setting, columnType, exemptRoles));
         }
 
         return targets;
