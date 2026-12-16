@@ -29,21 +29,6 @@ public sealed class RenderDbContext(DbContextOptions<RenderDbContext> options) :
         job.HasKey(row => row.ExportRequestId);
         job.Property(row => row.ExportRequestId).ValueGeneratedNever();
     }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateInboxChanges();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        this.ValidateInboxChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
 }
 
 public sealed class RenderDesignTimeFactory : IDesignTimeDbContextFactory<RenderDbContext>

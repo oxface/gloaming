@@ -1,6 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,7 +58,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         builder.Services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         using var host = builder.Build();
         var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -271,7 +272,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(

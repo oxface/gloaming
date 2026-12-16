@@ -61,19 +61,19 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             await Runner(db, methods).StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
-            var route = db
-                .ChangeTracker.Entries<OutboxMessageRecord>()
+            var version = db
+                .ChangeTracker.Entries<WorkflowInstanceRecord>()
                 .Single()
-                .Property(row => row.RouteKey);
-            string original = route.CurrentValue;
-            route.CurrentValue = "other";
+                .Property(row => row.Version);
+            long original = version.CurrentValue;
+            version.CurrentValue = original + 100;
             Assert.Equal(
-                "The outgoing workflow request was changed.",
+                "A workflow proposal was changed outside its runner.",
                 await RejectedSave(db, asynchronous: true)
             );
 
             // Restoring the proposal doesn't recover the lease.
-            route.CurrentValue = original;
+            version.CurrentValue = original;
             Assert.Equal(Discarded, await RejectedSave(db, asynchronous: true));
             await tx.RollbackAsync(Token);
         }
@@ -128,36 +128,6 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
             using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
                 Assert.Equal(Requirement, await RejectedSave(db, asynchronous: true));
 
-            await tx.RollbackAsync(Token);
-        }
-
-        await AssertNothingStored(connection);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheStoredCheckComparesGeneratedRequestColumns(bool asynchronous)
-    {
-        string connection = await Database(fixture);
-        await using (var db = Context(connection))
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await Runner(db, new WorkspaceMethods())
-                .StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
-            await db.SaveChangesAsync(Token);
-
-            // Only a write outside the workflow can change a generated column after the save.
-            await db.Database.ExecuteSqlRawAsync(
-                "UPDATE operations.outgoing SET available_at = available_at + interval '1 minute'",
-                Token
-            );
-            // The request row is also an enqueued outbox row, so both guards' stored reads reject
-            // the change; the workflow guard runs first.
-            Assert.Equal(
-                "An unchanged workflow participant must already match stored values in the original transaction.",
-                await RejectedSave(db, asynchronous)
-            );
             await tx.RollbackAsync(Token);
         }
 

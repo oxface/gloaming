@@ -84,8 +84,6 @@ public static class SalesDatabase
             context.RequiredOrganizationKey
         );
         services.AddAuditValidation<SalesDbContext>();
-        services.AddInboxValidation<SalesDbContext>();
-        services.AddOutboxValidation<SalesDbContext>();
         services.AddWorkflowValidation<SalesDbContext>();
         return services.AddEventReactions<SalesDbContext, SalesModule>(events =>
             events.AddReaction<

@@ -5,6 +5,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
@@ -59,7 +60,12 @@ public sealed class InventoryRabbitMqReceiver(
         );
         var result = await scope
             .ServiceProvider.GetRequiredService<IInbox<InventoryDbContext>>()
-            .ReceiveAsync(StockIssueMessageAdmission.Subscription, message, cancellationToken);
+            .ReceiveAsync(
+                transaction.GetDbTransaction(),
+                StockIssueMessageAdmission.Subscription,
+                message,
+                cancellationToken
+            );
         await transaction.CommitAsync(cancellationToken);
         // Delivery tags/channels remain native and visible; a failure here can redeliver
         // the committed intake, which will compare as AlreadyReceived.

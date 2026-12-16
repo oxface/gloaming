@@ -7,21 +7,6 @@ public sealed class OutboxMessageRecord
 {
     private OutboxMessageRecord() { }
 
-    internal static OutboxMessageRecord Create(OutgoingMessage message) =>
-        new()
-        {
-            MessageId = message.MessageId,
-            RouteKey = message.RouteKey,
-            MessageName = message.MessageName,
-            SchemaVersion = message.SchemaVersion,
-            Payload = message.Payload,
-            TenantKey = message.TenantKey,
-            CorrelationId = message.CorrelationId,
-            CausationId = message.CausationId,
-            TraceParent = message.TraceParent,
-            TraceState = message.TraceState,
-        };
-
     /// <summary>Retained delivery identity and primary key within this module's outbox.</summary>
     public Guid MessageId { get; private set; }
 

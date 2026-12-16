@@ -84,14 +84,11 @@ internal sealed class ContributionScope
         foreach (var proposal in proposals)
         {
             var entry = database.Entry(proposal.Entity);
-            bool matches =
-                proposal.Entity is OutboxMessageRecord
-                    ? ParticipantValues.MatchesExceptGenerated(
-                        entry.CurrentValues,
-                        proposal.Values,
-                        JsonText
-                    )
-                    : ParticipantValues.Matches(entry.CurrentValues, proposal.Values, JsonText);
+            bool matches = ParticipantValues.Matches(
+                entry.CurrentValues,
+                proposal.Values,
+                JsonText
+            );
             if (
                 !matches
                 || proposal.Inserted
@@ -100,7 +97,7 @@ internal sealed class ContributionScope
                     && entry.State is not (EntityState.Modified or EntityState.Unchanged)
             )
                 throw new InvalidOperationException(
-                    "Keep every exact contribution, generation and outgoing proposal tracked in the same native save."
+                    "Keep every exact contribution and generation proposal tracked in the same native save."
                 );
 
             if (

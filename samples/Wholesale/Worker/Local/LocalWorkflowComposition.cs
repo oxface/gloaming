@@ -1,6 +1,7 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
@@ -61,15 +62,23 @@ public static class LocalWorkflowComposition
             TimeSpan.FromMilliseconds(50),
             TimeSpan.FromMilliseconds(100)
         );
-        services.AddOutboxWorker<SalesDbContext>(polling);
-        services.AddOutboxWorker<InventoryDbContext>(polling);
+        services.AddOutboxWorker<SalesDbContext>(
+            polling,
+            EfMessaging.OpenDispatchConnectionAsync<SalesDbContext>
+        );
+        services.AddOutboxWorker<InventoryDbContext>(
+            polling,
+            EfMessaging.OpenDispatchConnectionAsync<InventoryDbContext>
+        );
         services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
-            polling
+            polling,
+            EfMessaging.ProcessInTransactionAsync<InventoryDbContext>
         );
         services.AddInboxWorker<SalesDbContext>(
             StockReservationReplyAdmission.Subscription,
-            polling
+            polling,
+            EfMessaging.ProcessInTransactionAsync<SalesDbContext>
         );
         return services;
     }

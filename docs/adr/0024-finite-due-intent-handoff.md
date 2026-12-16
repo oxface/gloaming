@@ -11,9 +11,10 @@ clock, host, serialization, tenancy or command-receipt dependency. A separate jo
 cancellation and retained occurrence identity distinct from retry eligibility and delivery ID.
 
 Stage/Suppress/Release use caller-owned native ReadCommitted transactions and explicit UTC
-microsecond instants. Release holds pending occurrence locks through commit, stages the original
-envelope in the same context's outbox, and changes lifecycle atomically. The save guard verifies
-both participants, including native stored evidence for unchanged proposals. No expiring claim
+microsecond instants. Release holds pending occurrence locks through commit, inserts the original
+envelope into the same context's outbox at once on the caller's transaction, and stages the
+lifecycle change for the same commit. The save guard verifies
+the occurrence, including native stored evidence for unchanged proposals. No expiring claim
 or external publication happens while holding these locks. This favors bounded, checkable
 handoff over a supplied scheduler runtime or hidden business execution.
 

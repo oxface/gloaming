@@ -55,14 +55,10 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(false, false, "process")]
     [InlineData(false, true, "process")]
-    [InlineData(false, false, "request")]
-    [InlineData(false, true, "request")]
     [InlineData(false, false, "all")]
     [InlineData(false, true, "all")]
     [InlineData(true, false, "process")]
     [InlineData(true, true, "process")]
-    [InlineData(true, false, "request")]
-    [InlineData(true, true, "request")]
     [InlineData(true, false, "all")]
     [InlineData(true, true, "all")]
     public async Task PrematureAcceptanceCannotSplitProcessAndRequest(
@@ -85,11 +81,8 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
 
             if (suppressed == "all")
                 db.ChangeTracker.AcceptAllChanges();
-            else if (suppressed == "process")
-                db.ChangeTracker.Entries<WorkflowInstanceRecord>().Single().State =
-                    EntityState.Unchanged;
             else
-                db.ChangeTracker.Entries<OutboxMessageRecord>().Single().State =
+                db.ChangeTracker.Entries<WorkflowInstanceRecord>().Single().State =
                     EntityState.Unchanged;
 
             if (asynchronous)
@@ -199,15 +192,13 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SharedCoordinatorPreservesBothSaveFormsAndRejectsEitherSuppressedWrite(
+    public async Task SharedCoordinatorPreservesBothSaveFormsAndRejectsASuppressedProcessWrite(
         bool asynchronous
     )
     {
         string connection = await Database(fixture);
         var methods = new WorkspaceMethods();
         var services = new ServiceCollection();
-        services.AddOutboxValidation<CoordinatedDatabase>();
-        services.AddInboxValidation<CoordinatedDatabase>();
         services.AddWorkflowValidation<CoordinatedDatabase>();
         services.AddDbContext<CoordinatedDatabase>(
             (provider, options) =>
@@ -220,22 +211,19 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
             }
         );
         await using var provider = services.BuildServiceProvider();
-        foreach (string suppressed in new[] { "none", "process", "request" })
+        foreach (string suppressed in new[] { "none", "process" })
         {
             await using var scope = provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<CoordinatedDatabase>();
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             var runner = new EfWorkflow<CoordinatedDatabase, SetupWorkspace, WorkspaceState>(
                 db,
-                new EfOutbox<CoordinatedDatabase>(db),
+                new PostgresOutbox<CoordinatedDatabase>(db),
                 methods.Define()
             );
             await runner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
             if (suppressed == "process")
                 db.ChangeTracker.Entries<WorkflowInstanceRecord>().Single().State =
-                    EntityState.Unchanged;
-            else if (suppressed == "request")
-                db.ChangeTracker.Entries<OutboxMessageRecord>().Single().State =
                     EntityState.Unchanged;
 
             if (suppressed == "none")

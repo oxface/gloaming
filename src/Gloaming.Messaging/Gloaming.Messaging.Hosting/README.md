@@ -1,0 +1,119 @@
+# Optional messaging worker hosting
+
+`Gloaming.Messaging.Hosting` provides explicitly selected sequential workers around the callable
+roles in [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts), and the DI
+registration of keyed inbox handlers and failure policies. It depends on that package and native
+DI, Hosting and Logging abstractions. It has no EF, provider, transport, workflow,
+application-module or schema-discovery dependency. Enqueue-only applications and callers
+supplying their own execution loop do not need it.
+
+## Select a worker
+
+Reference this package in the host and import its namespace. Each worker takes one delegate
+with BCL types: the outbox worker's returns the open connection one dispatch attempt uses, and
+the inbox worker's runs one processing step in a transaction it begins and commits. An EF
+consumer can pass the ready-made bodies of
+[Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md#hosting-delegate-bodies):
+
+```csharp
+using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.Hosting;
+
+// Register the owning context, dispatcher/processor, handler and native logging first.
+var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+services.AddOutboxWorker<OrdersDbContext>(
+    polling, EfMessaging.OpenDispatchConnectionAsync<OrdersDbContext>);
+services.AddInboxWorker<OrdersDbContext>(
+    "orders.replies", polling, EfMessaging.ProcessInTransactionAsync<OrdersDbContext>);
+```
+
+`AddOutboxWorker<TStore>(options, openConnection)` takes a
+`Func<IServiceProvider, CancellationToken, Task<DbConnection>>`. It is called with the attempt
+scope's services and returns an open connection with no transaction on it. Neither the worker nor
+the dispatcher closes that connection, so the scope's disposal must, for example through the
+scoped EF context or a scoped connection.
+
+`AddInboxWorker<TStore>(subscriptionKey, options, inTransaction)` takes a
+`Func<IServiceProvider, Func<DbTransaction, Task<InboxProcessingResult>>, CancellationToken, Task<InboxProcessingResult>>`.
+It is called with the attempt scope's services and the processing step. It begins a ReadCommitted
+transaction, awaits the step exactly once with that transaction, and returns the step's result
+only after committing. If the step throws, roll back or dispose the transaction and let the
+exception propagate. Do not catch and retry a commit failure inside the delegate.
+
+`AddInboxHandler<TStore,THandler>(subscriptionKey)`,
+`AddInboxFailurePolicy<TStore,TPolicy>(subscriptionKey)` and
+`AddOutboxFailurePolicy<TStore,TPolicy>()` register scoped consumer code; a second registration
+for the same store, or store and subscription, throws `InvalidOperationException`. The inbox
+worker resolves the subscription's keyed handler and passes it to the processing step. A
+processor resolves the keyed failure policy for its subscription, and a dispatcher its store's
+policy.
+
+Either worker can be selected independently. The host owns its `IHostedService` lifecycle
+and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults.
+On .NET 11, `StopHost` stops the host after a worker fault and then rethrows the fault from
+`RunAsync`, `StopAsync` and `WaitForShutdownAsync`, so an unhandled fault ends the process
+with a failure status. To choose the status instead, catch it in the host:
+
+```csharp
+using var host = builder.Build();
+BackgroundService[] workers = [.. host.Services.GetServices<IHostedService>().OfType<BackgroundService>()];
+try
+{
+    await host.RunAsync();
+}
+catch (Exception) when (workers.Any(worker => worker.ExecuteTask is { IsFaulted: true }))
+{
+    Environment.ExitCode = 1;
+}
+```
+
+Resolve the workers before `RunAsync`, which disposes the host.
+
+Registration supplies no context, provider, dispatcher, processor, logger, transport,
+migration or trusted tenant/actor context. Missing required services fail startup. Context
+establishment must satisfy the selected operation's own ordering rules; in particular, a
+tenant-aware processor must establish context before beginning RLS work.
+
+## Execution and failure contract
+
+Each worker validates its bindings in a discarded startup scope, then invokes its callable
+operation sequentially in a fresh async scope per attempt. Inbox startup also validates the
+selected keyed handler. The scope is disposed before any polling delay. This adds no global
+concurrency limit, ordering guarantee or workflow scheduler; multiple selected workers and
+processes remain independent.
+
+`IdleDelay` applies after `NoWork`; `FailureDelay` applies after an operation throws, which means
+no durable outcome is known. Both must be positive and fit native `Task.Delay` bounds. Every
+other result, including `FailureRecorded`, immediately permits the next attempt: a recorded
+failure already carries its own durable retry delay, so the worker neither logs it again nor
+pauses the lane. Dependency/model/provider failures during resolution escape the loop.
+Storage, durable retry eligibility, leases and failure classification remain with the selected
+callable operation, and the transaction with the consumer's delegate; the polling delay is not
+the durable retry schedule.
+
+Unconfirmed outbox failure accounting or completion faults the outbox worker without another
+poll. The inbox worker likewise stops on `InboxFailureAccountingException` from the step, or
+if the transaction delegate throws after the step returns `FailureRecorded`. It logs a critical
+supervision diagnostic and surfaces the original exception to the native host in either case.
+A failed commit may already have persisted accounting: inspect fresh storage and do not write
+compensating failure metadata. Other attempt exceptions (including a connection or transaction
+failure before selection) are logged and retried in a fresh scope after `FailureDelay`; they
+never establish that an external publisher rejected the message. Requested shutdown ends the
+worker normally, after any completion or failure accounting already under way. See
+[outbox recovery](../docs/outbox-recovery.md) and
+[inbox recovery](../docs/inbox-recovery.md) for the callable guarantees.
+
+Cooperative cancellation reaches the operation and prevents subsequent attempts. A
+non-cooperative publisher or handler can still hold shutdown; this package imposes no
+deadline on arbitrary consumer code. Transport intake and delivery acknowledgments remain
+consumer host responsibilities. See [process recovery](../docs/worker-recovery.md).
+
+## Adoption and proofs
+
+The worker, options and registration types are in the `Gloaming.Messaging.Hosting` namespace,
+which native logger categories follow.
+
+Executable hosts include [the worker example](../samples/Delivery/README.md) and
+[Wholesale](../../../samples/Wholesale/Worker/README.md). Provider/process tests exercise startup
+validation, fresh scopes, cancellation and fatal supervision. Persistence-only adoption does
+not require Hosting abstractions.

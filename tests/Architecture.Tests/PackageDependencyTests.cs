@@ -13,7 +13,7 @@ public sealed class PackageDependencyTests
     private const string Logging = "Microsoft.Extensions.Logging.Abstractions";
     private const string NpgsqlEf = "Npgsql.EntityFrameworkCore.PostgreSQL";
     private const string AspNetCore = "Microsoft.AspNetCore.App";
-    private const string Hosting = "Gloaming.Messaging.EntityFrameworkCore.Hosting";
+    private const string Hosting = "Gloaming.Messaging.Hosting";
 
     private const string ActorIdentity = "Gloaming.ActorIdentity";
     private const string Auditing = "Gloaming.Auditing";
@@ -102,10 +102,10 @@ public sealed class PackageDependencyTests
         ["Gloaming.Json"] = Declares(),
         ["Gloaming.Messaging"] = Declares(projects: ["Gloaming.Json"]),
         ["Gloaming.Messaging.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging"],
+            projects: ["Gloaming.Messaging"],
             packages: [EfRelational]
         ),
-        [Hosting] = Declares(projects: ["Gloaming.Messaging.EntityFrameworkCore"], packages: [Ef]),
+        [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [NpgsqlEf]
@@ -199,7 +199,10 @@ public sealed class PackageDependencyTests
         ),
         // Messaging's EF layer, workflows and worker hosting stay provider- and broker-free.
         ["Gloaming.Messaging.EntityFrameworkCore"] = Excludes(prefixes: ["Npgsql", "RabbitMQ"]),
-        [Hosting] = Excludes(packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"]),
+        // The storage-neutral contracts and the workers name no EF package or database driver,
+        // so a store without EF can implement them (ADR 0050).
+        [Messaging] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
+        [Hosting] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
             prefixes: ["Npgsql", "RabbitMQ"]

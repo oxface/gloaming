@@ -1,8 +1,8 @@
 # Durable inbox setup and contract
 
 Worker registration and polling options are supplied by the explicitly selected
-[hosting package](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md), using the
-`Gloaming.Messaging.EntityFrameworkCore.Hosting` namespace. Callable persistence/delivery
+[hosting package](../Gloaming.Messaging.Hosting/README.md), using the
+`Gloaming.Messaging.Hosting` namespace. Callable persistence/delivery
 operations remain independently usable without this package.
 
 Retain incoming delivery before acknowledging its transport, then process it separately.
@@ -15,9 +15,6 @@ PostgreSQL through Npgsql EF is the supported runtime.
 // Owning context's OnModelCreating; choose schema/table explicitly.
 model.ConfigurePostgresInbox("rendering", "incoming_work");
 
-// Both SaveChanges(bool) and SaveChangesAsync(bool,CancellationToken), before base:
-this.ValidateInboxChanges();
-
 // Native context registration/provider/migrations remain consumer source.
 services.AddPostgresInbox<RenderDbContext>(); // Intake only is independently usable.
 services.AddInboxHandler<RenderDbContext, RenderExportHandler>("rendering.jobs");
@@ -26,18 +23,20 @@ services.AddPostgresInboxProcessor<RenderDbContext>(
 
 // Optional, after processor/handler and native logging.
 services.AddInboxWorker<RenderDbContext>("rendering.jobs",
-    new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
+    new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+    EfMessaging.ProcessInTransactionAsync<RenderDbContext>);
 ```
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global
-handler registry. All services are typed by the owning context; handler bindings additionally
+handler registry. All services are keyed by the owning context type; handler bindings additionally
 use native keyed DI by subscription. Duplicate handler registration is a configuration error, and
-so is a second processor registration for the same context.
+so is a second processor registration for the same context. `AddInboxHandler` and the worker
+come from the hosting package.
 Each context maps one provided inbox record/table and keeps the
 [provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables).
-Its public getters permit native EF diagnostics;
-tracked lifecycle inserts/edits/deletes reject through the required save guard. Privileged SQL
-and bulk writes are not sandboxed by that guard.
+Its public getters permit native EF diagnostics. Intake, processing and recovery write the table
+with SQL; tracked lifecycle inserts/edits/deletes are not supported, and no save guard checks
+them. Privileged SQL and bulk writes are outside this contract.
 
 Subscriptions are processing lanes within that table, not separate tables or necessarily separate
 producers. Each context/subscription selects one handler, which can decode multiple configured
@@ -55,16 +54,16 @@ clone; the adapter/handler chooses exact decoding and business compatibility.
 await using var transaction = await database.Database.BeginTransactionAsync(
     IsolationLevel.ReadCommitted, cancellationToken);
 InboxReceiveResult result = await inbox.ReceiveAsync(
-    "rendering.jobs", admittedMessage, cancellationToken);
+    transaction.GetDbTransaction(), "rendering.jobs", admittedMessage, cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 // Only now acknowledge the broker, or return successful HTTP acceptance.
 ```
 
-ReceiveAsync executes parameterized native SQL immediately, not a tracked Add requiring a
-later SaveChanges. It neither saves business changes nor commits. If intake includes other
-tracked local changes, the caller explicitly saves those before commit. Both Queued and
-AlreadyReceived are provisional until that transaction commits. Native/enlisted/ambient shared
-transaction protocols and other isolation levels are rejected in this capability.
+ReceiveAsync executes parameterized native SQL immediately on the caller's transaction, not a
+tracked Add requiring a later SaveChanges. It neither saves business changes nor commits. If
+intake includes other tracked local changes, the caller explicitly saves those before commit.
+Both Queued and AlreadyReceived are provisional until that transaction commits. An ambient
+transaction and other isolation levels are rejected in this capability.
 
 The primary key is (SubscriptionKey, ProducerKey, MessageId). Subscription is a stable receiving
 registration, selected from trusted configuration rather than the wire body. Multiple subscriptions
@@ -96,13 +95,22 @@ Use a fresh scope/context per attempt. The optional worker does so automatically
 
 ```csharp
 await using var scope = services.CreateAsyncScope();
+var database = scope.ServiceProvider.GetRequiredService<RenderDbContext>();
 var processor = scope.ServiceProvider.GetRequiredService<IInboxProcessor<RenderDbContext>>();
+var handler = scope.ServiceProvider
+    .GetRequiredKeyedService<IInboxHandler<RenderDbContext>>("rendering.jobs");
+await using var transaction = await database.Database.BeginTransactionAsync(
+    IsolationLevel.ReadCommitted, cancellationToken);
 InboxProcessingResult result = await processor.ProcessNextAsync(
-    "rendering.jobs", cancellationToken);
+    transaction.GetDbTransaction(), "rendering.jobs", handler, cancellationToken);
+await transaction.CommitAsync(CancellationToken.None);
 ```
 
-The processor owns ReadCommitted begin/save/completion/commit. It requires no pre-existing
-native/enlisted/ambient transaction and no tracked entities. FOR UPDATE SKIP LOCKED selects
+The step runs in the caller's ReadCommitted transaction and the caller commits it. Commit when a
+result returns; when the step throws, roll back or dispose the transaction. Without the commit,
+neither completion nor a recorded failure persists. The step rejects an ambient transaction.
+`EfMessaging.ProcessInTransactionAsync<TContext>` is this begin/step/commit body for a scoped
+context. FOR UPDATE SKIP LOCKED selects
 one currently eligible row for that subscription and holds its lock through local handler work.
 A concurrent processor skips it and may handle another eligible row. Selection is best effort
 by available/received time and delivery key, not FIFO. NoWork is not a globally empty backlog.
@@ -114,25 +122,28 @@ partition assignment. Scale limits include database connections held through eac
 business-row contention and idle polling. No throughput benchmark or optimal worker count is
 claimed. Keep transactions short; a lease is not needed merely to add competing local processors.
 
-IInboxHandler<TDbContext>.HandleAsync receives the retained envelope. The consumer decodes,
-admits/establishes any tenant context before business queries and stages bounded local effects
-on its owning injected context. It may enqueue a reply through IOutbox<TDbContext> in the same
-transaction. Normal return permits processor save and completion; a handled business refusal
-may therefore count as Processed. Handler exceptions fail the attempt. A normal return after the
-processing token is cancelled rolls back before the processor saves and records no failure, so
-the delivery stays claimable.
+IInboxHandler<TStore>.HandleAsync receives an InboxDelivery: the retained envelope and the
+step's transaction. The consumer decodes, admits/establishes any tenant context before business
+queries and writes bounded local effects on that transaction. It may enqueue a reply through
+IOutbox<TStore> on the same transaction. An `EfInboxHandler<TContext>` stages tracked changes on
+its injected context, whose transaction must be the delivery's, and the base class saves them
+after the handler returns. Normal return permits completion; a handled business refusal
+may therefore count as Processed. Handler exceptions fail the attempt. For an
+`EfInboxHandler`, a normal return after the processing token is cancelled throws before the save
+and records no failure, so the caller's rollback leaves the delivery claimable.
 
-Handlers must retain the processor's transaction and must not commit, roll back, replace it or
-perform external effects in it. Enqueue external work instead. The processor checks transaction
-association before final save; this is a contract for trusted application code, not a sandbox
-against manual native commits/SQL. A handler that commits or rolls back the transaction also ends
-the processor's savepoint, so the attempt throws InboxFailureAccountingException, which faults the
-worker: the delivery stays pending with no recorded failure, and anything the handler committed
-stays committed. Another context's writes are not made atomic by resolving it
-in the same DI scope. Different deliveries touching the same business row still need consumer
-constraints/version predicates; inbox exclusion is only per retained delivery.
+Handlers must retain the step's transaction and must not commit, roll back, replace it or
+perform external effects in it. Enqueue external work instead. `EfInboxHandler` checks that
+the context still holds the transaction before its save; this is a contract for trusted
+application code, not a sandbox against manual native commits/SQL. A handler that commits or
+rolls back the transaction also ends the step's savepoint, so the attempt throws
+InboxFailureAccountingException, which faults the worker: the delivery stays pending with no
+recorded failure, and anything the handler committed stays committed. Another context's writes
+are not made atomic by resolving it in the same DI scope. Different deliveries touching the same
+business row still need consumer constraints/version predicates; inbox exclusion is only per
+retained delivery.
 
-Handler, save and completion failures before commit roll back business effects, completion and
+Handler and completion failures before commit roll back business effects, completion and
 outgoing work, including an earlier save. A savepoint established after locking the delivery
 permits local rollback and durable failure accounting while retaining that original lock. A keyed
 consumer policy selects delayed retry or dead-letter state for these failures; omission retains

@@ -98,11 +98,55 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         string connection = await DatabaseAsync(postgres);
         var unreadable = await EnqueueAsync(connection);
         await CorruptAsync(connection, unreadable.MessageId, "name");
-        await using (var database = Intercepted(connection, new ExpireBeforeAccounting(connection)))
+        // The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors
+        // don't see them. Npgsql tags a command only after starting its activity, so the claim is
+        // recognized when it stops, and the lease expires when the next command of this dispatch
+        // starts, after the claim committed and before accounting locks the row.
+        using var probe = new ActivitySource("Gloaming.Tests.ExpiredClaim");
+        ActivityTraceId trace = default;
+        bool claimed = false;
+        bool leaseExpired = false;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name is "Npgsql" || source == probe,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (
+                    activity.Source.Name == "Npgsql"
+                    && activity.TraceId == trace
+                    && activity.GetTagItem("db.query.text") is string text
+                    && text.Contains("FOR UPDATE SKIP LOCKED", StringComparison.Ordinal)
+                )
+                    claimed = true;
+            },
+            ActivityStarted = activity =>
+            {
+                if (
+                    activity.Source.Name == "Npgsql"
+                    && activity.TraceId == trace
+                    && claimed
+                    && !leaseExpired
+                )
+                {
+                    leaseExpired = true;
+                    ExpireAsync(connection).GetAwaiter().GetResult();
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using (var database = Context(connection))
+        using (var dispatch = probe.StartActivity("dispatch")!)
+        {
+            trace = dispatch.TraceId;
             Assert.Equal(
                 OutboxDispatchResult.ClaimLost,
                 await Dispatcher(database, new()).DispatchNextAsync(Token)
             );
+        }
+
+        Assert.True(leaseExpired);
 
         // The accounting fence rejected the expired claim; expiry alone makes it claimable.
         var expired = await LifecycleAsync(connection, unreadable.MessageId);
@@ -301,31 +345,4 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         Guid? LeaseToken,
         DateTimeOffset? LeaseUntil
     );
-
-    private static OutboxConsumer Intercepted(string connection, IInterceptor interceptor) =>
-        new(
-            new DbContextOptionsBuilder<OutboxConsumer>()
-                .UseNpgsql(connection)
-                .AddInterceptors(interceptor)
-                .Options
-        );
-
-    // Expires the committed claim after rebuilding fails and before accounting locks the row.
-    private sealed class ExpireBeforeAccounting(string connection) : DbTransactionInterceptor
-    {
-        private int transactions;
-
-        public override async ValueTask<DbTransaction> TransactionStartedAsync(
-            DbConnection connectionInUse,
-            TransactionEndEventData eventData,
-            DbTransaction result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (Interlocked.Increment(ref transactions) == 2)
-                await ExpireAsync(connection);
-
-            return result;
-        }
-    }
 }

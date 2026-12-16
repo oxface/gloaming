@@ -3,12 +3,15 @@
 One optional package for explicit durable-continuation definitions, typed return instructions,
 detached snapshots and native EF execution. It supplies a module-owned workflow table, scalar
 optimistic concurrency and mandatory native save validation. Dependencies are Messaging,
-the existing EF messaging roles, Gloaming.EntityFrameworkCore, EF Relational and DI abstractions.
+the EF messaging adapter, Gloaming.EntityFrameworkCore, EF Relational and DI abstractions.
 There is no Npgsql, transport or Hosting dependency.
 
 Import `Gloaming.Messaging.Workflows` for definition/turn/snapshot types and
-`Gloaming.Messaging.Workflows.EntityFrameworkCore` for native EF setup and execution. Both
-namespaces are supplied by this assembly.
+`Gloaming.Messaging.Workflows.EntityFrameworkCore` for native EF setup and execution. This
+assembly supplies both namespaces, except the runner contract `IWorkflow<TStart,TState>` and its
+`WorkflowKey`, `WorkflowSnapshot<TState>` and `WorkflowStatus`: they are storage-neutral and live
+in [Gloaming.Messaging](../Gloaming.Messaging/README.md), in the `Gloaming.Messaging.Workflows`
+namespace.
 
 Use `WorkflowBuilder<TStart,TState>` to bind ordinary start/reply/signal methods and stable
 wire names. Return `WorkflowTurn<TState>.Request`, `.Complete` or `.WaitForInput`. Business
@@ -29,10 +32,10 @@ Constructing the runner rejects a context whose workflow table differs from what
 [provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check).
 Modified process proposals must preserve all observed
 original values so native column selection cannot omit part of a proposed turn.
-For an unchanged retained process/request proposal,
+For an unchanged retained process proposal,
 validation verifies its stored values in the original transaction; premature acceptance or
 missing/changed storage fails. These complete-key reads ignore EF query filters, retain database
-permissions/RLS and require SELECT on all mapped columns, including the request payload. Normal
+permissions/RLS and require SELECT on all mapped process columns. Normal
 first saves need no verification read. Repeated saves and false-acceptance saves are supported
 with native AcceptAllChanges after a successful false-acceptance save. The first workflow
 operation pins the context lease's native transaction, even when it stages nothing, and a failed
@@ -40,8 +43,10 @@ operation or save validation fails every later operation and save in that lease.
 contract for JSON comparison, transaction ownership and failure disposal.
 
 The runner executes only the saved method, retains requested identities/outcomes and enqueues a
-returned request through that context's typed outbox. Direct callers own native transaction,
-save and commit; the existing inbox processor owns reply-attempt persistence. Use fresh scopes.
+returned request through the context's registered `IOutbox<TDbContext>`, inserting it at once on
+the context's current transaction before the caller's save. Direct callers own native
+transaction, save and commit; in inbox processing an `EfInboxHandler` saves and the step's
+caller commits. Use fresh scopes.
 
 [Complete setup, guarantees, errors, limitations and code samples](../docs/workflows.md).
 

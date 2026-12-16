@@ -10,6 +10,7 @@ using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
@@ -378,7 +379,15 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
             Token
         );
         var input = Request(Guid.NewGuid());
-        await Assert.ThrowsAsync<DbUpdateException>(() => proof.StartAsync(input, Token));
+        // The workflow inserts its outbox request at once; the command row fails at the save.
+        Exception? failure = await Record.ExceptionAsync(() => proof.StartAsync(input, Token));
+        if (participant == "outbox")
+            Assert.Equal(
+                PostgresErrorCodes.CheckViolation,
+                Assert.IsType<PostgresException>(failure).SqlState
+            );
+        else
+            Assert.IsType<DbUpdateException>(failure);
         Assert.Null(await proof.ReadAsync(input.RequestId, Token));
         Assert.Equal(
             0,

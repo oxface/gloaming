@@ -23,7 +23,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers scoped enqueue support and validates the native model when the service is resolved.</summary>
+    /// <summary>Registers scoped enqueue on the caller's transaction and validates the native model when the service is resolved.</summary>
     /// <typeparam name="TDbContext">The separately registered owning Npgsql context.</typeparam>
     public static IServiceCollection AddPostgresOutbox<TDbContext>(this IServiceCollection services)
         where TDbContext : DbContext
@@ -33,7 +33,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         {
             var database = provider.GetRequiredService<TDbContext>();
             PostgresOutboxStorage.ValidateModel(database);
-            return new EfOutbox<TDbContext>(database);
+            return new PostgresOutbox<TDbContext>(database);
         });
         return services;
     }

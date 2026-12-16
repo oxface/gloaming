@@ -117,7 +117,7 @@ public static class PostgresContributionConfiguration
             .OnDelete(DeleteBehavior.Restrict);
     }
 
-    /// <summary>Registers typed operations and required contribution/finite/outbox guards on the selected scoped native context.</summary>
+    /// <summary>Registers typed operations and required contribution and finite guards on the selected scoped native context.</summary>
     public static IServiceCollection AddPostgresContributions<TContext>(
         this IServiceCollection services
     )

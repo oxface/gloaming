@@ -4,6 +4,7 @@ using System.Text.Json;
 using Gloaming.Messaging.DueTimeProof;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -435,8 +436,10 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         await using var provider = services.BuildServiceProvider();
-        var dispatcher = provider.GetRequiredService<IOutboxDispatcher<PersonnelDatabase>>();
-        Assert.Equal(OutboxDispatchResult.Published, await dispatcher.DispatchNextAsync(Token));
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await provider.DispatchNextAsync<PersonnelDatabase>(Token)
+        );
         return Assert.Single(publisher.Messages);
     }
 

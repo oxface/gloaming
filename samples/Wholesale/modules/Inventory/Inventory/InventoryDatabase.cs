@@ -20,8 +20,6 @@ public static class InventoryDatabase
         );
         services.AddAuditValidation<InventoryDbContext>();
         services.AddEventStreamValidation<InventoryDbContext>();
-        services.AddOutboxValidation<InventoryDbContext>();
-        services.AddInboxValidation<InventoryDbContext>();
         return services.AddDbContext<InventoryDbContext>(
             (provider, options) =>
             {

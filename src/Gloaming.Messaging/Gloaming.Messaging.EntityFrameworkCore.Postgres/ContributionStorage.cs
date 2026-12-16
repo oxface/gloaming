@@ -33,13 +33,9 @@ internal sealed class ContributionStorage
         if (
             set.GetDeclaredQueryFilters().Count != 0
             || content.GetDeclaredQueryFilters().Count != 0
-            || database
-                .Model.FindEntityType(typeof(OutboxMessageRecord))!
-                .GetDeclaredQueryFilters()
-                .Count != 0
         )
             throw new InvalidOperationException(
-                "Contribution sets, contributions and the outbox they release into accept no query filters."
+                "Contribution sets and contributions accept no query filters."
             );
 
         SetsTable = database

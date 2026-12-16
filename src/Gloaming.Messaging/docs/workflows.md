@@ -2,8 +2,11 @@
 
 The optional `Gloaming.Messaging.Workflows.EntityFrameworkCore` package supplies definitions
 and native EF execution together, in the `Gloaming.Messaging.Workflows` and
-`Gloaming.Messaging.Workflows.EntityFrameworkCore` namespaces. Definition-only consumers also
-take the EF dependency; ordinary messaging/hosting consumers do not depend on this package.
+`Gloaming.Messaging.Workflows.EntityFrameworkCore` namespaces. The storage-neutral contracts
+`IWorkflow<TStart,TState>`, `WorkflowKey`, `WorkflowSnapshot<TState>` and `WorkflowStatus` are
+in `Gloaming.Messaging`, in the same `Gloaming.Messaging.Workflows` namespace, so code that only
+calls a runner needs no EF reference. Definition-only consumers take the EF dependency;
+ordinary messaging/hosting consumers do not depend on this package.
 
 Execute named consumer methods from a stored process. A new reply invokes only its saved
 continuation. Start and earlier methods are not replayed. Business branching and compensation
@@ -43,7 +46,7 @@ and must not capture scoped services:
 ```csharp
 using Gloaming.Messaging.Workflows;
 using Gloaming.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
 services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
@@ -56,11 +59,10 @@ services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
 // OnModelCreating: schema/table belong to this module. JSONB is an explicit provider choice.
 modelBuilder.ConfigureWorkflows("orders", "workflow_instances", "jsonb");
 
-// The save coordinator runs each guard the model declares. ConfigureWorkflows declares the
-// workflow guard; a model that also maps the outbox and inbox registers their guards too.
+// The save coordinator runs each guard the model declares; ConfigureWorkflows declares the
+// workflow guard. The runner enqueues through the module's registered outbox.
 services.AddWorkflowValidation<OrdersDbContext>();
-services.AddOutboxValidation<OrdersDbContext>();
-services.AddInboxValidation<OrdersDbContext>();
+services.AddPostgresOutbox<OrdersDbContext>();
 services.AddDbContext<OrdersDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersDbContext>(provider));
 ```
@@ -102,8 +104,10 @@ await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ```
 
-The admitted inbox handler calls `HandleReplyAsync(key, message, token)`. The existing inbox
-processor saves process changes, next outgoing request and inbox completion, then commits.
+The admitted inbox handler, an `EfInboxHandler` on the same context, calls
+`HandleReplyAsync(key, message, token)`. The runner inserts the next outgoing request on the
+delivery's transaction, the handler base saves the process changes, the processing step writes
+inbox completion, and the caller of the step commits them together.
 No new workflow worker is registered. Existing outbox workers publish requests, while the
 consumer receiver durably admits replies and acknowledges transport only after intake commit.
 
@@ -154,8 +158,8 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
   Commit ends the lease's workflow use: run the next turn in a fresh scope.
   Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
   writers. The loser discards its context/transaction and retries from fresh committed state.
-- **Register AddWorkflowValidation and install the save coordinator**, with the outbox and inbox
-  registrations the model needs; it runs every declared guard on every save. It rejects direct tracked row edits, altered/detached process/request
+- **Register AddWorkflowValidation and install the save coordinator**; it runs every declared
+  guard on every save. It rejects direct tracked row edits, altered/detached process
   proposals and changed transaction ownership. It cannot constrain raw SQL, deliberately bypassed
   guards or arbitrary external side effects. One accepted turn per instance/scope.
 - A failed `StartAsync`, `HandleReplyAsync` or `SignalAsync`, including a consumer method,
@@ -168,21 +172,22 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
 - Proposals, the pinned transaction and the failure latch belong to one context lease through
   the shared [staged-participation API](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
   A pooled context receives a new lease each time it is rented, which starts without them.
-- EF only tracks changes. The caller's save/commit or existing inbox processor provides atomic
-  persistence. There is no distributed transaction or exactly-once external effect claim.
+- EF tracks the process changes; the runner inserts a returned request at once on the
+  transaction, before the save. The caller's save and commit, or the inbox handler's save and
+  the processing caller's commit, provide atomic persistence; commit only after the save
+  succeeded, or the request commits without its process change. There is no distributed
+  transaction or exactly-once external effect claim.
 
-An `Unchanged` tracked process or request is not proof that its write participated in the
+An `Unchanged` tracked process is not proof that its write participated in the
 transaction. Save validation reads its native stored values in the originating transaction
 and compares them with the tracked values, which must still match the proposal. JSON comparison
 is semantic, including JSONB round trips. Missing or different stored values reject premature
-acceptance and detect a turn undone by savepoint rollback. The tracked request comparison
-excludes database-generated delivery fields; the stored comparison includes them, as a save
-returns them. Ordinary first saves of an `Added`/`Modified` process with an `Added` request need
-no verification reads.
+acceptance and detect a turn undone by savepoint rollback. Ordinary first saves of an
+`Added`/`Modified` process need no verification reads.
 
 These complete-primary-key reads use native EF mappings and ignore EF query filters; database
 permissions/RLS still apply. Repeated saves require SELECT access to all mapped columns in
-the process/request records, including the request payload. This is integrity verification,
+the process record. The request insert needs INSERT on the outbox. This is integrity verification,
 not tenant/resource admission. Consumers retain credentials, policies and transaction setup.
 The registered guard uses async reads and the save cancellation token during native async
 saving. Valid repeated saves are supported;

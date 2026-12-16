@@ -1,3 +1,4 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
@@ -72,7 +73,8 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
             $"ALTER TABLE inventory.{table} ADD CONSTRAINT wf2_failure CHECK ({predicate}) NOT VALID",
             Token
         );
-        if (fault == "completion")
+        // The outcome is inserted into the outbox at once, so its failure is the provider's own.
+        if (fault is "completion" or "outcome")
         {
             var failure = Assert.IsType<PostgresException>(
                 await RecordedFailures.OfAsync(() =>

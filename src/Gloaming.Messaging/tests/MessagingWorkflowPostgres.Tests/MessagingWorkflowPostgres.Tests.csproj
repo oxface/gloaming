@@ -10,6 +10,8 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
+    <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

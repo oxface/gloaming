@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -105,10 +107,12 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2))
         );
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         services.AddOutboxWorker<OtherModule>(
-            new(TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(30))
+            new(TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(30)),
+            EfMessaging.OpenDispatchConnectionAsync<OtherModule>
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -121,15 +125,17 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             var first = scope.ServiceProvider.GetRequiredService<OutboxConsumer>();
             await using (var transaction = await first.Database.BeginTransactionAsync(Token))
             {
-                scope
+                await scope
                     .ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
-                    .Enqueue(firstMessage);
+                    .EnqueueAsync(transaction.GetDbTransaction(), firstMessage, Token);
                 await first.SaveChangesAsync(Token);
                 await transaction.CommitAsync(Token);
             }
             var second = scope.ServiceProvider.GetRequiredService<OtherModule>();
             await using var otherTransaction = await second.Database.BeginTransactionAsync(Token);
-            scope.ServiceProvider.GetRequiredService<IOutbox<OtherModule>>().Enqueue(secondMessage);
+            await scope
+                .ServiceProvider.GetRequiredService<IOutbox<OtherModule>>()
+                .EnqueueAsync(otherTransaction.GetDbTransaction(), secondMessage, Token);
             await second.SaveChangesAsync(Token);
             await otherTransaction.CommitAsync(Token);
         }
@@ -137,9 +143,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         {
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await scope
-                    .ServiceProvider.GetRequiredService<IOutboxDispatcher<OtherModule>>()
-                    .DispatchNextAsync(Token)
+                await scope.ServiceProvider.DispatchNextAsync<OtherModule>(Token)
             );
             Assert.Empty(firstPublisher.Messages);
             Assert.Equal(
@@ -148,9 +152,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await scope
-                    .ServiceProvider.GetRequiredService<IOutboxDispatcher<OutboxConsumer>>()
-                    .DispatchNextAsync(Token)
+                await scope.ServiceProvider.DispatchNextAsync<OutboxConsumer>(Token)
             );
             Assert.Equal(firstMessage.MessageId, Assert.Single(firstPublisher.Messages).MessageId);
         }
@@ -159,12 +161,16 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         {
             var first = scope.ServiceProvider.GetRequiredService<OutboxConsumer>();
             await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
-            scope.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>().Enqueue(Message());
+            await scope
+                .ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
+                .EnqueueAsync(firstTransaction.GetDbTransaction(), Message(), Token);
             await first.SaveChangesAsync(Token);
             await firstTransaction.CommitAsync(Token);
             var second = scope.ServiceProvider.GetRequiredService<OtherModule>();
             await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
-            scope.ServiceProvider.GetRequiredService<IOutbox<OtherModule>>().Enqueue(Message());
+            await scope
+                .ServiceProvider.GetRequiredService<IOutbox<OtherModule>>()
+                .EnqueueAsync(secondTransaction.GetDbTransaction(), Message(), Token);
             await second.SaveChangesAsync(Token);
             await secondTransaction.CommitAsync(Token);
         }
@@ -216,17 +222,6 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 Dispatcher(context, publisher).DispatchNextAsync(Token)
             );
-        context.Add(
-            new BusinessState
-            {
-                Id = Guid.NewGuid(),
-                Amount = 1,
-                Version = 1,
-            }
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Dispatcher(context, publisher).DispatchNextAsync(Token)
-        );
         Assert.Empty(publisher.Messages);
     }
 
@@ -268,15 +263,6 @@ public sealed class OtherModule(DbContextOptions<OtherModule> options) : DbConte
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ConfigurePostgresOutbox("Other Module", "Quoted Queue");
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        this.ValidateOutboxChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
 }
 
 public sealed class OtherPublisher : IMessagePublisher

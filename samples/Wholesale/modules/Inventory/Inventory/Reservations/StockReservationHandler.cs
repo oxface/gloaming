@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.ActorIdentity;
@@ -19,11 +20,15 @@ internal sealed class StockReservationHandler(
     IOutbox<InventoryDbContext> outbox,
     ITenantContextInitializer tenancy,
     IActorContextInitializer actor
-) : IInboxHandler<InventoryDbContext>
+) : EfInboxHandler<InventoryDbContext>(database)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    )
     {
         var command = StockReservationAdmission.Decode(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
@@ -35,14 +40,22 @@ internal sealed class StockReservationHandler(
         {
             case ReserveStockV1 reserve:
                 var outcome = await ReserveAsync(reserve, cancellationToken);
-                Reply(message, "inventory.reservation-decided", outcome);
+                await ReplyAsync(
+                    transaction,
+                    message,
+                    "inventory.reservation-decided",
+                    outcome,
+                    cancellationToken
+                );
                 break;
             case ReleaseStockReservationV1 release:
                 var decision = await ReleaseAsync(release.ReservationId, cancellationToken);
-                Reply(
+                await ReplyAsync(
+                    transaction,
                     message,
                     "inventory.reservation-released",
-                    new StockReservationReleasedV1(release.ReservationId, decision)
+                    new StockReservationReleasedV1(release.ReservationId, decision),
+                    cancellationToken
                 );
                 break;
         }
@@ -53,7 +66,7 @@ internal sealed class StockReservationHandler(
         CancellationToken token
     )
     {
-        var existing = await database
+        var existing = await Database
             .Set<StockReservation>()
             .SingleOrDefaultAsync(row => row.Id == command.ReservationId, token);
         if (existing is not null)
@@ -88,11 +101,11 @@ internal sealed class StockReservationHandler(
         }
 
         var reservation = StockReservation.Create(
-            database.RequiredOrganizationKey,
+            Database.RequiredOrganizationKey,
             command,
             decision
         );
-        database.Add(reservation);
+        Database.Add(reservation);
         return reservation.Outcome();
     }
 
@@ -101,7 +114,7 @@ internal sealed class StockReservationHandler(
         CancellationToken token
     )
     {
-        var reservation = await database
+        var reservation = await Database
             .Set<StockReservation>()
             .SingleOrDefaultAsync(row => row.Id == id, token);
         if (reservation is null)
@@ -124,9 +137,16 @@ internal sealed class StockReservationHandler(
         return StockReservationReleaseDecision.Released;
     }
 
-    private void Reply<TPayload>(IncomingMessage cause, string name, TPayload payload)
+    private Task ReplyAsync<TPayload>(
+        DbTransaction transaction,
+        IncomingMessage cause,
+        string name,
+        TPayload payload,
+        CancellationToken cancellationToken
+    )
         where TPayload : notnull =>
-        outbox.Enqueue(
+        outbox.EnqueueAsync(
+            transaction,
             OutgoingMessage.FromPayload(
                 Guid.NewGuid(),
                 "inventory.reservation-outcomes",
@@ -139,6 +159,7 @@ internal sealed class StockReservationHandler(
                 cause.MessageId.ToString("D"),
                 Activity.Current?.Id,
                 Activity.Current?.TraceStateString
-            )
+            ),
+            cancellationToken
         );
 }

@@ -1,6 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Samples.Messaging.Exports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -50,7 +50,8 @@ public static class OutboxTestHost
             );
             builder.Services.AddOutboxFailurePolicy<ExportDbContext, ExportOutboxFailurePolicy>();
             builder.Services.AddOutboxWorker<ExportDbContext>(
-                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+                EfMessaging.OpenDispatchConnectionAsync<ExportDbContext>
             );
         }
 

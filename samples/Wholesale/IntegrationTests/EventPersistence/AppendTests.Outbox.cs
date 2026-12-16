@@ -140,31 +140,6 @@ public sealed partial class AppendTests
         await AssertOutboxAsync(provider, 0);
     }
 
-    [Fact]
-    public async Task OutboxUsesTheExistingTrustedOwnershipSavePolicy()
-    {
-        string connection = await DatabaseAsync();
-        await using var provider = Provider(connection);
-        await using var scope = Scope(provider, Alpha);
-        var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        scope
-            .ServiceProvider.GetRequiredService<IOutbox<InventoryDbContext>>()
-            .Enqueue(
-                new OutgoingMessage(
-                    Guid.NewGuid(),
-                    "d",
-                    "m",
-                    1,
-                    System.Text.Json.JsonSerializer.SerializeToElement(new { amount = 1 }),
-                    Beta
-                )
-            );
-        await Assert.ThrowsAsync<TenantOwnershipException>(() => database.SaveChangesAsync(Token));
-        await transaction.RollbackAsync(Token);
-        await AssertOutboxAsync(provider, 0);
-    }
-
     private static async Task AssertOutboxAsync(ServiceProvider provider, int expected)
     {
         await using var scope = Scope(provider, Alpha);

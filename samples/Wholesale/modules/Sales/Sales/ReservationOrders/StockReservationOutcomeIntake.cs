@@ -5,6 +5,7 @@ using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
@@ -57,7 +58,12 @@ internal sealed class StockReservationOutcomeIntake(
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await scope
             .ServiceProvider.GetRequiredService<IInbox<SalesDbContext>>()
-            .ReceiveAsync(StockReservationReplyAdmission.Subscription, message, token);
+            .ReceiveAsync(
+                transaction.GetDbTransaction(),
+                StockReservationReplyAdmission.Subscription,
+                message,
+                token
+            );
         await transaction.CommitAsync(token);
     }
 }

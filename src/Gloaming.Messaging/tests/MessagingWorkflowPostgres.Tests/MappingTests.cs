@@ -29,7 +29,7 @@ public sealed class MappingTests
     public void WorkflowMappingDriftFailsAtRunnerConstruction(string fault)
     {
         using var database = Faulty(fault);
-        var outbox = new EfOutbox<FaultyDatabase>(database);
+        var outbox = new PostgresOutbox<FaultyDatabase>(database);
         var definition = new WorkspaceMethods().Define();
         Assert.Equal(
             Drift,
@@ -56,7 +56,7 @@ public sealed class MappingTests
         using var database = Faulty(addition);
         _ = new EfWorkflow<FaultyDatabase, SetupWorkspace, WorkspaceState>(
             database,
-            new EfOutbox<FaultyDatabase>(database),
+            new PostgresOutbox<FaultyDatabase>(database),
             new WorkspaceMethods().Define()
         );
     }

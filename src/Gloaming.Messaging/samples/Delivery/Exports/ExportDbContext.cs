@@ -29,21 +29,6 @@ public sealed class ExportDbContext(DbContextOptions<ExportDbContext> options) :
         request.Property(row => row.Id).ValueGeneratedNever();
         request.Property(row => row.Version).IsConcurrencyToken();
     }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateOutboxChanges();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override async Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await this.ValidateOutboxChangesAsync(cancellationToken);
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-    }
 }
 
 public sealed class ExportDesignTimeFactory : IDesignTimeDbContextFactory<ExportDbContext>

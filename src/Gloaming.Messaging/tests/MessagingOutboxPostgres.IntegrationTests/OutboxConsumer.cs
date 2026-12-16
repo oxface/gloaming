@@ -4,6 +4,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -24,21 +25,6 @@ public sealed class OutboxConsumer(DbContextOptions<OutboxConsumer> options) : D
         state.ToTable("business", "messages");
         state.HasKey(row => row.Id);
         state.Property(row => row.Version).IsConcurrencyToken();
-    }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateOutboxChanges();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override async Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await this.ValidateOutboxChangesAsync(cancellationToken);
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }
 
@@ -89,7 +75,7 @@ internal static class OutboxProof
             "cause"
         );
 
-    internal static IOutboxDispatcher<OutboxConsumer> Dispatcher(
+    internal static ContextDispatcher<OutboxConsumer> Dispatcher(
         OutboxConsumer context,
         RecordingPublisher publisher,
         TimeSpan? retry = null
@@ -116,8 +102,11 @@ internal static class OutboxProof
         message ??= Message();
         await using var writer = Context(connection);
         await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-        new EfOutbox<OutboxConsumer>(writer).Enqueue(message);
-        await writer.SaveChangesAsync(Token);
+        await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+            transaction.GetDbTransaction(),
+            message,
+            Token
+        );
         await transaction.CommitAsync(Token);
         return message;
     }
@@ -141,7 +130,7 @@ internal static class OutboxProof
 // AddPostgresOutboxDispatcher registers, the only way to construct it.
 internal static class RegisteredDispatcher
 {
-    internal static IOutboxDispatcher<TDbContext> Create<TDbContext, TPublisher>(
+    internal static ContextDispatcher<TDbContext> Create<TDbContext, TPublisher>(
         TDbContext database,
         TPublisher publisher,
         OutboxDispatchOptions options,
@@ -163,7 +152,7 @@ internal static class RegisteredDispatcher
 
         services.AddPostgresOutboxDispatcher<TDbContext, TPublisher>(options);
         using var provider = services.BuildServiceProvider();
-        return provider.GetRequiredService<IOutboxDispatcher<TDbContext>>();
+        return new(database, provider.GetRequiredService<IOutboxDispatcher<TDbContext>>());
     }
 
     private sealed class SingleLoggerFactory(ILogger logger) : ILoggerFactory
@@ -173,5 +162,24 @@ internal static class RegisteredDispatcher
         public void AddProvider(ILoggerProvider provider) { }
 
         public void Dispose() { }
+    }
+}
+
+// The registered dispatcher bound to the context it was built from: each call dispatches on that
+// context's connection, opening it through EF first, as the EF adapter's worker body does.
+internal sealed class ContextDispatcher<TDbContext>(
+    TDbContext database,
+    IOutboxDispatcher<TDbContext> dispatcher
+)
+    where TDbContext : DbContext
+{
+    internal IOutboxDispatcher<TDbContext> Inner => dispatcher;
+
+    internal async Task<OutboxDispatchResult> DispatchNextAsync(CancellationToken cancellationToken)
+    {
+        var connection = database.Database.GetDbConnection();
+        if (connection.State != System.Data.ConnectionState.Open)
+            await database.OpenDispatchConnectionAsync(cancellationToken);
+        return await dispatcher.DispatchNextAsync(connection, cancellationToken);
     }
 }

@@ -14,7 +14,7 @@ services.AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
 services.AddOutboxFailurePolicy<ExportDbContext, ExportOutboxFailurePolicy>();
 ```
 
-Implement `IOutboxFailurePolicy<TDbContext>.Decide(OutboxFailure)`. Return
+Implement `IOutboxFailurePolicy<TStore>.Decide(OutboxFailure)`. Return
 `new OutboxFailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
 `new OutboxFailureDecision.DeadLetter(safeCode)`. One scoped policy belongs to one owning
 context/table; duplicate registrations reject. The input supplies the unchanged envelope,
@@ -118,7 +118,8 @@ supervision. For example, the executable outbox test host explicitly selects:
 
 ```csharp
 services.AddOutboxWorker<ExportDbContext>(
-    new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
+    new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+    EfMessaging.OpenDispatchConnectionAsync<ExportDbContext>);
 services.Configure<HostOptions>(options =>
     options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost);
 ```
@@ -156,18 +157,21 @@ consumer responsibilities.
 services.AddPostgresOutboxDeadLetters<ExportDbContext>();
 
 // Authenticate/authorize first; select the permitted route in consumer code.
-var page = await deadLetters.ListAsync(
+await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+var page = await deadLetters.ListAsync(transaction.GetDbTransaction(),
     "exports.render", new(PageSize: 25), cancellationToken);
-var item = await deadLetters.GetAsync(
+var item = await deadLetters.GetAsync(transaction.GetDbTransaction(),
     "exports.render", messageId, cancellationToken);
-var result = await deadLetters.RetryAsync(
+var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(),
     "exports.render", messageId, observedRevision, cancellationToken);
+await transaction.CommitAsync(cancellationToken);
 ```
 
-IOutboxDeadLetters requires no producer, publisher or worker. Each scoped operation owns a
-short ReadCommitted transaction on a fresh context without tracked entities or native,
-ambient or enlisted transactions. Dispatch retains its existing weaker restriction of no
-pending tracked changes. Resolving a store grants no application or database authority.
+IOutboxDeadLetters requires no producer, publisher or worker. Each scoped operation runs on the
+caller's open transaction, without an ambient transaction, and the caller commits. List and Get
+read through the context, so pass the transaction begun through the context that resolved the
+store; another transaction throws `InvalidOperationException`. Dispatch instead takes an open
+connection without a transaction. Resolving a store grants no application or database authority.
 
 List/Get project detached metadata for undispatched dead letters in one exact route. Results
 exclude payload, tenant, correlation/causation, tracing, exception text and lease tokens.
@@ -195,7 +199,8 @@ RedriveCount and records LastRedrivenAt. Attempts, lifetime failures, last-failu
 queued time and every envelope field remain unchanged. A subsequent dispatcher repeats
 current publisher validation; operator retry cannot force acceptance or completion.
 
-Retried means eligibility was observed committed. NotApplied covers missing/invisible,
+Retried means eligibility was written in the caller's transaction; it takes effect when the
+caller commits. NotApplied covers missing/invisible,
 wrong-route, active/pending, completed or stale work. Ordinary row locking makes qualifying
 updates wait and recheck; same-revision requests apply once. A stale repetition cannot
 reopen a later dead letter. After response loss, repeat the original revision; choosing a
@@ -210,9 +215,9 @@ redrive_count, nullable last_failed_at/dead_lettered_at/last_redriven_at timesta
 varchar(128) last_failure_code. Constraints enforce nonnegative counts, cycle <= lifetime <=
 Attempts, consistent failure/redrive metadata, completion/dead-letter exclusion, and no lease
 on either stopped or completed work. The candidate index excludes dead letters; a partial
-`(destination, dead_lettered_at, message_id)` index supports inspection. Tracked producer
-guards reject assigned recovery values and all later edits/deletes. Native/bulk writes are
-privileged and remain outside those guards.
+`(destination, dead_lettered_at, message_id)` index supports inspection. Enqueue, dispatch and
+recovery write rows with SQL; tracked writes of the record are not supported and no save guard
+checks them. Native/bulk writes are privileged.
 
 New recovery fields start at zero/null. Apply migrations and reviewed restricted grants before
 deploying. Every dispatcher and operator of one outbox runs the same Gloaming release; mixed
@@ -228,15 +233,10 @@ verifies the actual effective grants, including PUBLIC/inherited privileges. Fin
 provisioning does not reconcile roles; changing an existing role's grants is an explicit owner
 action.
 
-Restricted EF producers also need SELECT on the four generated counter defaults returned
-by INSERT: revision, failure_count, failures_since_redrive and redrive_count, alongside
-queued_at/available_at. A producer that saves again in the transaction that enqueued and saved a
-row also needs SELECT on message_id: the outbox guard reads that row back by key and
-compares those six columns, never the payload
-([Native EF messaging composition](../Gloaming.Messaging.EntityFrameworkCore/README.md)). The
-restricted Sales reply producer provisions/verifies these seven columns explicitly and has no
-payload SELECT or outbox lifecycle UPDATE. Its outbox reads are scoped to its operation tenant,
-so it cannot read another tenant's message_id.
+Restricted producers need INSERT on the outbox and no SELECT: enqueue inserts with SQL and
+reads nothing back, so it needs no payload SELECT or outbox lifecycle UPDATE either. The
+restricted Sales reply producer's outbox reads are scoped to its operation tenant, so it cannot
+read another tenant's rows.
 
 SELECT-only credentials can inspect. Retry additionally needs UPDATE on dead_lettered_at,
 available_at, failures_since_redrive, revision, redrive_count and last_redriven_at, plus SELECT

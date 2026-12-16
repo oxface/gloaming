@@ -1,8 +1,10 @@
 using System.Security.Claims;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Exports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Samples.Messaging.Tests.Fixtures.Outbox;
@@ -19,6 +21,7 @@ internal static partial class ExportOutboxOperations
     }
 
     private static async Task<IResult> ListAsync(
+        ExportDbContext database,
         IOutboxDeadLetters<ExportDbContext> deadLetters,
         int? pageSize,
         string? failureCode,
@@ -28,8 +31,12 @@ internal static partial class ExportOutboxOperations
     {
         try
         {
+            await using var transaction = await database.Database.BeginTransactionAsync(
+                cancellation
+            );
             return Results.Ok(
                 await deadLetters.ListAsync(
+                    transaction.GetDbTransaction(),
                     "exports.render",
                     new(pageSize ?? 50, failureCode, after),
                     cancellation
@@ -44,6 +51,7 @@ internal static partial class ExportOutboxOperations
 
     private static async Task<IResult> ReadAsync(
         Guid messageId,
+        ExportDbContext database,
         IOutboxDeadLetters<ExportDbContext> deadLetters,
         CancellationToken cancellation
     )
@@ -51,7 +59,14 @@ internal static partial class ExportOutboxOperations
         if (messageId == Guid.Empty)
             return Results.BadRequest();
 
-        var state = await deadLetters.GetAsync("exports.render", messageId, cancellation);
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellation);
+
+        var state = await deadLetters.GetAsync(
+            transaction.GetDbTransaction(),
+            "exports.render",
+            messageId,
+            cancellation
+        );
         return state is null ? Results.NotFound() : Results.Ok(state);
     }
 
@@ -61,6 +76,7 @@ internal static partial class ExportOutboxOperations
         Guid messageId,
         RetryRequest request,
         ClaimsPrincipal user,
+        ExportDbContext database,
         IOutboxDeadLetters<ExportDbContext> recovery,
         ILoggerFactory logs,
         CancellationToken cancellation
@@ -70,12 +86,15 @@ internal static partial class ExportOutboxOperations
             return Results.BadRequest();
 
         // Native authorization middleware completed before this endpoint resolves/invokes recovery.
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellation);
         var result = await recovery.RetryAsync(
+            transaction.GetDbTransaction(),
             "exports.render",
             messageId,
             request.ExpectedRevision,
             cancellation
         );
+        await transaction.CommitAsync(cancellation);
         var logger = logs.CreateLogger("Exports.OutboxOperations");
         if (logger.IsEnabled(LogLevel.Information))
         {

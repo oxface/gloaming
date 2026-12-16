@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -150,9 +151,10 @@ internal sealed class SalesReplyProof(WorkflowProof workflow, string runtime) : 
     )
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IInboxProcessor<SalesDbContext>>()
-            .ProcessNextAsync(StockReservationReplyAdmission.Subscription, token);
+        return await scope.ServiceProvider.ProcessNextAsync<SalesDbContext>(
+            StockReservationReplyAdmission.Subscription,
+            token
+        );
     }
 
     internal Task<long> CountAsync(string sql, CancellationToken token) =>

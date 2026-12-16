@@ -1,8 +1,8 @@
 # Messaging capabilities
 
 Worker registration and polling options are supplied by the explicitly selected
-[hosting package](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md), using the
-`Gloaming.Messaging.EntityFrameworkCore.Hosting` namespace. Callable persistence/delivery
+[hosting package](../Gloaming.Messaging.Hosting/README.md), using the
+`Gloaming.Messaging.Hosting` namespace. Callable persistence/delivery
 operations remain independently usable without this package.
 
 The family separates [outbox enqueue/dispatch](../README.md), [inbox intake/processing](inbox.md),
@@ -43,7 +43,7 @@ Each module selects its own typed DbContext, schema/table, business/integration 
 publisher and optional worker. A state-stored adopter needs no event sourcing or context
 libraries. An event-sourced adopter enqueues deliberately, alongside facts and the required
 inline aggregate. Rebuild/replay does not publish old effects. Producer SaveChanges and Commit
-remain explicit; the separately invoked inbox processor owns its local save/completion/commit. Atomicity does not replace concurrency predicates protecting business decisions.
+remain explicit, and so does the commit of each inbox processing step, which runs in the caller's transaction. Atomicity does not replace concurrency predicates protecting business decisions.
 
 Enqueue preserves the producer's native isolation. ReadCommitted is the sample baseline;
 RepeatableRead/Serializable commit/rollback are exercised separately. Native serialization
@@ -104,21 +104,17 @@ fields, operation outcomes, timing options and registration responsibilities.
 - OutboxCompletionException reports completion that was not confirmed after the publisher
   returned normally; [outbox recovery](outbox-recovery.md#accounting-and-completion-faults-supervision)
   states its contract. ClaimLost stays an ordinary result.
-- ValidateOutboxChanges (and ValidateOutboxChangesAsync) is an explicit tracked-save guard.
-  Native transaction atomicity and dispatcher claim fencing do not depend on calling it. However,
-  omitting it removes protection against tracked edits/deletes, envelope changes, saving new work
-  in a different or ended transaction, and a business save in the enqueuing transaction
-  after an enqueued row's insert was prematurely accepted or undone by a savepoint rollback. It is
-  required wiring for the documented tracked-write contract, not an automatic interceptor.
-- The provided record contains only durable data. An internal weak registry attaches the
-  original envelope/transaction and context lease to each enqueued row instance for validation.
-  Evidence survives failed saves and same-context detach/reattach; a different context or later
-  pool lease cannot adopt it. The weak table does not itself keep row objects alive. There is
-  no new registration, save callback or immediate cleanup guarantee.
+- Enqueue inserts the row at once with SQL on the caller's transaction; no change tracker,
+  registry or save guard is involved. The row is written before the caller's business save, so
+  the caller commits only when every write in the transaction succeeded: a caller that catches a
+  failed save and commits anyway commits the message. The provided outbox record stays mapped in
+  the EF model for migrations, table naming and dead-letter reads; tracked writes of it are not
+  supported and nothing guards them.
 - Producer construction and dispatcher resolution inspect native EF model metadata; this may
   build/cache the model but does not query the database, open a connection or require applied
-  migrations. Register/configure the context first. Dispatch checks transaction/change-tracking
-  conditions at operation time and discovers database/schema availability through its actual SQL.
+  migrations. Register/configure the context first. Enqueue checks the caller's transaction and
+  dispatch checks for an open connection without an ambient transaction at operation time;
+  both discover database/schema availability through their actual SQL.
 
 The samples show application responsibilities: ExportRequestCommands handles an ordinary EF command;
 StockPositionCommands handles Inventory commands through its event store; StockIssueMessages
@@ -142,8 +138,9 @@ The inbox is a retained incoming queue with independently selected tables and re
    persists a unique intake identity/payload in the receiving module's native transaction.
 2. After that commit, acknowledge the broker. Commit-before-ack failure can redeliver; intake
    recognizes the retained identity and does not queue duplicate work.
-3. Callable processing and an optional worker invoke explicitly registered handlers in fresh
-   scopes. Local business effects, processing completion and newly produced outbox work must
+3. Callable processing runs one step in the caller's transaction with the handler the caller
+   passes; the optional worker resolves the registered handler in a fresh scope per attempt.
+   Local business effects, processing completion and newly produced outbox work
    commit together. The processor holds a native row lock through bounded local
    processing rather than using an expiring claim; external effects are outgoing work.
 
@@ -159,7 +156,7 @@ same delivery; native host supervision and consumer repair/restart policy govern
 This contains an accounting-fault loop, but does not guarantee progress while that worker is
 stopped or count unrecorded crashes. See [failure accounting and supervision](inbox-recovery.md).
 
-Context-typed IInboxDeadLetters supplies bounded metadata list/detail and conditional
+Store-keyed IInboxDeadLetters supplies bounded metadata list/detail and conditional
 retry. Native timestamp/UUID keyset paging reserves no work and observes live state.
 Rendering operator endpoints and restricted Sales tests exercise admission and storage.
 No operator console or payload editor is supplied.

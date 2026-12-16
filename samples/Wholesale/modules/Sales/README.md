@@ -57,7 +57,8 @@ the scenario proofs.
 `AddSalesReservationReplyDatabase` selects row security on the workflow and inbox tables
 instead. The [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses it with
 `AddAdmittedStockReservationReplies`: the host establishes the Organization and system actor
-before the inbox processor starts its transaction, and the handler checks that context.
+before the worker's processing delegate begins the step's transaction through the context, and
+the handler checks that context.
 
 `SalesRowSecurityPolicies` deploys and checks each set, using the `TenantSetting` setting.
 `ApplyHttpAsync` and `ApplyReplyAsync` run the library's

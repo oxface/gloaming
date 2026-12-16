@@ -91,16 +91,15 @@ past the failed record, so close it (or seek back to that record) before receivi
 new consumer resumes from the committed position, or where the reset policy says when there is
 none (see above). `Consume` blocks its thread while it waits,
 so the host runs the loop on a thread of its own. Local business processing runs
-separately through `IInboxProcessor<TContext>` with its own fresh scopes and atomic local
-effects/completion. Do not hold Kafka intake across slow external work.
+separately through `IInboxProcessor<TContext>`, one step per fresh scope and transaction of its
+caller, with atomic local effects and completion. Do not hold Kafka intake across slow external work.
 
-The receiving context maps its inbox with `ConfigurePostgresInbox` and calls
-`ValidateInboxChanges` from both save overloads, as the sample's
+The receiving context maps its inbox with `ConfigurePostgresInbox`, as the sample's
 [`RenderDbContext`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderDbContext.cs)
 does; [`RenderServices`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
 registers the inbox, its processor and the handler. The sending module's DbContext maps its
-outbox with `ConfigurePostgresOutbox` and calls `ValidateOutboxChanges` and
-`ValidateOutboxChangesAsync` from its save overloads. Production
+outbox with `ConfigurePostgresOutbox` and enqueues with `EnqueueAsync` on the transaction it
+began through the context. Neither context needs a save override. Production
 schema placement, migrations, grants, tenant admission and reader permissions stay with the
 application.
 

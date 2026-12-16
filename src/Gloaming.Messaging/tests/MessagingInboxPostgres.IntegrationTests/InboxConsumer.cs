@@ -1,9 +1,13 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,23 +24,6 @@ public sealed class InboxConsumer(DbContextOptions<InboxConsumer> options) : DbC
         modelBuilder.Entity<HandledItem>().ToTable("handled", "receiver").HasKey(row => row.Id);
         modelBuilder.Entity<SharedState>().ToTable("state", "receiver").HasKey(row => row.Id);
         modelBuilder.Entity<SharedState>().Property(row => row.Version).IsConcurrencyToken();
-    }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        this.ValidateInboxChanges();
-        this.ValidateOutboxChanges();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
-    }
-
-    public override Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        this.ValidateInboxChanges();
-        this.ValidateOutboxChanges();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }
 
@@ -64,17 +51,22 @@ public sealed class LocalHandler(
     InboxConsumer database,
     HandlerScenario scenario,
     IOutbox<InboxConsumer> outbox
-) : IInboxHandler<InboxConsumer>
+) : EfInboxHandler<InboxConsumer>(database)
 {
-    public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    )
     {
-        scenario.Contexts.Enqueue(database.ContextId.InstanceId);
+        scenario.Contexts.Enqueue(Database.ContextId.InstanceId);
         if (scenario.OnHandle is { } callback)
-            await callback(database, message, cancellationToken);
+            await callback(Database, message, cancellationToken);
         else
-            database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+            Database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
         if (scenario.Reply)
-            outbox.Enqueue(
+            await outbox.EnqueueAsync(
+                transaction,
                 OutgoingMessage.FromPayload(
                     Guid.NewGuid(),
                     "replies",
@@ -85,7 +77,8 @@ public sealed class LocalHandler(
                     message.TenantKey,
                     message.CorrelationId,
                     message.MessageId.ToString()
-                )
+                ),
+                cancellationToken
             );
     }
 }
@@ -155,7 +148,7 @@ internal static class InboxProof
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var result = await scope
             .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-            .ReceiveAsync(subscription, message, Token);
+            .ReceiveAsync(transaction.GetDbTransaction(), subscription, message, Token);
         if (commit)
             await transaction.CommitAsync(Token);
         return result;
@@ -168,9 +161,10 @@ internal static class InboxProof
     )
     {
         await using var scope = provider.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IInboxProcessor<InboxConsumer>>()
-            .ProcessNextAsync(subscription, token ?? Token);
+        return await scope.ServiceProvider.ProcessNextAsync<InboxConsumer>(
+            subscription,
+            token ?? Token
+        );
     }
 
     internal static async Task SqlAsync(string connection, string sql)

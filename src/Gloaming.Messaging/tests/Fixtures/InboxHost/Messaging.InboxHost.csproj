@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="../../../samples/Delivery/Rendering/Messaging.Rendering.csproj" />
-    <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore.Hosting/Gloaming.Messaging.EntityFrameworkCore.Hosting.csproj" />
+    <ProjectReference Include="../../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
   </ItemGroup>
 </Project>

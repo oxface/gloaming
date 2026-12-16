@@ -4,6 +4,7 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Rendering;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
@@ -87,7 +88,12 @@ public sealed class RabbitMqRenderReceiver(IChannel channel, IServiceScopeFactor
         );
         var result = await scope
             .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
-            .ReceiveAsync(RenderExportHandler.Subscription, message, cancellationToken);
+            .ReceiveAsync(
+                transaction.GetDbTransaction(),
+                RenderExportHandler.Subscription,
+                message,
+                cancellationToken
+            );
         await transaction.CommitAsync(cancellationToken);
         await channel.BasicAckAsync(
             delivery.DeliveryTag,

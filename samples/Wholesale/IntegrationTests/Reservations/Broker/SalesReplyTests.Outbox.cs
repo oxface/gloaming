@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -24,41 +24,19 @@ public sealed partial class SalesReplyTests
         Assert.Equal([beta], await VisibleKeysAsync(proof.Runtime, WorkflowProof.Beta, token));
         Assert.Empty(await VisibleKeysAsync(proof.Runtime, null, token));
 
-        // A repeated save reads the reply role's own saved outbox row back by key, sync and async.
+        // Enqueue inserts on the context's RLS transaction, under the operation's tenant.
         await using var services = proof.Services();
         await using (var scope = services.CreateAsyncScope())
         {
             var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(token);
-            new EfOutbox<SalesDbContext>(database).Enqueue(Outgoing());
-            await database.SaveChangesAsync(token);
-            Assert.Equal(0, await database.SaveChangesAsync(token));
-            Assert.Equal(0, database.SaveChanges());
+            await scope
+                .ServiceProvider.GetRequiredService<IOutbox<SalesDbContext>>()
+                .EnqueueAsync(transaction.GetDbTransaction(), Outgoing(), token);
             await transaction.CommitAsync(token);
         }
 
         Assert.Equal(2, (await VisibleKeysAsync(proof.Runtime, WorkflowProof.Alpha, token)).Length);
-
-        // The read ran as the restricted role: without SELECT on message_id it is denied.
-        using var identifiers = new NpgsqlCommandBuilder();
-        await proof.SqlAsync(
-            "REVOKE SELECT (message_id) ON sales.outbox_messages FROM "
-                + identifiers.QuoteIdentifier(
-                    new NpgsqlConnectionStringBuilder(proof.Runtime).Username!
-                ),
-            token
-        );
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(token);
-            new EfOutbox<SalesDbContext>(database).Enqueue(Outgoing());
-            await database.SaveChangesAsync(token);
-            var denied = await Assert.ThrowsAsync<PostgresException>(() =>
-                database.SaveChangesAsync(token)
-            );
-            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
-        }
     }
 
     private static OutgoingMessage Outgoing() =>

@@ -1,11 +1,11 @@
 using System.Reflection;
 using System.Text.Json;
-using Gloaming.EntityFrameworkCore;
 using Gloaming.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -38,13 +38,7 @@ try
         Pooling = false,
     }.ConnectionString;
     var services = new ServiceCollection();
-    services.AddDbContext<SmokeDatabase>(
-        (provider, options) =>
-            options
-                .UseNpgsql(connectionString)
-                .ConfigureGloamingCapabilities<SmokeDatabase>(provider)
-    );
-    services.AddOutboxValidation<SmokeDatabase>();
+    services.AddDbContext<SmokeDatabase>(options => options.UseNpgsql(connectionString));
     services.AddPostgresOutbox<SmokeDatabase>();
     await using var provider = services.BuildServiceProvider(
         new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
@@ -60,10 +54,12 @@ try
         var database = scope.ServiceProvider.GetRequiredService<SmokeDatabase>();
         await database.Database.EnsureCreatedAsync();
         await using var transaction = await database.Database.BeginTransactionAsync();
-        scope
+        await scope
             .ServiceProvider.GetRequiredService<IOutbox<SmokeDatabase>>()
-            .Enqueue(new OutgoingMessage(messageId, "smoke", "package.smoked", 1, payload));
-        await database.SaveChangesAsync();
+            .EnqueueAsync(
+                transaction.GetDbTransaction(),
+                new OutgoingMessage(messageId, "smoke", "package.smoked", 1, payload)
+            );
         await transaction.CommitAsync();
     }
 

@@ -1,7 +1,8 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Microsoft.EntityFrameworkCore;
@@ -36,9 +37,7 @@ public sealed partial class SalesDispatchTests
             await using var scope = provider.CreateAsyncScope();
             Assert.Equal(
                 OutboxDispatchResult.FailureRecorded,
-                await scope
-                    .ServiceProvider.GetRequiredService<IOutboxDispatcher<SalesOutboxDbContext>>()
-                    .DispatchNextAsync(token)
+                await scope.ServiceProvider.DispatchNextAsync<SalesOutboxDbContext>(token)
             );
         }
 
@@ -51,9 +50,7 @@ public sealed partial class SalesDispatchTests
         );
         await using (var scope = provider.CreateAsyncScope())
         {
-            var letters = scope.ServiceProvider.GetRequiredService<
-                IOutboxDeadLetters<SalesOutboxDbContext>
-            >();
+            var letters = scope.ServiceProvider.OutboxDeadLetters<SalesOutboxDbContext>();
             var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
             string route = await database
                 .Set<OutboxMessageRecord>()
@@ -116,7 +113,8 @@ public sealed partial class SalesDispatchTests
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxWorker<SalesOutboxDbContext>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.OpenDispatchConnectionAsync<SalesOutboxDbContext>
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(

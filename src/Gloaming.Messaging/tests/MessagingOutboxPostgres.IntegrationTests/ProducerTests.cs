@@ -1,69 +1,20 @@
 using System.Data;
+using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
+// Enqueue inserts at once on the caller's transaction, which the caller commits or rolls back with
+// its business writes.
 public sealed class ProducerTests(PostgreSqlFixture postgres)
 {
-    [Theory]
-    [InlineData("CorrelationId")]
-    [InlineData("CausationId")]
-    public async Task RetainedReplyMetadataCannotBeChangedAfterEnqueue(string property)
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var writer = Context(connection);
-        await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-        new EfOutbox<OutboxConsumer>(writer).Enqueue(Message());
-        writer
-            .ChangeTracker.Entries<OutboxMessageRecord>()
-            .Single()
-            .Property(property)
-            .CurrentValue = "changed";
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.SaveChangesAsync(Token));
-        await transaction.RollbackAsync(Token);
-        await using var fresh = Context(connection);
-        Assert.Empty(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
-    }
-
-    [Fact]
-    public async Task CancelledLaterSaveRollsBackEarlierBusinessSqlAndFreshContextCanRetry()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using (var writer = Context(connection))
-        {
-            await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-            writer.Add(
-                new BusinessState
-                {
-                    Id = Guid.NewGuid(),
-                    Amount = 3,
-                    Version = 1,
-                }
-            );
-            await writer.SaveChangesAsync(Token);
-            new EfOutbox<OutboxConsumer>(writer).Enqueue(Message());
-            using var cancelled = new CancellationTokenSource();
-            await cancelled.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                writer.SaveChangesAsync(cancelled.Token)
-            );
-            await transaction.RollbackAsync(Token);
-        }
-        await using (var fresh = Context(connection))
-        {
-            Assert.Empty(await fresh.Set<BusinessState>().ToArrayAsync(Token));
-            Assert.Empty(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
-        }
-        await EnqueueAsync(connection);
-        await using var recovered = Context(connection);
-        Assert.Single(await recovered.Set<OutboxMessageRecord>().ToArrayAsync(Token));
-    }
-
     [Theory]
     [InlineData(IsolationLevel.ReadCommitted)]
     [InlineData(IsolationLevel.RepeatableRead)]
@@ -88,7 +39,11 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
                     Amount = 9,
                 }
             );
-            new EfOutbox<OutboxConsumer>(writer).Enqueue(Message());
+            await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+                transaction.GetDbTransaction(),
+                Message(),
+                Token
+            );
             await writer.SaveChangesAsync(Token);
             await using var observer = Context(connection);
             Assert.Empty(await observer.Set<BusinessState>().ToArrayAsync(Token));
@@ -110,8 +65,12 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
                     Amount = 10,
                 }
             );
-            new EfOutbox<OutboxConsumer>(writer).Enqueue(Message());
-            writer.SaveChanges();
+            await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+                transaction.GetDbTransaction(),
+                Message(),
+                Token
+            );
+            await writer.SaveChangesAsync(Token);
             await transaction.RollbackAsync(Token);
         }
         await using var fresh = Context(connection);
@@ -119,39 +78,73 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         var outgoing = Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
         Assert.Equal("résumé", outgoing.Payload.GetProperty("name").GetString());
         Assert.Equal("tenant-alpha", outgoing.TenantKey);
+        Assert.Equal("conversation", outgoing.CorrelationId);
+        Assert.Equal("cause", outgoing.CausationId);
+        Assert.Equal(0, outgoing.Attempts);
         Assert.NotEqual(default, outgoing.QueuedAt);
         Assert.NotEqual(default, outgoing.AvailableAt);
     }
 
     [Fact]
-    public async Task ChangedTransactionAndTrackedEnvelopeMutationAreRejectedBeforeSave()
+    public async Task ACallerOwnedNativeTransactionCommitsTheMessageWithoutTheContext()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await using var mapping = Context(connection);
+        var outbox = new PostgresOutbox<OutboxConsumer>(mapping);
+        await using var native = new NpgsqlConnection(connection);
+        await native.OpenAsync(Token);
+        await using (var transaction = await native.BeginTransactionAsync(Token))
+        {
+            await outbox.EnqueueAsync(transaction, Message(), Token);
+            await transaction.RollbackAsync(Token);
+        }
+        await using (var transaction = await native.BeginTransactionAsync(Token))
+        {
+            await outbox.EnqueueAsync(transaction, Message(), Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var fresh = Context(connection);
+        Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Equal(ConnectionState.Closed, mapping.Database.GetDbConnection().State);
+    }
+
+    [Fact]
+    public async Task EnqueueRefusesAnEndedOrAmbientTransaction()
     {
         string connection = await DatabaseAsync(postgres);
         await using var writer = Context(connection);
-        var outbox = new EfOutbox<OutboxConsumer>(writer);
-        Assert.Throws<InvalidOperationException>(() => outbox.Enqueue(Message()));
-        await using (var original = await writer.Database.BeginTransactionAsync(Token))
+        var outbox = new PostgresOutbox<OutboxConsumer>(writer);
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            outbox.EnqueueAsync(null!, Message(), Token)
+        );
+
+        var ended = await writer.Database.BeginTransactionAsync(Token);
+        var native = ended.GetDbTransaction();
+        await ended.CommitAsync(Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            outbox.EnqueueAsync(native, Message(), Token)
+        );
+        await ended.DisposeAsync();
+
+        await using (var transaction = await writer.Database.BeginTransactionAsync(Token))
         {
-            outbox.Enqueue(Message());
-            await original.RollbackAsync(Token);
+            using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                outbox.EnqueueAsync(transaction.GetDbTransaction(), Message(), Token)
+            );
+            Assert.Equal(
+                "Enqueue requires the caller's open transaction without an ambient transaction.",
+                refused.Message
+            );
         }
-        await using var replacement = await writer.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.SaveChangesAsync(Token));
-        writer.ChangeTracker.Clear();
-        outbox.Enqueue(Message());
-        writer
-            .ChangeTracker.Entries<OutboxMessageRecord>()
-            .Single()
-            .Property(row => row.RouteKey)
-            .CurrentValue = "changed";
-        Assert.Throws<InvalidOperationException>(() => writer.SaveChanges());
-        await replacement.RollbackAsync(Token);
+
         await using var fresh = Context(connection);
         Assert.Empty(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
     }
 
     [Fact]
-    public async Task LaterOutboxFailureRollsBackAnEarlierBusinessSaveAndFreshScopeCanRecover()
+    public async Task ADuplicateMessageFailsAtEnqueueAndTheCallerRollsBackItsBusinessSave()
     {
         string connection = await DatabaseAsync(postgres);
         Guid id = Guid.NewGuid();
@@ -168,37 +161,24 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
                 }
             );
             await writer.SaveChangesAsync(Token);
-            new EfOutbox<OutboxConsumer>(writer).Enqueue(Message(original.MessageId));
-            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                writer.SaveChangesAsync(Token)
+            var failure = await Assert.ThrowsAsync<PostgresException>(() =>
+                new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+                    transaction.GetDbTransaction(),
+                    Message(original.MessageId),
+                    Token
+                )
             );
-            Assert.Equal(
-                PostgresErrorCodes.UniqueViolation,
-                Assert.IsType<PostgresException>(failure.InnerException).SqlState
-            );
+            Assert.Equal(PostgresErrorCodes.UniqueViolation, failure.SqlState);
             await transaction.RollbackAsync(Token);
         }
-        await using (var fresh = Context(connection))
-        {
-            Assert.Empty(await fresh.Set<BusinessState>().ToArrayAsync(Token));
-            await using var transaction = await fresh.Database.BeginTransactionAsync(Token);
-            fresh.Add(
-                new BusinessState
-                {
-                    Id = id,
-                    Amount = 4,
-                    Version = 1,
-                }
-            );
-            new EfOutbox<OutboxConsumer>(fresh).Enqueue(Message());
-            await fresh.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-        await using var recovered = Context(connection);
-        Assert.Single(await recovered.Set<BusinessState>().ToArrayAsync(Token));
-        Assert.Equal(2, await recovered.Set<OutboxMessageRecord>().CountAsync(Token));
+
+        await using var fresh = Context(connection);
+        Assert.Empty(await fresh.Set<BusinessState>().ToArrayAsync(Token));
+        Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
     }
 
+    // The message is written before the business save, so a caller that commits only after every
+    // write succeeded never commits the losing decision's message.
     [Theory]
     [InlineData(IsolationLevel.ReadCommitted)]
     [InlineData(IsolationLevel.Serializable)]
@@ -230,25 +210,27 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         losingState.Amount = 0;
         winningState.Version++;
         losingState.Version++;
-        new EfOutbox<OutboxConsumer>(winner).Enqueue(Message());
-        new EfOutbox<OutboxConsumer>(loser).Enqueue(Message());
+        await new PostgresOutbox<OutboxConsumer>(winner).EnqueueAsync(
+            first.GetDbTransaction(),
+            Message(),
+            Token
+        );
+        await new PostgresOutbox<OutboxConsumer>(loser).EnqueueAsync(
+            second.GetDbTransaction(),
+            Message(),
+            Token
+        );
         await winner.SaveChangesAsync(Token);
         await first.CommitAsync(Token);
-        if (isolation == IsolationLevel.ReadCommitted)
-            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-                loser.SaveChangesAsync(Token)
-            );
-        else
-        {
-            // Npgsql 11 reports this serialization failure as a concurrency failure.
-            var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-                loser.SaveChangesAsync(Token)
-            );
+        var conflict = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            loser.SaveChangesAsync(Token)
+        );
+        if (isolation == IsolationLevel.Serializable)
             Assert.Equal(
                 PostgresErrorCodes.SerializationFailure,
-                Assert.IsType<PostgresException>(failure.InnerException).SqlState
+                Assert.IsType<PostgresException>(conflict.InnerException).SqlState
             );
-        }
+
         await second.RollbackAsync(Token);
         await using var fresh = Context(connection);
         Assert.Equal(1, (await fresh.Set<BusinessState>().SingleAsync(Token)).Amount);
