@@ -1,16 +1,16 @@
 using System.Data.Common;
-using Gloaming.EventReactions;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
+// Composes: EventReactions with the EntityFrameworkCore save coordinator and Tenancy.
+// Protects: allowance concurrency and failure classification.
 public sealed partial class ReactionTests
 {
     [Fact]
@@ -154,38 +154,6 @@ public sealed partial class ReactionTests
         await transaction.RollbackAsync(CancellationToken.None);
         await using var observer = Provider(connection);
         await AssertStateAsync(observer, First, false, 0, 1);
-    }
-
-    [Fact]
-    public async Task FactsProducedDuringHandlingAreDrainedByTheRegisteredDispatcher()
-    {
-        string connection = await SetupAsync(secondAmount: 30);
-        IEventSink<SalesModule>? sink = null;
-        var probe = new DuringAllowanceRead(database =>
-        {
-            var root = database.DraftOrders.Local.Single(row => row.Id == Second);
-            var (candidate, fact) = root.ToAggregate().Submit();
-            root.Version = candidate.Version;
-            root.IsSubmitted = candidate.IsSubmitted;
-            sink!.Raise(fact);
-        });
-        await using var provider = Provider(connection, probe);
-        await using var scope = DomainEventComposition.CreateScope(provider);
-        sink = scope.ServiceProvider.GetRequiredService<IEventSink<SalesModule>>();
-        var database = Db(scope);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        await database
-            .DraftOrders.Include(row => row.Lines)
-            .SingleAsync(row => row.Id == Second, Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await Commands(scope).SubmitAsync(new(First, 1), Token)
-        );
-        await database.SaveChangesAsync(Token);
-        Assert.True(probe.Invoked);
-        Assert.Equal(0, Events(scope).PendingCount);
-        await transaction.CommitAsync(Token);
-        await AssertStateAsync(provider, First, true, 70, 3);
-        await AssertStateAsync(provider, Second, true, 70, 3);
     }
 
     [Fact]

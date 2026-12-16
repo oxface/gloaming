@@ -14,6 +14,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity, Tenancy and Auditing.
+// Protects: Sales profile edits and antiforgery.
 public sealed partial class CompositionTests
 {
     private static readonly int[] CommitAndConflictStatuses = [200, 409];

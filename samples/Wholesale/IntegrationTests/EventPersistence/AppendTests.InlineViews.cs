@@ -7,6 +7,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: EventSourcing inline state, Events history and Tenancy.
+// Protects: Inventory receipt and on-hand rules.
 public sealed partial class AppendTests
 {
     [Fact]

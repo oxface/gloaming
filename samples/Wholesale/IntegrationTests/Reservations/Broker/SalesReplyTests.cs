@@ -13,6 +13,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging workflows, inbox and outbox under Persistence RLS with Tenancy and
+// ActorIdentity.
 public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>

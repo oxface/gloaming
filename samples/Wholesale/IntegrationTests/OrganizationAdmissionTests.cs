@@ -16,6 +16,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
 
+// Composes: Tenancy and Messaging workflow admission.
+// Protects: configured Organization admission.
 public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {

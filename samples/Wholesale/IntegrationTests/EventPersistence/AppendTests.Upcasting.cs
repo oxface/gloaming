@@ -10,6 +10,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: EventSourcing and Events serialization upcasting.
 public sealed partial class AppendTests
 {
     private static readonly int[] MixedSchemaVersions = [1, 1, 1, 2];

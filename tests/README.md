@@ -52,13 +52,12 @@ second container.
 | `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Every ready PR and `main` push. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:wholesale` | Release PR and nightly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites, plus the Wholesale load test; reports only, no threshold. | `npm run perf` | Manual nightly run. |
+| `.PerformanceTests` | Performance | BenchmarkDotNet suites, currently only Messaging PostgreSQL; reports only, no threshold. | `npm run perf` | Manual nightly run. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
 packed archives on every ready PR and `main` push, and before a release publishes. Run one
 project with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
-preview its xUnit cases. Browser discovery also lists the explicit load case, which xUnit
-skips during ordinary test execution.
+preview its xUnit cases.
 
 The coordinator suite uses native EF/Npgsql model-only probes without opening a database.
 Core identity, codec and history suites also need no running infrastructure. The reaction suite
@@ -100,7 +99,7 @@ local/container prerequisites.
 | Level | Failure it should catch | Examples |
 | --- | --- | --- |
 | Unit and library contract | A rule, public return value or retained payload changes. | [Actor establishment](../src/Gloaming.ActorIdentity/tests/ActorIdentity.Tests/AccessorTests.cs), [event history](../src/Gloaming.Events/tests/EventsHistory.Tests/HistoryTests.cs). |
-| Application | A consuming module makes the wrong business decision or enforces the wrong authority. | [Wholesale scenarios](../samples/Wholesale/IntegrationTests/README.md). |
+| Application | Families fail when composed in one application, or a consuming module makes the wrong business decision or enforces the wrong authority. | [Wholesale tests](../samples/Wholesale/IntegrationTests/README.md), each naming the families it composes or the sample policy it protects. |
 | Provider integration | Native mappings, transaction boundaries, credentials or delivery behavior break. | [Inbox processing](../src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/ProcessingTests.cs), [reaction saving](../src/Gloaming.EventReactions/tests/EventReactions.Tests/EntityFrameworkCore/SaveTests.cs). |
 | System/runtime | The host cannot establish the intended graph, provision it, expose health or recover across a process boundary. | [Wholesale runtime](../samples/Wholesale/SystemTests/RuntimeTests.cs). |
 | Browser end to end | The real provider, origin, cookies, admission or protected action fail together. | [Wholesale Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
@@ -128,12 +127,11 @@ provisioning PostgreSQL connection. The Delivery suite proves the
 ## Opt-in performance baselines
 
 The root `perf` script asks Nx to run every `performance` target serially with fresh
-measurements; `perf:messaging` and `perf:wholesale` run one.
+measurements; `perf:messaging` runs one.
 
 | Suite | Command | Execution after Nx selects the target |
 | --- | --- | --- |
 | [Messaging PostgreSQL](../src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/README.md) | `npm run perf:messaging` | `dotnet run` → BenchmarkDotNet → disposable PostgreSQL via Testcontainers → inbox and outbox batch drain. |
-| [Wholesale HTTP load](../samples/Wholesale/AppHost/README.md#draft-order-performance) | `npm run perf:wholesale` | `dotnet test` → explicit xUnit performance case → Aspire Testing → Wholesale AppHost → Chromium sign-in and k6 HTTP load. |
 
 ## Reports
 
@@ -143,13 +141,11 @@ to save the console run's results. For Wholesale runtime diagnostics, set
 `WHOLESALE_RUNTIME_RESULTS` to the same absolute path before running the tests.
 
 Each performance suite writes to its own directory under `.artifacts/performance/`, and a new
-run replaces that suite's earlier reports. The live k6 dashboard is optional and the HTML
-export works in headless runs.
+run replaces that suite's earlier reports.
 
 | Performance suite | Local reports |
 | --- | --- |
 | Messaging PostgreSQL | `messaging-postgres/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
-| Wholesale HTTP load | `wholesale/`: k6 `measured.html` and `summary.json`, xUnit TRX and Markdown, and AppHost diagnostics. |
 
 CI jobs upload their reports from the run's **Artifacts** section for seven days.
 

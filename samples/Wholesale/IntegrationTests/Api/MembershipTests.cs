@@ -15,6 +15,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity, Tenancy and Auditing.
+// Protects: membership administration.
 public sealed partial class CompositionTests
 {
     private static readonly Guid TargetMembership = Guid.Parse(

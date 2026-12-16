@@ -13,6 +13,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity and Tenancy with the Inventory contract.
+// Protects: public and protected catalog reads.
 public sealed partial class CompositionTests
 {
     [Theory]

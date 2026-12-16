@@ -1,43 +1,44 @@
-# Wholesale integration proofs
-
-One product test executable owns API, module and worker integration:
+# Wholesale integration tests
 
 ```bash
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-Use the repository .NET SDK, reachable PostgreSQL/RabbitMQ through Testcontainers, and the
-[local infrastructure instructions](../../../docs/development.md). The project links each
-neutral PostgreSQL/RabbitMQ/process helper once. Native telemetry cases run in a nonparallel
-collection because their exporters observe process-wide sources; other capability classes
-retain ordinary xUnit parallelism.
+The suite needs a container engine for PostgreSQL and RabbitMQ through Testcontainers; see
+[development setup](../../../docs/development.md). Shared PostgreSQL, RabbitMQ and process
+helpers come from the [test support projects](../../../tests/Support/).
 
-| Folder                   | Retained obligation                                                                                                                                                                                                                      |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Api`                    | Native authentication/admission/antiforgery, membership concurrency, profiles/audit, private draft permissions, restricted HTTP credentials/RLS, telemetry, product draft lifecycle and allowance rollback.                              |
-| `Domain` / `DraftOrders` | Immutable Sales profile/draft decisions, relational children, root concurrency, complete candidate acceptance and rollback; event-sourced decisions live with Inventory.                                                                 |
-| `Reactions`              | Required local allowance reactions, save/commit distinctions, cancellation, faults and rejected proposals; native Sales command-receipt concurrency and real crash/lost-response recovery.                                               |
-| `Queries`                | SQL filtering/joins, complete permitted counts/pages and caller-owned transaction snapshots.                                                                                                                                             |
-| `EventPersistence`       | Literal histories, codecs/upcasting, exact native reads, append/rebuild/regeneration, inbox/outbox faults, real broker assertions, cancellation/process death/ambiguous commit.                                                          |
-| `Reservations/Broker`    | Original stock-issue and compensation behavior, RabbitMQ/process recovery, Sales reply RLS/dead letters and restricted outbox dispatch/retention/migration assertions.                                                                   |
-| `Reservations/Local`     | Broker-free public intake, separate transactions, observation and the three real process-death handoff cuts; native Sales signal receipts and repeated operator decisions. Worker child processes explicitly select `Transport=local`.   |
-| `Scenarios`              | Finite fixture/journey helpers retained for active module proofs. They call live module Contracts; no copied product implementation.                                                                                                     |
+## What belongs here
 
-`TestEntryPoint` dispatches the test-owned child scenarios `history`, `schema-evolution`,
-`receipt-before-commit` and `receipt-after-commit` through `--scenario`. Ordinary execution
-uses the installed xUnit/MTP runner. The parent tests supply the child's disposable database
-via `WHOLESALE_SCENARIO_CONNECTION`; each child has a 60-second deadline.
-Normal tests never route to these branches accidentally. Canonical product commands have separate
-real-process coverage in `ProductOperationsTests`, and regeneration launches the real Worker.
+Each Wholesale test proves that several Gloaming families work together in one application,
+or it protects a sample policy such as membership administration, draft permissions or stock
+reservation rules. A `// Composes:` comment, a `// Protects:` comment, or both, sit above each
+test class:
 
-The [Inventory event literals](Fixtures/Inventory/README.md) are Wholesale-owned payload
-fixtures. Module migrations remain in their owning modules.
-See the [test map](../../../tests/README.md) for current proof ownership.
+```csharp
+// Composes: the Messaging inbox and outbox, EventSourcing, Auditing, Tenancy and
+// ActorIdentity in one transaction.
+public sealed class InboxDispatchTests(...)
+```
 
-Local/broker route-exclusion proofs live in `Reservations/Local` and
-`Reservations/Broker`, using a synthetic unselected route. Native HTTP RLS proofs reject outbox
-grants.
+A test that composes nothing and protects no sample policy restates a single family's
+guarantee. It belongs in that family's suite; the [test map](../../../tests/README.md) lists
+them.
 
-`OrganizationAdmissionTests` proves that workflow messages, Sales workflow starts and Worker
-operator roles admit only the configured Organizations. Fixtures admit `wholesale-alpha` and
-`wholesale-beta` explicitly.
+| Folder | Families composed |
+| --- | --- |
+| `Api` | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
+| `Domain`, `DraftOrders`, `Queries` | ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator around Sales profile and draft-order policy. |
+| `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
+| `EventPersistence` | EventSourcing with Events serialization, Tenancy, Auditing, the Messaging inbox and outbox, and RabbitMQ. |
+| `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, and the Sales tables under Persistence RLS with restricted logins. |
+| `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals. |
+| Root | Tenancy and Messaging workflow admission for the configured Organizations; EventSourcing and Messaging in the product setup and Worker commands. |
+
+Classes that inspect process-wide telemetry join the `Native telemetry` collection, which runs
+alone. `Scenarios` holds test-owned journeys that call the module Contracts. `TestEntryPoint`
+runs test-owned journeys and crash cuts as child processes through `--scenario`: `history`,
+`schema-evolution`, `receipt-before-commit` and `receipt-after-commit`. They use the database in
+`WHOLESALE_SCENARIO_CONNECTION` and have a 60-second deadline. Other process tests launch the
+real Api and Worker. The [Inventory event literals](Fixtures/Inventory/README.md) are
+Wholesale-owned payload fixtures.

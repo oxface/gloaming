@@ -9,6 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 
+// Composes: ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator.
+// Protects: draft-order graph persistence.
 public sealed partial class OrderTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {

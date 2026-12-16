@@ -17,6 +17,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity and Tenancy admission.
+// Protects: Access schema invariants and finite setup.
 public sealed partial class CompositionTests
 {
     [Theory]

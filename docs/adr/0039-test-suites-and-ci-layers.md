@@ -21,7 +21,7 @@ A test project's name selects its suite:
 | `.Tests` | Fast | Unit, application and in-process integration; the fixture rule is at most one shared PostgreSQL container per project. | Every ready PR and `main` push. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ and Kafka brokers, timing races, deployment compatibility or anything slow. | Same as Fast. |
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites; the Wholesale load test runs as the `performance` target of `Wholesale.SystemTests`. Reports only, no threshold. | Manual nightly run. |
+| `.PerformanceTests` | Performance | BenchmarkDotNet suites. Reports only, no threshold. | Manual nightly run. |
 
 On every ready PR and `main` push, and in the release run before publishing, every library is
 packed once and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the
@@ -57,9 +57,7 @@ There are five workflows:
 
 Configuration replaces scripts. Every validated run tests every Fast and Library project, so
 no test declares the files it reads, and no change can leave out a Fast or Library test it
-affects. Filtered
-Wholesale runs use the test runner's `--minimum-expected-tests 1` rather than report
-verifiers.
+affects.
 
 ## Removed
 

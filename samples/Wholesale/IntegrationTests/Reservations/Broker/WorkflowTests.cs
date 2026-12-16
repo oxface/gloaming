@@ -14,6 +14,8 @@ using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: the Messaging inbox and outbox, RabbitMQ, EventSourcing, Tenancy and ActorIdentity.
+// Protects: stock-issue requests, replies and deadlines.
 public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>
@@ -394,53 +396,6 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         Assert.Equal(
             StockIssueRequestStatus.AwaitingReply,
             (await proof.StartAsync(input, Token)).Status
-        );
-    }
-
-    [Theory]
-    [InlineData("state")]
-    [InlineData("completion")]
-    public async Task ReplyFailureRollsBackResolutionAndCompletionThenFreshProcessingRecovers(
-        string participant
-    )
-    {
-        await using var proof = await ProofAsync();
-        var started = await proof.StartAsync(Request(Guid.NewGuid()), Token);
-        var reply = WorkflowProof.Recorded(started);
-        await proof.IntakeAsync(reply, Token);
-        string constraint =
-            participant == "state"
-                ? "ALTER TABLE sales.stock_issue_requests ADD CONSTRAINT reject_resolution CHECK (\"Status\" = 1)"
-                : "ALTER TABLE sales.inbox_messages ADD CONSTRAINT reject_resolution CHECK (processed_at IS NULL)";
-        await WorkflowProof.SqlAsync(proof.SalesConnection, constraint, Token);
-        _ = await RecordedFailures.OfAsync(() =>
-            proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
-        );
-        Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.ReadAsync(started.RequestId, Token))!.Status
-        );
-        Assert.Equal(
-            0,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NOT NULL",
-                Token
-            )
-        );
-        string table = participant == "state" ? "stock_issue_requests" : "inbox_messages";
-        await WorkflowProof.SqlAsync(
-            proof.SalesConnection,
-            $"ALTER TABLE sales.{table} DROP CONSTRAINT reject_resolution; UPDATE sales.inbox_messages SET available_at = clock_timestamp()",
-            Token
-        );
-        Assert.Equal(
-            InboxProcessingResult.Processed,
-            await proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
-        );
-        Assert.Equal(
-            StockIssueRequestStatus.Issued,
-            (await proof.ReadAsync(started.RequestId, Token))!.Status
         );
     }
 

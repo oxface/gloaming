@@ -13,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity and Tenancy in the HTTP pipeline.
+// Protects: Access membership admission.
 public sealed partial class CompositionTests
 {
     [Fact]

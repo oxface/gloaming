@@ -5,12 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
-internal sealed class RuntimeEvidence(
-    DistributedApplication app,
-    string scenario,
-    string? resultsDirectory = null,
-    string? extraResource = null
-) : IAsyncDisposable
+internal sealed class RuntimeEvidence(DistributedApplication app, string scenario)
+    : IAsyncDisposable
 {
     private static readonly string[] Resources =
     [
@@ -25,8 +21,7 @@ internal sealed class RuntimeEvidence(
 
     public async ValueTask DisposeAsync()
     {
-        string? directory = resultsDirectory
-            ?? Environment.GetEnvironmentVariable("WHOLESALE_RUNTIME_RESULTS");
+        string? directory = Environment.GetEnvironmentVariable("WHOLESALE_RUNTIME_RESULTS");
         if (string.IsNullOrEmpty(directory))
             return;
 
@@ -35,9 +30,7 @@ internal sealed class RuntimeEvidence(
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var logger = app.Services.GetRequiredService<ResourceLoggerService>();
             var evidence = new StringBuilder();
-            foreach (
-                string name in extraResource is null ? Resources : [.. Resources, extraResource]
-            )
+            foreach (string name in Resources)
             {
                 if (!app.ResourceNotifications.TryGetCurrentState(name, out var resource))
                     continue;

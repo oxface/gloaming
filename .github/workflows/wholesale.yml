@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       performance:
-        description: Performance suites to run and upload (off, all, messaging or wholesale)
+        description: Performance suites to run and upload (off, all or messaging)
         type: string
         default: 'off'
 

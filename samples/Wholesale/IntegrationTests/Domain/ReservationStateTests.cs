@@ -4,6 +4,7 @@ using Gloaming.Samples.Wholesale.Sales.ReservationOrders;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Domain;
 
+// Protects: stored reservation workflow statuses.
 public sealed class ReservationStateTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

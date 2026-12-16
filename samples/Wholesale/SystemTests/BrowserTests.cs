@@ -14,6 +14,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
+// Composes: ActorIdentity and Tenancy over OIDC and cookies, with Sales RLS and Auditing.
+// Protects: authenticated profile edits, antiforgery and refusal to provision unknown users.
 public sealed partial class BrowserTests : PageTest
 {
     private const string AlphaProfile =
@@ -231,8 +233,7 @@ public sealed partial class BrowserTests : PageTest
 
     private static async Task<DistributedApplication> StartAndInitializeAsync(
         IDistributedApplicationTestingBuilder builder,
-        string scenario,
-        string? resultsDirectory = null
+        string scenario
     )
     {
         var elapsed = Stopwatch.StartNew();
@@ -261,7 +262,7 @@ public sealed partial class BrowserTests : PageTest
         }
         catch
         {
-            await new RuntimeEvidence(app, scenario, resultsDirectory).DisposeAsync();
+            await new RuntimeEvidence(app, scenario).DisposeAsync();
             await app.DisposeAsync();
             throw;
         }

@@ -15,6 +15,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 
+// Composes: Messaging workflows, outbox and inbox with EventSourcing over local delivery.
+// Protects: stock reservation and compensation.
 public sealed class DeliveryTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

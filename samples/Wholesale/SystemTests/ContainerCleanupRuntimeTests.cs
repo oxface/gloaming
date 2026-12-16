@@ -1,5 +1,6 @@
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
+// Protects: the local cleanup rule for abandoned Wholesale sessions and their tunnels.
 public sealed class ContainerCleanupRuntimeTests
 {
     private const string Machine = "local-machine";

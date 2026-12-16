@@ -5,6 +5,7 @@ using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 
+// Protects: draft-order aggregate rules.
 public sealed class DomainTests
 {
     private static readonly Guid First = Guid.Parse("d1100000-0000-0000-0000-000000000011");

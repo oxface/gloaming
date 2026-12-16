@@ -30,6 +30,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
+// Composes: ActorIdentity and Tenancy in one HTTP pipeline.
+// Protects: Access identity mapping and Organization selection.
 [Collection("Native telemetry")]
 public sealed partial class CompositionTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
