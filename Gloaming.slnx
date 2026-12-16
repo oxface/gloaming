@@ -102,6 +102,9 @@
     <Project Path="src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/PersistenceSqlite.Tests/PersistenceSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/PersistenceSqlServer.IntegrationTests/PersistenceSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Persistence/tests/TestSupport/Persistence.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Persistence/Tests/Fixtures/">
     <Project Path="src/Gloaming.Persistence/tests/Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />

@@ -1,3 +1,4 @@
+using Gloaming.Persistence.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -5,55 +6,29 @@ using RelationalOwnershipConsumer;
 
 namespace Gloaming.Persistence.Tests;
 
-public sealed class RelationalOwnershipTests(PostgreSqlFixture postgres)
+public sealed class PostgresGuidOwnershipTests(PostgreSqlFixture postgres)
+    : GuidOwnershipTests(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresJsonOwnershipTests(PostgreSqlFixture postgres)
+    : JsonOwnershipTests(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresRelationalOwnershipTests(PostgreSqlFixture postgres)
+    : RelationalOwnershipTests(new PostgreSqlDatabase(postgres));
+
+// PostgreSQL's column types for the relational consumer: lengths, nullability and jsonb.
+public sealed class PostgresRelationalColumnTests(PostgreSqlFixture postgres)
 {
-    private static readonly string[] ExpectedColumns =
-    [
-        "Archived",
-        "DefaultsJson",
-        "Id",
-        "Marker",
-        "Name",
-        "ReviewComment",
-        "ReviewRevision",
-        "ReviewSlug",
-        "ReviewStatus",
-        "ReviewSummary",
-        "SelectionRevision",
-        "SelectionSlug",
-        "SnapshotJson",
-        "TechnologyContext",
-        "tenant_key",
-    ];
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task NativeValueShapesRemainCompatibleWithOwnership(bool ownershipFirst) =>
-        await ValueShapeJourney.RunAsync(
-            await postgres.CreateDatabaseAsync(Token),
-            ownershipFirst,
-            Token
-        );
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task NativeRelationalValues_PreserveTrackingIsolationAndConcurrency(
-        bool registerOwnershipFirst
-    )
+    [Fact]
+    public async Task NativeRelationalValuesMapToPostgreSqlColumns()
     {
         var connection = await postgres.CreateDatabaseAsync(Token);
-        await RelationalOwnershipJourney.RunAsync(connection, registerOwnershipFirst, Token);
-        await using var context = new RelationalDocumentsContext(
-            new DbContextOptionsBuilder().UseNpgsql(connection).Options,
-            "alpha"
-        );
-        var entity = Assert.Single(context.Model.GetEntityTypes());
-        var table = Assert.Single(context.Model.GetRelationalModel().Tables);
-        Assert.Equal("documents", table.Name);
-        Assert.Equal("inline_consumer", table.Schema);
-        Assert.True(entity.FindProperty(nameof(RelationalDocumentRow.Tenant))!.IsConcurrencyToken);
+        await using (
+            var context = new RelationalDocumentsContext(
+                new DbContextOptionsBuilder().UseNpgsql(connection).Options,
+                "alpha"
+            )
+        )
+            await context.Database.EnsureCreatedAsync(Token);
 
         await using var native = new NpgsqlConnection(connection);
         await native.OpenAsync(Token);
@@ -79,7 +54,7 @@ public sealed class RelationalOwnershipTests(PostgreSqlFixture postgres)
             );
 
         Assert.Equal(
-            ExpectedColumns.Order(StringComparer.Ordinal),
+            RelationalOwnershipTests.ExpectedColumns.Order(StringComparer.Ordinal),
             columns.Keys.Order(StringComparer.Ordinal)
         );
         Assert.Equal(("character varying", "NO", (int?)200), columns["Name"]);

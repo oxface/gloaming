@@ -2,9 +2,10 @@ using Gloaming.Tests.Infrastructure;
 using GuidOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Persistence.Tests;
+namespace Gloaming.Persistence.TestSupport;
 
-public sealed class GuidOwnershipTests(PostgreSqlFixture postgres)
+// The Guid ownership consumer on each database; each database suite derives it once.
+public abstract class GuidOwnershipTests(TestDatabase provider)
 {
     private static readonly Guid Alpha = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid Beta = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -110,8 +111,8 @@ public sealed class GuidOwnershipTests(PostgreSqlFixture postgres)
 
     private async Task<DbContextOptions> SeedAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        DbContextOptions options = new DbContextOptionsBuilder().UseNpgsql(connection).Options;
+        string connection = await provider.CreateDatabaseAsync(Token);
+        DbContextOptions options = provider.Use(new DbContextOptionsBuilder(), connection).Options;
         await using (var alpha = new GuidConsumerContext(options, Alpha))
         {
             await alpha.Database.EnsureCreatedAsync(Token);

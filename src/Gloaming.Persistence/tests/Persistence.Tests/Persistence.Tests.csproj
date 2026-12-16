@@ -6,13 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
-    <ProjectReference Include="../../Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="../Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />
-    <ProjectReference Include="../Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
-    <ProjectReference Include="../Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
-    <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
+    <ProjectReference Include="../TestSupport/Persistence.TestSupport.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

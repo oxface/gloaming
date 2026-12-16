@@ -1,10 +1,13 @@
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Persistence.EntityFrameworkCore.Tests;
+namespace Gloaming.Persistence.TestSupport;
 
 // Reference-typed owners can be absent; an owner can also participate in a composite principal key.
-public sealed class StringOwnershipTests
+public abstract class StringOwnershipTests(TestDatabase provider)
 {
     private const string Alpha = "alpha";
 
@@ -15,7 +18,7 @@ public sealed class StringOwnershipTests
         var row = new NoteRow { Id = Guid.NewGuid(), Organization = null! };
         context.Add(row);
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.MissingOwner, failure.Reason);
         Assert.Null(row.Organization);
@@ -38,14 +41,11 @@ public sealed class StringOwnershipTests
                 .FindProperty(nameof(CustomerRow.Organization))!
                 .IsKey()
         );
-        context.ValidateDetectedTenantChanges(() => Alpha);
+        context.ValidateDetectedTenantChanges();
         Assert.Equal(EntityState.Modified, context.Entry(row).State);
     }
 
-    private static DbContextOptions Options() =>
-        new DbContextOptionsBuilder()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=***")
-            .Options;
+    private DbContextOptions Options() => ModelOnlySave.Options(provider);
 
     private sealed class CustomerRow
     {
@@ -62,7 +62,7 @@ public sealed class StringOwnershipTests
 
     private sealed class CustomerContext(DbContextOptions options) : DbContext(options)
     {
-        private string RequiredOrganization { get; } = Alpha;
+        internal string RequiredOrganization { get; } = Alpha;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -84,5 +84,14 @@ public sealed class StringOwnershipTests
                 "OrganizationScope"
             );
         }
+
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<CustomerContext, string>(context =>
+                context.RequiredOrganization
+            )
+            .BuildServiceProvider();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.ConfigureGloamingCapabilities<CustomerContext>(Capabilities);
     }
 }

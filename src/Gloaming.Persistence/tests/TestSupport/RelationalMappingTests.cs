@@ -1,11 +1,12 @@
 using System.Linq.Expressions;
 using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using RelationalOwnershipConsumer;
 
-namespace Gloaming.Persistence.EntityFrameworkCore.Tests;
+namespace Gloaming.Persistence.TestSupport;
 
-public sealed class RelationalMappingTests
+public abstract class RelationalMappingTests(TestDatabase provider)
 {
     [Theory]
     [InlineData(false)]
@@ -20,7 +21,7 @@ public sealed class RelationalMappingTests
         context.ChangeTracker.AutoDetectChangesEnabled = false;
         row.Review.Notes.Summary = "foreign nested change";
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
         Assert.Equal(EntityState.Modified, context.Entry(row).State);
@@ -41,7 +42,7 @@ public sealed class RelationalMappingTests
         using var context = new AlteredContext(Options(), change);
         context.Add(new RelationalDocumentRow { Id = Guid.NewGuid(), Tenant = "alpha" });
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }
@@ -55,11 +56,7 @@ public sealed class RelationalMappingTests
         Assert.Contains("directly mapped CLR property", failure.Message, StringComparison.Ordinal);
     }
 
-    private static DbContextOptions Options() =>
-        new DbContextOptionsBuilder()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
-            .EnableServiceProviderCaching(false)
-            .Options;
+    private DbContextOptions Options() => ModelOnlySave.Options(provider, cacheServices: false);
 
     public enum ModelChange
     {

@@ -1,11 +1,14 @@
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using GuidOwnershipConsumer;
 using JsonOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Persistence.EntityFrameworkCore.Tests;
+namespace Gloaming.Persistence.TestSupport;
 
-public sealed class UnsupportedMappingTests
+public abstract class UnsupportedMappingTests(TestDatabase provider)
 {
     [Fact]
     public void InheritedOwnershipIsRejected() => AssertRejected(new InheritedContext(Options()));
@@ -21,7 +24,7 @@ public sealed class UnsupportedMappingTests
         Assert.Single(entity.GetComplexProperties());
         Assert.True(entity.FindProperty(nameof(RootRow.Owner))!.IsConcurrencyToken);
         context.Add(new RootRow { Id = Guid.NewGuid() });
-        context.ValidateDetectedTenantChanges(() => Guid.Empty);
+        context.ValidateDetectedTenantChanges();
     }
 
     [Fact]
@@ -41,7 +44,7 @@ public sealed class UnsupportedMappingTests
         var entity = Assert.Single(context.Model.GetEntityTypes());
         Assert.Equal(2, entity.GetComplexProperties().Count());
         context.Add(new MixedRow { Id = Guid.NewGuid() });
-        context.ValidateDetectedTenantChanges(() => Guid.Empty);
+        context.ValidateDetectedTenantChanges();
     }
 
     [Fact]
@@ -78,7 +81,7 @@ public sealed class UnsupportedMappingTests
         row.Defaults[0] = row.Defaults[0] with { Label = "Foreign edit" };
         row.Defaults.Add(new("advanced", "Advanced"));
         var error = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, error.Reason);
     }
@@ -88,7 +91,7 @@ public sealed class UnsupportedMappingTests
     {
         using var context = new LateComplexContext(Options());
         context.Add(new RootRow { Id = Guid.NewGuid() });
-        context.ValidateDetectedTenantChanges(() => Guid.Empty);
+        context.ValidateDetectedTenantChanges();
     }
 
     private static void AssertRejected(DbContext context)
@@ -100,15 +103,19 @@ public sealed class UnsupportedMappingTests
         }
     }
 
-    private static DbContextOptions Options() =>
-        new DbContextOptionsBuilder()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
-            .Options;
+    private DbContextOptions Options() => ModelOnlySave.Options(provider);
 
     private abstract class ShapeContext(DbContextOptions options) : DbContext(options)
     {
         private readonly Guid _owner = Guid.Empty;
-        protected Guid RequiredOwner => _owner;
+        internal Guid RequiredOwner => _owner;
+
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<ShapeContext, Guid>(context => context.RequiredOwner)
+            .BuildServiceProvider();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.ConfigureGloamingCapabilities<ShapeContext>(Capabilities);
     }
 
     private sealed class InheritedContext(DbContextOptions options) : ShapeContext(options)

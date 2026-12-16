@@ -7,7 +7,7 @@ namespace RelationalOwnershipConsumer;
 public static class RelationalOwnershipJourney
 {
     public static async Task RunAsync(
-        string connection,
+        DbContextOptions options,
         bool registerOwnershipFirst = false,
         CancellationToken token = default
     )
@@ -240,7 +240,6 @@ public static class RelationalOwnershipJourney
 
         RelationalDocumentsContext Open(string tenant)
         {
-            var options = new DbContextOptionsBuilder().UseNpgsql(connection).Options;
             RelationalDocumentsContext context = registerOwnershipFirst
                 ? new EarlyOwnershipContext(options, tenant)
                 : new RelationalDocumentsContext(options, tenant);

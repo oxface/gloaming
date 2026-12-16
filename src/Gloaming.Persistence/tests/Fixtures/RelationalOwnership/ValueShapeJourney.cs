@@ -35,7 +35,10 @@ public class ValueShapesContext(DbContextOptions options, string tenant) : DbCon
                 optional.HasDiscriminator();
             }
         );
-        row.Property(x => x.JsonArray).HasColumnType("jsonb");
+        // Npgsql stores primitive collections as native arrays; this consumer keeps one as jsonb
+        // there. The other providers already store primitive collections as JSON text.
+        if (Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
+            row.Property(x => x.JsonArray).HasColumnType("jsonb");
         if (ProtectWrites && !RegisterOwnershipFirst)
             row.HasTenantOwnership(x => x.Tenant, () => RequiredTenant, "Scope");
         else if (!ProtectWrites)
@@ -100,12 +103,11 @@ public sealed class OptionalValue
 public static class ValueShapeJourney
 {
     public static async Task RunAsync(
-        string connection,
+        DbContextOptions options,
         bool ownershipFirst = false,
         CancellationToken token = default
     )
     {
-        var options = new DbContextOptionsBuilder().UseNpgsql(connection).Options;
         var alphaId = Guid.NewGuid();
         var betaId = Guid.NewGuid();
         await using (var native = new NativeValueShapesContext(options, "alpha"))

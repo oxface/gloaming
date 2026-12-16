@@ -16,8 +16,14 @@ The [executable consumer](samples/PersistenceDemo/README.md) demonstrates adopti
 
 Library tests:
 
-- [PersistenceEntityFrameworkCore.Tests](tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj)
-- [Persistence.Tests](tests/Persistence.Tests/Persistence.Tests.csproj)
+- [PersistenceEntityFrameworkCore.Tests](tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj):
+  model and write-guard proofs with Npgsql's model conventions, opening no database.
+- [Persistence.Tests](tests/Persistence.Tests/Persistence.Tests.csproj): GUID, JSON and relational
+  ownership adopters on PostgreSQL.
+- [PersistenceSqlite.Tests](tests/PersistenceSqlite.Tests/PersistenceSqlite.Tests.csproj) and
+  [PersistenceSqlServer.IntegrationTests](tests/PersistenceSqlServer.IntegrationTests/PersistenceSqlServer.IntegrationTests.csproj):
+  the same model and adopter proofs, shared through
+  [Persistence.TestSupport](tests/TestSupport/Persistence.TestSupport.csproj), on SQLite and SQL Server.
 - [PersistencePostgres.Tests](tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj): independent fluent RLS consumer and actual read/write enforcement.
 
 Run a selected project from the repository root using `dotnet test --project <path>`.

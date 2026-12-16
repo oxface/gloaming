@@ -1,9 +1,12 @@
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Persistence.EntityFrameworkCore.Tests;
+namespace Gloaming.Persistence.TestSupport;
 
-public sealed class MappingBoundaryTests
+public abstract class MappingBoundaryTests(TestDatabase provider)
 {
     [Theory]
     [InlineData(GraphShape.OwnedReference)]
@@ -69,16 +72,12 @@ public sealed class MappingBoundaryTests
             else
                 row.Label = "foreign derived edit";
 
-            context.ValidateDetectedTenantChanges(() => "alpha");
+            context.ValidateDetectedTenantChanges();
         });
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }
 
-    private static DbContextOptions Options() =>
-        new DbContextOptionsBuilder()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
-            .EnableServiceProviderCaching(false)
-            .Options;
+    private DbContextOptions Options() => ModelOnlySave.Options(provider, cacheServices: false);
 
     public enum GraphShape
     {
@@ -98,7 +97,17 @@ public sealed class MappingBoundaryTests
     ) : DbContext(options)
     {
         private readonly string _tenant = "alpha";
-        private string RequiredTenant => _tenant;
+        internal string RequiredTenant => _tenant;
+
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<GraphContext, string>(context => context.RequiredTenant)
+            .BuildServiceProvider();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        {
+            if (protect)
+                optionsBuilder.ConfigureGloamingCapabilities<GraphContext>(Capabilities);
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

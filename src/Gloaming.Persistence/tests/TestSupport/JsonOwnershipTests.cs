@@ -3,15 +3,20 @@ using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using JsonOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
-namespace Gloaming.Persistence.Tests;
+namespace Gloaming.Persistence.TestSupport;
 
-public sealed class JsonOwnershipTests(PostgreSqlFixture postgres)
+// The typed JSON ownership consumer on each database; each database suite derives it once.
+public abstract class JsonOwnershipTests(TestDatabase provider)
 {
     [Fact]
     public async Task IndependentConsumerJourney_RunsWithNativeContextAndNoTestSpecificMapping() =>
-        await JsonOwnershipJourney.RunAsync(await postgres.CreateDatabaseAsync(Token), Token);
+        await JsonOwnershipJourney.RunAsync(
+            provider
+                .Use(new DbContextOptionsBuilder(), await provider.CreateDatabaseAsync(Token))
+                .Options,
+            Token
+        );
 
     [Theory]
     [InlineData(false)]
@@ -80,13 +85,13 @@ public sealed class JsonOwnershipTests(PostgreSqlFixture postgres)
         var saved = await fresh.Documents.SingleAsync(Token);
         Assert.Null(saved.Draft.SelectedType);
         Assert.Equal("Edited after reload", saved.Content.Levels[0].Description);
-        await using var native = new NpgsqlConnection(connection);
+        await using var native = provider.Connect(connection);
         await native.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
-            "SELECT \"DraftJson\"::text FROM json_consumer.documents WHERE \"Id\" = @id",
-            native
-        );
-        command.Parameters.AddWithValue("id", id);
+        await using var command = native.CreateCommand();
+        // Only fixed identifiers are composed into the statement.
+        string sql =
+            $"SELECT {provider.Quote("DraftJson")} FROM {provider.Table("json_consumer", "documents")} WHERE {provider.Quote("tenant_key")} = 'alpha'";
+        command.CommandText = sql;
         using var json = JsonDocument.Parse((string)(await command.ExecuteScalarAsync(Token))!);
         Assert.Equal(
             "Normal",
@@ -249,7 +254,7 @@ public sealed class JsonOwnershipTests(PostgreSqlFixture postgres)
 
     private async Task<(string Connection, Guid AlphaId, Guid BetaId)> SeedAsync()
     {
-        var connection = await postgres.CreateDatabaseAsync(Token);
+        var connection = await provider.CreateDatabaseAsync(Token);
         var alphaId = Guid.NewGuid();
         var betaId = Guid.NewGuid();
         await using (var alpha = Open(connection, "alpha"))
@@ -282,8 +287,8 @@ public sealed class JsonOwnershipTests(PostgreSqlFixture postgres)
         return (connection, alphaId, betaId);
     }
 
-    private static JsonDocumentsContext Open(string connection, string tenant) =>
-        new(new DbContextOptionsBuilder().UseNpgsql(connection).Options, tenant);
+    private JsonDocumentsContext Open(string connection, string tenant) =>
+        new(provider.Use(new DbContextOptionsBuilder(), connection).Options, tenant);
 
     private static Task<int> SaveAsync(JsonDocumentsContext context, bool asynchronous) =>
         asynchronous ? context.SaveChangesAsync(Token) : Task.FromResult(context.SaveChanges());

@@ -133,8 +133,8 @@ are excluded on the protected owner as well as on an explicitly selected owned e
 
 The [positive value-shape journey](../tests/Fixtures/RelationalOwnership/ValueShapeJourney.cs)
 compares native and ownership-enabled DDL and exercises replacement, in-place collections,
-optional transitions and foreign-write/concurrency refusal on PostgreSQL. The
-[graph boundary regressions](../tests/PersistenceEntityFrameworkCore.Tests/MappingBoundaryTests.cs)
+optional transitions and foreign-write/concurrency refusal on PostgreSQL, SQL Server and SQLite.
+The [graph boundary regressions](../tests/TestSupport/MappingBoundaryTests.cs)
 distinguish native-valid excluded mappings from supported payload shapes. Native model
 validity alone does not establish a tenant predicate for every separately tracked row.
 

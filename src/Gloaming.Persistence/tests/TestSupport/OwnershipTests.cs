@@ -1,13 +1,18 @@
 using System.Linq.Expressions;
+using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using GuidOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Persistence.EntityFrameworkCore.Tests;
+namespace Gloaming.Persistence.TestSupport;
 
-public sealed class OwnershipTests
+// Ownership registration and the tenant guard on this database's model conventions; no database
+// is opened. Each database suite derives it once.
+public abstract class OwnershipTests(TestDatabase provider)
 {
     private static readonly Guid Alpha = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid Beta = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -39,7 +44,7 @@ public sealed class OwnershipTests
         AccountReference row = Row(Beta);
         context.Entry(row).State = state;
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
         Assert.Equal(nameof(AccountReference.WorkspaceKey), failure.PropertyName);
@@ -60,7 +65,7 @@ public sealed class OwnershipTests
         if (state == EntityState.Deleted)
             context.Remove(row);
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.OwnershipChanged, failure.Reason);
         Assert.False(context.ChangeTracker.AutoDetectChangesEnabled);
@@ -76,7 +81,7 @@ public sealed class OwnershipTests
         context.Entry(row).State = state;
         context.Entry(row).Property(item => item.WorkspaceKey).OriginalValue = Beta;
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.OwnershipChanged, failure.Reason);
     }
@@ -87,9 +92,8 @@ public sealed class OwnershipTests
         using var context = new GuidConsumerContext(Options(), null);
         context.Attach(Row(Alpha));
         context.Lookups.Add(new GlobalLookup { Id = Guid.NewGuid(), Label = "global" });
-        context.ValidateDetectedTenantChanges<Guid>(() =>
-            throw new InvalidOperationException("Must not resolve.")
-        );
+        // Without a workspace the context's tenant member throws, so resolving it would fail.
+        context.ValidateDetectedTenantChanges();
         Assert.Equal(0, context.KeyReads);
     }
 
@@ -98,22 +102,17 @@ public sealed class OwnershipTests
     {
         using var context = new GuidConsumerContext(Options(), Alpha);
         context.Accounts.AddRange(Row(Alpha), Row(Alpha));
-        int resolutions = 0;
-        context.ValidateDetectedTenantChanges(() =>
-        {
-            resolutions++;
-            return Alpha;
-        });
-        Assert.Equal(1, resolutions);
+        context.ValidateDetectedTenantChanges();
+        Assert.Equal(1, context.KeyReads);
     }
 
     [Fact]
     public void WrongStorageKeyTypeIsInvalidConfiguration()
     {
-        using var context = new GuidConsumerContext(Options(), Alpha);
+        using var context = new StringKeyedContext(Options(), Alpha);
         context.Accounts.Add(Row(Alpha));
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => "alpha")
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }
@@ -203,6 +202,9 @@ public sealed class OwnershipTests
         Assert.DoesNotContain(Beta.ToString(), alphaQuery, StringComparison.Ordinal);
         Assert.Contains(Beta.ToString(), betaQuery, StringComparison.Ordinal);
         Assert.DoesNotContain(Alpha.ToString(), betaQuery, StringComparison.Ordinal);
+        // The filter compares the owner column in this database's SQL.
+        Assert.Contains(provider.Quote("WorkspaceKey"), alphaQuery, StringComparison.Ordinal);
+        TestContext.Current.TestOutputHelper?.WriteLine(alphaQuery);
     }
 
     [Fact]
@@ -210,11 +212,11 @@ public sealed class OwnershipTests
     {
         using var context = new CustomizedContext(CustomizedOptions(), Beta);
         context.Accounts.Add(Row(Beta));
-        context.ValidateDetectedTenantChanges(() => Beta);
+        context.ValidateDetectedTenantChanges();
 
         context.Accounts.Add(Row(Alpha));
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => Beta)
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
         Assert.Equal(
@@ -258,9 +260,8 @@ public sealed class OwnershipTests
     public void AContextMemberOnAGenericBaseIsNamedWithoutAssemblyVersions()
     {
         const string declaringType =
-            "Gloaming.Persistence.EntityFrameworkCore.Tests.OwnershipTests+ModuleContext`1";
-        const string marker =
-            "Gloaming.Persistence.EntityFrameworkCore.Tests.OwnershipTests+Marker";
+            "Gloaming.Persistence.TestSupport.OwnershipTests+ModuleContext`1";
+        const string marker = "Gloaming.Persistence.TestSupport.OwnershipTests+Marker";
         using var plain = new MarkerModuleContext(Options(), Alpha);
         using var nested = new NestedModuleContext(Options(), Alpha);
 
@@ -272,7 +273,7 @@ public sealed class OwnershipTests
         );
 
         nested.Accounts.Add(Row(Alpha));
-        nested.ValidateDetectedTenantChanges(() => Alpha);
+        nested.ValidateDetectedTenantChanges();
     }
 
     private static string? ContextMember(DbContext context) =>
@@ -309,7 +310,7 @@ public sealed class OwnershipTests
     {
         context.Accounts.Add(Row(Alpha));
         var failure = Assert.Throws<TenantOwnershipException>(() =>
-            context.ValidateDetectedTenantChanges(() => Alpha)
+            context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
     }
@@ -322,16 +323,18 @@ public sealed class OwnershipTests
             Label = "original",
         };
 
-    private static DbContextOptions Options() =>
-        new DbContextOptionsBuilder()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
+    private DbContextOptions Options() => ModelOnlySave.Options(provider);
+
+    private DbContextOptions CustomizedOptions() =>
+        new DbContextOptionsBuilder(Options())
+            .ReplaceService<IModelCustomizer, OwnershipCustomizer>()
+            .ConfigureGloamingCapabilities<CustomizedContext>(CustomizedCapabilities)
             .Options;
 
-    private static DbContextOptions CustomizedOptions() =>
-        new DbContextOptionsBuilder()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
-            .ReplaceService<IModelCustomizer, OwnershipCustomizer>()
-            .Options;
+    // The save coordinator runs the guard for the customized context, resolving its workspace.
+    private static readonly ServiceProvider CustomizedCapabilities = new ServiceCollection()
+        .AddTenantOwnershipValidation<CustomizedContext, Guid>(context => context.Workspace)
+        .BuildServiceProvider();
 
     private sealed class CustomizedContext(DbContextOptions options, Guid workspace)
         : DbContext(options)
@@ -382,7 +385,27 @@ public sealed class OwnershipTests
         : ModuleContext<Marker>(options, partition);
 
     private sealed class NestedModuleContext(DbContextOptions options, Guid partition)
-        : ModuleContext<Dictionary<string, List<Marker>[,]>>(options, partition);
+        : ModuleContext<Dictionary<string, List<Marker>[,]>>(options, partition)
+    {
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<NestedModuleContext, Guid>(context => context.Partition)
+            .BuildServiceProvider();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.ConfigureGloamingCapabilities<NestedModuleContext>(Capabilities);
+    }
+
+    // Registers the guard with a string operation tenant for the Guid ownership property.
+    private sealed class StringKeyedContext(DbContextOptions options, Guid workspace)
+        : GuidConsumerContext(options, workspace)
+    {
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<StringKeyedContext, string>(_ => "alpha")
+            .BuildServiceProvider();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.ConfigureGloamingCapabilities<StringKeyedContext>(Capabilities);
+    }
 
     private sealed class DisabledTokenContext(DbContextOptions options, Guid workspace)
         : GuidConsumerContext(options, workspace)
