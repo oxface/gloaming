@@ -424,7 +424,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         // A session this interceptor initialized for the same tenant is the only accepted
         // non-empty baseline; the transaction-local value is still set and verified. Functions
         // and operators are qualified, so same-named objects on the search path can't waive it.
-        var command = new NpgsqlCommand(
+        var command = RlsCommands.Command(
             """
             SELECT CASE
                 WHEN COALESCE(pg_catalog.current_setting(@setting, true), '')
@@ -455,7 +455,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
 
         RequireResetOnClose(connection);
-        var command = new NpgsqlCommand(
+        var command = RlsCommands.Command(
             """
             SELECT CASE WHEN COALESCE(pg_catalog.current_setting(@setting, true), '')
                     OPERATOR(pg_catalog.=) ''
@@ -571,7 +571,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         string tenant
     )
     {
-        var command = new NpgsqlCommand(
+        var command = RlsCommands.Command(
             """
             SELECT pg_catalog.current_setting(@setting, true) COLLATE pg_catalog."C"
                 OPERATOR(pg_catalog.=) @tenant

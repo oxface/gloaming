@@ -296,6 +296,44 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
                 .Where(line => !line.StartsWith(prefix, StringComparison.Ordinal))
         );
 
+    // ApplyAsync sets no timeout of its own: its command inherits the connection string's Command
+    // Timeout (30 s by default), not EF's, here 1 s (ADR 0050's ADO.NET convention).
+    [Fact]
+    public async Task ApplyInheritsTheConnectionStringTimeoutRatherThanEfs()
+    {
+        await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
+        await using var deployment = DeploymentDatabase.First(proof.Admin);
+        deployment.Database.SetCommandTimeout(1);
+        await using var holder = new NpgsqlConnection(proof.Admin);
+        await holder.OpenAsync(Token);
+        await using var transaction = await holder.BeginTransactionAsync(Token);
+        await using (var exclusive = new NpgsqlCommand($"LOCK TABLE {Notes}", holder, transaction))
+            await exclusive.ExecuteNonQueryAsync(Token);
+
+        var apply = TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await WaitLockedAsync(proof.Admin);
+        await Task.Delay(TimeSpan.FromSeconds(2), Token);
+        await transaction.CommitAsync(Token);
+        await apply;
+
+        Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
+    }
+
+    // Waits until a session of the proof database waits for a lock.
+    private static async Task WaitLockedAsync(string connection)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        await using var observer = new NpgsqlConnection(connection);
+        await observer.OpenAsync(deadline.Token);
+        await using var query = new NpgsqlCommand(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            observer
+        );
+        while (!(bool)(await query.ExecuteScalarAsync(deadline.Token))!)
+            await Task.Delay(20, deadline.Token);
+    }
+
     // Every table and policy in the proof's schemas, as the server renders them; a missing
     // clause renders as "-".
     private static Task<string> CatalogAsync(ProofDatabase proof) =>
