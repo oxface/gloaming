@@ -1,5 +1,7 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
@@ -87,9 +89,7 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
     )
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IOutboxDispatcher<SalesOutboxDbContext>>()
-            .DispatchNextAsync(token);
+        return await scope.ServiceProvider.DispatchNextAsync<SalesOutboxDbContext>(token);
     }
 
     internal Task<long> CountAsync(string sql, CancellationToken token) =>

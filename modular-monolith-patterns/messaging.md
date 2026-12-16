@@ -20,17 +20,17 @@ Keep these identities distinct:
 
 ## Outbox and inbox
 
-The sender stages an immutable outgoing envelope with its business changes in the same
-module context/transaction, then saves and commits. Install the required native outbox guards.
+The sender inserts an immutable outgoing envelope on the transaction that holds its business
+changes, then saves and commits. Commit only when every write in the transaction succeeded.
 
 A separately invoked dispatcher publishes retained messages outside the claim transaction.
 Transport acceptance can be uncertain; delivery can repeat. Database fencing cannot recall an
 external provider effect.
 
 The receiver validates transport/wire/scope admission, durably retains intake and commits before
-acknowledging transport. Its independently invoked inbox processor commits local effects,
-completion and any next outgoing message together. The selected processor owns that bounded
-transaction; follow its savepoint, failure-accounting and cancellation contract.
+acknowledging transport. Each independently invoked inbox processing step writes local effects,
+completion and any next outgoing message in one transaction, which the caller begins and
+commits; follow its savepoint, failure-accounting and cancellation contract.
 
 Use the callable storage/dispatch/processing roles directly or select the separate Hosting
 package. The application decides polling, supervision and process restart.

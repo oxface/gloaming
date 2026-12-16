@@ -5,6 +5,7 @@ using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
@@ -112,7 +113,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         var context = new WorkflowContext(key, Guid.NewGuid(), null);
         // Initial methods may create random business identities: invoke only after checking retained input.
         var turn = definition.Start(context, input);
-        return Apply(scope, row, context, turn, [], isNew: true);
+        return await ApplyAsync(scope, row, context, turn, [], isNew: true, cancellationToken);
     }
 
     private async Task<WorkflowSnapshot<TState>> HandleReply(
@@ -170,7 +171,15 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         {
             Outcome = new(reply.ProducerKey, reply.MessageName, reply.SchemaVersion, reply.Payload),
         };
-        return Apply(scope, row, context, turn, operations, isNew: false);
+        return await ApplyAsync(
+            scope,
+            row,
+            context,
+            turn,
+            operations,
+            isNew: false,
+            cancellationToken
+        );
     }
 
     private async Task<WorkflowSnapshot<TState>> Signal<TSignal>(
@@ -195,13 +204,14 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
             );
 
         var context = new WorkflowContext(key, Guid.NewGuid(), null);
-        return Apply(
+        return await ApplyAsync(
             scope,
             row,
             context,
             binding.Invoke(context, Restore(row.State), signal),
             ReadOperations(row),
-            isNew: false
+            isNew: false,
+            cancellationToken
         );
     }
 
@@ -221,13 +231,14 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         return Snapshot(row);
     }
 
-    private WorkflowSnapshot<TState> Apply(
+    private async Task<WorkflowSnapshot<TState>> ApplyAsync(
         WorkflowScope scope,
         WorkflowInstanceRecord row,
         WorkflowContext context,
         WorkflowTurn<TState> turn,
         List<WorkflowOperation> operations,
-        bool isNew
+        bool isNew,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(turn);
@@ -264,24 +275,20 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         if (row.Version == long.MaxValue)
             throw new InvalidDataException("Workflow version is exhausted.");
 
-        OutboxMessageRecord? commandRow = null;
+        // The request is inserted at once on the context's transaction; the caller's save then
+        // writes the process row, and the caller commits both.
         if (turn.Command is not null)
-        {
-            outbox.Enqueue(turn.Command);
-            commandRow = database
-                .ChangeTracker.Entries<OutboxMessageRecord>()
-                .Single(entry =>
-                    entry.State == EntityState.Added
-                    && entry.Entity.MessageId == turn.Command.MessageId
-                )
-                .Entity;
-        }
+            await outbox.EnqueueAsync(
+                database.Database.CurrentTransaction!.GetDbTransaction(),
+                turn.Command,
+                cancellationToken
+            );
 
         row.Advance(turn.Status, turn.ContinuationName, turn.Command?.MessageId, state, ledger);
         if (isNew)
             database.Add(row);
 
-        scope.Record(database, row, commandRow);
+        scope.Record(database, row);
         return new(
             context.Key,
             row.DefinitionVersion,

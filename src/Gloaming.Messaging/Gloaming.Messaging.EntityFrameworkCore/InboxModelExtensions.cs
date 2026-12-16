@@ -1,16 +1,20 @@
-using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Messaging.EntityFrameworkCore;
 
-/// <summary>Explicit relational inbox mapping and tracked-save guard.</summary>
+/// <summary>Explicit relational mapping for the provided inbox record.</summary>
 public static class InboxModelExtensions
 {
-    internal const string Capability = "inbox";
     internal const string Annotation = "Gloaming:Inbox";
 
     /// <summary>Maps one module-owned inbox; provider-specific JSON/time configuration is still required.</summary>
+    /// <remarks>The mapping lets migrations create the table and lets intake and processing name it; they
+    /// write rows with SQL, and tracked writes of the record are not supported.</remarks>
+    /// <param name="model">The context's model builder.</param>
+    /// <param name="schema">The table's schema.</param>
+    /// <param name="table">The table's name.</param>
+    /// <returns>The record's entity builder.</returns>
     public static EntityTypeBuilder<InboxMessageRecord> ConfigureInbox(
         this ModelBuilder model,
         string schema,
@@ -21,10 +25,6 @@ public static class InboxModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(
-            Capability,
-            nameof(InboxCapabilityRegistration.AddInboxValidation)
-        );
         var row = model.Entity<InboxMessageRecord>();
         row.ToTable(table, schema);
         row.HasAnnotation(Annotation, true);
@@ -68,22 +68,5 @@ public static class InboxModelExtensions
             item.ReceivedAt,
         });
         return row;
-    }
-
-    /// <summary>Call from both SaveChanges overrides. Rejects tracked lifecycle writes, not privileged SQL/bulk bypasses.</summary>
-    public static void ValidateInboxChanges(this DbContext database)
-    {
-        ArgumentNullException.ThrowIfNull(database);
-        database.ChangeTracker.DetectChanges();
-        if (
-            database
-                .ChangeTracker.Entries<InboxMessageRecord>()
-                .Any(entry =>
-                    entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
-                )
-        )
-            throw new InvalidOperationException(
-                "Inbox envelope/lifecycle writes belong to native intake and processing."
-            );
     }
 }

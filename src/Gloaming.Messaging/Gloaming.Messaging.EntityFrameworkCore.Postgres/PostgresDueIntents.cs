@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -103,9 +104,10 @@ public sealed partial class PostgresDueIntents<TContext>
             )
             .AsTracking();
 
-    /// <summary>Locks eligible occurrences and stages at most 1..100 original envelopes in the same outbox. The caller saves and commits both.</summary>
+    /// <summary>Locks eligible occurrences, inserts at most 1..100 original envelopes into the same outbox on the caller's transaction and stages their release. The caller saves and commits both.</summary>
     /// <remarks>
     /// Cutoff is explicit UTC at microsecond precision. SKIP LOCKED gives no FIFO, fairness or empty-backlog guarantee. No publisher executes here.
+    /// The envelopes are inserted at once, before the save: commit only after the save succeeds, or the messages commit while their occurrences stay pending.
     /// An occurrence whose retained key, time or envelope cannot be rebuilt stays Pending and does not count toward the maximum.
     /// Inspect at most 100 locked candidates per call. When none of those candidates can be released, InvalidDataException identifies the first.
     /// </remarks>
@@ -134,7 +136,8 @@ public sealed partial class PostgresDueIntents<TContext>
                     "Release each scope in a fresh context without tracked occurrences for that scope."
                 );
 
-            var outbox = new EfOutbox<TContext>(database);
+            var outbox = new PostgresOutbox<TContext>(database);
+            var transaction = database.Database.CurrentTransaction!.GetDbTransaction();
             List<Guid> released = [];
             DueIntentRecord? cursor = null;
             DueIntentRecord? invalid = null;
@@ -165,13 +168,9 @@ public sealed partial class PostgresDueIntents<TContext>
                         continue;
                     }
 
-                    outbox.Enqueue(envelope);
-                    var outgoing = database
-                        .ChangeTracker.Entries<OutboxMessageRecord>()
-                        .Single(entry => entry.Entity.MessageId == row.MessageId)
-                        .Entity;
+                    await outbox.EnqueueAsync(transaction, envelope, cancellationToken);
                     row.Transition(DueIntentState.Released);
-                    scope.Record(database, row, inserted: false, outgoing);
+                    scope.Record(database, row, inserted: false);
                     released.Add(row.MessageId);
                 }
 

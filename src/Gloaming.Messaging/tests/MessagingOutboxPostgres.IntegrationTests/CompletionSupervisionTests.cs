@@ -1,6 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -39,13 +39,10 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 ? BackgroundServiceExceptionBehavior.StopHost
                 : BackgroundServiceExceptionBehavior.Ignore
         );
-        var lostResponse = new LostCommitResponse(2);
+        await using var lostResponse = LostCommitProxy.Start(connection, 2);
         builder.Services.AddDbContext<OutboxConsumer>(options =>
-        {
-            options.UseNpgsql(connection);
-            if (commitResponseLost)
-                options.AddInterceptors(lostResponse);
-        });
+            options.UseNpgsql(commitResponseLost ? lostResponse.ConnectionString : connection)
+        );
         var publisher = new RecordingPublisher();
         builder.Services.AddSingleton(publisher);
         builder.Services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
@@ -57,7 +54,8 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         builder.Services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         using var host = builder.Build();
         var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -77,7 +75,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(message.MessageId, error.MessageId);
             if (commitResponseLost)
-                Assert.IsType<IOException>(error.InnerException);
+                Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
             else
                 Assert.Equal(
                     PostgresErrorCodes.CheckViolation,
@@ -264,7 +262,8 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(

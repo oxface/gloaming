@@ -1,6 +1,8 @@
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -44,7 +46,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
                 InboxReceiveResult.Queued,
                 await intake
                     .ServiceProvider.GetRequiredService<IInbox<InboxOnlyConsumer>>()
-                    .ReceiveAsync("render", message, Token)
+                    .ReceiveAsync(transaction.GetDbTransaction(), "render", message, Token)
             );
             await transaction.CommitAsync(Token);
         }
@@ -52,9 +54,10 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         await using (var processing = provider.CreateAsyncScope())
             Assert.Equal(
                 InboxProcessingResult.Processed,
-                await processing
-                    .ServiceProvider.GetRequiredService<IInboxProcessor<InboxOnlyConsumer>>()
-                    .ProcessNextAsync("render", Token)
+                await processing.ServiceProvider.ProcessNextAsync<InboxOnlyConsumer>(
+                    "render",
+                    Token
+                )
             );
         await using var read = provider.CreateAsyncScope();
         var first = read.ServiceProvider.GetRequiredService<InboxConsumer>();
@@ -115,36 +118,14 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 scope
                     .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-                    .ReceiveAsync("render", Message(), Token)
+                    .ReceiveAsync(transaction.GetDbTransaction(), "render", Message(), Token)
             );
             await using var fresh = provider.CreateAsyncScope();
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                fresh
-                    .ServiceProvider.GetRequiredService<IInboxProcessor<InboxConsumer>>()
-                    .ProcessNextAsync("render", Token)
+                fresh.ServiceProvider.ProcessNextAsync<InboxConsumer>("render", Token)
             );
         }
         await transaction.RollbackAsync(Token);
-    }
-
-    [Theory]
-    [InlineData(EntityState.Added)]
-    [InlineData(EntityState.Deleted)]
-    public async Task ProvidedRecordsCannotBeInsertedOrDeletedThroughTrackedSaves(EntityState state)
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        await ReceiveAsync(provider, Message());
-        await using (var database = Context(connection))
-        {
-            var row = await database.Set<InboxMessageRecord>().SingleAsync(Token);
-            database.Entry(row).State = state;
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.SaveChangesAsync(Token)
-            );
-        }
-        await using var fresh = Context(connection);
-        Assert.Single(await fresh.Set<InboxMessageRecord>().ToArrayAsync(Token));
     }
 
     public sealed class InboxOnlyConsumer(DbContextOptions<InboxOnlyConsumer> options)
@@ -155,22 +136,18 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
             modelBuilder.ConfigurePostgresInbox("second", "inbox");
             modelBuilder.Entity<HandledItem>().ToTable("handled", "second").HasKey(row => row.Id);
         }
-
-        public override Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            this.ValidateInboxChanges();
-            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        }
     }
 
-    public sealed class OtherHandler(InboxOnlyConsumer database) : IInboxHandler<InboxOnlyConsumer>
+    public sealed class OtherHandler(InboxOnlyConsumer database)
+        : EfInboxHandler<InboxOnlyConsumer>(database)
     {
-        public Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+        protected override Task HandleAsync(
+            IncomingMessage message,
+            System.Data.Common.DbTransaction transaction,
+            CancellationToken cancellationToken
+        )
         {
-            database.Add(new HandledItem { Id = message.MessageId, Value = 42 });
+            Database.Add(new HandledItem { Id = message.MessageId, Value = 42 });
             return Task.CompletedTask;
         }
     }

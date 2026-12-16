@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -59,7 +60,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
             .Build();
         var runner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             db,
-            new EfOutbox<WorkflowDatabase>(db),
+            new PostgresOutbox<WorkflowDatabase>(db),
             definition
         );
         // The native transaction exists, so only the ambient rule can reject the operation.
@@ -89,7 +90,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                         fresh,
-                        new EfOutbox<WorkflowDatabase>(fresh),
+                        new PostgresOutbox<WorkflowDatabase>(fresh),
                         definition
                     ).StartAsync(key, new("workspace"), Token)
                 )
@@ -285,28 +286,19 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         );
     }
 
-    [Theory]
-    [InlineData("remove-request")]
-    [InlineData("change-process")]
-    [InlineData("change-request")]
-    public async Task SaveGuardRejectsAlteredProposals(string fault)
+    [Fact]
+    public async Task SaveGuardRejectsAnAlteredProposal()
     {
         var connection = await Database(fixture);
         var methods = new WorkspaceMethods();
         await using var db = Context(connection);
         await using var tx = await db.Database.BeginTransactionAsync(Token);
         await Runner(db, methods).StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
-        var request = db.ChangeTracker.Entries<OutboxMessageRecord>().Single();
-        if (fault == "remove-request")
-            request.State = EntityState.Detached;
-        else if (fault == "change-request")
-            request.Property(row => row.RouteKey).CurrentValue = "other";
-        else
-            db
-                .ChangeTracker.Entries<WorkflowInstanceRecord>()
-                .Single()
-                .Property(row => row.Version)
-                .CurrentValue = 100;
+        db
+            .ChangeTracker.Entries<WorkflowInstanceRecord>()
+            .Single()
+            .Property(row => row.Version)
+            .CurrentValue = 100;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Token));
         await tx.RollbackAsync(Token);
@@ -402,7 +394,10 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
 
     private sealed class NeverOutbox : IOutbox<UnconfiguredDatabase>
     {
-        public void Enqueue(OutgoingMessage message) =>
-            throw new InvalidOperationException("Must not be reached.");
+        public Task EnqueueAsync(
+            System.Data.Common.DbTransaction transaction,
+            OutgoingMessage message,
+            CancellationToken cancellationToken = default
+        ) => throw new InvalidOperationException("Must not be reached.");
     }
 }

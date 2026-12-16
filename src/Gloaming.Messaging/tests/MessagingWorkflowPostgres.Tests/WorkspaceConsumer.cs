@@ -3,10 +3,13 @@ using System.Text.Json.Serialization;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowPostgres.Tests;
@@ -181,10 +184,16 @@ public sealed class WorkflowDatabase(DbContextOptions<WorkflowDatabase> options)
     }
 }
 
-internal sealed class WorkspaceReplies(IWorkflow<SetupWorkspace, WorkspaceState> workflow)
-    : IInboxHandler<WorkflowDatabase>
+internal sealed class WorkspaceReplies(
+    WorkflowDatabase database,
+    IWorkflow<SetupWorkspace, WorkspaceState> workflow
+) : EfInboxHandler<WorkflowDatabase>(database)
 {
-    public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken) =>
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        System.Data.Common.DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) =>
         _ = await workflow.HandleReplyAsync(
             new(Guid.Parse(message.CorrelationId!), message.TenantKey),
             message,
@@ -235,10 +244,7 @@ internal static class WorkflowProof
         );
 
     internal static IServiceCollection Validation(IServiceCollection services) =>
-        services
-            .AddWorkflowValidation<WorkflowDatabase>()
-            .AddOutboxValidation<WorkflowDatabase>()
-            .AddInboxValidation<WorkflowDatabase>();
+        services.AddWorkflowValidation<WorkflowDatabase>();
 
     internal static IWorkflow<SetupWorkspace, WorkspaceState> Runner(
         WorkflowDatabase db,
@@ -247,7 +253,7 @@ internal static class WorkflowProof
     ) =>
         new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             db,
-            new EfOutbox<WorkflowDatabase>(db),
+            new PostgresOutbox<WorkflowDatabase>(db),
             methods.Define(version)
         );
 
@@ -336,15 +342,16 @@ internal static class WorkflowProof
         await using var tx = await db.Database.BeginTransactionAsync(Token);
         await scope
             .ServiceProvider.GetRequiredService<IInbox<WorkflowDatabase>>()
-            .ReceiveAsync("workspace-replies", reply, Token);
+            .ReceiveAsync(tx.GetDbTransaction(), "workspace-replies", reply, Token);
         await tx.CommitAsync(Token);
     }
 
     internal static async Task<InboxProcessingResult> Process(ServiceProvider provider)
     {
         await using var scope = provider.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IInboxProcessor<WorkflowDatabase>>()
-            .ProcessNextAsync("workspace-replies", Token);
+        return await scope.ServiceProvider.ProcessNextAsync<WorkflowDatabase>(
+            "workspace-replies",
+            Token
+        );
     }
 }

@@ -60,8 +60,9 @@ without them. The Sales operator roles keep working: `AddSalesOperatorDatabase` 
 | `inbox_messages` | SELECT; UPDATE on `processed_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive`, `last_failed_at`, `last_failure_code`, `dead_lettered_at` | Tenant policy from the reply model. |
 | `outbox_messages` | INSERT; SELECT on `message_id`, `queued_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive`, `redrive_count` | INSERT must match the tenant. A role without table-wide SELECT sees only its tenant's rows. UPDATE is not restricted by tenant, for [dispatch](sales-outbox-dispatch.md). |
 
-The outbox column grants let EF read generated insert values and let the outbox guard read a
-saved row by `message_id`. The login has no outbox payload SELECT, delivery UPDATE, DELETE or
+Enqueue inserts outbox rows with SQL and reads nothing back, so it needs only the INSERT grant;
+the sample still provisions and verifies the outbox column SELECT grants above. The login has no
+outbox payload SELECT, delivery UPDATE, DELETE or
 access to other relations. At startup, [SalesReplyDatabase](SalesReplyDatabase.cs) runs the
 library's [deployed-policy verifier](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 for the workflow and inbox tables and rejects any restrictive policy on them. The sample's one

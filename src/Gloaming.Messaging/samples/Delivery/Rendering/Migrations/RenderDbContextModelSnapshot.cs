@@ -18,7 +18,6 @@ namespace Gloaming.Samples.Messaging.Rendering.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("Gloaming:Requires:inbox", "AddInboxValidation")
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

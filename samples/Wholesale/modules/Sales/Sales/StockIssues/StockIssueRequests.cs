@@ -7,6 +7,7 @@ using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Samples.Wholesale.Sales.StockIssues;
 
@@ -56,7 +57,8 @@ internal sealed class StockIssueRequests(
 
         var progress = StockIssueRequestRow.Create(organization, request);
         database.Add(progress);
-        outbox.Enqueue(
+        await outbox.EnqueueAsync(
+            transaction.GetDbTransaction(),
             OutgoingMessage.FromPayload(
                 progress.CommandMessageId,
                 "inventory.issue-stock",
@@ -72,7 +74,8 @@ internal sealed class StockIssueRequests(
                 request.RequestId.ToString("D"),
                 traceParent: Activity.Current?.Id,
                 traceState: Activity.Current?.TraceStateString
-            )
+            ),
+            cancellationToken
         );
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

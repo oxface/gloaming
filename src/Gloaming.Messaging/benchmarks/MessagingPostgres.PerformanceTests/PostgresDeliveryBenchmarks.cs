@@ -1,10 +1,14 @@
+using System.Data.Common;
 using System.Text.Json;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Engines;
 using DotNet.Testcontainers.Configurations;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -132,12 +136,13 @@ public class PostgresDeliveryBenchmarks
         {
             Guid id = Guid.NewGuid();
             submitted[index] = id;
-            outbox.Enqueue(
-                OutgoingMessage.FromPayload(id, Route, Route, 1, index, JsonSerializerOptions.Web)
+            await outbox.EnqueueAsync(
+                transaction.GetDbTransaction(),
+                OutgoingMessage.FromPayload(id, Route, Route, 1, index, JsonSerializerOptions.Web),
+                cancellation
             );
         }
 
-        await db.SaveChangesAsync(cancellation);
         await transaction.CommitAsync(cancellation);
         return submitted;
     }
@@ -155,12 +160,25 @@ public class PostgresDeliveryBenchmarks
             var dispatcher = dispatchScope.ServiceProvider.GetRequiredService<
                 IOutboxDispatcher<DeliveryDatabase>
             >();
-            var dispatched = await dispatcher.DispatchNextAsync(cancellation);
+            var dispatched = await dispatcher.DispatchNextAsync(
+                await dispatchScope
+                    .ServiceProvider.GetRequiredService<DeliveryDatabase>()
+                    .OpenDispatchConnectionAsync(cancellation),
+                cancellation
+            );
             await using var processScope = services.CreateAsyncScope();
             var processor = processScope.ServiceProvider.GetRequiredService<
                 IInboxProcessor<DeliveryDatabase>
             >();
-            var processed = await processor.ProcessNextAsync(Route, cancellation);
+            var handler = processScope.ServiceProvider.GetRequiredKeyedService<
+                IInboxHandler<DeliveryDatabase>
+            >(Route);
+            var processed = await EfMessaging.ProcessInTransactionAsync<DeliveryDatabase>(
+                processScope.ServiceProvider,
+                transaction =>
+                    processor.ProcessNextAsync(transaction, Route, handler, cancellation),
+                cancellation
+            );
             if (
                 dispatched == OutboxDispatchResult.NoWork
                 && processed == InboxProcessingResult.NoWork
@@ -227,16 +245,6 @@ public class PostgresDeliveryBenchmarks
                 .ToTable("handled", "delivery")
                 .HasKey(item => item.Id);
         }
-
-        public override Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default
-        )
-        {
-            this.ValidateInboxChanges();
-            this.ValidateOutboxChanges();
-            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        }
     }
 
     private sealed class HandledItem
@@ -263,8 +271,12 @@ public class PostgresDeliveryBenchmarks
                 message.Payload
             );
             if (
-                await inbox.ReceiveAsync(Route, incoming, cancellationToken)
-                != InboxReceiveResult.Queued
+                await inbox.ReceiveAsync(
+                    transaction.GetDbTransaction(),
+                    Route,
+                    incoming,
+                    cancellationToken
+                ) != InboxReceiveResult.Queued
             )
                 throw new InvalidOperationException(
                     "The benchmark expected to enqueue a new message."
@@ -274,12 +286,17 @@ public class PostgresDeliveryBenchmarks
         }
     }
 
-    private sealed class EffectHandler(DeliveryDatabase database) : IInboxHandler<DeliveryDatabase>
+    private sealed class EffectHandler(DeliveryDatabase database)
+        : EfInboxHandler<DeliveryDatabase>(database)
     {
-        public Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+        protected override Task HandleAsync(
+            IncomingMessage message,
+            DbTransaction transaction,
+            CancellationToken cancellationToken
+        )
         {
             cancellationToken.ThrowIfCancellationRequested();
-            database.Add(
+            Database.Add(
                 new HandledItem { Id = message.MessageId, Value = message.Payload.GetInt32() }
             );
             return Task.CompletedTask;

@@ -1,9 +1,11 @@
+using System.Data.Common;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -87,9 +89,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         {
             Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(reader));
             await using var scope = reader.CreateAsyncScope();
-            var letters = scope.ServiceProvider.GetRequiredService<
-                IInboxDeadLetters<RenderDbContext>
-            >();
+            var letters = scope.ServiceProvider.InboxDeadLetters<RenderDbContext>();
             var stopped = await letters.GetAsync(
                 RenderExportHandler.Subscription,
                 "exports",
@@ -168,9 +168,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         if (schema == 2)
         {
             await using var scope = upgraded.CreateAsyncScope();
-            var letters = scope.ServiceProvider.GetRequiredService<
-                IInboxDeadLetters<RenderDbContext>
-            >();
+            var letters = scope.ServiceProvider.InboxDeadLetters<RenderDbContext>();
             var stopped = await letters.GetAsync(
                 RenderExportHandler.Subscription,
                 "exports",
@@ -336,13 +334,11 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     )
     {
         await using var scope = services.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<RenderDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var result = await scope
-            .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
-            .ReceiveAsync(RenderExportHandler.Subscription, message, Token);
-        await transaction.CommitAsync(Token);
-        return result;
+        return await scope.ServiceProvider.ReceiveAsync<RenderDbContext>(
+            RenderExportHandler.Subscription,
+            message,
+            Token
+        );
     }
 
     private static async Task<InboxRetryResult> RetryAsync(
@@ -354,7 +350,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     {
         await using var scope = services.CreateAsyncScope();
         return await scope
-            .ServiceProvider.GetRequiredService<IInboxDeadLetters<RenderDbContext>>()
+            .ServiceProvider.InboxDeadLetters<RenderDbContext>()
             .RetryAsync(
                 RenderExportHandler.Subscription,
                 "exports",
@@ -366,11 +362,16 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     }
 
     // Frozen behavior of the v1-only consumer at 86331de; this is not a production reader mode.
-    public sealed class LegacyV1Handler(RenderDbContext database) : IInboxHandler<RenderDbContext>
+    public sealed class LegacyV1Handler(RenderDbContext database)
+        : EfInboxHandler<RenderDbContext>(database)
     {
         private sealed record LegacyCommand(Guid ExportRequestId, int Pages);
 
-        public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+        protected override async Task HandleAsync(
+            IncomingMessage message,
+            DbTransaction transaction,
+            CancellationToken cancellationToken
+        )
         {
             if (
                 message.ProducerKey != "exports"
@@ -387,14 +388,14 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
                     "An export identity and positive pages are required."
                 );
 
-            var existing = await database
+            var existing = await Database
                 .Set<RenderJob>()
                 .SingleOrDefaultAsync(
                     row => row.ExportRequestId == command.ExportRequestId,
                     cancellationToken
                 );
             if (existing is null)
-                database.Add(RenderJob.Create(command.ExportRequestId, command.Pages));
+                Database.Add(RenderJob.Create(command.ExportRequestId, command.Pages));
             else if (existing.Pages != command.Pages)
                 throw new InvalidDataException("The export identity has conflicting requirements.");
         }

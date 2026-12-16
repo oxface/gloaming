@@ -8,5 +8,6 @@
     <ProjectReference Include="../../../samples/Delivery/Worker/Messaging.Worker.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
     <PackageReference Include="RabbitMQ.Client" />
+    <ProjectReference Include="../../TestSupport/Messaging.TestSupport.csproj" />
   </ItemGroup>
 </Project>

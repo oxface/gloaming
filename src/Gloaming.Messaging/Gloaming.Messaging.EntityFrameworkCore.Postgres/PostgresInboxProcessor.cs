@@ -1,11 +1,13 @@
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
+// One processing step in the caller's transaction. The context supplies the mapped table name
+// and command timeout; the caller begins and commits the transaction.
 internal sealed partial class PostgresInboxProcessor<TDbContext>(
     TDbContext database,
     IServiceProvider services,
@@ -17,25 +19,23 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
     private readonly PostgresInboxStorage storage = new(database);
 
     public async Task<InboxProcessingResult> ProcessNextAsync(
+        DbTransaction transaction,
         string subscriptionKey,
+        IInboxHandler<TDbContext> handler,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
+        ArgumentNullException.ThrowIfNull(handler);
         cancellationToken.ThrowIfCancellationRequested();
+        PostgresCommands.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
 
-        storage.RequireFreshContext();
-
-        var handler = services.GetRequiredKeyedService<IInboxHandler<TDbContext>>(subscriptionKey);
         Guid? selectedMessageId = null;
         bool unreadableEnvelope = false;
         MessagingAttempt? attempt = null;
         try
         {
-            await using var transaction = await database.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken
-            );
             // One statement locks the delivery and reads its retained envelope as text. Provider
             // failures are not evidence that the envelope is invalid and are not charged.
             var locked = await storage.LockNextAsync(
@@ -82,24 +82,19 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             // The delivery lock predates this savepoint, so rollback of local effects retains
             // exclusion through failure accounting. Never schedule through a later transaction.
             const string savepoint = "gloaming_inbox_work";
-            await transaction.CreateSavepointAsync(savepoint, cancellationToken);
+            await transaction.SaveAsync(savepoint, cancellationToken);
             selectedMessageId = delivery.MessageId;
             attempt = MessagingInstrumentation.StartProcess(delivery);
 
-            // The caller's token governs the handler and its save. Once that outcome is known,
-            // accounting, completion and their commit ignore it: cancelling them cannot undo
-            // the outcome and would only make it uncertain.
+            // The caller's token governs the handler. Once its outcome is known, rollback to the
+            // savepoint, accounting and completion ignore it: cancelling them cannot undo the
+            // outcome and would only make it uncertain.
             try
             {
-                await handler.HandleAsync(delivery, cancellationToken);
-                // Rollback under cancellation must not depend on EF or Npgsql observing the token.
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(transaction, database.Database.CurrentTransaction))
-                    throw new InvalidOperationException(
-                        "Inbox handlers must retain the processor's native transaction."
-                    );
-
-                await database.SaveChangesAsync(cancellationToken);
+                await handler.HandleAsync(
+                    new InboxDelivery(delivery, transaction),
+                    cancellationToken
+                );
                 await storage.CompleteAsync(
                     transaction,
                     subscriptionKey,
@@ -113,7 +108,6 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
             }
             catch (Exception processingFailure)
             {
-                // Failed tracked proposals are discarded with the scope, never saved again.
                 await RecordFailureAsync(
                     transaction,
                     savepoint,
@@ -147,7 +141,8 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                     }
                 );
 
-                // The recorded failure is a durable outcome: a result, not an exception.
+                // The recorded failure is an outcome the caller's commit makes durable: a
+                // result, not an exception.
                 attempt.Fail(processingFailure);
                 if (logger is not null)
                     AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
@@ -155,15 +150,13 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 return InboxProcessingResult.FailureRecorded;
             }
 
-            // Commit errors are ambiguous. They must never trigger a compensating failure write.
-            await transaction.CommitAsync(CancellationToken.None);
             attempt.Complete(MessagingCompletion.Processed);
             return InboxProcessingResult.Processed;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             attempt?.Cancel();
-            // Disposal rolls back pending local work. A commit response can still be ambiguous.
+            // The caller rolls back pending local work.
             throw;
         }
         catch (Exception failure) when (selectedMessageId is Guid messageId)
@@ -181,11 +174,10 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
     }
 
     // Records the decision under the delivery lock, after rolling back to the savepoint when
-    // local work ran, then commits. Rollback, the decision, the write and the commit ignore the
-    // caller's token; any failure among them leaves accounting unconfirmed and keeps the
-    // original failure.
+    // local work ran. Rollback, the decision and the write ignore the caller's token; any failure
+    // among them leaves accounting unconfirmed and keeps the original failure.
     private async Task RecordFailureAsync(
-        IDbContextTransaction transaction,
+        DbTransaction transaction,
         string? savepoint,
         string subscriptionKey,
         PostgresInboxStorage.LockedDelivery locked,
@@ -196,7 +188,7 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
         try
         {
             if (savepoint is not null)
-                await transaction.RollbackToSavepointAsync(savepoint, CancellationToken.None);
+                await transaction.RollbackAsync(savepoint, CancellationToken.None);
 
             await storage.RecordFailureAsync(
                 transaction,
@@ -205,7 +197,6 @@ internal sealed partial class PostgresInboxProcessor<TDbContext>(
                 decide(),
                 CancellationToken.None
             );
-            await transaction.CommitAsync(CancellationToken.None);
         }
         catch (Exception accountingFailure)
         {

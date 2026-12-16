@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Rendering;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Samples.Messaging.Tests.Fixtures.Inbox;
 
@@ -16,6 +18,7 @@ internal static partial class RenderInboxOperations
     }
 
     private static async Task<IResult> ListAsync(
+        RenderDbContext database,
         IInboxDeadLetters<RenderDbContext> deadLetters,
         int? pageSize,
         string? failureCode,
@@ -25,8 +28,12 @@ internal static partial class RenderInboxOperations
     {
         try
         {
+            await using var transaction = await database.Database.BeginTransactionAsync(
+                cancellation
+            );
             return Results.Ok(
                 await deadLetters.ListAsync(
+                    transaction.GetDbTransaction(),
                     RenderExportHandler.Subscription,
                     "exports",
                     new(pageSize ?? 50, failureCode, after),
@@ -42,6 +49,7 @@ internal static partial class RenderInboxOperations
 
     private static async Task<IResult> ReadAsync(
         Guid messageId,
+        RenderDbContext database,
         IInboxDeadLetters<RenderDbContext> deadLetters,
         CancellationToken cancellation
     )
@@ -49,7 +57,10 @@ internal static partial class RenderInboxOperations
         if (messageId == Guid.Empty)
             return Results.BadRequest();
 
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellation);
+
         var state = await deadLetters.GetAsync(
+            transaction.GetDbTransaction(),
             RenderExportHandler.Subscription,
             "exports",
             messageId,
@@ -64,6 +75,7 @@ internal static partial class RenderInboxOperations
         Guid messageId,
         RetryRequest request,
         ClaimsPrincipal user,
+        RenderDbContext database,
         IInboxDeadLetters<RenderDbContext> recovery,
         ILoggerFactory logs,
         CancellationToken cancellation
@@ -77,7 +89,9 @@ internal static partial class RenderInboxOperations
             return Results.BadRequest();
 
         // Native authorization middleware completed before this endpoint resolves/invokes recovery.
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellation);
         var result = await recovery.RetryAsync(
+            transaction.GetDbTransaction(),
             RenderExportHandler.Subscription,
             "exports",
             messageId,
@@ -85,6 +99,7 @@ internal static partial class RenderInboxOperations
             request.ExpectedRevision,
             cancellation
         );
+        await transaction.CommitAsync(cancellation);
         var logger = logs.CreateLogger("Rendering.InboxOperations");
         if (logger.IsEnabled(LogLevel.Information))
         {

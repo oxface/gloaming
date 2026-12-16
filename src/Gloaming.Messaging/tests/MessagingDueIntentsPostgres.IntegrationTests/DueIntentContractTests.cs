@@ -8,6 +8,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -54,14 +55,9 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    public async Task BothReleasedParticipantsMustSurviveTheSameSave(
-        bool asynchronous,
-        bool suppressOccurrence
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheReleasedOccurrenceMustSurviveTheSameSave(bool asynchronous)
     {
         string connection = await SetupAsync();
         await SeedAsync(connection);
@@ -77,12 +73,8 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
                 )
             );
             database.Add(new Effect { Id = 1 });
-            if (suppressOccurrence)
-                database.ChangeTracker.Entries<DueIntentRecord>().Single().State =
-                    EntityState.Unchanged;
-            else
-                database.ChangeTracker.Entries<OutboxMessageRecord>().Single().State =
-                    EntityState.Unchanged;
+            database.ChangeTracker.Entries<DueIntentRecord>().Single().State =
+                EntityState.Unchanged;
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 SaveAsync(database, asynchronous)
@@ -114,7 +106,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
                 1,
                 Token
             );
-            Assert.Equal(2, await SaveAsync(database, asynchronous, acceptOnSuccess));
+            Assert.Equal(1, await SaveAsync(database, asynchronous, acceptOnSuccess));
             if (!acceptOnSuccess)
                 database.ChangeTracker.AcceptAllChanges();
 
@@ -279,8 +271,11 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using (var old = Open(connection))
         {
             await using var transaction = await old.Database.BeginTransactionAsync(Token);
-            new EfOutbox<ContractDatabase>(old).Enqueue(Message(delivery));
-            await old.SaveChangesAsync(Token);
+            await new PostgresOutbox<ContractDatabase>(old).EnqueueAsync(
+                transaction.GetDbTransaction(),
+                Message(delivery),
+                Token
+            );
             await transaction.CommitAsync(Token);
         }
 
@@ -288,19 +283,15 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using (var release = Open(connection))
         {
             await using var transaction = await release.Database.BeginTransactionAsync(Token);
-            await new PostgresDueIntents<ContractDatabase>(release).ReleaseAsync(
-                "global",
-                Due,
-                1,
-                Token
+            var error = await Assert.ThrowsAsync<PostgresException>(() =>
+                new PostgresDueIntents<ContractDatabase>(release).ReleaseAsync(
+                    "global",
+                    Due,
+                    1,
+                    Token
+                )
             );
-            var error = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                release.SaveChangesAsync(Token)
-            );
-            Assert.Equal(
-                PostgresErrorCodes.UniqueViolation,
-                Assert.IsType<PostgresException>(error.InnerException).SqlState
-            );
+            Assert.Equal(PostgresErrorCodes.UniqueViolation, error.SqlState);
             await transaction.RollbackAsync(Token);
         }
 
@@ -331,7 +322,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await database.SaveChangesAsync(Token);
         int before = interceptor.Reads;
         Assert.Equal(0, await database.SaveChangesAsync(Token));
-        Assert.True(interceptor.Reads >= before + 2);
+        Assert.True(interceptor.Reads >= before + 1);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

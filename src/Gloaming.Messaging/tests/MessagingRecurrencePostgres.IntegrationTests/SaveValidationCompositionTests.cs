@@ -102,10 +102,9 @@ public sealed class SaveValidationCompositionTests(PostgreSqlFixture postgres)
             reads.Commands.Clear();
             Assert.Equal(0, await SaveAsync(database, asynchronous));
 
-            // Two finite rows, one recurring generation and the contribution head/content/notice,
-            // plus the outbox guard's narrower read of the enqueued notice.
-            Assert.Equal(7, reads.Commands.Count);
-            Assert.Equal(7, reads.Commands.Distinct(StringComparer.Ordinal).Count());
+            // Two finite rows, one recurring generation and the contribution head and content.
+            Assert.Equal(5, reads.Commands.Count);
+            Assert.Equal(5, reads.Commands.Distinct(StringComparer.Ordinal).Count());
             await transaction.CommitAsync(Token);
         }
 

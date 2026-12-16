@@ -63,17 +63,13 @@ internal sealed class DeadLetterPager<TRecord, TItem>
         return new(scope, query.PageSize, query.FailureCode, cursor);
     }
 
-    // Reads one page from the caller's lane-filtered rows in a short ReadCommitted transaction.
+    // Reads one page from the caller's lane-filtered rows in the context's current transaction.
     internal async Task<(TItem[] Items, string? NextCursor)> ReadAsync(
         IQueryable<TRecord> deadLetters,
         Request request,
         CancellationToken cancellationToken
     )
     {
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.ReadCommitted,
-            cancellationToken
-        );
         var rows = deadLetters.Select(keys);
         if (request.FailureCode is { } code)
             rows = rows.Where(row => row.FailureCode == code);
@@ -99,7 +95,6 @@ internal sealed class DeadLetterPager<TRecord, TItem>
             next = new DeadLetterCursor(1, request.Scope, deadLetteredAt, messageId).Encode();
         }
 
-        await transaction.CommitAsync(cancellationToken);
         return (items, next);
     }
 

@@ -5,6 +5,7 @@ using Confluent.Kafka;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Rendering;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Messaging.Worker.Transport;
@@ -108,7 +109,12 @@ public sealed class KafkaRenderReceiver(
             );
             result = await scope
                 .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
-                .ReceiveAsync(RenderExportHandler.Subscription, message, cancellationToken);
+                .ReceiveAsync(
+                    transaction.GetDbTransaction(),
+                    RenderExportHandler.Subscription,
+                    message,
+                    cancellationToken
+                );
             await transaction.CommitAsync(cancellationToken);
         }
 

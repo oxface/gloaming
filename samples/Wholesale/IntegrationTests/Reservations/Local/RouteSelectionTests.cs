@@ -1,3 +1,4 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tests.Infrastructure;

@@ -1,12 +1,14 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Exports;
@@ -144,7 +146,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     }
 
     private static ExportRequestCommands Commands(ExportDbContext database) =>
-        new(database, new EfOutbox<ExportDbContext>(database));
+        new(database, new PostgresOutbox<ExportDbContext>(database));
 
     private static async Task<Guid> DraftAsync(string connection)
     {

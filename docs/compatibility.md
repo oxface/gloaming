@@ -225,11 +225,8 @@ reading can miss:
    with the owning package README. Guards can start reading stored rows.
    The
    [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
-   and the
-   [outbox guard](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md)
-   share one transaction rule: they check a saved audit or enqueued row only while the
-   transaction that staged it is current, so a later save in another transaction, or none,
-   neither reads nor rejects it.
+   checks a saved audit only while the transaction that staged it is current, so a later save
+   in another transaction, or none, neither reads nor rejects it.
 6. Run the application's integration tests on the new version before deploying.
 
 ### Command receipts move to ADO.NET stores
@@ -264,15 +261,14 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
 ### Save capabilities run through the save coordinator
 
 Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are
-gone, except the outbox and inbox validators, which
-[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. Command receipts
-no longer take part in a save: their stores insert on the caller's transaction
-([0023](adr/0023-logical-command-receipts.md)). Every other save capability's guard runs only
-where the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md).
-For each context:
+gone. Command receipts and the Messaging outbox and inbox no longer take part in a save: their
+stores insert on the caller's transaction ([0023](adr/0023-logical-command-receipts.md),
+[0050](adr/0050-messaging-storage-seam.md)). Every other save capability's guard runs only where
+the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). For
+each context:
 
-1. Remove the `Validate…Changes` calls from its save overrides, including any remaining outbox
-   or inbox call; the save coordinator runs those guards once the capability is
+1. Remove the `Validate…Changes` calls from its save overrides, including any outbox, inbox or
+   receipt call; the save coordinator runs the remaining guards once their capability is
    registered. Keep the context's own checks: they now run before the Gloaming guards rather
    than between them.
 2. Register every capability its model declares, in every composition that registers the
@@ -323,7 +319,7 @@ options. Umbrine's ten contexts need:
 
 | Context | Registrations | Options that save |
 | --- | --- | --- |
-| `AccessDbContext` | `AddAuditValidation`, `AddOutboxValidation` | `AddDbContextFactory` in `AddAccessPersistence` |
+| `AccessDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessPersistence` |
 | `OrganizationAvailabilityDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
 | `OrganizationOperationsDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddOperationsPersistence`, which both `AddAccessModule` (Server) and `AddAccessOperations` (Operator) call; register beside it there |
 | `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddAgentCheckpointsValidation`, `AddAgentHistoryValidation` and `AddConversationTranscriptValidation`, each with `db => db.RequiredOrganizationKey` | `AddDbContext` in `GrowthRegistration` |

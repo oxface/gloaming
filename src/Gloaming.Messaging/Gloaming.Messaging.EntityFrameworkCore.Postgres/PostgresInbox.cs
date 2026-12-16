@@ -1,7 +1,5 @@
-using System.Data;
-using System.Transactions;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
@@ -11,26 +9,17 @@ internal sealed class PostgresInbox<TDbContext>(TDbContext database) : IInbox<TD
     private readonly PostgresInboxStorage storage = new(database);
 
     public async Task<InboxReceiveResult> ReceiveAsync(
+        DbTransaction transaction,
         string subscriptionKey,
         IncomingMessage message,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
-
-        var transaction = database.Database.CurrentTransaction;
-        if (
-            transaction is null
-            || Transaction.Current is not null
-            || database.Database.GetEnlistedTransaction() is not null
-            || transaction.GetDbTransaction().IsolationLevel
-                != System.Data.IsolationLevel.ReadCommitted
-        )
-            throw new InvalidOperationException(
-                "Inbox intake requires an explicit native ReadCommitted transaction without ambient/enlisted work."
-            );
+        PostgresCommands.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 
         // A missing comparison row can be concurrent retention or an RLS-hidden key. Recheck
         // finitely: command timeouts alone cannot bound repeated successful empty statements.

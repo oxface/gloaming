@@ -6,16 +6,14 @@ using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 namespace Gloaming.Messaging.WorkflowPostgres.Tests;
 
 // Diagnostic of what a real composition scans, not a budget: the save coordinator adds one full
-// change-detection pass, and the workflow, outbox and inbox guards each call DetectChanges
-// themselves, so a save on this context scans four times even with automatic detection off.
+// change-detection pass, and the workflow guard calls DetectChanges itself, so a save on this
+// context scans twice even with automatic detection off. The outbox and inbox stage nothing.
 public sealed class ChangeDetectionTests(PostgreSqlFixture fixture)
 {
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task WorkflowOutboxInboxSave_ScansOnceInTheCoordinatorAndOnceInEachGuard(
-        bool synchronous
-    )
+    public async Task WorkflowSave_ScansOnceInTheCoordinatorAndOnceInTheGuard(bool synchronous)
     {
         var connection = await Database(fixture);
         await using var db = Context(connection);
@@ -40,6 +38,6 @@ public sealed class ChangeDetectionTests(PostgreSqlFixture fixture)
         }
 
         await tx.CommitAsync(Token);
-        Assert.Equal(4, scans);
+        Assert.Equal(2, scans);
     }
 }

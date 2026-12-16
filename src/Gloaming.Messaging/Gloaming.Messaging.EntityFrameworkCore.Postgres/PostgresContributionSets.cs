@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
@@ -136,7 +137,7 @@ public sealed class PostgresContributionSets<TContext>
             row.Advance(complete ? ContributionSetState.Completed : ContributionSetState.Open);
             if (complete)
             {
-                Enqueue(definition.Completion);
+                await EnqueueAsync(definition.Completion, cancellationToken);
                 if (definition.Timeout is not null)
                     await SuppressTimerAsync(key, cancellationToken);
             }
@@ -181,7 +182,7 @@ public sealed class PostgresContributionSets<TContext>
                 return ContributionTimeoutResult.NotDue;
 
             row.Advance(ContributionSetState.TimedOut);
-            Enqueue(timeout.Outcome);
+            await EnqueueAsync(timeout.Outcome, cancellationToken);
             await SuppressTimerAsync(key, cancellationToken);
             scope.Record(database, row, inserted: false);
             return ContributionTimeoutResult.TimedOut;
@@ -201,15 +202,13 @@ public sealed class PostgresContributionSets<TContext>
             );
     }
 
-    private void Enqueue(OutgoingMessage message)
-    {
-        new EfOutbox<TContext>(database).Enqueue(message);
-        var row = database
-            .ChangeTracker.Entries<OutboxMessageRecord>()
-            .Single(entry => entry.Entity.MessageId == message.MessageId)
-            .Entity;
-        scope.Record(database, row, inserted: true);
-    }
+    // The outcome is inserted at once on the context's transaction, before the generation's save.
+    private Task EnqueueAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
+        new PostgresOutbox<TContext>(database).EnqueueAsync(
+            database.Database.CurrentTransaction!.GetDbTransaction(),
+            message,
+            cancellationToken
+        );
 
     private async Task<ContributionSetRecord> LockAsync(
         ContributionSetKey key,

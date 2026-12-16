@@ -2,10 +2,12 @@ using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
@@ -93,9 +95,9 @@ public static class OutboxJourney
 
         // Privileged table-wide dispatch does not impersonate the owner of every message it drains.
         await using var dispatch = provider.CreateAsyncScope();
-        var result = await dispatch
-            .ServiceProvider.GetRequiredService<IOutboxDispatcher<InventoryDbContext>>()
-            .DispatchNextAsync(cancellationToken);
+        var result = await dispatch.ServiceProvider.DispatchNextAsync<InventoryDbContext>(
+            cancellationToken
+        );
         output.WriteLine(
             $"inventory stock issue: state/events/outbox committed; RabbitMQ dispatch={result}"
         );
@@ -133,7 +135,10 @@ public static class OutboxJourney
             .ServiceProvider.GetRequiredKeyedService<IInboxHandler<InventoryDbContext>>(
                 StockIssueMessageAdmission.Subscription
             )
-            .HandleAsync(request, cancellationToken);
+            .HandleAsync(
+                new InboxDelivery(request, transaction.GetDbTransaction()),
+                cancellationToken
+            );
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return request;

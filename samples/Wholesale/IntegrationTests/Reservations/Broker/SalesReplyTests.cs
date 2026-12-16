@@ -1,6 +1,7 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -8,6 +9,7 @@ using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -47,9 +49,10 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
             );
             Assert.Equal(
                 InboxProcessingResult.Processed,
-                await scope
-                    .ServiceProvider.GetRequiredService<IInboxProcessor<SalesDbContext>>()
-                    .ProcessNextAsync(StockReservationReplyAdmission.Subscription, token)
+                await scope.ServiceProvider.ProcessNextAsync<SalesDbContext>(
+                    StockReservationReplyAdmission.Subscription,
+                    token
+                )
             );
             Assert.Same(
                 tenant,
@@ -130,7 +133,7 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
         Exception failure = await RecordedFailures.OfAsync(() =>
             SalesReplyProof.ProcessAsync(services, token)
         );
-        if (participant == "completion")
+        if (participant is "completion" or "outbox")
             Assert.Equal(
                 PostgresErrorCodes.CheckViolation,
                 Assert.IsType<PostgresException>(failure).SqlState
@@ -368,7 +371,7 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
                 .ServiceProvider.GetRequiredKeyedService<IInboxHandler<SalesDbContext>>(
                     StockReservationReplyAdmission.Subscription
                 )
-                .HandleAsync(message, token)
+                .HandleAsync(new InboxDelivery(message, transaction.GetDbTransaction()), token)
         );
         Assert.Same(
             tenant,

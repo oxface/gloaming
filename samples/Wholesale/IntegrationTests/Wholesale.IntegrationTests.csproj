@@ -5,7 +5,7 @@
     <StartupObject>Gloaming.Samples.Wholesale.IntegrationTests.TestEntryPoint</StartupObject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Hosting/Gloaming.Messaging.EntityFrameworkCore.Hosting.csproj" />
+    <ProjectReference Include="../../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="xunit.v3.mtp-v2" />
@@ -17,6 +17,7 @@
     <ProjectReference Include="../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../../../tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
     <ProjectReference Include="../../../tests/Support/Processes/TestSupport.Processes.csproj" />
+    <ProjectReference Include="../../../src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />
     <None Update="Fixtures/Inventory/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>

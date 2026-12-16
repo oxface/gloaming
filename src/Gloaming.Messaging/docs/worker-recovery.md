@@ -1,8 +1,8 @@
 # Consumer worker recovery and shutdown
 
 Worker registration and polling options are supplied by the explicitly selected
-[hosting package](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md), using the
-`Gloaming.Messaging.EntityFrameworkCore.Hosting` namespace. Callable persistence/delivery
+[hosting package](../Gloaming.Messaging.Hosting/README.md), using the
+`Gloaming.Messaging.Hosting` namespace. Callable persistence/delivery
 operations remain independently usable without this package.
 
 Gloaming owns retained work, row locks, committed claims and fenced lifecycle writes. The
@@ -45,7 +45,7 @@ Supervise each role and restart it after repair/broker recovery. Configure backo
 admission outside the library. Restart unexpected exits whatever their status. On .NET 11,
 native BackgroundService StopHost rethrows the worker fault from `RunAsync`. The sample worker
 exits with 1 when the broker session ends and when a hosted worker faulted, using the
-[Hosting recipe](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md#select-a-worker).
+[Hosting recipe](../Gloaming.Messaging.Hosting/README.md#select-a-worker).
 Ignore does not restart a faulted worker.
 
 After recovery, launch the same executable/role/settings to obtain a fresh session:

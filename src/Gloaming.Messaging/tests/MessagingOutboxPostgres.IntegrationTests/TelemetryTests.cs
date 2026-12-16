@@ -184,18 +184,4 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         Assert.Equal(2, probe.Metrics.Count);
         Assert.All(probe.Metrics, metric => Assert.Equal("published", metric.Result));
     }
-
-    [Fact]
-    public async Task CapturedDiagnosticMetadataCannotBeReplacedBeforeSave()
-    {
-        string connection = await OutboxProof.DatabaseAsync(postgres);
-        await using var database = OutboxProof.Context(connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            OutboxProof.Token
-        );
-        new EfOutbox<OutboxConsumer>(database).Enqueue(Message());
-        var entry = database.ChangeTracker.Entries<OutboxMessageRecord>().Single();
-        entry.Property(row => row.TraceParent).CurrentValue = "different";
-        Assert.Throws<InvalidOperationException>(database.ValidateOutboxChanges);
-    }
 }

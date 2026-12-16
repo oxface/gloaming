@@ -63,7 +63,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
                     Token
                 )
             );
-            Assert.Equal(4, await releaser.SaveChangesAsync(Token));
+            Assert.Equal(2, await releaser.SaveChangesAsync(Token));
 
             // Skipped rows stay locked with the released ones until the caller commits.
             await using (var competitor = Open(connection))

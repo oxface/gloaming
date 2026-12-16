@@ -31,8 +31,8 @@ lost, and logs the failure once. The optional worker polls again at once; the re
 delay holds back that message, not the lane. An exception from dispatch means no durable outcome
 is known.
 
-Expose one context-typed IOutboxDeadLetters for bounded metadata List/Get and route/message/
-revision-conditional Retry. Retry changes eligibility and preserves the complete envelope,
+Expose one store-keyed IOutboxDeadLetters for bounded metadata List/Get and route/message/
+revision-conditional Retry on the caller's transaction. Retry changes eligibility and preserves the complete envelope,
 Attempts and lifetime failure evidence. Keep the existing IInboxDeadLetters/public DTOs and
 inbox storage intact. Inbox and outbox share one private keyset pager; each continuation is bound
 to its store, mapped schema and table, lane and failure-code filter, so a position from another

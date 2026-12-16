@@ -287,7 +287,7 @@ public abstract class GuardTests(TestDatabase provider)
     }
 
     // Once the staging transaction is no longer current, a later save neither reads nor rejects the
-    // saved audit, as the outbox guard does for enqueued rows.
+    // saved audit.
     [Theory]
     [MemberData(nameof(LaterSaves))]
     public async Task ASavedAuditIsReleasedOnceItsTransactionIsNoLongerCurrent(

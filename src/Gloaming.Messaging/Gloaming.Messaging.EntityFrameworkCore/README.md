@@ -1,61 +1,118 @@
-# Native EF messaging composition
+# EF Core messaging adapter
 
-References Messaging, Gloaming.EntityFrameworkCore and native EF Core Relational and DI abstractions.
-Optional workers live in [Gloaming.Messaging.EntityFrameworkCore.Hosting](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md).
-No Npgsql, broker, Events, EventSourcing, Persistence or Tenancy dependency.
+The thin EF Core adapter for the storage-neutral roles in
+[Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts). References Gloaming.Messaging
+and native EF Core Relational. No Npgsql, broker, Hosting, Events, EventSourcing, Persistence or
+Tenancy dependency. Optional workers live in [Gloaming.Messaging.Hosting](../Gloaming.Messaging.Hosting/README.md),
+which this package does not reference; its `EfMessaging` members are ready-made bodies for the
+workers' delegates.
 
-For the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md), ConfigureOutbox/ConfigureInbox
-declare their per-context model requirements. Register AddOutboxValidation<TDbContext>() and/or
-AddInboxValidation<TDbContext>(), then install ConfigureGloamingCapabilities<TDbContext>(provider)
-in scoped native options. Existing validation runs after preparation. Producer/processor/worker
-registrations remain separate; this does not enable delivery. Explicit save overrides below remain
-a supported alternative. Choose one integration for each validator.
+## Transactions from the context
 
-`IOutbox<TDbContext>`/`EfOutbox<TDbContext>` enqueue a provided `OutboxMessageRecord` in the
-caller's explicit native transaction. They do not save, commit, dispatch or open a producer
-transaction. DbSet declarations are optional; use native Set<OutboxMessageRecord>().
+Enqueue, intake, the processing step and the dead-letter operations take the caller's
+`DbTransaction`. An EF caller begins it through the context, so EF's transaction interceptors
+run, and passes `GetDbTransaction()`:
 
-`ConfigureOutbox(model,schema,table)` supplies the relational shape; provider configuration
-must specialize payload/time storage. Use [ConfigurePostgresOutbox](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md)
-for the currently supported runtime. No second provider is certified by this base mapping.
+```csharp
+await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+// Decide and change business state.
+await outbox.EnqueueAsync(transaction.GetDbTransaction(), message, cancellationToken);
+await database.SaveChangesAsync(cancellationToken);
+await transaction.CommitAsync(cancellationToken);
+```
 
-Call `ValidateOutboxChanges()` before base in SaveChanges(bool) and
-`ValidateOutboxChangesAsync(cancellationToken)` in SaveChangesAsync(bool,CancellationToken). They
-reject edits and deletes of tracked outbox rows through EF. `Enqueue` needs the caller's native
-transaction to be active, and an added row is saved only in that active transaction, by the shared
-`Pinned`
-[transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
-a native transaction committed, rolled back or disposed underneath EF's wrapper, or whose
-connection closed, has ended. The row must keep its envelope and leave its lifecycle unassigned,
-because technical initial timestamps and counters are database-generated. While the enqueuing
-transaction is current, a row EF already reports as saved, `Unchanged`, must still match its
-stored row: the guard reads it by `message_id` through the
-[shared stored reads](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
-(`StoredRead.KeyAndGenerated`) and compares the key and every generated column, which for the
-provided mapping are `queued_at`, `available_at`, `revision`, `failure_count`,
-`failures_since_redrive` and `redrive_count`. A business save after premature `AcceptAllChanges`,
-or after a savepoint rollback undid the insert, therefore rejects with
-`An unchanged outbox participant must already match stored values in the original transaction.`
-A producer that saves again in that transaction needs `SELECT` on `message_id` and those
-columns, and no payload `SELECT`. Once EF's enqueuing transaction is no longer current, a later
-save in another transaction, or with none, neither reads nor rejects the row, because the
-dispatcher may already have advanced its stored lifecycle. While that wrapper is current, an
-`Unchanged` row also needs its native transaction active. The guard tells transactions apart by
-EF's transaction object: after `UseTransaction(null)` and a later `UseTransaction` of the same
-native transaction, EF's new wrapper doesn't match, so the row counts as no longer current. A row
-detached before a later save stays outside the check too.
-No base context or implicit interceptor installs these obligations without the explicit shared
-configuration. Omitted guards, bulk/raw SQL and external writers are outside this contract.
+Enqueue inserts the row at once, before the business save. Commit only when every write in the
+transaction succeeded: a caller that catches a failed `SaveChanges` and commits anyway commits
+the message.
 
-`IOutboxDispatcher<TDbContext>` supplies one separately callable dispatch operation.
+The outbox dispatcher begins its own transactions on an open connection.
+`database.OpenDispatchConnectionAsync(cancellationToken)` opens the context's closed connection
+through EF, so EF's connection interceptors, such as a row-security lane's login check, run
+before the dispatcher sends anything. It requires a closed connection and no context, enlisted or
+ambient transaction, and otherwise throws `InvalidOperationException`. The connection stays open
+until the context closes it or is disposed. The dispatcher begins its transactions on it with
+ADO.NET, so EF's transaction interceptors don't run for them
+([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)).
+
+```csharp
+await using var scope = services.CreateAsyncScope();
+var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
+var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
+var result = await dispatcher.DispatchNextAsync(
+    await database.OpenDispatchConnectionAsync(cancellationToken), cancellationToken);
+```
+
+`IOutboxDispatcher<TStore>` supplies one separately callable dispatch operation.
 NoWork means no eligible row was claimed at that moment; Published means acceptance plus
 guarded completion; FailureRecorded means a publication or rebuild failure was recorded under
 the claim's fence; ClaimLost means the fence was lost first, and can follow successful
 acceptance and permits later delivery. An exception means no durable outcome is known.
 
-Callable dispatch requires no worker or Hosting dependency. Hosts can supply their own loop
-or select the [optional hosting package](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md)
+## Hosting delegate bodies
+
+`EfMessaging.OpenDispatchConnectionAsync<TContext>` and
+`EfMessaging.ProcessInTransactionAsync<TContext>` fit the delegates of the optional workers. The
+first resolves the attempt scope's context and opens its connection as above. The second begins a
+ReadCommitted transaction through the scope's context, runs the processing step with it and
+commits when the step returns; an exception from the step disposes the transaction, which rolls
+it back. The commit ignores the attempt's token, and a commit failure is not wrapped in
+`InboxFailureAccountingException`. A lost commit response does not establish rollback. The body
+throws `InvalidOperationException` when the context already has a transaction.
+
+```csharp
+services.AddOutboxWorker<ExportDbContext>(
+    polling, EfMessaging.OpenDispatchConnectionAsync<ExportDbContext>);
+services.AddInboxWorker<RenderDbContext>(
+    "rendering.jobs", polling, EfMessaging.ProcessInTransactionAsync<RenderDbContext>);
+```
+
+Callable dispatch and processing require no worker or Hosting dependency. Hosts can supply their
+own loop or select the [optional hosting package](../Gloaming.Messaging.Hosting/README.md)
 for polling, fresh scopes, cancellation and supervision.
+
+## EF inbox handlers
+
+`EfInboxHandler<TContext>` is a base class for a handler whose local effects are tracked changes
+on the processing context. It checks that the delivery's transaction is the context's current
+transaction, calls the abstract `HandleAsync(message, transaction, cancellationToken)`, checks
+that the handler kept that transaction, and then saves the context in it. A cancelled token
+throws before the save, and the caller rolls back. The transaction argument serves an outbox
+reply or other ADO.NET writes that commit with the delivery:
+
+```csharp
+public sealed class RenderExportHandler(RenderDbContext database)
+    : EfInboxHandler<RenderDbContext>(database)
+{
+    protected override Task HandleAsync(
+        IncomingMessage message, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var command = Decode(message); // consumer admission and decoding
+        Database.Add(RenderJob.Create(command.ExportRequestId, command.PageCount));
+        return Task.CompletedTask;
+    }
+}
+```
+
+Begin the step's transaction through the same context, for example with
+`ProcessInTransactionAsync`; a delivery on another transaction throws
+`InvalidOperationException`. No adoption with `UseTransaction` is needed, so EF's interceptors
+keep running for the handler's writes.
+
+## Provided mappings
+
+`ConfigureOutbox(model, schema, table)` and `ConfigureInbox(model, schema, table)` map the
+provided `OutboxMessageRecord` and `InboxMessageRecord`. Provider configuration must specialize
+payload/time storage. Use [ConfigurePostgresOutbox and ConfigurePostgresInbox](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md)
+for the currently supported runtime. No second provider is certified by this base mapping.
+
+The mappings let migrations create the tables and let the PostgreSQL package name them and read
+dead letters through EF. Enqueue, intake, processing and dispatch write rows with SQL; tracked
+writes of either record are not supported, and no save guard checks them. Raw SQL, bulk writes
+and external writers are outside this contract. [ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)
+removes both mappings from EF models; they stay until the PostgreSQL storage reads its table
+identity and dead letters without EF.
+
+## Failure policies, dead letters and backlog
 
 Optional IOutboxFailurePolicy selects delayed retry or dead-letter state after publication errors.
 An unreadable retained envelope is dead-lettered under the same lease fence without calling the
@@ -72,39 +129,32 @@ package supplies its callable read independently of dispatch/recovery. Health, s
 instrument names and alert thresholds stay consumer wiring; see
 [outbox backlog](../docs/outbox-observability.md).
 
-Inbox composition is independent: IInbox<TDbContext> retains delivery in a caller-owned
-native transaction; IInboxProcessor<TDbContext> owns the separate processing save/commit.
+Inbox composition is independent: IInbox retains delivery in the caller's transaction, and
+IInboxProcessor runs one processing step in a separate caller transaction.
 Optional subscription-keyed IInboxFailurePolicy selects delayed retry or dead-letter state for
-handler, save and completion failures using durable confirmed-failure counts; an envelope that
+handler and completion failures using durable confirmed-failure counts; an envelope that
 cannot be rebuilt is dead-lettered with `materialization-failed` without it. Independently registered IInboxDeadLetters supplies bounded
 metadata list/detail and receipt-generation/revision-conditional retry; caller authorization
 remains consumer wiring. ReceiptId distinguishes a retained receipt from later intake after
 deletion; retry requires both ReceiptId and revision.
-AddInboxHandler<TDbContext,THandler>(subscriptionKey) binds a consumer-owned scoped handler
-through native keyed DI. The handler stages bounded local effects on that context, including
-optional outbox work. It does not commit or perform external effects. There is no public lease
-or prepared-message handle. AddInboxWorker<TDbContext>(subscriptionKey,options)
-is selected from the optional hosting package and uses fresh scopes, native logging and cooperative cancellation.
+`AddInboxHandler<TStore,THandler>(subscriptionKey)` from the hosting package binds a
+consumer-owned scoped handler through native keyed DI. The handler writes bounded local effects,
+including optional outbox work, on the delivery's transaction. It does not commit or perform
+external effects. There is no public lease or prepared-message handle.
 An InboxFailureAccountingException retains delivery identity and both original errors when
 failure accounting is unconfirmed. It faults the optional inbox worker without another poll;
 native host supervision decides whether the host stops. The library installs no host-wide
 setting. A recorded handler failure returns FailureRecorded; the worker polls again at once and
 the recorded retry delay holds back that delivery, unless it is zero.
 
-ConfigureInbox supplies relational mapping, specialized by ConfigurePostgresInbox for the
-supported runtime. Call ValidateInboxChanges in both save overrides: tracked inserts/edits/
-deletes of provided records reject. Native intake/completion owns lifecycle SQL; no inbox weak
-registry or transaction field is needed. DbSet properties are optional.
-
 The PostgreSQL package separately supplies [finite processed-receipt cleanup](../docs/inbox-retention.md).
 Only processed work qualifies. Deletion ends envelope/deduplication evidence and permits old
 delivery to execute again; consumer semantic idempotency can outlive the receipt.
 
 Keep domain eligibility, whole-operation retry, tenant admission and deployment policy with
-the consumer. Producer/intake final save/commit remain explicit; the processor owns its bounded
-local processing transaction. See [inbox setup](../docs/inbox.md),
-[failure/recovery obligations](../docs/inbox-recovery.md) and
-[complete obligations](../docs/capabilities.md).
+the consumer. Every save and commit stays with the caller, including the processing step's.
+See [inbox setup](../docs/inbox.md), [failure/recovery obligations](../docs/inbox-recovery.md)
+and [complete obligations](../docs/capabilities.md).
 
 See [durable message observability](../docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.

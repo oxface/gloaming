@@ -1,12 +1,16 @@
+using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
+// Reads use EF LINQ through the context, so they run in the context's own transaction and respect
+// its query filters; retry is SQL on the caller's transaction. The caller commits.
 internal sealed class PostgresOutboxDeadLetters<TDbContext>(TDbContext database)
     : IOutboxDeadLetters<TDbContext>
     where TDbContext : DbContext
 {
+    private const string Operation = "Outbox dead-letter operations";
     private readonly PostgresOutboxStorage storage = new(database);
     private readonly DeadLetterPager<OutboxMessageRecord, OutboxDeadLetter> pager = new(
         database,
@@ -40,17 +44,19 @@ internal sealed class PostgresOutboxDeadLetters<TDbContext>(TDbContext database)
         );
 
     public async Task<OutboxDeadLetterPage> ListAsync(
+        DbTransaction transaction,
         string routeKey,
         OutboxDeadLetterQuery query,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
         ArgumentNullException.ThrowIfNull(query);
 
         var request = pager.Admit([routeKey], (query.PageSize, query.FailureCode, query.After));
         cancellationToken.ThrowIfCancellationRequested();
-        storage.RequireFreshContext();
+        storage.RequireContextTransaction(transaction, Operation);
 
         var (items, next) = await pager.ReadAsync(
             DeadLetters(routeKey),
@@ -61,26 +67,22 @@ internal sealed class PostgresOutboxDeadLetters<TDbContext>(TDbContext database)
     }
 
     public async Task<OutboxDeadLetter?> GetAsync(
+        DbTransaction transaction,
         string routeKey,
         Guid messageId,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
-        storage.RequireFreshContext();
+        storage.RequireContextTransaction(transaction, Operation);
 
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.ReadCommitted,
-            cancellationToken
-        );
-        var item = await DeadLetters(routeKey)
+        return await DeadLetters(routeKey)
             .Where(row => row.MessageId == messageId)
             .Select(Metadata)
             .SingleOrDefaultAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return item;
     }
 
     private IQueryable<OutboxMessageRecord> DeadLetters(string routeKey) =>
@@ -92,22 +94,20 @@ internal sealed class PostgresOutboxDeadLetters<TDbContext>(TDbContext database)
             );
 
     public async Task<OutboxRetryResult> RetryAsync(
+        DbTransaction transaction,
         string routeKey,
         Guid messageId,
         long expectedRevision,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         cancellationToken.ThrowIfCancellationRequested();
-        storage.RequireFreshContext();
+        PostgresCommands.RequireTransaction(transaction, Operation, readCommitted: false);
 
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.ReadCommitted,
-            cancellationToken
-        );
         await using var command = storage.Command(
             transaction,
             $"""
@@ -123,7 +123,6 @@ internal sealed class PostgresOutboxDeadLetters<TDbContext>(TDbContext database)
         PostgresCommands.Parameter(command, "id", messageId);
         PostgresCommands.Parameter(command, "revision", expectedRevision);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return changed == 1 ? OutboxRetryResult.Retried : OutboxRetryResult.NotApplied;
     }
 }

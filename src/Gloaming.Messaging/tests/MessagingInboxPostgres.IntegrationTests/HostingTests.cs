@@ -1,5 +1,5 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -30,7 +30,8 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         await ReceiveAsync(provider, Message());
@@ -82,7 +83,8 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         // A failure delay longer than the proof's deadline: the lane must not wait for it.
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30)),
+            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         await ReceiveAsync(provider, failing);
@@ -132,7 +134,8 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         );
         services.AddInboxWorker<InboxConsumer>(
             "not-registered",
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)),
+            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -141,27 +144,57 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task ProcessingRejectsExistingTransactionsAndTrackedInboxMutationIsGuarded()
+    public async Task HandlerResolutionFailureAfterStartupFaultsTheWorkerWithoutRetrying()
+    {
+        string connection = await DatabaseAsync(fixture);
+        var services = Services(connection);
+        int resolutions = 0;
+        var unavailable = new InvalidOperationException("handler unavailable");
+        services.AddKeyedScoped<IInboxHandler<InboxConsumer>>("late", (attemptServices, _) =>
+            Interlocked.Increment(ref resolutions) == 1
+                ? attemptServices.GetRequiredKeyedService<IInboxHandler<InboxConsumer>>("render")
+                : throw unavailable
+        );
+        services.AddInboxWorker<InboxConsumer>(
+            "late",
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+        );
+        await using var provider = services.BuildServiceProvider();
+        var worker = Assert.IsAssignableFrom<BackgroundService>(
+            Assert.Single(provider.GetServices<IHostedService>())
+        );
+        await worker.StartAsync(Token);
+        try
+        {
+            var fault = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            );
+            Assert.Same(unavailable, fault);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+
+        Assert.Equal(2, resolutions);
+    }
+
+    [Fact]
+    public async Task TheEfTransactionBodyRejectsAContextThatAlreadyHasATransaction()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);
         await ReceiveAsync(provider, Message());
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
-        var processor = scope.ServiceProvider.GetRequiredService<IInboxProcessor<InboxConsumer>>();
         await using (var transaction = await database.Database.BeginTransactionAsync(Token))
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                processor.ProcessNextAsync("render", Token)
+                scope.ServiceProvider.ProcessNextAsync<InboxConsumer>("render", Token)
             );
             await transaction.RollbackAsync(Token);
         }
-        var row = await database.Set<InboxMessageRecord>().SingleAsync(Token);
-        database.Entry(row).Property(item => item.ProcessedAt).CurrentValue = DateTimeOffset.UtcNow;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            processor.ProcessNextAsync("render", Token)
-        );
         await using var fresh = Context(connection);
         Assert.Null((await fresh.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
     }

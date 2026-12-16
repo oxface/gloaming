@@ -16,7 +16,7 @@ A service container holds one dispatcher per context. A second `AddPostgresOutbo
 the same context throws `InvalidOperationException`, so compose each publisher with its route
 keys in its own container, such as a separate worker process.
 
-The options type is in `Gloaming.Messaging.EntityFrameworkCore`; native claim SQL is in
+The options type is in `Gloaming.Messaging`; native claim SQL is in
 `Gloaming.Messaging.EntityFrameworkCore.Postgres`. Neither depends on a transport or sample.
 `IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
 An empty collection, null entry or whitespace entry throws `ArgumentException` during

@@ -3,6 +3,7 @@ using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -12,6 +13,7 @@ using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -213,18 +215,14 @@ internal sealed class WorkflowProof(
         where TDatabase : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IInboxProcessor<TDatabase>>()
-            .ProcessNextAsync(subscription, token);
+        return await scope.ServiceProvider.ProcessNextAsync<TDatabase>(subscription, token);
     }
 
     internal async Task<OutboxDispatchResult> DispatchAsync<TDatabase>(CancellationToken token)
         where TDatabase : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IOutboxDispatcher<TDatabase>>()
-            .DispatchNextAsync(token);
+        return await scope.ServiceProvider.DispatchNextAsync<TDatabase>(token);
     }
 
     internal async Task<IncomingMessage> InventoryReplyAsync(CancellationToken token)
@@ -260,7 +258,12 @@ internal sealed class WorkflowProof(
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var result = await scope
             .ServiceProvider.GetRequiredService<IInbox<SalesDbContext>>()
-            .ReceiveAsync(StockIssueReplyAdmission.Subscription, message, token);
+            .ReceiveAsync(
+                transaction.GetDbTransaction(),
+                StockIssueReplyAdmission.Subscription,
+                message,
+                token
+            );
         await transaction.CommitAsync(token);
         return result;
     }

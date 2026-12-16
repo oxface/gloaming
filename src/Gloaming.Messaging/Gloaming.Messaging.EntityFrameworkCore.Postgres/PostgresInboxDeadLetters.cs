@@ -1,12 +1,16 @@
+using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
+// Reads use EF LINQ through the context, so they run in the context's own transaction and respect
+// its query filters; retry is SQL on the caller's transaction. The caller commits.
 internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
     : IInboxDeadLetters<TDbContext>
     where TDbContext : DbContext
 {
+    private const string Operation = "Inbox dead-letter operations";
     private readonly PostgresInboxStorage storage = new(database);
     private readonly DeadLetterPager<InboxMessageRecord, InboxDeadLetter> pager = new(
         database,
@@ -41,12 +45,14 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
         );
 
     public async Task<InboxDeadLetterPage> ListAsync(
+        DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
         InboxDeadLetterQuery query,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
         ArgumentNullException.ThrowIfNull(query);
@@ -56,7 +62,7 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
             (query.PageSize, query.FailureCode, query.After)
         );
         cancellationToken.ThrowIfCancellationRequested();
-        storage.RequireFreshContext();
+        storage.RequireContextTransaction(transaction, Operation);
 
         var (items, next) = await pager.ReadAsync(
             DeadLetters(subscriptionKey, producerKey),
@@ -67,28 +73,24 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
     }
 
     public async Task<InboxDeadLetter?> GetAsync(
+        DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
         Guid messageId,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
-        storage.RequireFreshContext();
+        storage.RequireContextTransaction(transaction, Operation);
 
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.ReadCommitted,
-            cancellationToken
-        );
-        var item = await DeadLetters(subscriptionKey, producerKey)
+        return await DeadLetters(subscriptionKey, producerKey)
             .Where(row => row.MessageId == messageId)
             .Select(Metadata)
             .SingleOrDefaultAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return item;
     }
 
     private IQueryable<InboxMessageRecord> DeadLetters(
@@ -106,6 +108,7 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
             );
 
     public async Task<InboxRetryResult> RetryAsync(
+        DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
         Guid messageId,
@@ -114,18 +117,15 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         cancellationToken.ThrowIfCancellationRequested();
+        PostgresCommands.RequireTransaction(transaction, Operation, readCommitted: false);
 
-        storage.RequireFreshContext();
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.ReadCommitted,
-            cancellationToken
-        );
         await using var command = storage.Command(
             transaction,
             $"""
@@ -142,7 +142,6 @@ internal sealed class PostgresInboxDeadLetters<TDbContext>(TDbContext database)
         PostgresCommands.Parameter(command, "receipt", expectedReceiptId);
         PostgresCommands.Parameter(command, "revision", expectedRevision);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return changed == 1 ? InboxRetryResult.Retried : InboxRetryResult.NotApplied;
     }
 }

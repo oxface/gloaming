@@ -32,9 +32,9 @@ public static class PostgresInboxServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers scoped processing; register subscription-keyed handlers independently.</summary>
+    /// <summary>Registers scoped processing; the caller passes each step its subscription's handler.</summary>
     /// <remarks>
-    /// Owns one ReadCommitted transaction per attempt. Does not start a worker or create tables.
+    /// Each step runs in the caller's ReadCommitted transaction. Does not start a worker or create tables.
     /// A container holds one processor per context: a second registration for the same context
     /// throws rather than dropping its options.
     /// </remarks>

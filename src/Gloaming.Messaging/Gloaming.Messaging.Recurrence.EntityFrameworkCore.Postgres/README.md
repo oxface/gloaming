@@ -24,7 +24,7 @@ services.AddPostgresRecurrence<MaintenanceDatabase>();
 options.ConfigureGloamingCapabilities<MaintenanceDatabase>(serviceProvider);
 ```
 
-The registration also adds the finite-intent and outbox guards, and the save coordinator runs
+The registration also adds the finite-intent guard, and the save coordinator runs
 them on both native save paths. Consumer-owned
 migrations deploy the fixed model before writers start; never migrate automatically at runtime.
 
@@ -32,7 +32,7 @@ Each generation has the complete ordinal `(ScopeKey, ScheduleId, GenerationId)` 
 definition/progress, positive bigint Revision concurrency token and integer State. Default table
 is `recurring_intents`. Keep the
 [provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables),
-with no query filters on it, the occurrences or the outbox. Schema and table names are quoted PostgreSQL
+with no query filters on it or the occurrences. Schema and table names are quoted PostgreSQL
 identifiers: each must be nonblank, contain no NUL character and have at most 63 UTF-8 bytes,
 because PostgreSQL truncates a longer identifier. `ConfigurePostgresRecurrence` rejects any other
 name with an `ArgumentException` for that parameter.

@@ -26,22 +26,11 @@ internal sealed class WorkflowScope
     internal bool Proposed(WorkflowInstanceRecord row) =>
         scope.Proposals.Any(proposal => ReferenceEquals(proposal.Row, row));
 
-    internal void Record(
-        DbContext database,
-        WorkflowInstanceRecord row,
-        OutboxMessageRecord? command
-    )
+    // The request is inserted at once on the transaction, so only the process row is staged.
+    internal void Record(DbContext database, WorkflowInstanceRecord row)
     {
         var process = database.Entry(row);
-        scope.Add(
-            new(
-                row,
-                process.CurrentValues.Clone(),
-                process.OriginalValues.Clone(),
-                command,
-                command is null ? null : database.Entry(command).CurrentValues.Clone()
-            )
-        );
+        scope.Add(new(row, process.CurrentValues.Clone(), process.OriginalValues.Clone()));
     }
 
     internal void Validate(DbContext database) =>
@@ -105,29 +94,6 @@ internal sealed class WorkflowScope
 
             if (entry.State == EntityState.Unchanged)
                 unchanged.Add(new(entry));
-
-            if (proposal.Command is not null)
-            {
-                var request = database.Entry(proposal.Command);
-                if (request.State is EntityState.Detached or EntityState.Deleted)
-                    throw new InvalidOperationException(
-                        "The outgoing workflow request must remain tracked with its process."
-                    );
-
-                // Database-generated delivery fields are compared only with stored values.
-                if (
-                    !ParticipantValues.MatchesExceptGenerated(
-                        request.CurrentValues,
-                        proposal.CommandValues!
-                    )
-                )
-                    throw new InvalidOperationException(
-                        "The outgoing workflow request was changed."
-                    );
-
-                if (request.State == EntityState.Unchanged)
-                    unchanged.Add(new(request));
-            }
         }
 
         return unchanged;
@@ -136,8 +102,6 @@ internal sealed class WorkflowScope
     private sealed record Proposal(
         WorkflowInstanceRecord Row,
         PropertyValues Values,
-        PropertyValues Original,
-        OutboxMessageRecord? Command,
-        PropertyValues? CommandValues
+        PropertyValues Original
     );
 }

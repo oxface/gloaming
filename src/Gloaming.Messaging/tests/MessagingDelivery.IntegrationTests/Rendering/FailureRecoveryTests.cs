@@ -6,6 +6,7 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
@@ -53,6 +54,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await scope
                 .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
                 .ReceiveAsync(
+                    transaction.GetDbTransaction(),
                     RenderExportHandler.Subscription,
                     new(
                         foreign,
@@ -136,12 +138,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OperatorRejectsBadPagingBeforeOpeningUnavailableStorage()
+    public async Task OperatorRejectsBadPaging()
     {
-        const string unavailable =
-            "Host=127.0.0.1;Port=1;Database=absent;Username=unused;Timeout=1";
+        string connection = await DatabaseAsync();
         await using var app = InboxTestHost.Build(
-            unavailable,
+            connection,
             "http://127.0.0.1:0",
             operatorToken: OperatorToken
         );
@@ -337,7 +338,12 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             await scope
                 .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
-                .ReceiveAsync(RenderExportHandler.Subscription, message, Token);
+                .ReceiveAsync(
+                    transaction.GetDbTransaction(),
+                    RenderExportHandler.Subscription,
+                    message,
+                    Token
+                );
             await transaction.CommitAsync(Token);
         }
 

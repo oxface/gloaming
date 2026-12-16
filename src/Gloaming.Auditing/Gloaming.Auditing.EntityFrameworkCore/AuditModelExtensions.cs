@@ -105,7 +105,7 @@ public static class AuditModelExtensions
             var registration = AuditStageRegistry.Find(tracked.Entity);
 
             // A row this lease loaded rather than staged, or a saved one whose staging EF
-            // transaction is no longer current, is not verified, as the outbox guard does.
+            // transaction is no longer current, is not verified.
             if (
                 tracked.State == EntityState.Unchanged
                 && (

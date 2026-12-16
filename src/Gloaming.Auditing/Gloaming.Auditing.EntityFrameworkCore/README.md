@@ -83,8 +83,9 @@ await db.SaveChangesAsync(cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```
 
-Inside a transactional inbox handler, use the processor's existing transaction and stage only;
-its processor owns save/completion/commit. Do not nest a new transaction.
+Inside a transactional inbox handler, use the processing step's existing transaction and stage
+only; an `EfInboxHandler` saves and the step's caller commits with completion. Do not nest a
+new transaction.
 
 AuditEntry requires a nonempty ID, attribution, nonblank source/action/subject type/
 outcome, positive detail schema version and non-null/non-undefined JSON. Details hold at most
@@ -124,7 +125,7 @@ actor/tenant, clock and generated ID:
 // Sales, after its accepted versioned update; owning transaction already active.
 audit.ProfileChanged(customer.Id, address.Id, change.ExpectedVersion, customer.Version);
 
-// Inventory, after an accepted inbox decision; processor owns save/commit.
+// Inventory, after an accepted inbox decision; the handler base saves, the step's caller commits.
 audit.StockIssued(command.StockPositionId, accepted.Proposed.Version, command.Quantity);
 ```
 
@@ -227,9 +228,8 @@ or a value a trigger rewrites, rejects every later save in the transaction. Cust
 preserve the envelope within these comparison rules. Unstaged `Unchanged` query results cause no
 lookup.
 
-OutboxEnqueueRegistry uses the same row/context/transaction association. The event-sourcing
-maintenance registry instead attaches evidence to a DbContext instance for its exact native
-replacement. These are object-lifetime associations, unlike event contract registries keyed
+The audit association is per staged row and lasts as long as the row object. It is an
+object-lifetime association, unlike event contract registries keyed
 by durable name/version, which must remain strongly held for decoding historical payloads.
 
 ## Errors and supported contract
@@ -246,9 +246,8 @@ EF/provider/concurrency failures propagate; no business fault classification is 
 Multiple explicit saves are supported in the original transaction. The guard checks a saved audit
 only while the EF transaction that staged it is current. Once that transaction is no longer current,
 after EF commits, rolls back or disposes it, a later save in another transaction, or with none,
-neither reads nor rejects the saved audit: the
-[outbox guard](../../Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) applies
-the same rule to enqueued rows, so a context can run several operations in sequence. The guard
+neither reads nor rejects the saved audit, so a context can run several operations in sequence.
+The guard
 tells transactions apart by EF's transaction object: after `UseTransaction(null)` and a later
 `UseTransaction` of the same native transaction, EF's new wrapper doesn't match, so a saved audit
 counts as no longer current. While the staging wrapper is current, its native transaction must

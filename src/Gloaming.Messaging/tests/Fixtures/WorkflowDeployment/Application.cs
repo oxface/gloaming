@@ -1,12 +1,16 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -52,8 +56,6 @@ public static class Application
             services.AddLogging(logging => logging.AddProvider(failures));
             services.AddSingleton(cut);
             services.AddWorkflowValidation<DeploymentDatabase>();
-            services.AddOutboxValidation<DeploymentDatabase>();
-            services.AddInboxValidation<DeploymentDatabase>();
             services.AddDbContext<DeploymentDatabase>(
                 (resolved, options) =>
                     options
@@ -84,9 +86,10 @@ public static class Application
 
             if (action == "process")
             {
-                var result = await scope
-                    .ServiceProvider.GetRequiredService<IInboxProcessor<DeploymentDatabase>>()
-                    .ProcessNextAsync(Subscription, token);
+                var result = await scope.ServiceProvider.ProcessNextAsync<DeploymentDatabase>(
+                    Subscription,
+                    token
+                );
                 Console.WriteLine($"PROCESS {result}");
                 if (result != InboxProcessingResult.FailureRecorded)
                     return 0;
@@ -138,7 +141,12 @@ public static class Application
                         );
                         await scope
                             .ServiceProvider.GetRequiredService<IInbox<DeploymentDatabase>>()
-                            .ReceiveAsync(Subscription, reply, token);
+                            .ReceiveAsync(
+                                transaction.GetDbTransaction(),
+                                Subscription,
+                                reply,
+                                token
+                            );
                     }
 
                     break;
@@ -245,10 +253,16 @@ internal sealed record ExportState(
     [property: JsonRequired] string Phase
 );
 
-internal sealed class ExportReplies(IWorkflow<ExportInput, ExportState> workflow)
-    : IInboxHandler<DeploymentDatabase>
+internal sealed class ExportReplies(
+    DeploymentDatabase database,
+    IWorkflow<ExportInput, ExportState> workflow
+) : EfInboxHandler<DeploymentDatabase>(database)
 {
-    public async Task HandleAsync(IncomingMessage message, CancellationToken token)
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken token
+    )
     {
         if (message.ProducerKey != "renderer" || message.TenantKey is not null)
             throw new InvalidDataException("Unadmitted producer or tenant.");
@@ -278,7 +292,8 @@ internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> op
         var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         if (cut.PauseAfterSave)
         {
-            // Test cut after real database writes, before the inbox processor completes and commits.
+            // Test cut after the handler's save, before the step marks the delivery processed and
+            // the processing delegate commits.
             Console.WriteLine("TURN_SAVED_BEFORE_COMMIT");
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }

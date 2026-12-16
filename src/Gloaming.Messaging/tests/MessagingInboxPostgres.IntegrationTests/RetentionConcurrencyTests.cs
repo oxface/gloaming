@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -242,7 +243,7 @@ public sealed partial class RetentionTests
         services.AddPostgresInboxDeadLetters<InboxConsumer>();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         var observed = (await letters.GetAsync("render", "exports", message.MessageId, token))!;
         await using var gate = await HoldSqlAsync(
             connection,

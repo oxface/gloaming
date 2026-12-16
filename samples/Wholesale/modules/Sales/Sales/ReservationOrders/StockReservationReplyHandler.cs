@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -9,15 +10,20 @@ using Gloaming.Tenancy;
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
 
 internal sealed class StockReservationReplyHandler(
+    SalesDbContext database,
     AdmittedOrganizations organizations,
     IWorkflow<StartStockReservationOrder, ReservationState> workflow,
     ITenantContextInitializer tenancy,
     IActorContextInitializer actor,
     ITenantContextAccessor tenantContext,
     IActorContextAccessor actorContext
-) : IInboxHandler<SalesDbContext>
+) : EfInboxHandler<SalesDbContext>(database)
 {
-    public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    )
     {
         StockReservationReplyAdmission.Validate(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
@@ -48,14 +54,21 @@ internal sealed class StockReservationReplyHandler(
             message,
             cancellationToken
         );
-        // Existing inbox processing saves process, next request and completion in one transaction.
+        // The workflow inserts its next request on the transaction; the base class saves the process
+        // and the inbox completion commits with both.
     }
 }
 
-// The host established this immutable operation before the processor began its RLS transaction.
-internal sealed class AdmittedStockReservationReplyHandler(StockReservationReplyHandler handler)
-    : IInboxHandler<SalesDbContext>
+// The host established this immutable operation before the processing delegate began the step's
+// RLS transaction through the context.
+internal sealed class AdmittedStockReservationReplyHandler(
+    SalesDbContext database,
+    StockReservationReplyHandler handler
+) : EfInboxHandler<SalesDbContext>(database)
 {
-    public Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken) =>
-        handler.HandleAdmittedAsync(message, cancellationToken);
+    protected override Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) => handler.HandleAdmittedAsync(message, cancellationToken);
 }

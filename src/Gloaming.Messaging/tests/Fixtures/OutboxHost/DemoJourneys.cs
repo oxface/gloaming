@@ -1,3 +1,4 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Messaging.Exports;
@@ -28,7 +29,10 @@ public static class DemoJourneys
             await using var transaction = await writer.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            var requests = new ExportRequestCommands(writer, new EfOutbox<ExportDbContext>(writer));
+            var requests = new ExportRequestCommands(
+                writer,
+                new PostgresOutbox<ExportDbContext>(writer)
+            );
             if (
                 await requests.SubmitAsync(id, 1, cancellationToken)
                 != ExportSubmissionResult.Accepted
@@ -48,7 +52,10 @@ public static class DemoJourneys
             )
             .BuildServiceProvider();
         var dispatcher = services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
-        var result = await dispatcher.DispatchNextAsync(cancellationToken);
+        var result = await dispatcher.DispatchNextAsync(
+            await dispatchContext.OpenDispatchConnectionAsync(cancellationToken),
+            cancellationToken
+        );
         output.WriteLine($"export {id}: submitted; one dispatch={result}");
     }
 }

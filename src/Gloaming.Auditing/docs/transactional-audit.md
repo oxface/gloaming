@@ -5,7 +5,8 @@
 ## Native lifecycle
 
 1. Consumer creates the scope/context, trusts attribution, authorizes work and begins its
-   native EF transaction. An inbox processor may already own that transaction.
+   native EF transaction. For an inbox handler, the processing step's caller has already begun
+   it through the context, for example with `EfMessaging.ProcessInTransactionAsync`.
 2. Consumer explicitly constructs AuditEntry, directly or through its own contextual wrapper.
    Validation and [Details admission](#details-admission) finish before Stage tracks a provided
    AuditRecord. No clock, identity, tenant or classification fallback.
@@ -70,7 +71,7 @@ actor. Its incoming wire contract has no trusted initiator, so initiator remains
 Its scoped InventoryAudit wrapper gathers established actor/tenant, clock and UUIDv7; the
 business call supplies stock identity, version and quantity. It needs no message or Activity
 context.
-The processor's transaction covers header/facts/inline state/audit/reply/completion.
+The processing step's transaction covers header/facts/inline state/audit/reply/completion.
 Refusal replies, duplicate delivery, ordinary direct commands, seeds and replay do not gain
 automatic accepted-change auditing.
 

@@ -1,7 +1,8 @@
 using Gloaming.ActorIdentity;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -48,7 +49,8 @@ internal static class BrokerHost
             await SalesReplyDatabase.VerifyAsync(runtime, startup.Token);
             builder.Services.AddInboxWorker<SalesDbContext>(
                 StockReservationReplyAdmission.Subscription,
-                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+                EfMessaging.ProcessInTransactionAsync<SalesDbContext>
             );
             builder.AddServiceDefaults();
             builder
@@ -124,7 +126,8 @@ internal static class BrokerHost
                 SalesCommandPublisher
             >(SalesDispatchOptions());
             builder.Services.AddOutboxWorker<SalesOutboxDbContext>(
-                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+                EfMessaging.OpenDispatchConnectionAsync<SalesOutboxDbContext>
             );
             builder.AddServiceDefaults();
             builder
@@ -342,26 +345,32 @@ internal static class BrokerHost
             new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1))
         );
         builder.Services.AddOutboxWorker<SalesDbContext>(
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+            EfMessaging.OpenDispatchConnectionAsync<SalesDbContext>
         );
         builder.Services.AddOutboxWorker<InventoryDbContext>(
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+            EfMessaging.OpenDispatchConnectionAsync<InventoryDbContext>
         );
         builder.Services.AddInboxWorker<SalesDbContext>(
             StockIssueReplyAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+            EfMessaging.ProcessInTransactionAsync<SalesDbContext>
         );
         builder.Services.AddInboxWorker<InventoryDbContext>(
             StockIssueMessageAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+            EfMessaging.ProcessInTransactionAsync<InventoryDbContext>
         );
         builder.Services.AddInboxWorker<SalesDbContext>(
             StockReservationReplyAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+            EfMessaging.ProcessInTransactionAsync<SalesDbContext>
         );
         builder.Services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
+            EfMessaging.ProcessInTransactionAsync<InventoryDbContext>
         );
         builder.Services.AddHostedService<WorkflowIntakeWorker>();
         builder.Services.AddHostedService<StockIssueDeadlineWorker>();

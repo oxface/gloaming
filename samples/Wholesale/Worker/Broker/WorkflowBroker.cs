@@ -9,6 +9,7 @@ using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -334,7 +335,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         var inbox = scope.ServiceProvider.GetRequiredService<IInbox<TDatabase>>();
         try
         {
-            await inbox.ReceiveAsync(subscription, message, token);
+            await inbox.ReceiveAsync(transaction.GetDbTransaction(), subscription, message, token);
         }
         catch (InboxMessageConflictException)
         {

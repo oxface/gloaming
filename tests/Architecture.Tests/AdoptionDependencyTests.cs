@@ -20,6 +20,7 @@ public sealed class AdoptionDependencyTests
             [
                 "Gloaming.Events.Serialization",
                 "Gloaming.Messaging.EntityFrameworkCore.Postgres",
+                "Gloaming.Messaging.Hosting",
             ],
             packages: ["Microsoft.EntityFrameworkCore.Design"]
         );
@@ -38,7 +39,7 @@ public sealed class AdoptionDependencyTests
     {
         string[] forbidden =
         [
-            "Gloaming.Messaging.EntityFrameworkCore.Hosting/",
+            "Gloaming.Messaging.Hosting/",
             "Gloaming.Messaging.RabbitMQ/",
             "Messaging.Rendering/",
             "Messaging.Worker/",
