@@ -1,17 +1,17 @@
 using Microsoft.EntityFrameworkCore;
 using StoredEventRecord = Gloaming.EventSourcing.EntityFrameworkCore.StoredEventRecord;
 
-namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
+namespace Gloaming.EventSourcing.TestSupport.Storage;
 
-public sealed partial class AppendTests
+public abstract partial class AppendTests
 {
     // Version 7 ids lead with their recorded millisecond, so new ids land near each other in the
     // primary key index instead of at random positions.
     [Fact]
     public async Task AppendedEventIdsAreVersion7AtTheirRecordedTime()
     {
-        var (connection, _) = await RebuildConsumer.SeedAsync(postgres);
-        await using var database = RebuildConsumer.Open(connection);
+        var (connection, _) = await RebuildConsumer.SeedAsync(provider);
+        await using var database = RebuildConsumer.Open(provider, connection);
 
         var events = await database.Set<StoredEventRecord>().AsNoTracking().ToArrayAsync(Token);
 
@@ -26,9 +26,9 @@ public sealed partial class AppendTests
     [InlineData(true, -1)]
     public async Task AnAppendRecordedFromTheUnixEpochCommits(bool existing, int clockMilliseconds)
     {
-        var (connection, seeded) = await RebuildConsumer.SeedAsync(postgres);
+        var (connection, seeded) = await RebuildConsumer.SeedAsync(provider);
         Guid id = existing ? seeded : Guid.NewGuid();
-        await using var database = RebuildConsumer.Open(connection);
+        await using var database = RebuildConsumer.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var clock = new CounterClock
         {
@@ -50,12 +50,13 @@ public sealed partial class AppendTests
             : DateTimeOffset.UnixEpoch;
         Assert.Equal(expected, result.RecordedAt);
         await RebuildConsumer.AssertCommittedAsync(
+            provider,
             connection,
             id,
             existing ? 16 : 10,
             existing ? 3 : 1
         );
-        await using var read = RebuildConsumer.Open(connection);
+        await using var read = RebuildConsumer.Open(provider, connection);
         var row = await read.Set<StoredEventRecord>()
             .SingleAsync(
                 item => item.StreamId == id && item.StreamVersion == result.Version,
@@ -70,9 +71,9 @@ public sealed partial class AppendTests
     [Fact]
     public async Task CreatingAStreamBeforeTheUnixEpochFailsBeforeTracking()
     {
-        var (connection, _) = await RebuildConsumer.SeedAsync(postgres);
+        var (connection, _) = await RebuildConsumer.SeedAsync(provider);
         Guid id = Guid.NewGuid();
-        await using var database = RebuildConsumer.Open(connection);
+        await using var database = RebuildConsumer.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var clock = new CounterClock { Now = DateTimeOffset.UnixEpoch.AddMilliseconds(-1) };
         var store = new LedgerStore(database, clock: clock);

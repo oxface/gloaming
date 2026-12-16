@@ -3,13 +3,13 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
 // The rebuild saves its own repair inside the caller's transaction, so nothing can run between
 // staging and saving; the save guard accepts the state replacement only during that save.
-public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
+public abstract class RebuildSaveTests(TestDatabase provider)
 {
     [Theory]
     [InlineData(false, false)]
@@ -19,7 +19,7 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
     public async Task RebuildSavesItsRepairInTheCallersTransaction(bool missing, bool commit)
     {
         var (connection, id) = await DamagedAsync(missing);
-        await using var guarded = Guarded.Open(connection);
+        await using var guarded = Guarded.Open(provider, connection);
         var database = guarded.Database;
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
 
@@ -30,7 +30,7 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
         if (commit)
         {
             await transaction.CommitAsync(Token);
-            await AssertCommittedAsync(connection, id);
+            await AssertCommittedAsync(provider, connection, id);
         }
         else
         {
@@ -44,7 +44,7 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
     {
         var (connection, id) = await DamagedAsync(false);
         var commands = new CommandTrace();
-        await using var database = Open(connection, commands);
+        await using var database = Open(provider, connection, commands);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new LedgerRebuilder(database).RebuildAsync(id, Token)
@@ -60,7 +60,7 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
     {
         var (connection, id) = await DamagedAsync(false);
         var commands = new CommandTrace();
-        await using var database = Open(connection, commands);
+        await using var database = Open(provider, connection, commands);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         // The rebuild saves everything the context tracks, so it refuses to start beside
         // other tracked entities.
@@ -76,21 +76,21 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
         database.ChangeTracker.Clear();
         await new LedgerRebuilder(database).RebuildAsync(id, Token);
         await transaction.CommitAsync(Token);
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     [Fact]
     public async Task SuccessiveRebuildsInOneTransactionEachSave()
     {
         var (connection, id) = await DamagedAsync(false);
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
 
         await new LedgerRebuilder(database).RebuildAsync(id, Token);
         await new LedgerRebuilder(database).RebuildAsync(id, Token);
 
         await transaction.CommitAsync(Token);
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     // The save coordinator validates after SavingChanges handlers have run.
@@ -98,7 +98,7 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
     public async Task ARebuildSaveWritesOnlyItsHeaderAndState()
     {
         var (connection, id) = await DamagedAsync(false);
-        await using var guarded = Guarded.Open(connection);
+        await using var guarded = Guarded.Open(provider, connection);
         var database = guarded.Database;
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         database.SavingChanges += (_, _) => _ = database.Set<StoredEventRecord>().First();
@@ -117,35 +117,39 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
 
     private sealed class Guarded : IAsyncDisposable
     {
-        private readonly ServiceProvider? provider;
+        private readonly ServiceProvider? container;
         private readonly AsyncServiceScope? scope;
 
         private Guarded(
             LedgerDatabase database,
-            ServiceProvider? provider,
+            ServiceProvider? container,
             AsyncServiceScope? scope
         )
         {
             Database = database;
-            this.provider = provider;
+            this.container = container;
             this.scope = scope;
         }
 
         internal LedgerDatabase Database { get; }
 
-        internal static Guarded Open(string connection)
+        internal static Guarded Open(TestDatabase provider, string connection)
         {
             var services = new ServiceCollection();
             services.AddEventStreamValidation<LedgerDatabase>();
             services.AddDbContext<LedgerDatabase>(
                 (dependencies, options) =>
                     options
-                        .UseNpgsql(connection)
+                        .UseLedger(provider, connection)
                         .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
             );
-            var provider = services.BuildServiceProvider();
-            var scope = provider.CreateAsyncScope();
-            return new(scope.ServiceProvider.GetRequiredService<LedgerDatabase>(), provider, scope);
+            var container = services.BuildServiceProvider();
+            var scope = container.CreateAsyncScope();
+            return new(
+                scope.ServiceProvider.GetRequiredService<LedgerDatabase>(),
+                container,
+                scope
+            );
         }
 
         public async ValueTask DisposeAsync()
@@ -157,23 +161,24 @@ public sealed class RebuildSaveTests(PostgreSqlFixture postgres)
             }
 
             await created.DisposeAsync();
-            await provider!.DisposeAsync();
+            await container!.DisposeAsync();
         }
     }
 
     private async Task<(string Connection, Guid Id)> DamagedAsync(bool missing)
     {
-        var seeded = await SeedAsync(postgres);
+        var seeded = await SeedAsync(provider);
         await ExecuteAsync(
+            provider,
             seeded.Connection,
-            missing ? "DELETE FROM ledger.balances" : "UPDATE ledger.balances SET \"State\" = '[]'"
+            missing ? DeleteStateSql(provider) : SetStateSql(provider, "[]")
         );
         return seeded;
     }
 
-    private static async Task AssertUnrepairedAsync(string connection, bool missing)
+    private async Task AssertUnrepairedAsync(string connection, bool missing)
     {
-        await using var verify = Open(connection);
+        await using var verify = Open(provider, connection);
         var row = await verify.Set<BalanceRow>().SingleOrDefaultAsync(Token);
         if (missing)
             Assert.Null(row);

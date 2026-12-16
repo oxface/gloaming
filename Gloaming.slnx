@@ -132,7 +132,10 @@
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/TestSupport/EventSourcing.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Json/">
     <Project Path="src/Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
@@ -6,13 +7,19 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
 // Deliberately tenant-free, direct JSON, no Wholesale/codec dependency.
-internal sealed class LedgerStream : IEventStreamRecord
+[SuppressMessage(
+    "Naming",
+    "CA1711",
+    Justification = "The consumer names its event-stream header record."
+)]
+public sealed class LedgerStream : IEventStreamRecord
 {
     public Guid Id { get; set; }
     public string StreamType { get; set; } = null!;
@@ -24,7 +31,7 @@ internal sealed class LedgerStream : IEventStreamRecord
 }
 
 // The inline key name is consumer-selected; the library resolves it from the mapped foreign key.
-internal sealed class BalanceRow : IInlineStateRecord
+public sealed class BalanceRow : IInlineStateRecord
 {
     public Guid LedgerId { get; set; }
     public long Version { get; set; }
@@ -32,14 +39,19 @@ internal sealed class BalanceRow : IInlineStateRecord
     public JsonElement State { get; set; }
 }
 
-internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
+// The options carry the database (UseLedger), so pooled and container-built contexts keep EF's
+// single-options constructor. The JSON columns are the consumer's mapping for that database.
+public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
 {
-    protected override void OnModelCreating(ModelBuilder model)
+    private readonly TestDatabase provider = LedgerOptions.Provider(options);
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        var model = modelBuilder;
         model.ConfigureEventSourcingStorage<LedgerStream, StoredEventRecord>(
             new() { Schema = "ledger" }
         );
-        model.Entity<StoredEventRecord>().Property(row => row.Payload).HasColumnType("jsonb");
+        provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
         var balance = model.Entity<BalanceRow>();
         balance.ToTable("balances", "ledger");
         balance.HasKey(row => row.LedgerId);
@@ -49,13 +61,13 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
             .HasForeignKey(row => row.LedgerId)
             .OnDelete(DeleteBehavior.Restrict);
         balance.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
-        balance.Property(row => row.State).HasColumnType("jsonb");
+        provider.MapJson(balance.Property(row => row.State));
         model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, BalanceRow>("ledger");
     }
 
     // How many full change scans the last save ran: the save coordinator's one, plus EF's own
     // pass when automatic detection is on.
-    internal int SaveDetections { get; private set; }
+    public int SaveDetections { get; private set; }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -91,23 +103,23 @@ internal sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) :
     private void CountDetection(object? sender, DetectChangesEventArgs e) => SaveDetections++;
 }
 
-internal sealed record Movement(int Amount);
+public sealed record Movement(int Amount);
 
-internal sealed record Balance(int Amount);
+public sealed record Balance(int Amount);
 
-internal sealed class Ledger(Guid id, long version, Balance? state)
+public sealed class Ledger(Guid id, long version, Balance? state)
     : EventSourcedAggregate<Balance, Movement>(id, version, state)
 {
-    internal static Ledger Create(Guid id)
+    public static Ledger Create(Guid id)
     {
         var ledger = new Ledger(id, 0, null);
         ledger.Move(10);
         return ledger;
     }
 
-    internal void Move(int amount) => ApplyChanges([new(amount)]);
+    public void Move(int amount) => ApplyChanges([new(amount)]);
 
-    internal static Balance Fold(IEnumerable<Movement> events) =>
+    public static Balance Fold(IEnumerable<Movement> events) =>
         new(events.Sum(item => item.Amount));
 
     protected override Balance Evolve(Balance? state, IReadOnlyList<Movement> events) =>
@@ -120,9 +132,9 @@ internal sealed class Ledger(Guid id, long version, Balance? state)
     }
 }
 
-internal sealed class LedgerStore : EventStore<Ledger, Movement, LedgerStream, StoredEventRecord>
+public sealed class LedgerStore : EventStore<Ledger, Movement, LedgerStream, StoredEventRecord>
 {
-    internal LedgerStore(
+    public LedgerStore(
         LedgerDatabase database,
         bool failCandidate = false,
         TimeProvider? clock = null
@@ -153,7 +165,7 @@ internal sealed class LedgerStore : EventStore<Ledger, Movement, LedgerStream, S
     }
 }
 
-internal sealed class LedgerStateMapping(bool fail = false)
+public sealed class LedgerStateMapping(bool fail = false)
     : AggregateStateMapping<Ledger, BalanceRow>
 {
     public override Ledger ToAggregate(BalanceRow state) =>
@@ -165,7 +177,7 @@ internal sealed class LedgerStateMapping(bool fail = false)
             : new() { State = JsonSerializer.SerializeToElement(aggregate.State) };
 }
 
-internal sealed class LedgerHistoryReader(LedgerDatabase database)
+public sealed class LedgerHistoryReader(LedgerDatabase database)
     : EventHistoryReader<Movement, LedgerStream, StoredEventRecord>(database, "ledger")
 {
     protected override Movement DecodeEvent(StoredEventRecord record) =>
@@ -175,7 +187,7 @@ internal sealed class LedgerHistoryReader(LedgerDatabase database)
 }
 
 // Deliberately violates the read contract to retain independent rebuilder-boundary proofs.
-internal sealed class FaultyLedgerHistoryReader(
+public sealed class FaultyLedgerHistoryReader(
     IEventHistoryReader<Movement, LedgerStream> reader,
     string? fault
 ) : IEventHistoryReader<Movement, LedgerStream>
@@ -214,7 +226,7 @@ internal sealed class FaultyLedgerHistoryReader(
     }
 }
 
-internal sealed class LedgerRebuilder(
+public sealed class LedgerRebuilder(
     LedgerDatabase database,
     string? fault = null,
     bool failCandidate = false
@@ -239,9 +251,9 @@ internal sealed class LedgerRebuilder(
     }
 }
 
-internal static class RebuildConsumer
+public static class RebuildConsumer
 {
-    internal static CancellationToken Token => TestContext.Current.CancellationToken;
+    public static CancellationToken Token => TestContext.Current.CancellationToken;
 
     // The event-stream guard resolves no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
@@ -249,40 +261,25 @@ internal static class RebuildConsumer
         .BuildServiceProvider();
 
     // Each context gets its own options, and so its own save coordinator.
-    internal static LedgerDatabase Open(string connection, DbCommandInterceptor? commands = null)
+    public static LedgerDatabase Open(
+        TestDatabase provider,
+        string connection,
+        DbCommandInterceptor? commands = null
+    )
     {
         var options = new DbContextOptionsBuilder<LedgerDatabase>()
-            .UseNpgsql(connection)
+            .UseLedger(provider, connection)
             .ConfigureGloamingCapabilities<LedgerDatabase>(Capabilities);
         if (commands is not null)
             options.AddInterceptors(commands);
         return new(options.Options);
     }
 
-    // Waits until some backend of this test's database waits on a row lock.
-    internal static async Task LockWaitAsync(string connection)
+    public static async Task<(string Connection, Guid Id)> SeedAsync(TestDatabase provider)
     {
-        await using var observer = new Npgsql.NpgsqlConnection(connection);
-        await observer.OpenAsync(Token);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        while (true)
-        {
-            await using var command = new Npgsql.NpgsqlCommand(
-                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
-                observer
-            );
-            if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
-                return;
-            await Task.Delay(20, timeout.Token);
-        }
-    }
-
-    internal static async Task<(string Connection, Guid Id)> SeedAsync(PostgreSqlFixture postgres)
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         Guid id = Guid.NewGuid();
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         await database.Database.EnsureCreatedAsync(Token);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
@@ -295,22 +292,46 @@ internal static class RebuildConsumer
         return (connection, id);
     }
 
-    internal static async Task ExecuteAsync(string connection, string sql)
+    // Runs hand-written SQL outside EF; each statement runs in its own batch.
+    public static async Task ExecuteAsync(
+        TestDatabase provider,
+        string connection,
+        params IEnumerable<string> statements
+    )
     {
-        await using var database = new NpgsqlConnection(connection);
+        await using var database = provider.Connect(connection);
         await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        await command.ExecuteNonQueryAsync(Token);
+        foreach (string sql in statements)
+        {
+            await using var command = database.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync(Token);
+        }
     }
 
-    internal static async Task AssertCommittedAsync(
+    // A quoted ledger table, as hand-written SQL names it.
+    public static string LedgerTable(TestDatabase provider, string table) =>
+        provider.Table("ledger", table);
+
+    // Hand-written damage to the inline state, outside EF and its save guard.
+    public static string SetStateSql(TestDatabase provider, string json) =>
+        $"UPDATE {LedgerTable(provider, "balances")} SET {provider.Quote("State")} = '{json}'";
+
+    public static string SetStateVersionSql(TestDatabase provider, long version) =>
+        $"UPDATE {LedgerTable(provider, "balances")} SET {provider.Quote("Version")} = {version}";
+
+    public static string DeleteStateSql(TestDatabase provider) =>
+        $"DELETE FROM {LedgerTable(provider, "balances")}";
+
+    public static async Task AssertCommittedAsync(
+        TestDatabase provider,
         string connection,
         Guid id,
         int amount = 15,
         long version = 2
     )
     {
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         var header = await database.Set<LedgerStream>().SingleAsync(row => row.Id == id, Token);
         var balance = await database
             .Set<BalanceRow>()
@@ -325,17 +346,111 @@ internal static class RebuildConsumer
         );
     }
 
-    internal static async Task<int> BackendAsync(LedgerDatabase database)
+    // On a single-writer database an open transaction holds the write lock from BEGIN, so a
+    // competing writer cannot even begin: its BEGIN times out on the lock.
+    public static async Task AssertCompetitorCannotBeginAsync(
+        TestDatabase provider,
+        string connection
+    )
     {
-        await using var command = database.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "SELECT pg_backend_pid()";
-        return (int)(await command.ExecuteScalarAsync(Token))!;
+        Assert.True(provider.SingleWriter);
+        await using var competitor = Open(provider, provider.WithWriterWait(connection, 1));
+        var refused = await Assert.ThrowsAnyAsync<DbException>(() =>
+            competitor.Database.BeginTransactionAsync(Token)
+        );
+        Assert.True(provider.IsWriterExcluded(refused), refused.ToString());
+    }
+
+    // An identifier as the context's EF provider renders it in the SQL it generates.
+    public static string Generated(DbContext database, string identifier, string? schema = null) =>
+        database.GetService<ISqlGenerationHelper>().DelimitIdentifier(identifier, schema);
+
+    // A failed save's entries and inner exception chain, with each DbException's SqlState, as
+    // evidence when a classification proof fails.
+    public static string Chain(Exception failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        var lines = new List<string>();
+        if (failure is DbUpdateException save)
+            lines.Add(
+                "Entries: "
+                    + string.Join(", ", save.Entries.Select(entry => entry.Metadata.ClrType.Name))
+            );
+        for (Exception? item = failure; item is not null; item = item.InnerException)
+            lines.Add(
+                item is DbException native
+                    ? $"{item.GetType().FullName} SqlState={native.SqlState ?? "null"}: {item.Message}"
+                    : $"{item.GetType().FullName}: {item.Message}"
+            );
+        return string.Join(Environment.NewLine, lines);
     }
 }
 
-internal sealed class CommandTrace : DbCommandInterceptor
+// Carries the provider harness on a ledger context's options. It changes no EF service.
+public sealed class LedgerOptions(TestDatabase provider) : IDbContextOptionsExtension
 {
-    internal List<string> Commands { get; } = [];
+    private readonly TestDatabase harness = provider;
+
+    private DbContextOptionsExtensionInfo? info;
+
+    public DbContextOptionsExtensionInfo Info => info ??= new ExtensionInfo(this);
+
+    public void ApplyServices(IServiceCollection services) { }
+
+    public void Validate(IDbContextOptions options) { }
+
+    public static TestDatabase Provider(DbContextOptions options) =>
+        options.FindExtension<LedgerOptions>()?.harness
+        ?? throw new InvalidOperationException("Open the ledger context with UseLedger.");
+
+    private sealed class ExtensionInfo(IDbContextOptionsExtension extension)
+        : DbContextOptionsExtensionInfo(extension)
+    {
+        public override bool IsDatabaseProvider => false;
+
+        public override string LogFragment => string.Empty;
+
+        public override int GetServiceProviderHashCode() => 0;
+
+        public override bool ShouldUseSameServiceProvider(DbContextOptionsExtensionInfo other) =>
+            other is ExtensionInfo;
+
+        public override void PopulateDebugInfo(IDictionary<string, string> debugInfo) { }
+    }
+}
+
+public static class LedgerOptionsExtensions
+{
+    // Selects the database and records its harness for the ledger model's JSON mapping.
+    public static DbContextOptionsBuilder UseLedger(
+        this DbContextOptionsBuilder options,
+        TestDatabase provider,
+        string connection
+    )
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(provider);
+        provider.Use(options, connection);
+        ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(
+            new LedgerOptions(provider)
+        );
+        return options;
+    }
+
+    public static DbContextOptionsBuilder<LedgerDatabase> UseLedger(
+        this DbContextOptionsBuilder<LedgerDatabase> options,
+        TestDatabase provider,
+        string connection
+    )
+    {
+        UseLedger((DbContextOptionsBuilder)options, provider, connection);
+        return options;
+    }
+}
+
+public sealed class CommandTrace : DbCommandInterceptor
+{
+    public List<string> Commands { get; } = [];
 
     public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command,

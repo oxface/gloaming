@@ -2,24 +2,25 @@ using System.Text.Json;
 using Gloaming.EventSourcing;
 using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using DefaultEnvelope = Gloaming.EventSourcing.EntityFrameworkCore.StoredEventRecord;
 
-namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
+namespace Gloaming.EventSourcing.TestSupport.Storage;
 
-public sealed partial class AppendTests
+public abstract partial class AppendTests
 {
     [Fact]
     public async Task DefaultEnvelopeWorksThroughProvidedStoreAndExistingConsumerTables()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         await using (var setup = Database(connection))
             await setup.Database.EnsureCreatedAsync(Token);
-        var options = new DbContextOptionsBuilder<DefaultEnvelopeContext>()
-            .UseNpgsql(connection)
+        var options = provider
+            .Use(new DbContextOptionsBuilder<DefaultEnvelopeContext>(), connection)
             .Options;
         Guid id = Guid.NewGuid();
-        await using (var write = new DefaultEnvelopeContext(options))
+        await using (var write = new DefaultEnvelopeContext(options, provider))
         {
             var store = new DefaultEnvelopeStore(write);
             await using var transaction = await write.Database.BeginTransactionAsync(Token);
@@ -101,8 +102,10 @@ public sealed partial class AppendTests
             };
     }
 
-    private sealed class DefaultEnvelopeContext(DbContextOptions<DefaultEnvelopeContext> options)
-        : DbContext(options)
+    private sealed class DefaultEnvelopeContext(
+        DbContextOptions<DefaultEnvelopeContext> options,
+        TestDatabase provider
+    ) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
@@ -119,7 +122,7 @@ public sealed partial class AppendTests
                 .Property(row => row.Description)
                 .HasColumnName("description")
                 .HasMaxLength(128);
-            model.Entity<DefaultEnvelope>().Property(row => row.Payload).HasColumnType("jsonb");
+            provider.MapJson(model.Entity<DefaultEnvelope>().Property(row => row.Payload));
         }
     }
 }

@@ -4,15 +4,16 @@ using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using StoredEventRecord = Gloaming.EventSourcing.CounterStorage.StoredEventRecord;
 
-namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
+namespace Gloaming.EventSourcing.TestSupport.Storage;
 
-public sealed partial class AppendTests(PostgreSqlFixture postgres)
+public abstract partial class AppendTests(TestDatabase provider)
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
-    private static DateTimeOffset RecordedAt => DemoData.RecordedAt;
+    protected TestDatabase Provider => provider;
+
+    protected static CancellationToken Token => TestContext.Current.CancellationToken;
+    protected static DateTimeOffset RecordedAt => DemoData.RecordedAt;
 
     [Theory]
     [InlineData("empty")]
@@ -63,7 +64,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task JsonElementPayloadSurvivesSourceDisposalAndFreshContextJsonbRoundTrip()
+    public async Task JsonElementPayloadSurvivesSourceDisposalAndFreshContextRoundTrip()
     {
         string connection = await SeedAsync();
         await using (var write = Database(connection))
@@ -126,15 +127,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         Assert.Equal("first", values[0].GetString());
         Assert.Equal(JsonValueKind.Null, values[1].ValueKind);
         Assert.Equal(7, values[2].GetProperty("value").GetInt32());
-        await using (var database = new NpgsqlConnection(connection))
-        {
-            await database.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(
-                "SELECT DISTINCT pg_typeof(payload)::text FROM journal.facts",
-                database
-            );
-            Assert.Equal("jsonb", await command.ExecuteScalarAsync(Token));
-        }
         await AssertCounterAsync(connection, 3, 20);
     }
 
@@ -195,7 +187,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         Assert.Empty(write.ChangeTracker.Entries());
     }
 
-    private sealed class AmountStore(
+    protected sealed class AmountStore(
         StorageDbContext database,
         TimeProvider timeProvider,
         bool wrongVersion = false,
@@ -218,14 +210,14 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task MappedOwnershipPrefixRejectsForeignEnvelopesAndAllowsSameGuidAcrossOwners()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        var options = new DbContextOptionsBuilder<OwnedContext>().UseNpgsql(connection).Options;
+        string connection = await provider.CreateDatabaseAsync(Token);
+        var options = provider.Use(new DbContextOptionsBuilder<OwnedContext>(), connection).Options;
         Guid id = Guid.NewGuid();
-        await using (var setup = new OwnedContext(options, "alpha"))
+        await using (var setup = new OwnedContext(options, "alpha", provider))
             await setup.Database.EnsureCreatedAsync(Token);
         foreach (var owner in new[] { "alpha", "beta" })
         {
-            await using var database = new OwnedContext(options, owner);
+            await using var database = new OwnedContext(options, owner, provider);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var bad = new OwnedStore(database, "foreign");
             Assert.Null(await bad.GetForWritingAsync(id, cancellationToken: Token));
@@ -239,7 +231,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
-        await using var read = new OwnedContext(options, "alpha");
+        await using var read = new OwnedContext(options, "alpha", provider);
         Assert.Equal(2, await read.Set<OwnedHeader>().IgnoreQueryFilters().CountAsync(Token));
         var rows = await read.Set<OwnedFactRecord>()
             .OrderBy(row => row.Account)
@@ -264,10 +256,10 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         ) => Task.FromResult(Proposal(stream.Id, stream.Version, []));
     }
 
-    private sealed record AmountFact(int Amount);
+    protected sealed record AmountFact(int Amount);
 
     // Deliberately mutable/custom implementation exercises the public contract's validation.
-    private sealed class AggregateProposal : IEventSourcedAggregate<AmountFact>
+    protected sealed class AggregateProposal : IEventSourcedAggregate<AmountFact>
     {
         public Guid Id { get; set; }
         public long ExpectedVersion { get; init; }
@@ -286,7 +278,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             Facts = amounts.Select(amount => new AmountFact(amount)).ToArray(),
         };
 
-    private sealed class TestRecordAdapter(
+    protected sealed class TestRecordAdapter(
         string? fault = null,
         JsonElement? payload = null,
         JsonElement? secondPayload = null
@@ -342,12 +334,15 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             };
     }
 
-    private static StorageDbContext Database(string connection) =>
-        new(StorageDbContext.Options(connection));
+    protected StorageDbContext Database(string connection) =>
+        new(
+            provider.Use(new DbContextOptionsBuilder<StorageDbContext>(), connection).Options,
+            provider.MapJson
+        );
 
-    private async Task<string> SeedAsync()
+    protected async Task<string> SeedAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         await using var database = Database(connection);
         await database.Database.EnsureCreatedAsync(Token);
         DemoData.Stage(database);
@@ -355,7 +350,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         return connection;
     }
 
-    private static async Task AssertCounterAsync(
+    protected async Task AssertCounterAsync(
         string connection,
         long version,
         int value,
@@ -374,8 +369,11 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         );
     }
 
-    private sealed class OwnedContext(DbContextOptions<OwnedContext> options, string owner)
-        : DbContext(options)
+    private sealed class OwnedContext(
+        DbContextOptions<OwnedContext> options,
+        string owner,
+        TestDatabase provider
+    ) : DbContext(options)
     {
         public string Owner { get; } = owner;
 
@@ -387,10 +385,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
                 row => new { row.Account, row.StreamId }
             );
             modelBuilder.Entity<OwnedHeader>().HasQueryFilter(row => row.Owner == Owner);
-            modelBuilder
-                .Entity<OwnedFactRecord>()
-                .Property(row => row.Payload)
-                .HasColumnType("jsonb");
+            provider.MapJson(modelBuilder.Entity<OwnedFactRecord>().Property(row => row.Payload));
         }
     }
 

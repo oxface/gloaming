@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
-public sealed class KeyQueryTests(PostgreSqlFixture postgres)
+public abstract class KeyQueryTests(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset RecordedAt = new(2026, 10, 23, 0, 0, 0, TimeSpan.Zero);
@@ -19,15 +19,15 @@ public sealed class KeyQueryTests(PostgreSqlFixture postgres)
     [InlineData(true)]
     public async Task CompleteKeysReuseOneParameterizedQueryAndPreserveFilters(bool history)
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         // Isolate the native query cache so other tests cannot warm this query first.
-        await using var services = new ServiceCollection()
-            .AddEntityFrameworkNpgsql()
+        await using var services = provider
+            .AddEntityFramework(new ServiceCollection())
             .BuildServiceProvider();
         int compilations = 0;
         var commands = new QueryTrace();
-        var options = new DbContextOptionsBuilder<QueryDatabase>()
-            .UseNpgsql(connection)
+        var options = provider
+            .Use(new DbContextOptionsBuilder<QueryDatabase>(), connection)
             .UseInternalServiceProvider(services)
             .AddInterceptors(commands)
             .LogTo(_ => compilations++, [CoreEventId.QueryCompilationStarting])
@@ -40,7 +40,7 @@ public sealed class KeyQueryTests(PostgreSqlFixture postgres)
             Stream("first-owner", Guid.NewGuid()),
         };
         var hidden = Stream("first-owner", Guid.NewGuid());
-        await using (var seed = new QueryDatabase(options))
+        await using (var seed = new QueryDatabase(options, provider))
         {
             await seed.Database.EnsureCreatedAsync(Token);
             for (int index = 0; index < streams.Length; index++)
@@ -52,7 +52,7 @@ public sealed class KeyQueryTests(PostgreSqlFixture postgres)
 
         compilations = 0;
         commands.Items.Clear();
-        await using var database = new QueryDatabase(options);
+        await using var database = new QueryDatabase(options, provider);
         var inline = new InlineStateReader<StreamRow, StateRow>(database);
         var reader = new HistoryReader(database);
         foreach (int index in new[] { 0, 1, 2, 0 })
@@ -92,9 +92,11 @@ public sealed class KeyQueryTests(PostgreSqlFixture postgres)
     [InlineData(true)]
     public async Task MissingReferenceKeyKeepsTheReadersExistingFailureContract(bool history)
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        var options = new DbContextOptionsBuilder<QueryDatabase>().UseNpgsql(connection).Options;
-        await using var database = new QueryDatabase(options);
+        string connection = await provider.CreateDatabaseAsync(Token);
+        var options = provider
+            .Use(new DbContextOptionsBuilder<QueryDatabase>(), connection)
+            .Options;
+        await using var database = new QueryDatabase(options, provider);
         await database.Database.EnsureCreatedAsync(Token);
         var incomplete = Stream(null!, Guid.NewGuid());
         if (history)
@@ -156,7 +158,10 @@ public sealed class KeyQueryTests(PostgreSqlFixture postgres)
         );
     }
 
-    private sealed class QueryDatabase(DbContextOptions<QueryDatabase> options) : DbContext(options)
+    private sealed class QueryDatabase(
+        DbContextOptions<QueryDatabase> options,
+        TestDatabase provider
+    ) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
@@ -165,7 +170,7 @@ public sealed class KeyQueryTests(PostgreSqlFixture postgres)
                 row => new { row.Partition, row.EventId },
                 row => new { row.Partition, row.StreamId }
             );
-            model.Entity<EventRow>().Property(row => row.Payload).HasColumnType("jsonb");
+            provider.MapJson(model.Entity<EventRow>().Property(row => row.Payload));
             model.Entity<EventRow>().HasQueryFilter(row => row.Visible);
             var state = model.Entity<StateRow>();
             state.HasKey(row => new { row.Partition, row.StreamId });

@@ -206,8 +206,8 @@ their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/
   delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)
   registers maintenance independently and executes replay and its save, the commit and a
   subsequent command.
-- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/EventSourcingPostgres.Tests/RebuildConsumer.cs)
-  and [executable rebuild tests](../tests/EventSourcingPostgres.Tests/RebuildTests.cs).
+- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/TestSupport/RebuildConsumer.cs)
+  and [executable rebuild tests](../tests/TestSupport/RebuildTests.cs).
 
 Run the canonical [Wholesale product](../../../samples/Wholesale/README.md) through its API and
 [Worker module operations](../../../samples/Wholesale/Worker/README.md#module-operations). The retained
@@ -286,7 +286,7 @@ var result = await executor.RegenerateAsync(
     token);
 ```
 
-The [independent direct-JSON ledger proofs](../tests/EventSourcingPostgres.Tests/RegenerationTests.cs)
+The [independent direct-JSON ledger proofs](../tests/TestSupport/RegenerationTests.cs)
 exercise this public executor without Wholesale, tenancy or serialization packages. The
 [stock-position adoption](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs)
 supplies a consumer-owned native scope-factory decorator that publishes its already-authorized

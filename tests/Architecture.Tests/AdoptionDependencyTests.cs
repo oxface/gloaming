@@ -62,11 +62,11 @@ public sealed class AdoptionDependencyTests
     }
 
     [Fact]
-    public void IndependentStorageMappingDeclaresOnlyStorageAndNativeProviderPackages() =>
+    public void IndependentStorageMappingDeclaresOnlyTheStoragePackage() =>
         Check(
             "src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj",
             projects: ["Gloaming.EventSourcing.EntityFrameworkCore"],
-            packages: ["Npgsql.EntityFrameworkCore.PostgreSQL"]
+            packages: []
         );
 
     // The family suites are the executable adopters: beyond test infrastructure, the codec suite

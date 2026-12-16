@@ -3,18 +3,18 @@ using Gloaming.Events.History;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
-public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
+public abstract class EventHistoryReaderTests(TestDatabase provider)
 {
     [Fact]
     public async Task FullAndEarlierPrefixesDecodeInOrderWithoutTrackingOrWriting()
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
-        await using var database = Open(connection, commands);
+        await using var database = Open(provider, connection, commands);
         var stream = await ObserveAsync(database, id);
         commands.Commands.Clear();
         var reader = new LedgerHistoryReader(database);
@@ -34,14 +34,14 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
             Assert.Contains("ORDER BY", sql, StringComparison.Ordinal);
             Assert.DoesNotContain("event_streams", sql, StringComparison.Ordinal);
         });
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     [Fact]
     public async Task CapturedPrefixExcludesLaterCommittedAppendAndFreshObservationIncludesIt()
     {
-        var (connection, id) = await SeedAsync(postgres);
-        await using var database = Open(connection);
+        var (connection, id) = await SeedAsync(provider);
+        await using var database = Open(provider, connection);
         var stream = await ObserveAsync(database, id);
         await AppendAsync(connection, id, 4);
 
@@ -65,9 +65,9 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
     [InlineData(3)]
     public async Task InvalidBoundsRejectBeforeQueryOrDecoding(long target)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
-        await using var database = Open(connection, commands);
+        await using var database = Open(provider, connection, commands);
         var stream = await ObserveAsync(database, id);
         commands.Commands.Clear();
         var reader = new ObservedDecoder(database);
@@ -86,13 +86,14 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
     [InlineData(3)]
     public async Task MissingFirstMiddleOrTailRejectsBeforeDecoding(long missingPosition)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         await AppendAsync(connection, id, 4);
         await ExecuteAsync(
+            provider,
             connection,
-            $"DELETE FROM ledger.events WHERE stream_version = {missingPosition}"
+            $"DELETE FROM {LedgerTable(provider, "events")} WHERE stream_version = {missingPosition}"
         );
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         var reader = new ObservedDecoder(database);
         var stream = await ObserveAsync(database, id);
 
@@ -110,21 +111,29 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
     [InlineData("regression")]
     public async Task TimestampCorruptionRejectsBeforeDecoding(string damage)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         await AppendAsync(connection, id, 4);
-        string sql = damage switch
+        string events = LedgerTable(provider, "events");
+        string streams = LedgerTable(provider, "event_streams");
+        string createdAt = provider.AddSecondsSql("created_at", -1);
+        string updatedAt = provider.AddSecondsSql("updated_at", 1);
+        string[] sql = damage switch
         {
-            "creation" =>
-                "UPDATE ledger.event_streams SET created_at = created_at - INTERVAL '1 second'",
-            "end" =>
-                "UPDATE ledger.event_streams SET updated_at = updated_at + INTERVAL '1 second'",
+            "creation" => [$"UPDATE {streams} SET created_at = {createdAt}"],
+            "end" => [$"UPDATE {streams} SET updated_at = {updatedAt}"],
             "outside" =>
-                "UPDATE ledger.events SET recorded_at = recorded_at + INTERVAL '1 second' WHERE stream_version >= 2",
+            [
+                $"UPDATE {events} SET recorded_at = {provider.AddSecondsSql("recorded_at", 1)} WHERE stream_version >= 2",
+            ],
             _ =>
-                "UPDATE ledger.events SET recorded_at = recorded_at + INTERVAL '2 seconds' WHERE stream_version = 2; UPDATE ledger.events SET recorded_at = recorded_at + INTERVAL '1 second' WHERE stream_version = 3; UPDATE ledger.event_streams SET updated_at = updated_at + INTERVAL '1 second'",
+            [
+                $"UPDATE {events} SET recorded_at = {provider.AddSecondsSql("recorded_at", 2)} WHERE stream_version = 2",
+                $"UPDATE {events} SET recorded_at = {provider.AddSecondsSql("recorded_at", 1)} WHERE stream_version = 3",
+                $"UPDATE {streams} SET updated_at = {updatedAt}",
+            ],
         };
-        await ExecuteAsync(connection, sql);
-        await using var database = Open(connection);
+        await ExecuteAsync(provider, connection, sql);
+        await using var database = Open(provider, connection);
         var reader = new ObservedDecoder(database);
         var stream = await ObserveAsync(database, id);
 
@@ -147,21 +156,22 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
     [InlineData("null")]
     public async Task DecoderFailuresPropagateWithoutChangingStoredOrTrackedState(string damage)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
+        string events = LedgerTable(provider, "events");
         if (damage != "null")
             await ExecuteAsync(
+                provider,
                 connection,
                 damage switch
                 {
                     "alias" =>
-                        "UPDATE ledger.events SET event_name = 'unknown' WHERE stream_version = 2",
-                    "schema" =>
-                        "UPDATE ledger.events SET schema_version = 2 WHERE stream_version = 2",
+                        $"UPDATE {events} SET event_name = 'unknown' WHERE stream_version = 2",
+                    "schema" => $"UPDATE {events} SET schema_version = 2 WHERE stream_version = 2",
                     _ =>
-                        "UPDATE ledger.events SET payload = '{\"Amount\":\"invalid\"}' WHERE stream_version = 2",
+                        $$"""UPDATE {{events}} SET payload = '{"Amount":"invalid"}' WHERE stream_version = 2""",
                 }
             );
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         var reader = new ObservedDecoder(database, returnNull: damage == "null");
         var stream = await ObserveAsync(database, id);
 
@@ -175,7 +185,7 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
             );
         Assert.Equal(2, reader.DecodedCount);
         Assert.Empty(database.ChangeTracker.Entries());
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     [Theory]
@@ -183,9 +193,9 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
     [InlineData(true)]
     public async Task CancellationBeforeQueryOrBetweenDecodesDoesNotWrite(bool duringDecode)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
-        await using var database = Open(connection, commands);
+        await using var database = Open(provider, connection, commands);
         var stream = await ObserveAsync(database, id);
         commands.Commands.Clear();
         using var cancellation = new CancellationTokenSource();
@@ -202,15 +212,15 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
         Assert.Equal(duringDecode ? 1 : 0, reader.DecodedCount);
         Assert.Equal(duringDecode ? 1 : 0, commands.Commands.Count);
         Assert.Empty(database.ChangeTracker.Entries());
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     [Fact]
     public async Task WrongStreamTypeRejectsBeforeQuery()
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
-        await using var database = Open(connection, commands);
+        await using var database = Open(provider, connection, commands);
         var stream = await ObserveAsync(database, id);
         stream.StreamType = "other";
         commands.Commands.Clear();
@@ -251,9 +261,13 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
             Assert.All(events.Skip(1), item => Assert.IsType<Adjustment>(item.Event));
             Assert.Empty(database.ChangeTracker.Entries());
             var sql = Assert.Single(commands.Commands);
-            Assert.Contains("\"Owner\" =", sql, StringComparison.Ordinal);
-            Assert.Contains("stream_id =", sql, StringComparison.Ordinal);
-            Assert.Contains("stream_version <=", sql, StringComparison.Ordinal);
+            Assert.Contains(Generated(database, "Owner") + " =", sql, StringComparison.Ordinal);
+            Assert.Contains(Generated(database, "stream_id") + " =", sql, StringComparison.Ordinal);
+            Assert.Contains(
+                Generated(database, "stream_version") + " <=",
+                sql,
+                StringComparison.Ordinal
+            );
             Assert.Contains("ORDER BY", sql, StringComparison.Ordinal);
         }
     }
@@ -262,10 +276,13 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
     public async Task EventGlobalFiltersRemainEffectiveAndCannotConcealAnIncompletePrefix()
     {
         var (connection, id) = await SeedOwnedAsync();
-        await ExecuteAsync(
-            connection,
-            "UPDATE owned.events SET \"Visible\" = false WHERE \"Owner\" = 'alpha' AND stream_version = 2"
-        );
+        // A bulk update outside the save path, as the hand-written damage elsewhere is.
+        await using (var damage = OwnedOpen(connection, "alpha"))
+            await damage
+                .Set<OwnedEvent>()
+                .IgnoreQueryFilters()
+                .Where(row => row.Owner == "alpha" && row.StreamVersion == 2)
+                .ExecuteUpdateAsync(row => row.SetProperty(item => item.Visible, false), Token);
         await using var database = OwnedOpen(connection, "alpha");
         var stream = await database
             .Set<OwnedStream>()
@@ -290,7 +307,7 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
 
     private async Task<(string Connection, Guid Id)> SeedOwnedAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         Guid id = Guid.NewGuid();
         await using var database = OwnedOpen(connection, "alpha");
         await database.Database.EnsureCreatedAsync(Token);
@@ -338,24 +355,20 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
         return (connection, id);
     }
 
-    private static OwnedDatabase OwnedOpen(
-        string connection,
-        string owner,
-        CommandTrace? commands = null
-    )
+    private OwnedDatabase OwnedOpen(string connection, string owner, CommandTrace? commands = null)
     {
-        var options = new DbContextOptionsBuilder<OwnedDatabase>().UseNpgsql(connection);
+        var options = provider.Use(new DbContextOptionsBuilder<OwnedDatabase>(), connection);
         if (commands is not null)
             options.AddInterceptors(commands);
-        return new(options.Options, owner);
+        return new(options.Options, owner, provider);
     }
 
     private static Task<LedgerStream> ObserveAsync(LedgerDatabase database, Guid id) =>
         database.Set<LedgerStream>().AsNoTracking().SingleAsync(row => row.Id == id, Token);
 
-    private static async Task AppendAsync(string connection, Guid id, int amount)
+    private async Task AppendAsync(string connection, Guid id, int amount)
     {
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
         var aggregate = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
@@ -406,8 +419,11 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
             };
     }
 
-    private sealed class OwnedDatabase(DbContextOptions<OwnedDatabase> options, string owner)
-        : DbContext(options)
+    private sealed class OwnedDatabase(
+        DbContextOptions<OwnedDatabase> options,
+        string owner,
+        TestDatabase provider
+    ) : DbContext(options)
     {
         public string Owner { get; } = owner;
 
@@ -422,7 +438,7 @@ public sealed class EventHistoryReaderTests(PostgreSqlFixture postgres)
             model.Entity<OwnedStream>().HasQueryFilter(stream => stream.Owner == Owner);
             // Deliberately no event-owner filter: full-key selection must independently isolate owners.
             model.Entity<OwnedEvent>().HasQueryFilter(record => record.Visible);
-            model.Entity<OwnedEvent>().Property(record => record.Payload).HasColumnType("jsonb");
+            provider.MapJson(model.Entity<OwnedEvent>().Property(record => record.Payload));
         }
     }
 

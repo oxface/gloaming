@@ -1,9 +1,12 @@
+using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Tests.Infrastructure;
 
@@ -99,6 +102,10 @@ public abstract class TestDatabase
     // Whether a native exception reports a unique or primary-key violation.
     public abstract bool IsUniqueViolation(DbException exception);
 
+    // Whether the driver reports SQLSTATE codes through DbException.SqlState. Only Npgsql does;
+    // SqlClient and Microsoft.Data.Sqlite leave it null and report their own error numbers.
+    public virtual bool ReportsSqlState => false;
+
     public override string ToString() => Provider.ToString();
 
     private static JsonElement ParseJson(string text)
@@ -106,4 +113,70 @@ public abstract class TestDatabase
         using var document = JsonDocument.Parse(text);
         return document.RootElement.Clone();
     }
+
+    // Registers this database's EF provider services, for a proof that gives EF its own internal
+    // service provider and so its own query cache.
+    public abstract IServiceCollection AddEntityFramework(IServiceCollection services);
+
+    // A SQL expression for a DateTimeOffset column moved by whole seconds, in its stored form.
+    public abstract string AddSecondsSql(string column, int seconds);
+
+    // A SQL expression reading an integer member of a JSON column.
+    public abstract string JsonIntegerSql(string column, string member);
+
+    // Statements that make every later insert or update of a table row fail unless the condition
+    // holds, and that undo it. The condition receives the qualifier of the new row's columns.
+    public virtual string AddCheckSql(
+        string schema,
+        string table,
+        string name,
+        Func<string, string> condition
+    ) =>
+        $"ALTER TABLE {Table(schema, table)} ADD CONSTRAINT {Quote(name)} CHECK ({condition(string.Empty)})";
+
+    public virtual string DropCheckSql(string schema, string table, string name) =>
+        $"ALTER TABLE {Table(schema, table)} DROP CONSTRAINT {Quote(name)}";
+
+    // Whether a native exception reports a failed check from AddCheckSql.
+    public abstract bool IsCheckViolation(DbException exception);
+
+    // A scalar query counting the sessions of the current database that wait on another
+    // session's lock. A single-writer database has none: its competitor cannot even begin.
+    public virtual string BlockedSessionsSql =>
+        throw new NotSupportedException($"{Provider} has no concurrent writer to block.");
+
+    // Waits until some session of the database waits on another session's lock.
+    public async Task WaitForBlockedSessionAsync(
+        string connection,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var observer = Connect(connection);
+        await observer.OpenAsync(cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            await using var command = observer.CreateCommand();
+            command.CommandText = BlockedSessionsSql;
+            if (
+                Convert.ToInt64(
+                    await command.ExecuteScalarAsync(timeout.Token),
+                    CultureInfo.InvariantCulture
+                ) > 0
+            )
+                return;
+            await Task.Delay(20, timeout.Token);
+        }
+    }
+
+    // A connection string to the same database whose BEGIN waits at most the given seconds for
+    // another writer. Only a single-writer database's BEGIN waits; elsewhere it is unchanged.
+    public virtual string WithWriterWait(string connection, int seconds) => connection;
+
+    // Whether a native exception reports that another writer's open transaction held the lock.
+    public virtual bool IsWriterExcluded(DbException exception) => false;
+
+    // The isolation level a transaction begun at the requested level reports.
+    public virtual IsolationLevel ReportedIsolation(IsolationLevel requested) => requested;
 }

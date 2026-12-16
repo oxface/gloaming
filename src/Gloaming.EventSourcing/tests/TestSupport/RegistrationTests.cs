@@ -1,15 +1,16 @@
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
-public sealed class RegistrationTests
+public abstract class RegistrationTests(TestDatabase provider)
 {
     [Fact]
     public void AggregateRolesUseSeparateScopedImplementationsAndTypedContexts()
@@ -21,9 +22,9 @@ public sealed class RegistrationTests
         services
             .AddEventStore<OtherAggregate, OtherStore>()
             .AddAggregateRebuilder<OtherAggregate, OtherRebuilder>();
-        using var provider = services.BuildServiceProvider(validateScopes: true);
-        using var first = provider.CreateScope();
-        using var second = provider.CreateScope();
+        using var container = services.BuildServiceProvider(validateScopes: true);
+        using var first = container.CreateScope();
+        using var second = container.CreateScope();
         var ledger = first.ServiceProvider.GetRequiredService<LedgerRegistrationStore>();
         Assert.Same(ledger, first.ServiceProvider.GetRequiredService<IEventStore<Ledger>>());
         Assert.Same(
@@ -59,8 +60,8 @@ public sealed class RegistrationTests
         Assert.Equal(count, services.Count);
         if (overrideAfter)
             services.AddSingleton<TimeProvider>(clock);
-        using var provider = services.BuildServiceProvider(validateScopes: true);
-        using var scope = provider.CreateScope();
+        using var container = services.BuildServiceProvider(validateScopes: true);
+        using var scope = container.CreateScope();
         Assert.Same(
             clock,
             scope.ServiceProvider.GetRequiredService<LedgerRegistrationStore>().Clock
@@ -79,8 +80,8 @@ public sealed class RegistrationTests
             services.AddAggregateRebuilder<Ledger, LedgerRegistrationRebuilder>();
         else
             services.AddEventStore<Ledger, LedgerRegistrationStore>();
-        using var provider = services.BuildServiceProvider(validateScopes: true);
-        using var scope = provider.CreateScope();
+        using var container = services.BuildServiceProvider(validateScopes: true);
+        using var scope = container.CreateScope();
         Assert.Equal(
             maintenance,
             scope.ServiceProvider.GetService<IAggregateRebuilder<Ledger>>() is not null
@@ -96,13 +97,13 @@ public sealed class RegistrationTests
     {
         var services = Services();
         services.AddScoped<LedgerHistoryReader>();
-        services.AddScoped<IEventHistoryReader<Movement, LedgerStream>>(provider =>
-            provider.GetRequiredService<LedgerHistoryReader>()
+        services.AddScoped<IEventHistoryReader<Movement, LedgerStream>>(scope =>
+            scope.GetRequiredService<LedgerHistoryReader>()
         );
         services.AddAggregateRebuilder<Ledger, ReaderRegistrationRebuilder>();
-        using var provider = services.BuildServiceProvider(validateScopes: true);
-        using var first = provider.CreateScope();
-        using var second = provider.CreateScope();
+        using var container = services.BuildServiceProvider(validateScopes: true);
+        using var first = container.CreateScope();
+        using var second = container.CreateScope();
         var rebuilder = first.ServiceProvider.GetRequiredService<ReaderRegistrationRebuilder>();
 
         Assert.Same(first.ServiceProvider.GetRequiredService<LedgerDatabase>(), rebuilder.Database);
@@ -156,7 +157,7 @@ public sealed class RegistrationTests
     [Fact]
     public void ARegistrationIsThreeNamedStringsOnTheInlineRowInBothModels()
     {
-        using var database = Open(NotOpened);
+        using var database = Open(provider, provider.UnreachableConnection);
         (string, string, object?)[] expected =
         [
             (
@@ -179,7 +180,7 @@ public sealed class RegistrationTests
     [Fact]
     public void StoresAndRebuildersFindTheRegistrationInTheRuntimeModel()
     {
-        using var database = Open(NotOpened);
+        using var database = Open(provider, provider.UnreachableConnection);
 
         _ = new ProbeStore<StoredEventRecord, BalanceRow>(
             database,
@@ -192,7 +193,7 @@ public sealed class RegistrationTests
     [Fact]
     public void AStoreRefusesAFamilyEnvelopeOrInlineRowThatIsNotRegistered()
     {
-        using var database = Open(NotOpened);
+        using var database = Open(provider, provider.UnreachableConnection);
         Action[] stores =
         [
             () =>
@@ -226,7 +227,7 @@ public sealed class RegistrationTests
     [Fact]
     public void ARebuilderRefusesAFamilyOrInlineRowThatIsNotRegistered()
     {
-        using var database = Open(NotOpened);
+        using var database = Open(provider, provider.UnreachableConnection);
         Action[] rebuilders =
         [
             () => _ = new ProbeRebuilder<BalanceRow>(database, "other", new LedgerStateMapping()),
@@ -245,8 +246,6 @@ public sealed class RegistrationTests
             )
         );
     }
-
-    private const string NotOpened = "Host=localhost;Database=not_opened";
 
     private static ModelBuilder RegisteredLedgerModel()
     {
@@ -286,14 +285,14 @@ public sealed class RegistrationTests
             )
             .ToArray();
 
-    private static ServiceCollection Services()
+    private ServiceCollection Services()
     {
         var services = new ServiceCollection();
         services.AddDbContext<LedgerDatabase>(options =>
-            options.UseNpgsql("Host=localhost;Database=not_opened")
+            options.UseLedger(provider, provider.UnreachableConnection)
         );
         services.AddDbContext<OtherDatabase>(options =>
-            options.UseNpgsql("Host=localhost;Database=not_opened")
+            provider.Use(options, provider.UnreachableConnection)
         );
         return services;
     }

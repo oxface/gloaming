@@ -4,13 +4,13 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
 // Event rows can reach a save without AppendAsync admitting their payloads: staged directly
 // through EF, or replaced on the tracked row after the append. The save guard admits them.
-public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
+public abstract class SaveAdmissionTests(TestDatabase provider)
 {
     private const int PayloadBudget = 1_048_576;
 
@@ -40,7 +40,7 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
         string save
     )
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         using var document = JsonDocument.Parse(
             payload switch
             {
@@ -87,7 +87,7 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
         {
             await saving();
             await transaction.CommitAsync(Token);
-            await AssertCommittedAsync(connection, id, 20, 3);
+            await AssertCommittedAsync(provider, connection, id, 20, 3);
             return;
         }
 
@@ -104,7 +104,7 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
         }
         // Nothing reached the transaction, so even committing it leaves the stream unchanged.
         await transaction.CommitAsync(Token);
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     // Advances the stream exactly as an append would, without AppendAsync.
@@ -132,14 +132,14 @@ public sealed class SaveAdmissionTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static ServiceProvider Services(string connection)
+    private ServiceProvider Services(string connection)
     {
         var services = new ServiceCollection();
         services.AddEventStreamValidation<LedgerDatabase>();
         services.AddDbContext<LedgerDatabase>(
             (dependencies, options) =>
                 options
-                    .UseNpgsql(connection)
+                    .UseLedger(provider, connection)
                     .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
         );
         return services.BuildServiceProvider();

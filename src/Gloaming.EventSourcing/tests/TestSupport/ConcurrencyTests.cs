@@ -3,22 +3,24 @@ using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Update;
-using Npgsql;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
-public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
+// Native concurrency of appends and repairs on each database; each database suite derives it once.
+// On a single-writer database an open transaction holds the write lock from BEGIN, so a proof that
+// needs a second writer inside the first one's transaction asserts that it cannot begin instead.
+public abstract class ConcurrencyTests(TestDatabase provider)
 {
+    protected TestDatabase Provider => provider;
+
     [Fact]
     public async Task SameVersionRepairInvalidatesAWriterWhichDecidedFromCorruptState()
     {
-        var (connection, id) = await SeedAsync(postgres);
-        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '{\"Amount\":99}'");
+        var (connection, id) = await SeedAsync(provider);
+        await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
         var commands = new CommandTrace();
-        await using var writer = Open(connection, commands);
+        await using var writer = Open(provider, connection, commands);
         await using var writeTransaction = await writer.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(writer);
         var aggregate = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
@@ -29,7 +31,18 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
             .Single()
             .Property(row => row.ConcurrencyStamp)
             .OriginalValue;
-        await using (var repair = Open(connection))
+        if (provider.SingleWriter)
+        {
+            // The repair cannot begin while the writer's transaction is open, so the writer's
+            // decision cannot be overtaken: it commits the decision it made.
+            await AssertCompetitorCannotBeginAsync(provider, connection);
+            await writer.SaveChangesAsync(Token);
+            await writeTransaction.CommitAsync(Token);
+            await AssertCommittedAsync(provider, connection, id, 9, 3);
+            return;
+        }
+
+        await using (var repair = Open(provider, connection))
         {
             await using var transaction = await repair.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(repair).RebuildAsync(id, Token);
@@ -40,12 +53,24 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
         );
         Assert.Contains(failure.Entries, entry => entry.Entity is LedgerStream);
         string executedSql = string.Join("\n", commands.Commands);
-        Assert.Contains("UPDATE ledger.event_streams", executedSql, StringComparison.Ordinal);
-        Assert.Contains("AND concurrency_stamp =", executedSql, StringComparison.Ordinal);
-        Assert.Contains("AND version =", executedSql, StringComparison.Ordinal);
+        Assert.Contains(
+            "UPDATE " + Generated(writer, "event_streams", "ledger"),
+            executedSql,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "AND " + Generated(writer, "concurrency_stamp") + " =",
+            executedSql,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "AND " + Generated(writer, "version") + " =",
+            executedSql,
+            StringComparison.Ordinal
+        );
         await writeTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(connection, id);
-        await using var fresh = Open(connection);
+        await AssertCommittedAsync(provider, connection, id);
+        await using var fresh = Open(provider, connection);
         var header = await fresh.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
         Assert.NotEqual(oldStamp, header.ConcurrencyStamp);
         await using var freshTransaction = await fresh.Database.BeginTransactionAsync(Token);
@@ -59,11 +84,23 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task AppendInvalidatesAnEarlierCapturedRepairAndFreshReplayUsesNewHead()
     {
-        var (connection, id) = await SeedAsync(postgres);
-        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '{\"Amount\":99}'");
-        await using var repair = Open(connection);
+        var (connection, id) = await SeedAsync(provider);
+        await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
+        if (provider.SingleWriter)
+        {
+            // The repair's transaction holds the write lock from BEGIN, so no append can commit
+            // between its capture and its save.
+            await using var holder = Open(provider, connection);
+            await using var holding = await holder.Database.BeginTransactionAsync(Token);
+            await AssertCompetitorCannotBeginAsync(provider, connection);
+            await holding.RollbackAsync(Token);
+            await AssertCommittedAsync(provider, connection, id, 99);
+            return;
+        }
+
+        await using var repair = Open(provider, connection);
         await using var repairTransaction = await repair.Database.BeginTransactionAsync(Token);
-        await using (var writer = Open(connection))
+        await using (var writer = Open(provider, connection))
         {
             await using var transaction = await writer.Database.BeginTransactionAsync(Token);
             var store = new LedgerStore(writer);
@@ -74,17 +111,17 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
             // The uncommitted append holds the header row: the repair reads the old head and
             // its save waits on that lock until the append commits.
             var repairing = new LedgerRebuilder(repair).RebuildAsync(id, Token);
-            await LockWaitAsync(connection);
+            await provider.WaitForBlockedSessionAsync(connection, Token);
             await transaction.CommitAsync(Token);
             await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => repairing);
         }
         await repairTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(connection, id, 100, 3);
-        await using var fresh = Open(connection);
+        await AssertCommittedAsync(provider, connection, id, 100, 3);
+        await using var fresh = Open(provider, connection);
         await using var freshTransaction = await fresh.Database.BeginTransactionAsync(Token);
         Assert.Equal(3, (await new LedgerRebuilder(fresh).RebuildAsync(id, Token))!.Version);
         await freshTransaction.CommitAsync(Token);
-        await AssertCommittedAsync(connection, id, 16, 3);
+        await AssertCommittedAsync(provider, connection, id, 16, 3);
     }
 
     [Theory]
@@ -93,13 +130,22 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
     [InlineData("missing")]
     public async Task CompetingRepairsOrWritersHaveOneNativeWinner(string writes)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         bool rebuilding = writes != "append";
         if (writes == "missing")
-            await ExecuteAsync(connection, "TRUNCATE ledger.balances");
-        await using var first = Open(connection);
-        await using var second = Open(connection);
+            await ExecuteAsync(provider, connection, DeleteStateSql(provider));
+        await using var first = Open(provider, connection);
+        await using var second = Open(provider, connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
+        if (provider.SingleWriter)
+        {
+            // The second writer cannot begin beside the first, so it can only decide after the
+            // first commits; there is no losing writer to classify.
+            await AssertCompetitorCannotBeginAsync(provider, connection);
+            await firstTransaction.RollbackAsync(Token);
+            return;
+        }
+
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         DbUpdateException failure;
         if (rebuilding)
@@ -108,7 +154,7 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
             // With the state missing, both insert it and the second can lose on its key.
             await new LedgerRebuilder(first).RebuildAsync(id, Token);
             var losing = new LedgerRebuilder(second).RebuildAsync(id, Token);
-            await LockWaitAsync(connection);
+            await provider.WaitForBlockedSessionAsync(connection, Token);
             await firstTransaction.CommitAsync(Token);
             failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() => losing);
         }
@@ -128,19 +174,41 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
                 second.SaveChangesAsync(Token)
             );
         }
-        Assert.True(EventStreamConflicts.IsStreamConflict(failure));
+        // A lost race to insert missing state is a unique violation, which IsStreamConflict
+        // recognizes only through DbException.SqlState; SqlClient leaves it null, so on SQL
+        // Server the caller classifies that loser with the driver's error number.
+        Assert.True(
+            EventStreamConflicts.IsStreamConflict(failure)
+                == (writes != "missing" || provider.ReportsSqlState),
+            Chain(failure)
+        );
         await secondTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(connection, id, rebuilding ? 15 : 16, rebuilding ? 2 : 3);
+        await AssertCommittedAsync(
+            provider,
+            connection,
+            id,
+            rebuilding ? 15 : 16,
+            rebuilding ? 2 : 3
+        );
     }
 
     [Fact]
     public async Task TheLosingCreatorOfAStreamIsAStreamConflict()
     {
-        var (connection, _) = await SeedAsync(postgres);
+        var (connection, _) = await SeedAsync(provider);
         Guid id = Guid.NewGuid();
-        await using var first = Open(connection);
-        await using var second = Open(connection);
+        await using var first = Open(provider, connection);
+        await using var second = Open(provider, connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
+        if (provider.SingleWriter)
+        {
+            // The second creator cannot begin, so it cannot observe the stream as absent while
+            // the first creates it.
+            await AssertCompetitorCannotBeginAsync(provider, connection);
+            await firstTransaction.RollbackAsync(Token);
+            return;
+        }
+
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         foreach (var database in new[] { first, second })
         {
@@ -155,24 +223,31 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
         var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
             second.SaveChangesAsync(Token)
         );
-        Assert.Equal(
-            "23505",
-            Assert.IsAssignableFrom<DbException>(failure.InnerException).SqlState
+        Assert.True(
+            provider.IsUniqueViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
         );
-        Assert.True(EventStreamConflicts.IsStreamConflict(failure));
+        // IsStreamConflict recognizes a unique violation only through DbException.SqlState,
+        // which SqlClient leaves null: on SQL Server the caller classifies this loser itself.
+        Assert.True(
+            EventStreamConflicts.IsStreamConflict(failure) == provider.ReportsSqlState,
+            Chain(failure)
+        );
         await secondTransaction.RollbackAsync(Token);
-        await AssertCommittedAsync(connection, id, 10, 1);
+        await AssertCommittedAsync(provider, connection, id, 10, 1);
     }
 
     [Fact]
     public async Task AnotherConstraintFailureOfAStreamSaveIsNotAStreamConflict()
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(
+            provider,
             connection,
-            "ALTER TABLE ledger.balances ADD CONSTRAINT conflict_probe CHECK (\"Version\" < 3) NOT VALID"
+            provider.AddCheckSql("ledger", "balances", "conflict_probe", row =>
+                $"{row}{provider.Quote("Version")} < 3"
+            )
         );
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new LedgerStore(database);
         var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
@@ -181,52 +256,11 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
         var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
             database.SaveChangesAsync(Token)
         );
-        Assert.Equal(
-            "23514",
-            Assert.IsAssignableFrom<DbException>(failure.InnerException).SqlState
+        Assert.True(
+            provider.IsCheckViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
         );
         Assert.False(EventStreamConflicts.IsStreamConflict(failure));
         Assert.Throws<ArgumentNullException>(() => EventStreamConflicts.IsStreamConflict(null!));
-    }
-
-    // 40001 and 40P01 stay excluded wherever they sit in the inner chain, including beneath a
-    // DbException wrapper that carries no SQLSTATE. The 23514 rows keep the concurrency answer.
-    [Theory]
-    [InlineData("40001", "direct", false)]
-    [InlineData("40P01", "direct", false)]
-    [InlineData("40001", "ordinary", false)]
-    [InlineData("40P01", "ordinary", false)]
-    [InlineData("40001", "stateless", false)]
-    [InlineData("40P01", "stateless", false)]
-    [InlineData("23514", "direct", true)]
-    [InlineData("23514", "stateless", true)]
-    public void ExcludedStatesAreFoundThroughEveryWrapper(
-        string sqlState,
-        string wrapper,
-        bool conflict
-    )
-    {
-        using var database = Open("Host=localhost");
-        database.Add(new LedgerStream { Id = Guid.NewGuid(), StreamType = "ledger" });
-        var entries = database
-            .GetService<IUpdateAdapterFactory>()
-            .Create()
-            .GetEntriesToSave()
-            .ToArray();
-        var cause = new PostgresException("injected", "ERROR", "ERROR", sqlState);
-        Exception inner = wrapper switch
-        {
-            "ordinary" => new InvalidOperationException("wrapper", cause),
-            "stateless" => new NpgsqlException("wrapper", cause),
-            _ => cause,
-        };
-        if (wrapper == "stateless")
-            Assert.Null(Assert.IsType<NpgsqlException>(inner).SqlState);
-        var failure = new DbUpdateConcurrencyException("injected", inner, entries);
-
-        Assert.Same(cause, failure.GetBaseException());
-        Assert.IsType<LedgerStream>(Assert.Single(failure.Entries).Entity);
-        Assert.Equal(conflict, EventStreamConflicts.IsStreamConflict(failure));
     }
 
     [Theory]
@@ -234,9 +268,9 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
     [InlineData(true)]
     public async Task HeaderAndInlineStateAreReadInOneStatement(bool rebuild)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
-        await using var database = Open(connection, commands);
+        await using var database = Open(provider, connection, commands);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         if (rebuild)
             Assert.Equal(2, (await new LedgerRebuilder(database).RebuildAsync(id, Token))!.Version);
@@ -246,13 +280,15 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
             );
 
         // One statement snapshot observes both rows, so no append can commit between them.
+        string streams = Generated(database, "event_streams", "ledger");
+        string balances = Generated(database, "balances", "ledger");
         string[] reads = commands
             .Commands.Where(sql => sql.TrimStart().StartsWith("SELECT", StringComparison.Ordinal))
             .ToArray();
-        Assert.Contains("FROM ledger.event_streams AS", reads[0], StringComparison.Ordinal);
-        Assert.Contains("JOIN ledger.balances AS", reads[0], StringComparison.Ordinal);
-        Assert.Single(reads, sql => sql.Contains("ledger.event_streams", StringComparison.Ordinal));
-        Assert.Single(reads, sql => sql.Contains("ledger.balances", StringComparison.Ordinal));
+        Assert.Contains($"FROM {streams} AS", reads[0], StringComparison.Ordinal);
+        Assert.Contains($"JOIN {balances} AS", reads[0], StringComparison.Ordinal);
+        Assert.Single(reads, sql => sql.Contains(streams, StringComparison.Ordinal));
+        Assert.Single(reads, sql => sql.Contains(balances, StringComparison.Ordinal));
         // The rebuilder's only other read is its bounded history.
         Assert.Equal(rebuild ? 2 : 1, reads.Length);
     }
@@ -262,9 +298,9 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
     [InlineData(true)]
     public async Task InlineStateAheadOfItsHeaderIsCorruptionRatherThanAConflict(bool rebuild)
     {
-        var (connection, id) = await SeedAsync(postgres);
-        await ExecuteAsync(connection, "UPDATE ledger.balances SET \"Version\" = 3");
-        await using var database = Open(connection);
+        var (connection, id) = await SeedAsync(provider);
+        await ExecuteAsync(provider, connection, SetStateVersionSql(provider, 3));
+        await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         if (rebuild)
             await Assert.ThrowsAsync<InvalidDataException>(() =>
@@ -282,13 +318,13 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
     [InlineData(1)]
     public async Task AppendTimeIsTheWriterClockClampedToTheStreamsLastAppend(int skewSeconds)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         DateTimeOffset last;
-        await using (var read = Open(connection))
+        await using (var read = Open(provider, connection))
             last = (await read.Set<LedgerStream>().AsNoTracking().SingleAsync(Token)).UpdatedAt;
         DateTimeOffset expected = skewSeconds < 0 ? last : last.AddSeconds(skewSeconds);
 
-        await using (var writer = Open(connection))
+        await using (var writer = Open(provider, connection))
         {
             await using var transaction = await writer.Database.BeginTransactionAsync(Token);
             var store = new LedgerStore(
@@ -303,8 +339,8 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await AssertCommittedAsync(connection, id, 16, 3);
-        await using var fresh = Open(connection);
+        await AssertCommittedAsync(provider, connection, id, 16, 3);
+        await using var fresh = Open(provider, connection);
         Assert.Equal(
             expected,
             (await fresh.Set<LedgerStream>().AsNoTracking().SingleAsync(Token)).UpdatedAt
@@ -335,15 +371,14 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
     [InlineData(true)]
     public async Task RepairRolledBackByTheCallerLeavesServingStateThenRecoversFresh(bool missing)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(
+            provider,
             connection,
-            missing
-                ? "DELETE FROM ledger.balances"
-                : "UPDATE ledger.balances SET \"State\" = '{\"Amount\":99}'"
+            missing ? DeleteStateSql(provider) : SetStateSql(provider, """{"Amount":99}""")
         );
         Guid originalStamp;
-        await using (var repair = Open(connection))
+        await using (var repair = Open(provider, connection))
         {
             originalStamp = (
                 await repair.Set<LedgerStream>().AsNoTracking().SingleAsync(Token)
@@ -355,7 +390,7 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
             Assert.Equal(0, await repair.SaveChangesAsync(Token));
             await transaction.RollbackAsync(Token);
         }
-        await using (var read = Open(connection))
+        await using (var read = Open(provider, connection))
         {
             Assert.Equal(
                 originalStamp,
@@ -371,10 +406,10 @@ public sealed class ConcurrencyTests(PostgreSqlFixture postgres)
                         .Amount
                 );
         }
-        await using var fresh = Open(connection);
+        await using var fresh = Open(provider, connection);
         await using var freshTransaction = await fresh.Database.BeginTransactionAsync(Token);
         await new LedgerRebuilder(fresh).RebuildAsync(id, Token);
         await freshTransaction.CommitAsync(Token);
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 }

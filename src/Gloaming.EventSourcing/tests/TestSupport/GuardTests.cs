@@ -5,23 +5,23 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.Postgres.Tests.RebuildConsumer;
+using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Postgres.Tests;
+namespace Gloaming.EventSourcing.TestSupport;
 
-public sealed class GuardTests(PostgreSqlFixture postgres)
+public abstract class GuardTests(TestDatabase provider)
 {
     [Fact]
     public async Task DirectAggregateStateMutationIsRejected()
     {
-        var (connection, id) = await SeedAsync(postgres);
-        await using var database = Open(connection);
+        var (connection, id) = await SeedAsync(provider);
+        await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         (await database.Set<BalanceRow>().SingleAsync(Token)).State =
             System.Text.Json.JsonSerializer.SerializeToElement(new Balance(99));
         Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
         await transaction.RollbackAsync(Token);
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     [Theory]
@@ -29,8 +29,8 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     [InlineData(true)]
     public async Task RebuildingRequiresItsNativeTransactionAndFreshTracker(bool tracked)
     {
-        var (connection, id) = await SeedAsync(postgres);
-        await using var database = Open(connection);
+        var (connection, id) = await SeedAsync(provider);
+        await using var database = Open(provider, connection);
         await using var transaction = tracked
             ? await database.Database.BeginTransactionAsync(Token)
             : null;
@@ -40,7 +40,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
             new LedgerRebuilder(database).RebuildAsync(id, Token)
         );
         Assert.False(database.ChangeTracker.HasChanges());
-        await AssertCommittedAsync(connection, id);
+        await AssertCommittedAsync(provider, connection, id);
     }
 
     [Theory]
@@ -48,19 +48,19 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     [InlineData("async")]
     public async Task AnAppendSaveReadsNothingBeforeItsWrites(string save)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         var reads = new SaveReads();
         var services = new ServiceCollection();
         services.AddEventStreamValidation<LedgerDatabase>();
         services.AddDbContext<LedgerDatabase>(
             (dependencies, options) =>
                 options
-                    .UseNpgsql(connection)
+                    .UseLedger(provider, connection)
                     .AddInterceptors(reads)
                     .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
         );
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
+        await using var container = services.BuildServiceProvider();
+        await using var scope = container.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LedgerDatabase>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         // The test clock repeats the stream's last time, so the append leaves both timestamps
@@ -78,7 +78,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await transaction.CommitAsync(Token);
 
         Assert.Empty(reads.Selects);
-        await AssertCommittedAsync(connection, id, 20, 3);
+        await AssertCommittedAsync(provider, connection, id, 20, 3);
     }
 
     // The save coordinator scans the tracker once per save and the event-stream guards add no
@@ -91,11 +91,11 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     [InlineData("rebuild", false)]
     public async Task TheGuardDetectsChangesOncePerSave(string save, bool autoDetect)
     {
-        var (connection, id) = await SeedAsync(postgres);
+        var (connection, id) = await SeedAsync(provider);
         if (save == "rebuild")
-            await ExecuteAsync(connection, "UPDATE ledger.balances SET \"State\" = '[]'");
+            await ExecuteAsync(provider, connection, SetStateSql(provider, "[]"));
 
-        await using var database = Open(connection);
+        await using var database = Open(provider, connection);
         database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
 
@@ -165,8 +165,8 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task MissingStateBindingCannotFallBackToRawAggregateLoading()
     {
-        var (connection, _) = await SeedAsync(postgres);
-        await using var database = Open(connection);
+        var (connection, _) = await SeedAsync(provider);
+        await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new UnconfiguredStore(database).GetForWritingAsync(

@@ -1,18 +1,19 @@
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
+namespace Gloaming.EventSourcing.TestSupport.Storage;
 
-public sealed class KeyConfigurationTests
+public abstract class KeyConfigurationTests(TestDatabase provider)
 {
     [Fact]
     public void MatchingOwnershipPrefixesCanUseDifferentConsumerPropertyNames()
     {
-        var options = new DbContextOptionsBuilder<MatchingContext>()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
+        var options = provider
+            .Use(new DbContextOptionsBuilder<MatchingContext>(), provider.UnreachableConnection)
             .Options;
-        using var database = new MatchingContext(options);
+        using var database = new MatchingContext(options, provider);
         var relationship = Assert.Single(
             database.Model.FindEntityType(typeof(OwnedEvent))!.GetForeignKeys()
         );
@@ -32,15 +33,17 @@ public sealed class KeyConfigurationTests
     [InlineData("event-owner")]
     public void MismatchedIdentitiesFailBeforeTheConsumerCanUseTheModel(string fault)
     {
-        var options = new DbContextOptionsBuilder<MalformedContext>()
-            .UseNpgsql("Host=localhost;Database=not_opened;Username=not_used;Password=not_used")
+        var options = provider
+            .Use(new DbContextOptionsBuilder<MalformedContext>(), provider.UnreachableConnection)
             .Options;
-        using var database = new MalformedContext(options, fault);
+        using var database = new MalformedContext(options, fault, provider);
         Assert.Throws<InvalidOperationException>(() => database.Model);
     }
 
-    private sealed class MatchingContext(DbContextOptions<MatchingContext> options)
-        : DbContext(options)
+    private sealed class MatchingContext(
+        DbContextOptions<MatchingContext> options,
+        TestDatabase provider
+    ) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -49,13 +52,16 @@ public sealed class KeyConfigurationTests
                 row => new { row.Partition, row.EventId },
                 row => new { row.Partition, row.StreamId }
             );
-            modelBuilder.Entity<OwnedEvent>().Property(row => row.Payload).HasColumnType("jsonb");
+            provider.MapJson(modelBuilder.Entity<OwnedEvent>().Property(row => row.Payload));
         }
     }
 
     // Every malformed variant fails model construction, so none can enter EF's model cache.
-    private sealed class MalformedContext(DbContextOptions<MalformedContext> options, string fault)
-        : DbContext(options)
+    private sealed class MalformedContext(
+        DbContextOptions<MalformedContext> options,
+        string fault,
+        TestDatabase provider
+    ) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -70,7 +76,7 @@ public sealed class KeyConfigurationTests
                     ? row => row.StreamId
                     : row => new { row.Partition, row.StreamId }
             );
-            modelBuilder.Entity<OwnedEvent>().Property(row => row.Payload).HasColumnType("jsonb");
+            provider.MapJson(modelBuilder.Entity<OwnedEvent>().Property(row => row.Payload));
         }
     }
 
