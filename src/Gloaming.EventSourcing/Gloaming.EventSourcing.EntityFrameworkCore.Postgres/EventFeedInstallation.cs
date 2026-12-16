@@ -78,7 +78,7 @@ public static class EventFeedInstallation
             string table = SourceTable(source);
             string stream = Key(source.StreamKeyColumns, "r");
             string eventKey = Key(source.EventKeyColumns, "r");
-            string version = "r." + EventFeedLocation.Quote(source.VersionColumn);
+            string version = "r." + FeedStorage.Quote(source.VersionColumn);
             string nativeName = Literal(source.Name);
             string tableLiteral = Literal(table);
             string columns = string.Join(
@@ -142,7 +142,7 @@ public static class EventFeedInstallation
                     WHERE singleton RETURNING position INTO STRICT batch;
                     INSERT INTO {entries}(position, source, stream_key, version, event_key, envelope)
                     VALUES(batch, {nativeName}, {newStream},
-                        NEW.{EventFeedLocation.Quote(
+                        NEW.{FeedStorage.Quote(
                     source.VersionColumn
                 )}, {newEvent}, pg_catalog.to_jsonb(NEW));
                     RETURN NEW;
@@ -161,11 +161,11 @@ public static class EventFeedInstallation
     }
 
     private static string SourceTable(EventFeedSource source) =>
-        EventFeedLocation.Quote(source.Schema) + "." + EventFeedLocation.Quote(source.Table);
+        FeedStorage.Table(source.Table, source.Schema);
 
     private static string Key(IEnumerable<string> columns, string row) =>
         "pg_catalog.jsonb_build_array("
-        + string.Join(", ", columns.Select(c => row + "." + EventFeedLocation.Quote(c)))
+        + string.Join(", ", columns.Select(c => row + "." + FeedStorage.Quote(c)))
         + ")";
 
     private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";

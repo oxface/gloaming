@@ -638,6 +638,52 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         await Assert.ThrowsAsync<PostgresException>(() => SqlAsync(connection, sql, Token));
     }
 
+    // Feed commands set no timeout of their own: they inherit the connection string's Command
+    // Timeout (30 s by default), not EF's, here 1 s (ADR 0050's ADO.NET convention).
+    [Fact]
+    public async Task CommandsInheritTheConnectionStringTimeoutRatherThanEfs()
+    {
+        string connection = await SetupAsync();
+        await using var services = new ServiceCollection()
+            .AddDbContext<Views>(options =>
+                options.UseNpgsql(connection, npgsql => npgsql.CommandTimeout(1))
+            )
+            .BuildServiceProvider();
+        await using var holder = new NpgsqlConnection(connection);
+        await holder.OpenAsync(Token);
+        await using var transaction = await holder.BeginTransactionAsync(Token);
+        await using (
+            var exclusive = new NpgsqlCommand(
+                $"LOCK TABLE {Location.Schema}.feed_head",
+                holder,
+                transaction
+            )
+        )
+            await exclusive.ExecuteNonQueryAsync(Token);
+
+        var read = Feed(services).ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
+        await WaitLockedAsync(connection, Token);
+        await Task.Delay(TimeSpan.FromSeconds(2), Token);
+        await transaction.CommitAsync(Token);
+
+        Assert.False((await read).HasMore);
+    }
+
+    // Waits until a session of this test's database waits for a lock.
+    private static async Task WaitLockedAsync(string connection, CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        await using var observer = new NpgsqlConnection(connection);
+        await observer.OpenAsync(deadline.Token);
+        await using var query = new NpgsqlCommand(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            observer
+        );
+        while (!(bool)(await query.ExecuteScalarAsync(deadline.Token))!)
+            await Task.Delay(20, deadline.Token);
+    }
+
     private async Task<string> SetupAsync(bool install = true)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);

@@ -110,6 +110,9 @@ var generation = new ProjectionGeneration<ReportingDatabase>(
 var turn = await feed.ProjectNextAsync(generation, limits, token);
 ```
 
+Every feed command runs on the resolved context's Npgsql connection and takes that connection
+string's `Command Timeout`; EF's command timeout doesn't apply to it.
+
 `ReadAsync` uses one statement snapshot of committed head and entries. A cursor contains the full
 ordering tuple or an end-of-head fence and the immutable feed identity. `Parse` restores returned
 values; accepting arbitrary caller-chosen progress can skip facts and grants no authority. Reads
