@@ -3,13 +3,12 @@ using Gloaming.EventReactions.ReactionFacts;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Npgsql;
 
-namespace Gloaming.EventReactions.Tests;
+namespace Gloaming.EventReactions.TestSupport;
 
 // Native EF save integration. Wholesale owns the consumer-composition journeys (all save
 // overloads, competing versions, required faults, cancellation and nested saves).
-public sealed class SaveTests(PostgreSqlFixture postgres)
+public abstract class SaveTests(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly Guid First = Guid.Parse("d21a0000-0000-0000-0000-000000000011");
@@ -23,7 +22,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         await SubmitAndCommitAsync(connection);
-        await using var operation = new Scenario(connection);
+        await using var operation = new Scenario(provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         object root = await operation.DeleteAsync(First, Token);
         Assert.Equal(EntityState.Deleted, operation.Context.Entry(root).State);
@@ -37,7 +36,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
         Assert.Equal(EntityState.Detached, operation.Context.Entry(root).State);
         Assert.Equal(0, operation.PendingCount);
         await transaction.CommitAsync(Token);
-        await using var observer = new Scenario(connection);
+        await using var observer = new Scenario(provider, connection);
         Assert.Null(await observer.ReadAsync(First, Token));
         Assert.Equal(new AllowanceState(0, 3, 0, 0), await observer.StateAsync(Token));
     }
@@ -46,7 +45,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task CapabilitiesDoNotCommitTheCallerTransaction()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(connection);
+        await using var operation = new Scenario(provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await operation.Context.SaveChangesAsync(Token);
@@ -60,7 +59,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task MissingCallerTransactionRejectsHandlingBeforeAnyRequiredEffect()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(connection);
+        await using var operation = new Scenario(provider, connection);
         await operation.SubmitAsync(First, Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             operation.Context.SaveChangesAsync(Token)
@@ -72,7 +71,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task SyncSaveRejectsAsyncOnlyHandlersWithoutBlocking()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(connection, asyncOnly: true);
+        await using var operation = new Scenario(provider, connection, asyncOnly: true);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         Assert.Throws<InvalidOperationException>(() => operation.Context.SaveChanges());
@@ -84,7 +83,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task AsyncSavingHandlesAsyncOnlyHandlersWithoutBlocking()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(connection, asyncOnly: true);
+        await using var operation = new Scenario(provider, connection, asyncOnly: true);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await operation.Context.SaveChangesAsync(Token);
@@ -96,7 +95,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task NativeAcceptanceDoesNotWithdrawAlreadyRaisedFacts()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(connection);
+        await using var operation = new Scenario(provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         operation.Context.ChangeTracker.DetectChanges();
@@ -111,7 +110,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task EmptyFalseAcceptanceSaveCanBeAcknowledgedBeforeALaterDecision()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(connection);
+        await using var operation = new Scenario(provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         Assert.Equal(0, await operation.Context.SaveChangesAsync(false, Token));
         operation.AcceptAllChanges();
@@ -125,14 +124,16 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task NativeSyncWriteFailureRollsBackWithTheCallerTransaction()
     {
         string connection = await SetupAsync();
+        // The receipt reaction's insert fails in the database during the native save.
         await ExecuteAsync(
             connection,
-            "ALTER TABLE direct_orders.allowances ADD CONSTRAINT reject_reservation CHECK (\"Reserved\" = 0)"
+            provider.RejectInsertsSql("direct_orders", "receipts", "reject_receipt")
         );
-        await using var operation = new Scenario(connection);
+        await using var operation = new Scenario(provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
-        Assert.Throws<DbUpdateException>(() => operation.Context.SaveChanges());
+        var failure = Assert.Throws<DbUpdateException>(() => operation.Context.SaveChanges());
+        Assert.IsAssignableFrom<DbException>(failure.InnerException);
         Assert.Equal(0, operation.PendingCount);
         Assert.Same(transaction, operation.Context.Database.CurrentTransaction);
         await transaction.RollbackAsync(CancellationToken.None);
@@ -145,7 +146,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var probe = new CancelNativeWrite(cancellation);
-        await using var operation = new Scenario(connection, interceptors: [probe]);
+        await using var operation = new Scenario(provider, connection, interceptors: [probe]);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -167,6 +168,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(
+            provider,
             connection,
             interceptors: [new RejectCompletion()]
         );
@@ -183,7 +185,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     public async Task TheInvocationCeilingRollsBackAFiniteButOversizedCascade()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(connection, ceiling: 2);
+        await using var operation = new Scenario(provider, connection, ceiling: 2);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -198,7 +200,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         var probe = new LateFact();
-        await using var operation = new Scenario(connection, interceptors: [probe]);
+        await using var operation = new Scenario(provider, connection, interceptors: [probe]);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await operation.Context.SaveChangesAsync(Token);
@@ -210,24 +212,24 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
 
     private async Task<string> SetupAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var setup = new Scenario(connection);
+        string connection = await provider.CreateDatabaseAsync(Token);
+        await using var setup = new Scenario(provider, connection);
         await setup.Context.Database.EnsureCreatedAsync(Token);
         setup.Seed(First, 40);
         await setup.Context.SaveChangesAsync(Token);
         return connection;
     }
 
-    private static async Task SubmitAndCommitAsync(string connection)
+    private async Task SubmitAndCommitAsync(string connection)
     {
-        await using var operation = new Scenario(connection);
+        await using var operation = new Scenario(provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await operation.Context.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
     }
 
-    private static async Task AssertStateAsync(
+    private async Task AssertStateAsync(
         string connection,
         bool submitted,
         decimal reserved,
@@ -235,7 +237,7 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
         int count
     )
     {
-        await using var observer = new Scenario(connection);
+        await using var observer = new Scenario(provider, connection);
         var root = await observer.ReadAsync(First, Token);
         Assert.NotNull(root);
         Assert.Equal(submitted, root.Submitted);
@@ -260,11 +262,12 @@ public sealed class SaveTests(PostgreSqlFixture postgres)
         return Task.CompletedTask;
     }
 
-    private static async Task ExecuteAsync(string connection, string sql)
+    private async Task ExecuteAsync(string connection, string sql)
     {
-        await using var database = new NpgsqlConnection(connection);
+        await using var database = provider.Connect(connection);
         await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
+        await using var command = database.CreateCommand();
+        command.CommandText = sql;
         await command.ExecuteNonQueryAsync(Token);
     }
 

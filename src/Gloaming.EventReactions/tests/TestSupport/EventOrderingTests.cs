@@ -5,9 +5,10 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Tests;
+namespace Gloaming.EventReactions.TestSupport;
 
-public sealed class EventOrderingTests(PostgreSqlFixture postgres)
+// Event ordering across tracked roots on each database; each database suite derives it once.
+public abstract class EventOrderingTests(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -18,7 +19,7 @@ public sealed class EventOrderingTests(PostgreSqlFixture postgres)
         bool synchronous
     )
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
         services.AddEventReactions<ReservationsContext, Module>(events =>
             events
@@ -26,17 +27,17 @@ public sealed class EventOrderingTests(PostgreSqlFixture postgres)
                 .AddReaction<ReservationChanged, UpdateBudget>()
         );
         services.AddDbContext<ReservationsContext>(
-            (provider, options) =>
-                options
-                    .UseNpgsql(connection)
-                    .ConfigureGloamingCapabilities<ReservationsContext>(provider)
+            (serviceProvider, options) =>
+                provider
+                    .Use(options, connection)
+                    .ConfigureGloamingCapabilities<ReservationsContext>(serviceProvider)
         );
-        await using var provider = services.BuildServiceProvider(
+        await using var built = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
         Guid firstId;
         Guid secondId;
-        await using (var scope = provider.CreateAsyncScope())
+        await using (var scope = built.CreateAsyncScope())
         {
             var database = scope.ServiceProvider.GetRequiredService<ReservationsContext>();
             await database.Database.EnsureCreatedAsync(Token);
@@ -64,7 +65,7 @@ public sealed class EventOrderingTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var observer = provider.CreateAsyncScope();
+        await using var observer = built.CreateAsyncScope();
         var read = observer.ServiceProvider.GetRequiredService<ReservationsContext>();
         Assert.Equal(100, (await read.Set<Budget>().AsNoTracking().SingleAsync(Token)).Reserved);
         Assert.Equal(

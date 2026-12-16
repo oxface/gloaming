@@ -1,11 +1,13 @@
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Tests;
+namespace Gloaming.EventReactions.TestSupport;
 
-public sealed class RegistrationTests
+// Registration on each database's EF provider; no database is opened.
+public abstract class RegistrationTests(TestDatabase database)
 {
     private sealed class FirstModule { }
 
@@ -27,10 +29,10 @@ public sealed class RegistrationTests
     private sealed class UnconfiguredContext(DbContextOptions<UnconfiguredContext> options)
         : DbContext(options);
 
-    private static void AddContext<TContext>(IServiceCollection services)
+    private void AddContext<TContext>(IServiceCollection services)
         where TContext : DbContext =>
         services.AddDbContext<TContext>(options =>
-            options.UseNpgsql("Host=unused;Database=unused;Username=unused")
+            database.Use(options, database.UnreachableConnection)
         );
 
     private sealed record RaisedFact;

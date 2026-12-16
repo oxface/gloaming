@@ -5,9 +5,10 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Tests;
+namespace Gloaming.EventReactions.TestSupport;
 
-public sealed class AdHocSourceTests(PostgreSqlFixture postgres)
+// Ad hoc event sources on each database; each database suite derives it once.
+public abstract class AdHocSourceTests(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -18,7 +19,7 @@ public sealed class AdHocSourceTests(PostgreSqlFixture postgres)
         bool synchronous
     )
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
         services.AddScoped<ImportRun>();
         services.AddEventReactions<ImportContext, ImportModule>(reactions =>
@@ -27,13 +28,15 @@ public sealed class AdHocSourceTests(PostgreSqlFixture postgres)
                 .AddReaction<ImportNoteWritten, RecordImportNote>()
         );
         services.AddDbContext<ImportContext>(
-            (provider, options) =>
-                options.UseNpgsql(connection).ConfigureGloamingCapabilities<ImportContext>(provider)
+            (serviceProvider, options) =>
+                provider
+                    .Use(options, connection)
+                    .ConfigureGloamingCapabilities<ImportContext>(serviceProvider)
         );
-        await using var provider = services.BuildServiceProvider(
+        await using var built = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
-        await using (var scope = provider.CreateAsyncScope())
+        await using (var scope = built.CreateAsyncScope())
         {
             var database = scope.ServiceProvider.GetRequiredService<ImportContext>();
             await database.Database.EnsureCreatedAsync(Token);
@@ -53,7 +56,7 @@ public sealed class AdHocSourceTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var observer = provider.CreateAsyncScope();
+        await using var observer = built.CreateAsyncScope();
         var read = observer.ServiceProvider.GetRequiredService<ImportContext>();
         Assert.Equal(
             ["operation completed", "request completed"],

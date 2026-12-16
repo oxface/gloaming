@@ -4,7 +4,7 @@ using Gloaming.EventReactions.ReactionFacts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Tests;
+namespace Gloaming.EventReactions.TestSupport;
 
 // A small native EF consumer: tracked roots raise the dependency-free ReactionFacts and required
 // reactions edit other rows.
@@ -184,7 +184,7 @@ public static class DirectOrdersRegistration
 {
     public static IServiceCollection AddDirectOrdersModule(
         this IServiceCollection services,
-        string connection,
+        Action<DbContextOptionsBuilder> useDatabase,
         Action<
             EventReactionRegistration<DirectOrdersContext, DirectOrdersModule>
         >? configureEvents = null
@@ -202,9 +202,10 @@ public static class DirectOrdersRegistration
         });
         return services.AddDbContext<DirectOrdersContext>(
             (provider, options) =>
-                options
-                    .ConfigureGloamingCapabilities<DirectOrdersContext>(provider)
-                    .UseNpgsql(connection)
+            {
+                options.ConfigureGloamingCapabilities<DirectOrdersContext>(provider);
+                useDatabase(options);
+            }
         );
     }
 }

@@ -73,6 +73,6 @@ Suppression, SQL/bulk writes, arbitrary tracker changes, options omitting shared
 automatic same-context retry are outside this contract. No tracker mirror, repository, durable queue,
 event log, serializer, integration-message mapping or aggregate base is provided.
 
-See [compiled registration](../tests/EventReactions.Tests/EntityFrameworkCore/DirectOrders.cs),
-[scoped source tests](../tests/EventReactions.Tests/EntityFrameworkCore/AdHocSourceTests.cs) and the
+See [compiled registration](../tests/TestSupport/DirectOrders.cs),
+[scoped source tests](../tests/TestSupport/AdHocSourceTests.cs) and the
 [execution contract](../docs/local-dispatch.md).

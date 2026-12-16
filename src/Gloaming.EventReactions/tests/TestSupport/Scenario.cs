@@ -1,10 +1,11 @@
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.EventReactions.ReactionFacts;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.Tests;
+namespace Gloaming.EventReactions.TestSupport;
 
 public sealed record OrderState(Guid Id, decimal Amount, bool Submitted, long Version);
 
@@ -17,6 +18,7 @@ internal sealed class Scenario : IAsyncDisposable
     private readonly AsyncServiceScope _scope;
 
     internal Scenario(
+        TestDatabase provider,
         string connection,
         int ceiling = 128,
         bool asyncOnly = false,
@@ -24,12 +26,15 @@ internal sealed class Scenario : IAsyncDisposable
     )
     {
         var services = new ServiceCollection();
-        services.AddDirectOrdersModule(connection, events =>
-        {
-            events.MaxReactionInvocations = ceiling;
-            if (asyncOnly)
-                events.AddReaction<OrderSubmitted, AsyncOnlyObserver<OrderSubmitted>>();
-        });
+        services.AddDirectOrdersModule(
+            options => provider.Use(options, connection),
+            events =>
+            {
+                events.MaxReactionInvocations = ceiling;
+                if (asyncOnly)
+                    events.AddReaction<OrderSubmitted, AsyncOnlyObserver<OrderSubmitted>>();
+            }
+        );
         services.ConfigureDbContext<DirectOrdersContext>(
             (_, options) => options.AddInterceptors(interceptors)
         );
