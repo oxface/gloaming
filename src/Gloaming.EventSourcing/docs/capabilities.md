@@ -12,8 +12,10 @@ replaces state without decoding an old corrupt body, preserving retained facts/v
 Appends and rebuilds change a native header concurrency stamp. Same-version repair invalidates
 stale decisions at save. This optimistic contract permits overlap and native conflicts; it
 provides no pre-read exclusion. Dispose and reload after failure. Read access never saves repairs.
-The EF adapter contains no Npgsql dependency; PostgreSQL is the runtime proved by family and
-consumer integration tests. No portability certification or pessimistic provider seam is claimed.
+The EF adapter contains no Npgsql dependency; PostgreSQL, SQL Server and SQLite are the runtimes
+its behaviour suite proves, and PostgreSQL also the one proved by consumer integration tests
+([database support](../../../docs/compatibility.md#database-support)). No pessimistic provider
+seam is claimed.
 
 Consumers can reconstruct live views on access with the provided bounded EF history reader and
 their own decoders/reducers. The reader uses complete mapped keys, captured version bounds, native

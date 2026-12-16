@@ -35,9 +35,12 @@ exactly the tenant setting's value
 ([policy-only tables](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 The transcript rejects a blank or longer key with an `ArgumentException` naming
 the parameter.
-Consumer filters can be composed through the returned native entity builder. PostgreSQL is
-verified at the [provider-proof version](../../../docs/compatibility.md#dependency-baseline);
-identity comparison under other providers/collations needs its own proof.
+Consumer filters can be composed through the returned native entity builder. PostgreSQL, SQL
+Server and SQLite are verified at the
+[provider-proof versions](../../../docs/compatibility.md#dependency-baseline) under their default
+collations; SQL Server's ignores case, and its `=` ignores trailing spaces, in keys
+([database support](../../../docs/compatibility.md#database-support)), and identity comparison
+under custom collations needs its own proof.
 
 Writes require the caller's existing transaction and serialize per conversation. Sequence
 allocation uses retained max+1 plus a unique database index; the index does not itself serialize

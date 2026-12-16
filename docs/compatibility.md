@@ -34,6 +34,8 @@ repair. Consumers own their migrations and decide whether to migrate, drain or d
 | Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
 | Microsoft AI Evaluation / Reporting | See the `Microsoft.Extensions.AI.Evaluation` and `Microsoft.Extensions.AI.Evaluation.Reporting` pins at the release tag |
 | PostgreSQL provider proofs | 18.6 |
+| SQL Server provider proofs | SQL Server 2022 at the image digest `SqlServerFixture` pins (16.0.4335.5), with EF Core's SQL Server provider and Microsoft.Data.SqlClient 7.1.2 |
+| SQLite provider proofs | The e_sqlite3 of SQLitePCLRaw.bundle_e_sqlite3 3.0.5, through Microsoft.Data.Sqlite.Core 11.0.1 and EF Core's SQLite provider |
 
 The [central pins](../Directory.Packages.props) and [SDK selection](../global.json) define
 the exact inputs. Support for other dependency/provider combinations requires their own
@@ -47,6 +49,84 @@ Gloaming package at the reviewed release version; mixed versions are not certifi
 result. Package SemVer is independent of MAF and of application product versions. Dependency
 minima are resolution constraints, not a promise that arbitrary future versions or native
 formats are compatible.
+
+## Database support
+
+The provider-neutral EF packages reference EF Core (Relational, except `Gloaming.EntityFrameworkCore`)
+and no database provider. Each one has a single behaviour suite, written once as abstract xUnit
+classes in the family's `tests/TestSupport` project and derived by one suite per database: the
+family's PostgreSQL suite, `<Family>Sqlite.Tests` and `<Family>SqlServer.IntegrationTests`. Each
+derived suite supplies a provider harness from
+[`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/TestDatabase.cs). The
+table states what those suites prove; where a database behaves differently, the shared proof
+asserts that database's behaviour and the difference is listed below the table.
+
+| Package | Proven on PostgreSQL, SQL Server and SQLite | Not proven on every database |
+| --- | --- | --- |
+| [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/TestSupport/DatabaseBehaviourTests.cs) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing; the participation requirements accept an active native transaction (`NativeReadCommitted` only where the driver reports ReadCommitted) and reject a natively committed, rolled-back, disposed or closed one; stored reads match a saved row, reject an accepted or savepoint-undone one, and reject a changed one when they compare all columns. | — |
+| [`Gloaming.Persistence.EntityFrameworkCore`](../src/Gloaming.Persistence/tests/TestSupport) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
+| [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/TestSupport) | Staging, explicit commit and rollback, the staged-envelope guard and stored-row verification on repeated saves, natively ended transactions, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and the B-tree entry limit. |
+| [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption and lifecycle boundaries. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
+| [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
+| [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, key configuration and queries, history reads, inline state, rebuilding and its save, regeneration, guards and registration. | PostgreSQL only: the committed feed and projections (`.Postgres`); faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
+
+The SQL Server suites start one SQL Server 2022 container each, from the image digest that
+[`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every
+database with `READ_COMMITTED_SNAPSHOT` on; with it off, SQL Server's default for a new database,
+a read outside a writer's open transaction waits for that writer. The SQLite suites use one
+database file per proof and need no server.
+
+**Mapping JSON.** Npgsql maps a `JsonElement` property, such as `AuditRecord.Details` or
+`StoredEventRecord.Payload`, to `jsonb`. The SQL Server and SQLite suites map it as text
+(`nvarchar(max)` on SQL Server 2022, `TEXT` on SQLite) with a value converter; that is the mapping
+they prove:
+
+```csharp
+audit.Property(row => row.Details)
+    .HasColumnType("nvarchar(max)")
+    .HasConversion(
+        new ValueConverter<JsonElement, string>(
+            value => value.GetRawText(),
+            text => JsonElement.Parse(text, default)),
+        new ValueComparer<JsonElement>(
+            (left, right) => left.GetRawText() == right.GetRawText(),
+            value => value.GetRawText().GetHashCode(StringComparison.Ordinal),
+            value => value.Clone()));
+```
+
+Admission applies the same JSON rules on every database, including those that only JSONB
+needs, such as rejecting a repeated property name.
+
+**SQL Server limits:**
+
+- Text keys compare under the column collation, and `=` ignores trailing spaces under every
+  collation. With SQL Server's default case-insensitive collation, agent, checkpoint and
+  transcript scopes and other text keys that differ only in case or trailing spaces match each
+  other; the suites prove this for transcript keys. A case-sensitive collation on those columns
+  keeps keys that differ in case apart; keys that differ only in trailing spaces stay the
+  consumer's to reject or normalize.
+- SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict`
+  recognizes a lost concurrency-token update there, but not a lost insert, which arrives as error
+  2627 or 2601, so `AggregateRegenerator` fails a lost inline-state insert instead of retrying it.
+  Classify a lost insert with the driver's error number.
+
+**SQLite limits:**
+
+- EF's SQLite provider stores `DateTimeOffset` as text and cannot order or compare it in a
+  translated query. No package query orders or compares one, but a consumer query such as the
+  audit subject timeline ordered by `OccurredAt` throws `NotSupportedException`; order in memory.
+- One writer at a time. Microsoft.Data.Sqlite begins transactions `IMMEDIATE`, which takes the
+  database write lock at `BEGIN`, so a second writer waits up to the busy timeout and then fails
+  with `SQLITE_BUSY`. Proofs that need a losing concurrent writer assert that the competitor
+  waits or cannot begin instead, so conflict classification and retries are not exercised on
+  SQLite.
+- Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so the
+  `NativeReadCommitted` participation requirement rejects every SQLite transaction.
+- Every string, `Guid` and `DateTimeOffset` column is `TEXT` with no declared length; the key
+  length limits hold only through the packages' own checks.
+- EF's SQLite provider ignores a configured schema (EF provider behaviour; the suites drop the
+  schema rather than prove it), so two mappings with one table name in different schemas would
+  share a table.
 
 ## One Gloaming version
 

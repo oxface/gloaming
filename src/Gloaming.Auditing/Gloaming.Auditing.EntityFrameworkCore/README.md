@@ -32,6 +32,10 @@ audit.Property(row => row.Details).HasColumnType("jsonb"); // PostgreSQL consume
 audit.Property(row => row.Id).HasColumnName("audit_id"); // Optional native customization.
 ```
 
+EF's SQL Server and SQLite providers have no `JsonElement` mapping: map `Details` as text with a
+value converter, as the [database support](../../../docs/compatibility.md#database-support)
+section shows.
+
 ConfigureAudit includes the relational
 index ix_audit_subject_timeline on TenantKey, SubjectType, SubjectKey, OccurredAt and Id.
 No additional setup call is required. Consumers can rename or replace the index through
@@ -255,11 +259,13 @@ commit-response loss can be ambiguous. The guard doesn't detect that a rollback 
 audit: an unchanged already-saved tracked record is not evidence that it persisted or that a
 rolled-back operation can safely reuse its context.
 
-PostgreSQL proofs cover no implicit save, cross-connection visibility, explicit commit,
-rollback, participant faults, cancellation, fresh recovery, context/transaction association,
-duplicate IDs, guarded tracked writes, stored consumer-mapped columns, details at the
-admission limits and text at the length bound in the subject-timeline index. See the
-[family contract](../docs/transactional-audit.md).
+The PostgreSQL, SQL Server and SQLite proofs cover no implicit save, cross-connection
+visibility, explicit commit, rollback, participant faults, cancellation, fresh recovery,
+context/transaction association, duplicate IDs, guarded tracked writes, stored consumer-mapped
+columns, details at the admission limits and text at the length bound in the subject-timeline
+index. EF's SQLite provider cannot order the timeline by `OccurredAt` in a query. See the
+[family contract](../docs/transactional-audit.md) and the
+[database support table](../../../docs/compatibility.md#database-support).
 
 The guard cannot detect a business change that omitted Stage, prove detail truth, prevent
 privileged SQL, grant permission or make records tamper-evident. Consumer-specific commit

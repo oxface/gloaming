@@ -68,8 +68,9 @@ reduce nested state or externalize large/deep artifacts before creating a checkp
 Returned JSON owns its lifetime independently of the temporary document. Do not map these
 opaque payloads to PostgreSQL `jsonb`; an outer out-of-order setting alone does not establish
 nested MAF reader compatibility. PostgreSQL is verified at the
-[provider-proof version](../../../docs/compatibility.md#dependency-baseline); other providers
-remain unproven.
+[provider-proof version](../../../docs/compatibility.md#dependency-baseline), and SQL Server and
+SQLite at theirs ([database support](../../../docs/compatibility.md#database-support)); other
+providers remain unproven.
 
 The native store interface has no cancellation parameter. Constructor cancellation belongs
 to this one operation; create a fresh store/context for each attempt. After rollback or uncertain

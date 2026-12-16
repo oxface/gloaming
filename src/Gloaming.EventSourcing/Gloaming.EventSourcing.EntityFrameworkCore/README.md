@@ -3,7 +3,10 @@
 The package references the package-free EventSourcing core, Events.History integrity checks,
 Gloaming.Json payload admission, Gloaming.EntityFrameworkCore, EF Core Relational and DI
 abstractions. It does not reference a database provider, tenancy, business Contracts or an
-event codec. PostgreSQL is the verified runtime; other relational providers are not certified.
+event codec. PostgreSQL, SQL Server and SQLite are the verified runtimes; the
+[database support table](../../../docs/compatibility.md#database-support) states each database's
+limits, among them that `EventStreamConflicts.IsStreamConflict` recognizes a lost insert only
+through `DbException.SqlState`, which SqlClient leaves null.
 
 Required-inline-state configuration declares the event-streams requirement for the
 [save coordinator](../../Gloaming.EntityFrameworkCore/README.md). Register
@@ -393,7 +396,9 @@ every row of the failed command batch, so a lost race in a save that also writes
 returns false as well (observed for both a lost creation and a lost event position). Any
 unique violation among stream rows counts, including a duplicate event id, which only a writer
 that bypasses the store can cause.
-Providers that leave `SqlState` empty report unique violations as not a conflict.
+SqlClient leaves `SqlState` null, so on SQL Server a lost insert of missing inline state is not
+a conflict and `AggregateRegenerator` fails that attempt instead of retrying it; SQLite's single
+writer prevents the race. A lost concurrency-token update is a conflict whatever the provider.
 
 Dispose the whole transaction/context and aggregate after faults or rollback; reload and decide
 again. Direct store/rebuilder calls have no automatic retry or completion; the optional executor

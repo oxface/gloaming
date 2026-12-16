@@ -1,7 +1,9 @@
 # Explicit EF tenant ownership
 
 An opt-in EF Core Relational utility with no actor-identity, tenancy, Access, provider,
-web or hosting dependency. PostgreSQL is the first proven provider; the consumer supplies
+web or hosting dependency. Its suites run on PostgreSQL, SQL Server and SQLite; the
+[database support table](../../../docs/compatibility.md#database-support) states what each proves
+and each database's limits. The consumer supplies
 native storage keys, entities, schema, mappings, registration and saves.
 
 ## Save coordinator

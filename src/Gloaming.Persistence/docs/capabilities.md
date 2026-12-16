@@ -9,8 +9,9 @@ filter. Its save guard, registered with AddTenantOwnershipValidation and run by 
 coordinator, rejects missing/foreign ownership and changes to ownership before protected saves. Native ownership concurrency predicates also reject detached targeting of a foreign
 stored row. The supported configuration covers ordinary unshared single-table entities with native
 string/GUID ownership keys, including native EF scalar, nested and optional complex values in
-ordinary owner-table columns, alongside JSON complex values/collections; PostgreSQL is the
-verified provider. Complex-only changes retain ordinary root ownership validation and concurrency.
+ordinary owner-table columns, alongside JSON complex values/collections; PostgreSQL, SQL Server
+and SQLite are the verified providers ([database support](../../../docs/compatibility.md#database-support)).
+Complex-only changes retain ordinary root ownership validation and concurrency.
 The payload proofs also include record structs, nullable structs, primitive arrays/lists,
 root primitive JSON collections, optional discriminator markers and converted non-tenant leaves.
 Completed-model shape validation rejects excluded owned/inherited graphs before changed-entry
