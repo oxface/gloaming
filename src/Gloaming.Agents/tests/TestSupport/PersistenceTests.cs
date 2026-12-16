@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using AgentPersistenceDemo;
 using Gloaming.Agents.EntityFrameworkCore;
@@ -9,7 +10,6 @@ using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
@@ -575,28 +575,13 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ConsumerLock_RejectsSecondAcquisitionUntilCommit_ThenAppendsInSequence()
+    public async Task ConsumerLock_RefusesSecondWriterUntilCommit_ThenAppendsInSequence()
     {
         var connection = await DatabaseAsync();
         await using var first = Open(connection);
-        await using var second = Open(connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
         await DemoProgram.LockAsync(first, Token);
-        Task<IDbContextTransaction> secondBegin;
-        if (provider.SingleWriter)
-        {
-            // SQLite has no lock to try: the first transaction holds the database's write lock
-            // from BEGIN, so the second writer cannot even begin until the first ends. EF's
-            // SQLite provider begins synchronously, so it waits on another thread.
-            secondBegin = Task.Run(() => second.Database.BeginTransactionAsync(Token), Token);
-            await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
-            Assert.False(secondBegin.IsCompleted);
-        }
-        else
-        {
-            secondBegin = Task.FromResult(await second.Database.BeginTransactionAsync(Token));
-            Assert.False(await TryLockAsync(second));
-        }
+        await AssertSecondWriterRefusedAsync(connection);
 
         var one = await new EfCheckpointStore<DemoContext>(
             first,
@@ -615,12 +600,18 @@ public abstract partial class PersistenceTests(TestDatabase provider)
                 Token
             );
         await firstTransaction.CommitAsync(Token);
-        await using var secondTransaction = await secondBegin.WaitAsync(
-            TimeSpan.FromSeconds(10),
-            Token
-        );
+        await using var second = Open(connection);
+        await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
+        await DemoProgram.LockAsync(second, Token);
         if (!provider.SingleWriter)
-            Assert.True(await TryLockAsync(second));
+        {
+            // The helper holds the released lock now: another transaction cannot take it.
+            await using var observer = Open(connection);
+            await using var observerTransaction = await observer.Database.BeginTransactionAsync(
+                Token
+            );
+            Assert.False(await TryLockAsync(observer));
+        }
 
         var two = await new EfCheckpointStore<DemoContext>(
             second,
@@ -657,6 +648,44 @@ public abstract partial class PersistenceTests(TestDatabase provider)
                 x.Sequence
             )
         );
+    }
+
+    // While another transaction holds the document, a second writer is refused once its bounded
+    // wait elapses: the sample's lock fails on a server database, and BEGIN itself fails on a
+    // single-writer database, whose open transaction already holds the write lock.
+    private async Task AssertSecondWriterRefusedAsync(string connection)
+    {
+        if (provider.SingleWriter)
+        {
+            await AssertCannotBeginAsync(connection);
+            return;
+        }
+
+        await using var second = Open(connection);
+        await using var transaction = await second.Database.BeginTransactionAsync(Token);
+        await second.Database.ExecuteSqlRawAsync(provider.LockWaitSql(100), Token);
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() =>
+            DemoProgram.LockAsync(second, Token)
+        );
+        if (provider.Provider == DatabaseProvider.PostgreSql)
+            // lock_not_available: lock_timeout elapsed while waiting for the advisory lock.
+            Assert.Equal("55P03", Assert.IsAssignableFrom<DbException>(refused).SqlState);
+        else
+            Assert.Equal(
+                "SQL Server refused the document lock: sp_getapplock returned -1.",
+                Assert.IsType<InvalidOperationException>(refused).Message
+            );
+    }
+
+    // On a single-writer database, a writer cannot begin while another transaction is open: its
+    // BEGIN fails with the database's busy error once a one-second wait elapses.
+    private async Task AssertCannotBeginAsync(string connection)
+    {
+        await using var blocked = Open(provider.WithWriterWait(connection, 1));
+        var refused = await Assert.ThrowsAnyAsync<DbException>(() =>
+            blocked.Database.BeginTransactionAsync(Token)
+        );
+        Assert.True(provider.IsWriterExcluded(refused), refused.ToString());
     }
 
     // Tries the sample's document lock from the context's transaction without waiting.

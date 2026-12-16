@@ -185,6 +185,11 @@ public abstract class TestDatabase
     public virtual string TryTransactionLockSql(long key) =>
         throw new NotSupportedException($"{Provider} has no transaction-scoped application lock.");
 
+    // A statement that bounds how long the session's later lock waits last, in milliseconds,
+    // before they fail. A single-writer database has no lock wait to bound.
+    public virtual string LockWaitSql(int milliseconds) =>
+        throw new NotSupportedException($"{Provider} has no lock wait to bound.");
+
     // A query whose string column "Value" lists each character column of the tables as
     // "table.column=length", with an empty length when the column is unbounded.
     public virtual string TextColumnLengthsSql(string schema, IEnumerable<string> tables) =>

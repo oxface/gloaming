@@ -69,6 +69,10 @@ public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabas
     public override string TryTransactionLockSql(long key) =>
         $"SELECT pg_try_advisory_xact_lock({key}) AS \"Value\"";
 
+    // Lasts until the transaction ends; a timed-out wait fails with lock_not_available (55P03).
+    public override string LockWaitSql(int milliseconds) =>
+        $"SET LOCAL lock_timeout = '{milliseconds}ms'";
+
     public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""
         SELECT table_name || '.' || column_name || '='
             || coalesce(character_maximum_length::text, '') AS "Value"
@@ -136,6 +140,9 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer) : TestDatabase
             @LockOwner = N'Transaction', @LockTimeout = 0;
         SELECT CAST(CASE WHEN @granted >= 0 THEN 1 ELSE 0 END AS bit) AS [Value]
         """;
+
+    // Lasts for the session; sp_getapplock then returns -1 when its wait times out.
+    public override string LockWaitSql(int milliseconds) => $"SET LOCK_TIMEOUT {milliseconds}";
 
     // nvarchar(max) reports a maximum length of -1.
     public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""

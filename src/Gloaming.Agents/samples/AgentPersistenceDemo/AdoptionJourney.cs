@@ -132,20 +132,22 @@ public static class AdoptionJourney
     // The statements below name it literally.
     public const long LockKey = 48201029;
 
-    // Serializes this document's writers until the caller's transaction ends. The sample runs on
-    // PostgreSQL; its proofs also run it on SQL Server and SQLite.
+    // Serializes this document's writers until the caller's transaction ends, or fails before the
+    // protected work starts. The sample runs on PostgreSQL; its proofs also run it on SQL Server
+    // and SQLite.
     public static Task LockAsync(
         DemoContext database,
         CancellationToken cancellationToken = default
     ) =>
         database.Database.ProviderName switch
         {
+            // A wait that times out or is cancelled fails the statement.
             "Npgsql.EntityFrameworkCore.PostgreSQL" => database.Database.ExecuteSqlRawAsync(
                 "SELECT pg_advisory_xact_lock(48201029)",
                 cancellationToken
             ),
-            "Microsoft.EntityFrameworkCore.SqlServer" => database.Database.ExecuteSqlRawAsync(
-                "EXEC sp_getapplock @Resource = N'48201029', @LockMode = N'Exclusive', @LockOwner = N'Transaction'",
+            "Microsoft.EntityFrameworkCore.SqlServer" => SqlServerLockAsync(
+                database,
                 cancellationToken
             ),
             // EF's SQLite provider begins IMMEDIATE transactions, which already hold the
@@ -155,4 +157,30 @@ public static class AdoptionJourney
                 $"The sample has no document lock for {provider}."
             ),
         };
+
+    // sp_getapplock reports a refused lock (timeout, cancellation, deadlock) as a negative return
+    // value rather than an error, so the caller's work would otherwise run unlocked.
+    private static async Task SqlServerLockAsync(
+        DemoContext database,
+        CancellationToken cancellationToken
+    )
+    {
+        // Not composed, so the batch runs as written inside the context's transaction.
+        var granted = (
+            await database
+                .Database.SqlQueryRaw<int>(
+                    """
+                    DECLARE @result int;
+                    EXEC @result = sp_getapplock @Resource = N'48201029', @LockMode = N'Exclusive',
+                        @LockOwner = N'Transaction';
+                    SELECT @result AS [Value]
+                    """
+                )
+                .ToListAsync(cancellationToken)
+        ).Single();
+        if (granted < 0)
+            throw new InvalidOperationException(
+                $"SQL Server refused the document lock: sp_getapplock returned {granted}."
+            );
+    }
 }
