@@ -9,10 +9,14 @@ namespace Gloaming.Auditing.EntityFrameworkCore;
 public static class AuditModelExtensions
 {
     private const string ParticipantName = "audit";
+    private const string NpgsqlProvider = "Npgsql.EntityFrameworkCore.PostgreSQL";
 
-    // The comparison override for the stored reads; see Timestamp.
+    // Comparison overrides for the stored reads; see Timestamp.
     private static readonly PropertyComparison StoredTime = (_, stored, tracked) =>
-        Timestamp(stored, tracked);
+        Timestamp(stored, tracked, useNpgsqlTimestampPrecision: false);
+
+    private static readonly PropertyComparison NpgsqlStoredTime = (_, stored, tracked) =>
+        Timestamp(stored, tracked, useNpgsqlTimestampPrecision: true);
 
     /// <summary>Maps one provided record per context; consumer supplies provider JSON mapping and ownership policy.</summary>
     public static EntityTypeBuilder<AuditRecord> ConfigureAudit(
@@ -90,6 +94,7 @@ public static class AuditModelExtensions
     private static List<StoredParticipant> ValidateTrackedAudits(DbContext database)
     {
         List<StoredParticipant> unchanged = [];
+        bool npgsql = database.Database.ProviderName == NpgsqlProvider;
         foreach (var tracked in database.ChangeTracker.Entries<AuditRecord>())
         {
             if (tracked.State is EntityState.Modified or EntityState.Deleted)
@@ -126,24 +131,28 @@ public static class AuditModelExtensions
 
             bool accepted = tracked.State == EntityState.Unchanged;
             bool matches = accepted
-                ? tracked.Entity.MatchesStored(registration.Entry)
+                ? tracked.Entity.MatchesStored(registration.Entry, npgsql)
                 : tracked.Entity.MatchesPending(registration.Entry);
             if (!matches)
                 throw new InvalidOperationException("Do not change a staged audit envelope.");
 
             // EF acceptance does not establish that the insert survived in the transaction.
             if (accepted)
-                unchanged.Add(new(tracked, StoredTime));
+                unchanged.Add(new(tracked, npgsql ? NpgsqlStoredTime : StoredTime));
         }
 
         return unchanged;
     }
 
-    // Every stored timestamp keeps instant equality, and may be the tracked value at PostgreSQL's
-    // microsecond precision (AuditRecord.MatchesStoredTime). Other properties use the default
-    // comparison, which already ignores the member order JSONB stores.
-    private static bool? Timestamp(object? stored, object? tracked) =>
+    // Every stored timestamp keeps instant equality, and under Npgsql it may be the tracked value
+    // at PostgreSQL's microsecond precision. Other properties use the default comparison, which
+    // already ignores the member order JSONB stores.
+    private static bool? Timestamp(
+        object? stored,
+        object? tracked,
+        bool useNpgsqlTimestampPrecision
+    ) =>
         (stored, tracked) is (DateTimeOffset storedTime, DateTimeOffset trackedTime)
-            ? AuditRecord.MatchesStoredTime(storedTime, trackedTime)
+            ? AuditRecord.MatchesStoredTime(storedTime, trackedTime, useNpgsqlTimestampPrecision)
             : null;
 }
