@@ -83,7 +83,7 @@ internal sealed class StockReservationOrders(
             cancellationToken
         );
         var result = ReservationState.Read(snapshot);
-        receipt.Retain(result);
+        await receipt.RetainAsync(result, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return result;

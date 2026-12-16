@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Logical-command receipts on SQL Server over the caller's ADO.NET transaction: equal retries return the retained result and different input under the same identity conflicts.</Description>
+    <PackageTags>command-receipts;idempotency;sqlserver</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Logical-command receipt key, result and conflict types shared by the PostgreSQL, SQL Server and SQLite receipt stores.</Description>
+    <PackageTags>command-receipts;idempotency</PackageTags>
+  </PropertyGroup>
+</Project>

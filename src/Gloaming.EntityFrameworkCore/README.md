@@ -12,7 +12,7 @@ installed, it fails closed: a save on a context whose current model declares a c
 registration throws before any Gloaming capability runs, and names the registration to add. The
 context's own `SaveChanges` override runs before the interceptor, and options without the save
 coordinator get no coordinator validation. A capability's save guard has no other public entry
-point, except the outbox, inbox and command-receipt validators: [ADR 0050](../../docs/adr/0050-messaging-storage-seam.md)
+point, except the outbox and inbox validators: [ADR 0050](../../docs/adr/0050-messaging-storage-seam.md)
 removes those capabilities from EF models, and they keep their public `Validate…Changes`
 methods until that removal lands.
 
@@ -78,7 +78,7 @@ pass, then run Validate bindings with automatic change detection suspended, so a
 `Entries()` call doesn't scan the tracker again; EF's own detection still runs after the save
 coordinator when automatic detection is on. The save coordinator adds only that one pass. A
 guard that calls `DetectChanges()` itself still scans: a staged-participation scope's `Verify`
-(workflows, due intents, contributions, recurrence, command receipts) and the outbox and inbox
+(workflows, due intents, contributions and recurrence) and the outbox and inbox
 guards do. The [workflow composition proof](../Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/ChangeDetectionTests.cs)
 records four passes per save with automatic detection off: one from the save coordinator and one
 per guard (workflow, outbox and inbox). Registration order is preserved within each phase.
@@ -113,8 +113,8 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's due intents, contribution sets, recurrence and workflows, and command receipts
-use it; audit and the outbox use its transaction check and direct stored reads. Applications
+Messaging's due intents, contribution sets, recurrence and workflows use it; audit and the outbox
+use its transaction check and direct stored reads. Applications
 that only consume those capabilities don't use this API.
 
 ```csharp
@@ -240,12 +240,12 @@ Every check can only reject a save. Code that builds its own `StagedParticipatio
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging, command-receipt, EventSourcing and Auditing capability
-suites, and the narrower read in the Messaging outbox suite. The Messaging (the outbox, and due
-intents, contributions and recurrence between them), Workflows, EventSourcing and Auditing suites
-prove the transaction check against natively committed, rolled-back and disposed Npgsql
-transactions. Due intents, contributions, recurrence and command receipts share the
-`NativeReadCommitted` rule, so each of the three Messaging capabilities proves one ending.
+PostgreSQL stored reads in the Messaging, EventSourcing and Auditing capability suites, and the
+narrower read in the Messaging outbox suite. The Messaging (the outbox, and due intents,
+contributions and recurrence between them), Workflows, EventSourcing and Auditing suites prove the
+transaction check against natively committed, rolled-back and disposed Npgsql transactions. Due
+intents, contributions and recurrence share the `NativeReadCommitted` rule, so each of the three
+Messaging capabilities proves one ending.
 
 ## Boundaries
 

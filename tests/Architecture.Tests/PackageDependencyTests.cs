@@ -54,9 +54,21 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.ActorIdentity", "Gloaming.EntityFrameworkCore", "Gloaming.Json"],
             packages: [EfRelational]
         ),
-        ["Gloaming.CommandReceipts.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore"],
-            packages: [NpgsqlEf]
+        // The receipt stores share the key, result and conflict types and reference no EF
+        // (ADR 0050). SqlClient 8.0.0 asks for a vulnerable Microsoft.Bcl.Cryptography, so the
+        // SQL Server store references the fixed version directly.
+        ["Gloaming.CommandReceipts"] = Declares(),
+        ["Gloaming.CommandReceipts.Postgres"] = Declares(
+            projects: ["Gloaming.CommandReceipts"],
+            packages: ["Npgsql"]
+        ),
+        ["Gloaming.CommandReceipts.Sqlite"] = Declares(
+            projects: ["Gloaming.CommandReceipts"],
+            packages: ["Microsoft.Data.Sqlite"]
+        ),
+        ["Gloaming.CommandReceipts.SqlServer"] = Declares(
+            projects: ["Gloaming.CommandReceipts"],
+            packages: ["Microsoft.Bcl.Cryptography", "Microsoft.Data.SqlClient"]
         ),
         ["Gloaming.Conversations.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],
@@ -167,6 +179,10 @@ public sealed class PackageDependencyTests
             packages: ["Gloaming.ActorIdentity.AspNetCore"],
             prefixes: ["Npgsql", "RabbitMQ"]
         ),
+        // Receipt stores take the caller's ADO.NET transaction and serve EF and non-EF callers.
+        ["Gloaming.CommandReceipts.Postgres"] = Excludes(prefixes: [Ef]),
+        ["Gloaming.CommandReceipts.Sqlite"] = Excludes(prefixes: [Ef]),
+        ["Gloaming.CommandReceipts.SqlServer"] = Excludes(prefixes: [Ef]),
         ["Gloaming.Conversations.EntityFrameworkCore"] = Excludes(prefixes: ["Npgsql"]),
         // The evaluation runner needs no EF or database provider.
         ["Gloaming.Evaluations"] = Excludes(prefixes: [Ef, "Npgsql"]),
@@ -208,6 +224,8 @@ public sealed class PackageDependencyTests
     {
         // Several library packages share this one, so it stays a runtime-only leaf.
         ["Gloaming.Json"] = [],
+        // The three receipt stores share it, so it stays a runtime-only leaf too.
+        ["Gloaming.CommandReceipts"] = [],
         // The broker lifecycle uses no dependency injection or hosting.
         ["Gloaming.Messaging.RabbitMQ"] = [Logging, "RabbitMQ.Client"],
     };
