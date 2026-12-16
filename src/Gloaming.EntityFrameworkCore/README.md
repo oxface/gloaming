@@ -241,10 +241,11 @@ the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitte
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
 PostgreSQL stored reads in the Messaging, command-receipt, EventSourcing and Auditing capability
-suites, and the narrower read in the Messaging outbox suite. The Messaging (due intents,
-contributions, recurrence and the outbox), Workflows, EventSourcing and Auditing suites prove the
-transaction check against natively committed, rolled-back and disposed Npgsql transactions;
-command receipts share the `NativeReadCommitted` rule the Messaging cases prove.
+suites, and the narrower read in the Messaging outbox suite. The Messaging (the outbox, and due
+intents, contributions and recurrence between them), Workflows, EventSourcing and Auditing suites
+prove the transaction check against natively committed, rolled-back and disposed Npgsql
+transactions. Due intents, contributions, recurrence and command receipts share the
+`NativeReadCommitted` rule, so each of the three Messaging capabilities proves one ending.
 
 ## Boundaries
 
