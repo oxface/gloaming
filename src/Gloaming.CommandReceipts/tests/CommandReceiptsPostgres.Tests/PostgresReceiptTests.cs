@@ -63,6 +63,44 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         Assert.Null(await acquiring);
     }
 
+    [Fact]
+    public async Task CancellingAWaiterFaultsOnlyThatAttemptAndTheHolderStillCommits()
+    {
+        var harness = new PostgresHarness(postgres);
+        await harness.CreateDatabaseAsync(Token);
+        var store = PostgresHarness.Store;
+        var key = Key();
+        await using var holder = await harness.OpenAsync(Token);
+        await using var held = await holder.BeginTransactionAsync(Token);
+        Assert.Null(await store.AcquireAsync(held, key, "input", Token));
+
+        await using (var waiter = await harness.OpenAsync(Token))
+        {
+            await using var waiting = await waiter.BeginTransactionAsync(Token);
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            var acquiring = store.AcquireAsync(waiting, key, "input", cancel.Token);
+            await PostgresHarness.WaitForLockWaiterAsync(harness.ConnectionString, Token);
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => acquiring);
+
+            // PostgreSQL aborted the waiter's transaction, so it cannot retain either.
+            var aborted = await Assert.ThrowsAsync<PostgresException>(() =>
+                store.RetainAsync(waiting, key, "input", new(1, "waiter"), Token)
+            );
+            Assert.Equal(PostgresErrorCodes.InFailedSqlTransaction, aborted.SqlState);
+        }
+
+        await store.RetainAsync(held, key, "input", new(1, "held"), Token);
+        await held.CommitAsync(Token);
+
+        await using var connection = await harness.OpenAsync(Token);
+        await using var replay = await connection.BeginTransactionAsync(Token);
+        Assert.Equal(
+            new CommandReceiptContent(1, "held"),
+            await store.AcquireAsync(replay, key, "input", Token)
+        );
+    }
+
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
@@ -77,33 +115,6 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
             PostgresHarness.Store.AcquireAsync(transaction, Key(), "input", Token)
         );
         Assert.Equal("Acquire a command receipt in a ReadCommitted transaction.", error.Message);
-    }
-
-    [Fact]
-    public async Task InputAndResultTextRejectNul()
-    {
-        var harness = new PostgresHarness(postgres);
-        await harness.CreateDatabaseAsync(Token);
-        await using var connection = await harness.OpenAsync(Token);
-        await using var transaction = await connection.BeginTransactionAsync(Token);
-        var store = PostgresHarness.Store;
-
-        Assert.Equal(
-            "input",
-            (
-                await Assert.ThrowsAsync<ArgumentException>(() =>
-                    store.AcquireAsync(transaction, Key(), "in\0put", Token)
-                )
-            ).ParamName
-        );
-        Assert.Equal(
-            "result",
-            (
-                await Assert.ThrowsAsync<ArgumentException>(() =>
-                    store.RetainAsync(transaction, Key(), "input", new(1, "res\0ult"), Token)
-                )
-            ).ParamName
-        );
     }
 
     [Theory]

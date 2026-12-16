@@ -3,11 +3,19 @@ namespace Gloaming.CommandReceipts;
 /// <summary>Opaque, immutable consumer result with an explicitly selected reader version.</summary>
 public sealed record CommandReceiptContent
 {
-    /// <summary>The library stores text without selecting a serializer or payload semantics.</summary>
+    /// <summary>The library stores text without selecting a serializer or payload semantics.
+    /// The payload must be well-formed UTF-16 with no NUL, so that every store returns it
+    /// exactly.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="formatVersion"/> is less
+    /// than 1.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="payload"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="payload"/> contains NUL or is not
+    /// well-formed UTF-16.</exception>
     public CommandReceiptContent(int formatVersion, string payload)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(formatVersion, 1);
         ArgumentNullException.ThrowIfNull(payload);
+        CommandReceiptRules.ValidateText(payload, nameof(payload));
 
         FormatVersion = formatVersion;
         Payload = payload;

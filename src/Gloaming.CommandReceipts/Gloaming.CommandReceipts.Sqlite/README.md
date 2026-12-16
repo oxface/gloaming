@@ -53,4 +53,8 @@ Limits that follow from the single writer:
 
 The [SQLite suite](../tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj)
 needs no container. It runs the shared behaviour suite with deferred and with immediate caller
-transactions on a WAL database file, and checks the stale-read failure and the identifier rule.
+transactions on a WAL database file. SQLite exposes no lock waits, so the shared waiting case
+only waits a fixed time; the suite adds a deterministic one: while a deferred holder has
+acquired but written nothing, a deferred competitor fails with `SQLITE_BUSY` after a one-second
+busy timeout instead of reading past it, and a new transaction replays the holder's receipt
+after the commit. It also checks the stale-read failure and the identifier rule.

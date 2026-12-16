@@ -40,7 +40,8 @@ public abstract class ReceiptHarness
     );
 
     /// <summary>Completes once another connection waits for a receipt lock. SQLite exposes no
-    /// lock waits, so its harness waits a fixed time instead.</summary>
+    /// lock waits, so its harness waits a fixed time instead, and the SQLite suite adds a
+    /// deterministic contention case.</summary>
     public abstract Task WaitForLockWaiterAsync(CancellationToken cancellationToken);
 
     /// <summary>Removes the database, if the harness created one outside the container.</summary>

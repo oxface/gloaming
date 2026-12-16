@@ -9,8 +9,6 @@ namespace Gloaming.CommandReceipts.SqlServer;
 /// exclusive application lock owned by that transaction serializes attempts on one key.</summary>
 public sealed class SqlServerCommandReceipts
 {
-    private readonly string schema;
-    private readonly string table;
     private readonly string quoted;
 
     /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
@@ -20,8 +18,6 @@ public sealed class SqlServerCommandReceipts
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));
 
-        this.schema = schema;
-        this.table = table;
         quoted = Quote(schema) + "." + Quote(table);
     }
 
@@ -51,7 +47,7 @@ public sealed class SqlServerCommandReceipts
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(input);
+        CommandReceiptRules.ValidateInput(input);
 
         var connection = Connection(transaction);
         // ReadCommitted reads see the previous holder's commit, with or without
@@ -94,10 +90,12 @@ public sealed class SqlServerCommandReceipts
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        if (!string.Equals(reader.GetString(1), input, StringComparison.Ordinal))
-            throw new CommandReceiptConflictException();
-
-        return new(reader.GetInt32(0), reader.GetString(2));
+        return CommandReceiptRules.Replay(
+            input,
+            reader.GetString(1),
+            reader.GetInt32(0),
+            reader.GetString(2)
+        );
     }
 
     /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
@@ -113,7 +111,7 @@ public sealed class SqlServerCommandReceipts
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(input);
+        CommandReceiptRules.ValidateInput(input);
         ArgumentNullException.ThrowIfNull(result);
 
         await using var insert = Command(
@@ -129,14 +127,17 @@ public sealed class SqlServerCommandReceipts
     }
 
     // Protocol v1: a resource name is at most 255 characters, so the lock names the uppercase
-    // hex SHA-256 of the prefix, schema, table, scope, operation and lowercase D GUID, each
-    // followed by NUL. None of them can contain NUL.
-    private string Resource(CommandReceiptKey key) =>
+    // hex SHA-256 of the prefix, scope, operation and lowercase D GUID, each followed by NUL;
+    // none of them can contain NUL. Application locks belong to the connection's database. The
+    // name leaves out the table: SQL Server resolves table names through the database's
+    // collation and ignores trailing spaces, so hashing a spelling would give one table several
+    // locks. Receipt tables in one database therefore share one lock space.
+    private static string Resource(CommandReceiptKey key) =>
         "Gloaming.CommandReceipts/v1/"
         + Convert.ToHexString(
             SHA256.HashData(
                 Encoding.UTF8.GetBytes(
-                    $"Gloaming.CommandReceipts/SqlServer/v1\0{schema}\0{table}\0{key.ScopeKey}\0{key.Operation}\0{key.OperationId:D}\0"
+                    $"Gloaming.CommandReceipts/SqlServer/v1\0{key.ScopeKey}\0{key.Operation}\0{key.OperationId:D}\0"
                 )
             )
         );

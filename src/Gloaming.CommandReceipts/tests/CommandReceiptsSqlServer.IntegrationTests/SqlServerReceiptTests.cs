@@ -55,6 +55,62 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
         Assert.Equal("Acquire a command receipt in a ReadCommitted transaction.", error.Message);
     }
 
+    // SQL Server resolves names through the database's collation (case-insensitive by default)
+    // and ignores trailing spaces, so each spelling names the one table [dbo].[Results]. The
+    // holder has acquired but inserted nothing, so only the lock can refuse the second caller.
+    [Theory]
+    [InlineData("Results")]
+    [InlineData("results")]
+    [InlineData("Results ")]
+    public async Task EverySpellingOfOneTableTakesTheSameLock(string spelling)
+    {
+        var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot: false);
+        await harness.CreateDatabaseAsync(Token);
+        var store = new SqlServerCommandReceipts("dbo", "Results");
+        var alias = new SqlServerCommandReceipts("dbo", spelling);
+        var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
+        await using var holder = new SqlConnection(harness.ConnectionString);
+        await holder.OpenAsync(Token);
+        await using (var table = holder.CreateCommand())
+        {
+            table.CommandText = store.CreateTableSql();
+            await table.ExecuteNonQueryAsync(Token);
+        }
+
+        await using var held = holder.BeginTransaction();
+        Assert.Null(await store.AcquireAsync(held, key, "input", Token));
+
+        await using (var waiter = new SqlConnection(harness.ConnectionString))
+        {
+            await waiter.OpenAsync(Token);
+            await using (var timeout = waiter.CreateCommand())
+            {
+                timeout.CommandText = "SET LOCK_TIMEOUT 400";
+                await timeout.ExecuteNonQueryAsync(Token);
+            }
+
+            await using var waiting = waiter.BeginTransaction();
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                alias.AcquireAsync(waiting, key, "input", Token)
+            );
+            Assert.Equal(
+                "SQL Server did not grant the command receipt lock (sp_getapplock returned -1).",
+                error.Message
+            );
+        }
+
+        await store.RetainAsync(held, key, "input", new(1, "held"), Token);
+        await held.CommitAsync(Token);
+
+        await using var connection = new SqlConnection(harness.ConnectionString);
+        await connection.OpenAsync(Token);
+        await using var replay = connection.BeginTransaction();
+        Assert.Equal(
+            new CommandReceiptContent(1, "held"),
+            await alias.AcquireAsync(replay, key, "input", Token)
+        );
+    }
+
     public static TheoryData<string> RejectedNames =>
         [new string('a', 129), "receipts\0shadow", "", "   "];
 

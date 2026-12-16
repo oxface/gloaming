@@ -46,7 +46,7 @@ public sealed class SqliteCommandReceipts
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(input);
+        CommandReceiptRules.ValidateInput(input);
 
         var connection = Connection(transaction);
         // A deferred transaction takes the write lock here, before it reads, so the read sees
@@ -70,10 +70,12 @@ public sealed class SqliteCommandReceipts
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        if (!string.Equals(reader.GetString(1), input, StringComparison.Ordinal))
-            throw new CommandReceiptConflictException();
-
-        return new(reader.GetInt32(0), reader.GetString(2));
+        return CommandReceiptRules.Replay(
+            input,
+            reader.GetString(1),
+            reader.GetInt32(0),
+            reader.GetString(2)
+        );
     }
 
     /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
@@ -89,7 +91,7 @@ public sealed class SqliteCommandReceipts
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(input);
+        CommandReceiptRules.ValidateInput(input);
         ArgumentNullException.ThrowIfNull(result);
 
         await using var insert = Command(

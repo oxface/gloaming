@@ -25,35 +25,15 @@ public sealed record CommandReceiptKey
     public Guid OperationId { get; }
 
     // Every store must keep distinct keys distinct. SQL Server compares nvarchar ignoring
-    // trailing spaces, Microsoft.Data.Sqlite replaces an unpaired surrogate with U+FFFD and
-    // PostgreSQL text can't hold NUL.
+    // trailing spaces; the shared text rule covers NUL and unpaired surrogates.
     private static void ValidateText(string text, int maximum)
     {
         ArgumentException.ThrowIfNullOrEmpty(text);
 
-        if (
-            text.Length > maximum
-            || text.Contains('\0', StringComparison.Ordinal)
-            || text[^1] == ' '
-            || !IsWellFormed(text)
-        )
+        if (text.Length > maximum || text[^1] == ' ' || !CommandReceiptRules.IsStorable(text))
             throw new ArgumentException(
                 "Receipt key text exceeds its limit, is not well-formed UTF-16, or contains NUL or a trailing space.",
                 nameof(text)
             );
-    }
-
-    private static bool IsWellFormed(string text)
-    {
-        for (int index = 0; index < text.Length; index++)
-        {
-            if (!char.IsSurrogate(text[index]))
-                continue;
-            if (!char.IsSurrogatePair(text, index))
-                return false;
-            index++;
-        }
-
-        return true;
     }
 }

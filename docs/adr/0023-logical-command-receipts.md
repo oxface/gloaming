@@ -23,11 +23,18 @@ own.
 
 Acquire serializes attempts on the full scope/operation/GUID key before comparing retained
 input: a transaction advisory lock on PostgreSQL, a transaction-owned exclusive application
-lock on SQL Server and the database write lock on SQLite. Equal retained input exposes the
-original opaque versioned result; different input conflicts. A new accepted decision retains
-one immutable receipt by inserting it on the same transaction; the consumer commits it with its
-business changes. PostgreSQL and SQL Server require a ReadCommitted transaction, so the read after
-the lock sees the previous holder's commit.
+lock on the key within the database on SQL Server, and the database write lock on SQLite. Equal
+retained input exposes the original opaque versioned result; different input conflicts. A new
+accepted decision retains one immutable receipt by inserting it on the same transaction; the
+consumer commits it with its business changes. PostgreSQL and SQL Server require a ReadCommitted
+transaction, so the read after the lock sees the previous holder's commit.
+
+Every store must keep what it compares and returns exactly, so one text rule applies on every
+database: key text, comparison input and result payloads are well-formed UTF-16 with no NUL,
+and key text has no trailing space, which SQL Server ignores when it compares. Text outside the
+rule is refused before Acquire can grant execution and before anything is stored, never
+normalized. The core package holds that rule and the replay decision; each store keeps its own
+SQL and lock.
 
 The fixed six-column table, ordinal key and input meanings and the documented V1 lock frames are
 the current protocol. Each store publishes its table's DDL as text; schema placement, migrations
@@ -57,8 +64,11 @@ On SQLite, an attempt blocks every other writer while its transaction runs, and 
 transaction that read before acquiring fails closed once another connection has committed.
 
 One behaviour suite proves on each database that concurrent attempts on one key execute once,
-equal attempts replay, changed input conflicts, rollback leaves no receipt and key text is
-ordinal; the PostgreSQL suite also holds the current V1 lock vector in process. The suites kill
-no process: the database itself releases a dead session's lock and rolls back its transaction.
-Unknown result formats must never cause re-execution. This does not supply HTTP response replay,
-safe pruning with permanent protection, cross-database atomicity or exactly-once external effects.
+equal attempts replay exactly, changed input conflicts, comparison input outside the text rule
+is refused before execution and results outside it before storage, rollback leaves no receipt,
+owner removal reopens a key and key text is ordinal; the PostgreSQL suite also holds the
+current V1 lock vector in process and checks the key text rule, and the SQL Server suite holds
+one lock for every spelling of a table. The suites kill no process: the database itself
+releases a dead session's lock and rolls back its transaction. Unknown result formats must
+never cause re-execution. This does not supply HTTP response replay, safe pruning with
+permanent protection, cross-database atomicity or exactly-once external effects.

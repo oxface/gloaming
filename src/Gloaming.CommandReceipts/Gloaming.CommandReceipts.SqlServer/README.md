@@ -43,9 +43,19 @@ the read after the lock still uses a new statement snapshot.
 `AcquireAsync` calls `sp_getapplock` with `@LockMode = 'Exclusive'` and
 `@LockOwner = 'Transaction'`, so the lock ends with the caller's transaction. A resource name has
 at most 255 characters, so the resource is `Gloaming.CommandReceipts/v1/` followed by the
-uppercase hex SHA-256 of the UTF-8 text `Gloaming.CommandReceipts/SqlServer/v1`, schema, table,
-scope, operation and the lowercase `D` GUID, each followed by one NUL; none of them can contain
-NUL. The wait follows the session's `LOCK_TIMEOUT` and the connection string's command timeout.
+uppercase hex SHA-256 of the UTF-8 text `Gloaming.CommandReceipts/SqlServer/v1`, scope,
+operation and the lowercase `D` GUID, each followed by one NUL; none of them can contain NUL.
+
+Application locks belong to the connection's current database, and the resource leaves out the
+schema and table. SQL Server resolves a table name through the database's collation and ignores
+trailing spaces, so `[Results]`, `[results]` and `[Results ]` name one table; a resource hashed
+from the spelling would give that table three locks and let two callers execute one key. As a
+result, receipt tables in one database share one lock space: equal keys in different tables
+wait for each other, which costs contention, never a missed lock. Reach the table from the
+database that holds it, not through a synonym in another database, whose application locks are
+separate.
+
+The wait follows the session's `LOCK_TIMEOUT` and the connection string's command timeout.
 When `sp_getapplock` refuses the lock (status -1 to -3 or -999: its timeout, a cancelled request
 or a deadlock victim), `AcquireAsync` throws `InvalidOperationException` with that status; a
 command timeout or cancelled token surfaces as SqlClient's own exception. Either way the caller
@@ -55,5 +65,7 @@ disposes the transaction.
 
 The [SQL Server suite](../tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
 runs the shared behaviour suite twice, with `READ_COMMITTED_SNAPSHOT` off and on, and checks the
-isolation and identifier rules. It starts one `mssql/server:2022` container, which needs about
-2 GB of memory, so it is a Library suite.
+isolation and identifier rules. It also holds an acquisition that has inserted nothing and
+checks that a second caller using `[Results]`, `[results]` or `[Results ]` times out on the same
+lock, and that the alias replays the holder's receipt after the commit. It starts one
+`mssql/server:2022` container, which needs about 2 GB of memory, so it is a Library suite.

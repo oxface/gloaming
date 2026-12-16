@@ -66,18 +66,115 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await AssertCountsAsync(1);
     }
 
-    [Fact]
-    public async Task EqualAttemptsReplayTheRetainedResultAndChangedInputConflicts()
-    {
-        var key = Key();
-        var original = new CommandReceiptContent(17, "consumer-owned \"text\" – ü 😀");
+    /// <summary>Well-formed text every store keeps exactly, as input and as result.</summary>
+    public static TheoryData<string> KeptText =>
+        ["mixed", "replacement-character", "byte-order-mark", "trailing-space", "empty", "long"];
 
-        Assert.Null(await ExecuteAsync(key, "canonical-v1", original));
-        Assert.Equal(original, await ExecuteAsync(key, "canonical-v1", new(1, "second")));
+    [Theory]
+    [MemberData(nameof(KeptText))]
+    public async Task EqualAttemptsReplayTheRetainedResultExactlyAndChangedInputConflicts(
+        string name
+    )
+    {
+        string text = name switch
+        {
+            "mixed" => "consumer-owned \"text\" – ü \uD83D\uDE00",
+            "replacement-character" => "x\uFFFD",
+            "byte-order-mark" => "\uFEFFx",
+            "trailing-space" => "x ",
+            "empty" => "",
+            _ => string.Concat(Enumerable.Repeat("é\uD83D\uDE00", 3000)),
+        };
+        var key = Key();
+        var original = new CommandReceiptContent(17, text);
+
+        Assert.Null(await ExecuteAsync(key, text, original));
+        var replayed = await ExecuteAsync(key, text, new(1, "second"));
+        Assert.Equal(17, replayed?.FormatVersion);
+        Assert.Equal(text, replayed?.Payload);
         await Assert.ThrowsAsync<CommandReceiptConflictException>(() =>
-            ExecuteAsync(key, "canonical-v2", new(1, "changed"))
+            ExecuteAsync(key, text + "x", new(1, "changed"))
         );
         await AssertCountsAsync(1);
+    }
+
+    /// <summary>Text no store keeps exactly: PostgreSQL text can't hold NUL, Npgsql refuses an
+    /// unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite replace it with U+FFFD.</summary>
+    public static TheoryData<string> UnstorableText =>
+        ["nul", "unpaired-high", "unpaired-low", "reversed-pair"];
+
+    [Theory]
+    [MemberData(nameof(UnstorableText))]
+    public async Task InputNoStoreKeepsExactlyIsRefusedBeforeExecution(string name)
+    {
+        string input = Unstorable(name);
+        var key = Key();
+        await using (var connection = await H.OpenAsync(Token))
+        {
+            await using var transaction = await H.BeginAsync(connection, Token);
+            AssertRefused(
+                "input",
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    H.AcquireAsync(transaction, key, input, Token)
+                )
+            );
+            AssertRefused(
+                "input",
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    H.RetainAsync(transaction, key, input, new(1, "result"), Token)
+                )
+            );
+            await transaction.CommitAsync(Token);
+        }
+
+        await AssertCountsAsync(0);
+        Assert.Null(await ExecuteAsync(key, "input", new(1, "executed")));
+    }
+
+    [Theory]
+    [MemberData(nameof(UnstorableText))]
+    public async Task AResultNoStoreKeepsExactlyIsRefusedBeforeStorage(string name)
+    {
+        var key = Key();
+        await using (var connection = await H.OpenAsync(Token))
+        {
+            await using var transaction = await H.BeginAsync(connection, Token);
+            Assert.Null(await H.AcquireAsync(transaction, key, "input", Token));
+            await InsertEffectAsync(transaction);
+            AssertRefused(
+                "payload",
+                Assert.Throws<ArgumentException>(() =>
+                    new CommandReceiptContent(1, Unstorable(name))
+                )
+            );
+            // The caller disposes the transaction instead of committing it.
+        }
+
+        await AssertCountsAsync(0);
+        Assert.Null(await ExecuteAsync(key, "input", new(1, "executed")));
+    }
+
+    [Fact]
+    public async Task OwnerRemovalOfAReceiptReopensItsKey()
+    {
+        var key = Key();
+        Assert.Null(await ExecuteAsync(key, "input", new(1, "first")));
+        Assert.Equal(
+            new CommandReceiptContent(1, "first"),
+            await ExecuteAsync(key, "input", new(1, "replay"))
+        );
+
+        // A deliberate owner action outside the store's append-only contract.
+        await using (var connection = await H.OpenAsync(Token))
+        {
+            await using var remove = connection.CreateCommand();
+            remove.CommandText = $"DELETE FROM {H.ReceiptTable} WHERE scope_key = 'tenant-a'";
+            Assert.Equal(1, await remove.ExecuteNonQueryAsync(Token));
+        }
+
+        Assert.Null(await ExecuteAsync(key, "input", new(1, "again")));
+        Assert.Equal(2, await CountAsync(Effects));
+        Assert.Equal(1, await CountAsync(H.ReceiptTable));
     }
 
     [Theory]
@@ -170,6 +267,30 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
 
     /// <summary>A new key in one scope and operation.</summary>
     protected static CommandReceiptKey Key() => new("tenant-a", "publish", Guid.NewGuid());
+
+    /// <summary>The text an <see cref="UnstorableText"/> case names. Theory data carries only the
+    /// name, so the test data itself stays well-formed.</summary>
+    protected static string Unstorable(string name) =>
+        name switch
+        {
+            "nul" => "in\0put",
+            "unpaired-high" => "input\uD800",
+            "unpaired-low" => "\uDC00input",
+            _ => "input\uDC00\uD800",
+        };
+
+    /// <summary>Asserts the shared receipt text rule refused the named parameter.</summary>
+    protected static void AssertRefused(string parameter, ArgumentException error)
+    {
+        Assert.Equal(parameter, error.ParamName);
+        Assert.Equal(
+            new ArgumentException(
+                "Receipt text must be well-formed UTF-16 and contain no NUL.",
+                parameter
+            ).Message,
+            error.Message
+        );
+    }
 
     /// <summary>One consumer operation in its own transaction: acquire, then replay the
     /// retained result or write one effect and retain <paramref name="result"/>. Returns the

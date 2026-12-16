@@ -56,7 +56,7 @@ public sealed class PostgresCommandReceipts
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        ValidateText(input, nameof(input));
+        CommandReceiptRules.ValidateInput(input);
 
         var connection = Connection(transaction);
         // Each ReadCommitted statement reads a new snapshot, so the read after the lock sees the
@@ -84,10 +84,12 @@ public sealed class PostgresCommandReceipts
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        if (!string.Equals(reader.GetString(1), input, StringComparison.Ordinal))
-            throw new CommandReceiptConflictException();
-
-        return new(reader.GetInt32(0), reader.GetString(2));
+        return CommandReceiptRules.Replay(
+            input,
+            reader.GetString(1),
+            reader.GetInt32(0),
+            reader.GetString(2)
+        );
     }
 
     /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
@@ -104,8 +106,7 @@ public sealed class PostgresCommandReceipts
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(result);
-        ValidateText(input, nameof(input));
-        ValidateText(result.Payload, nameof(result));
+        CommandReceiptRules.ValidateInput(input);
 
         await using var insert = Command(
             Connection(transaction),
@@ -172,14 +173,6 @@ public sealed class PostgresCommandReceipts
         parameter.ParameterName = name;
         parameter.Value = value;
         command.Parameters.Add(parameter);
-    }
-
-    private static void ValidateText(string text, string paramName)
-    {
-        ArgumentNullException.ThrowIfNull(text, paramName);
-
-        if (text.Contains('\0', StringComparison.Ordinal))
-            throw new ArgumentException("PostgreSQL text cannot contain NUL.", paramName);
     }
 
     private static void ValidateIdentifier(string identifier, string paramName)

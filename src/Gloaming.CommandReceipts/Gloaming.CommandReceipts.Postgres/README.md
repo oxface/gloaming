@@ -31,8 +31,9 @@ CREATE TABLE "orders"."command_results" (
 
 Pass a transaction that is active and `ReadCommitted`, which is Npgsql's and EF's default:
 `AcquireAsync` rejects any other isolation level, because a `RepeatableRead` or `Serializable`
-snapshot could predate the previous holder's commit. PostgreSQL text cannot contain NUL, so
-`AcquireAsync` and `RetainAsync` reject NUL in the input or result with an `ArgumentException`.
+snapshot could predate the previous holder's commit. The input and result follow the family's
+[text rule](../README.md#identity-concurrency-and-atomicity), which also keeps out the NUL that
+PostgreSQL text cannot hold.
 
 ## V1 lock frame
 
@@ -49,6 +50,7 @@ changes it.
 
 The [PostgreSQL suite](../tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj)
 runs the shared behaviour suite and checks the V1 vector by holding the literal lock and
-observing that an acquisition waits for it, the key text rules shared by every store, the
-isolation and NUL rules, the identifier rule and an EF caller that saves business changes on the
+observing that an acquisition waits for it. It also checks that cancelling a waiting attempt
+faults only that attempt while the holder still commits, the key text rules shared by every
+store, the isolation and identifier rules, and an EF caller that saves business changes on the
 context's transaction.

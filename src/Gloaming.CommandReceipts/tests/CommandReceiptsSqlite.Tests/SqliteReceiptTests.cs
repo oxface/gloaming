@@ -2,8 +2,9 @@ using Microsoft.Data.Sqlite;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
-// What only the SQLite store does: its identifier rule, and failing closed when a deferred
-// caller transaction read before acquiring and another writer committed since.
+// What only the SQLite store does: its identifier rule, a deterministic deferred contention
+// case, and failing closed when a deferred caller transaction read before acquiring and another
+// writer committed since.
 public sealed class SqliteReceiptTests : IAsyncLifetime
 {
     private readonly SqliteHarness harness = new(deferred: true);
@@ -41,6 +42,39 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
         );
         Assert.Equal(5, error.SqliteErrorCode);
         Assert.Equal(517, error.SqliteExtendedErrorCode);
+    }
+
+    // Deterministic contention: the holder has acquired but written nothing yet, so only the
+    // store's own write lock can stop a deferred competitor from reading past it.
+    [Fact]
+    public async Task ADeferredCompetitorCannotReadPastAHolderThatHasNotWrittenYet()
+    {
+        var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
+        await using var holder = await harness.OpenAsync(Token);
+        await using var held = await harness.BeginAsync(holder, Token);
+        Assert.Null(await SqliteHarness.Store.AcquireAsync(held, key, "input", Token));
+
+        await using (
+            var competitor = new SqliteConnection(harness.ConnectionString(timeoutSeconds: 1))
+        )
+        {
+            await competitor.OpenAsync(Token);
+            await using var competing = competitor.BeginTransaction(deferred: true);
+            var error = await Assert.ThrowsAsync<SqliteException>(() =>
+                SqliteHarness.Store.AcquireAsync(competing, key, "input", Token)
+            );
+            Assert.Equal(5, error.SqliteErrorCode);
+        }
+
+        await SqliteHarness.Store.RetainAsync(held, key, "input", new(1, "held"), Token);
+        await held.CommitAsync(Token);
+
+        await using var fresh = await harness.OpenAsync(Token);
+        await using var replay = await harness.BeginAsync(fresh, Token);
+        Assert.Equal(
+            new CommandReceiptContent(1, "held"),
+            await SqliteHarness.Store.AcquireAsync(replay, key, "input", Token)
+        );
     }
 
     [Theory]

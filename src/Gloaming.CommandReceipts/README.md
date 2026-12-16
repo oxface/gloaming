@@ -9,9 +9,9 @@ tenancy, HTTP or Hosting dependency.
 
 | Package | Store | Serializes attempts with |
 | --- | --- | --- |
-| `Gloaming.CommandReceipts` | none: `CommandReceiptKey`, `CommandReceiptContent`, `CommandReceiptConflictException` | |
+| `Gloaming.CommandReceipts` | none: `CommandReceiptKey`, `CommandReceiptContent`, `CommandReceiptConflictException` and `CommandReceiptRules`, the input rule and replay decision every store applies | |
 | [`Gloaming.CommandReceipts.Postgres`](Gloaming.CommandReceipts.Postgres/README.md) | `PostgresCommandReceipts` (Npgsql) | `pg_advisory_xact_lock` on a hash of the table and key |
-| [`Gloaming.CommandReceipts.SqlServer`](Gloaming.CommandReceipts.SqlServer/README.md) | `SqlServerCommandReceipts` (Microsoft.Data.SqlClient) | `sp_getapplock`, exclusive, owned by the transaction |
+| [`Gloaming.CommandReceipts.SqlServer`](Gloaming.CommandReceipts.SqlServer/README.md) | `SqlServerCommandReceipts` (Microsoft.Data.SqlClient) | `sp_getapplock`, exclusive, owned by the transaction, on a hash of the key within the database |
 | [`Gloaming.CommandReceipts.Sqlite`](Gloaming.CommandReceipts.Sqlite/README.md) | `SqliteCommandReceipts` (Microsoft.Data.Sqlite) | the database write lock, taken by the first statement |
 
 Every lock releases when the caller's transaction commits or rolls back.
@@ -73,6 +73,16 @@ SQLite's binary default. Inputs are compared ordinally. No JSON equivalence, nor
 hashing of business payloads or serializer is chosen; choose stable comparison text, including
 explicit format meaning where necessary.
 
+Comparison input and result payloads follow one text rule on every database: well-formed UTF-16
+with no NUL. PostgreSQL text can't hold NUL, Npgsql refuses an unpaired surrogate, and SqlClient
+and Microsoft.Data.Sqlite store it as U+FFFD, so the retained text would differ from what the
+caller passed: a retry with the same input would conflict, and a different input could replay
+the result. `AcquireAsync` and `RetainAsync` therefore refuse such input with an
+`ArgumentException` before taking the lock or inserting, and `CommandReceiptContent` refuses
+such a payload when it is constructed. Nothing is normalized; U+FFFD, supplementary characters,
+a byte-order mark and trailing spaces are kept exactly. A store author applies the same rule and
+the replay decision through `CommandReceiptRules`.
+
 One transaction holds a key until it ends. A competing same-key attempt waits, then reads in a
 new statement and sees the holder's commit: PostgreSQL and SQL Server require a
 `ReadCommitted` transaction for that (a transaction snapshot could predate the commit), and
@@ -83,7 +93,11 @@ operation IDs compete through ordinary business concurrency. The library does no
 intent from entity IDs or equal-looking payloads.
 
 A store refuses a transaction that has ended: Npgsql throws when the store uses it, and SqlClient
-and Microsoft.Data.Sqlite clear the transaction's connection, which the store rejects. On error,
+and Microsoft.Data.Sqlite clear the transaction's connection, which the store rejects. The
+stores classify no database error. A driver exception, such as a primary-key violation, a
+command timeout or `SQLITE_BUSY`, propagates unchanged; only a lock that `sp_getapplock` refuses
+by status becomes an `InvalidOperationException`. The stores make no retry or outcome decision
+that an error classifier would serve. On error,
 cancellation or an uncertain commit, dispose the transaction, then reconcile from fresh state
 with the original logical ID. Cancelling a waiting caller does not cancel the holder or prove
 that its work failed. Connection or process death releases the lock and rolls back; rollback
@@ -117,7 +131,8 @@ migrates or provisions anything. An EF consumer may instead map the same columns
 so that its migrations create the table, as
 [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) does for row security. The
 columns are `scope_key`, `operation`, `operation_id`, `format_version` (positive), `input` and
-`result`, with the full key as primary key.
+`result`, with the full key as primary key. The stores' SQL names these columns, so a mapping
+can't rename them.
 
 `CommandReceiptContent.FormatVersion` identifies the **consumer's** opaque result format; the
 library does not decode it. Keep old readers and comparison encodings until their retained
@@ -133,17 +148,20 @@ replay cache.
 ## Executable proofs
 
 One [behaviour suite](tests/TestSupport/ReceiptBehaviour.cs) runs on every database: eight
-concurrent attempts on one key execute once and all return its result, equal attempts replay and
-changed input conflicts, rollback leaves the key unclaimed, key text is ordinal, a waiting
-attempt replays what its holder commits, and an ended transaction is refused. It runs on
+concurrent attempts on one key execute once and all return its result, equal attempts replay the
+retained result exactly and changed input conflicts, input outside the text rule is refused
+before anything executes and results outside it before anything is stored, rollback leaves the
+key unclaimed, owner removal reopens a key, key text is ordinal, a waiting attempt replays what
+its holder commits, and an ended transaction is refused. It runs on
 [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), on
 [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred and
 immediate caller transactions, and on
 [SQL Server](tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
 with `READ_COMMITTED_SNAPSHOT` off and on. Each suite adds what only its store does: the
-PostgreSQL V1 lock vector, isolation, NUL and identifier rules, an EF caller and the key text
-rules every store shares; the SQL Server isolation and identifier rules; SQLite's identifier rule
-and its failure after a stale deferred read.
+PostgreSQL V1 lock vector, a cancelled waiter beside a holder that still commits, isolation and
+identifier rules, an EF caller and the key text rules every store shares; the SQL Server
+isolation and identifier rules and one lock for every spelling of a table; SQLite's identifier
+rule, a deterministic deferred contention case and its failure after a stale deferred read.
 [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) adds permission checks, row
 security, required reactions, workflow outbox composition and real process death. These proofs
 do not certify custom table shapes or production capacity.
