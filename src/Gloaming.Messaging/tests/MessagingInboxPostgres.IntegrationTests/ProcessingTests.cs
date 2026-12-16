@@ -185,10 +185,11 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
 
-    // A graceful host stop cancels the token while the processor's own save is blocked in
-    // PostgreSQL. The statement is cancelled and its transaction rolls back without a failure.
+    // A graceful host stop cancels the token while the handler base's save is blocked in
+    // PostgreSQL. The statement is cancelled and the step's transaction rolls back without a
+    // failure.
     [Fact]
-    public async Task CancellationDuringTheProcessorsBlockedSaveRollsBackWithoutAFailure()
+    public async Task CancellationDuringTheHandlersBlockedSaveRollsBackWithoutAFailure()
     {
         string connection = await DatabaseAsync(fixture);
         await SqlAsync(

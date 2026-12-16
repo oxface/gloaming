@@ -76,7 +76,9 @@ internal sealed class StockIssueReplyHandler(
             ),
         };
         progress.Resolve(outcome);
-        // The inbox processor owns SaveChanges, completion and commit. A concurrency failure
-        // rolls back all three and is retried from current state in a fresh processing scope.
+        // The handler base saves, the step marks the delivery processed and the processing
+        // delegate commits. A concurrency failure rolls the save back to the step's savepoint;
+        // the step records the failure, the delegate commits that record, and a later step
+        // retries from current state in a fresh processing scope.
     }
 }

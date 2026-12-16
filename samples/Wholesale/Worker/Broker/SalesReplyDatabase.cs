@@ -27,8 +27,10 @@ internal static class SalesReplyDatabase
         "dead_lettered_at",
     ];
 
-    // EF returns generated insertion defaults, and the outbox guard reads them back by message_id
-    // when the processor saves again. This grants no envelope SELECT or lifecycle UPDATE.
+    // These column reads served EF's readback of generated insertion defaults and the outbox save
+    // guard's key read. ADR 0050 removed both: enqueue inserts with SQL and reads nothing back.
+    // The grant is kept until PostgreSQL storage reviews it. It grants no envelope SELECT or
+    // lifecycle UPDATE.
     private static readonly string[] OutboxReads =
     [
         "message_id",

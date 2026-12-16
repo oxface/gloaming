@@ -1,9 +1,10 @@
 # 0050: Messaging storage seam
 
 Date: 2026-12-15. Status: Accepted. Command receipts, the ADO.NET pass over RLS and the feed,
-and the contract moves are in effect on `main`; the other [downstream cards](#downstream-cards)
-implement the rest, including the removal of the EF mapping of the Messaging tables, which lands
-with PostgreSQL storage.
+the contract moves and the provider-neutral EF suites outside Messaging are in effect on `main`.
+The other [downstream cards](#downstream-cards) implement the rest: PostgreSQL storage, which
+also removes the EF mapping of the Messaging tables, and SQL Server and SQLite storage, which also
+run the Messaging EF suites on those databases.
 
 ## Context
 
@@ -144,20 +145,20 @@ only binds it under its key.
 - **The inbox processing step runs in the caller's transaction.** The prototype's step locks
   one delivery, sets a savepoint, calls the handler, then either marks it processed or rolls
   back to the savepoint and records the failure, and returns `Processed`, `FailureRecorded` or
-  `NoWork`. Today the processor begins and commits its own transaction through EF
+  `NoWork`. At `d335dabe` the processor began and committed its own transaction through EF
   (`PostgresInboxProcessor.cs:34-189`). A storage package that began the transaction with
   ADO.NET would force an EF handler to adopt it with `UseTransaction`, and the RLS interceptor
   refuses that: "Begin the RLS transaction through this DbContext"
   (`PostgresTenantInterceptor.cs:494-502`). With the caller's transaction, an EF handler uses
   its context as it is, which the prototype shows on all three databases.
 
-The handler receives the message and the transaction (`InboxDelivery` in the prototype). A
+The handler receives the message and the transaction (`InboxDelivery`, as in the prototype). A
 Dapper handler writes on the transaction; an EF handler uses the context that began it.
 
-**The dispatcher's transactions skip EF's transaction interceptors.** Today the dispatcher
-begins each transaction through the context (`PostgresOutboxDispatcher.cs:175,273,343`). EF
-opens the closed connection for each one, so an RLS lane verifies its login at that open
-(`PostgresRowSecurityLaneInterceptor.cs:50-90`) and again when the transaction begins
+**The dispatcher's transactions skip EF's transaction interceptors.** At `d335dabe` the
+dispatcher began each transaction through the context (`PostgresOutboxDispatcher.cs:175,273,343`).
+EF opened the closed connection for each one, so an RLS lane verified its login at that open
+(`PostgresRowSecurityLaneInterceptor.cs:50-90`) and again when the transaction began
 (`:92-142`). Under this record, the lane's per-transaction check and every other EF transaction
 hook stop running for the dispatcher. Enqueue, intake and the processing step keep them,
 because they run on a transaction the caller began through the context. For an EF caller the
@@ -182,8 +183,8 @@ connection is opened and verified per call. The loss is acceptable for these rea
   (`PostgresTenantInterceptor.cs:110-116`, `:423-444`), so a tenantless dispatcher there already
   fails at its first transaction (`:377-378`), or at the open under
   `RlsScope.TransactionOrConnection` (`:64-69`). A dispatcher running inside a tenant operation
-  loses the per-transaction setting, which no Messaging table reads: the Messaging tables leave
-  EF models, so no `WithRls` selection can cover them.
+  loses the per-transaction setting. No Messaging table reads it once the tables leave EF models
+  with PostgreSQL storage, because no `WithRls` selection can cover them then.
 - A non-EF caller gets no lane check at all. The lane is an EF installation, and that caller's
   login is its own connection string.
 
@@ -230,28 +231,32 @@ Into `Gloaming.Messaging`:
   `InboxRetryResult`). `IOutbox`, `IInbox`, `IInboxProcessor`, `IInboxHandler`,
   `IOutboxDispatcher` and both dead-letter readers take the transaction or connection as above;
   the failure policies keep their members;
-- 18 of the 20 EF-free files: options, failure decisions and failures, dead-letter records,
+- the EF-free types they use: `InboxDelivery` (the message and the transaction an inbox handler
+  receives), both options types, the failure decisions and failures, the dead-letter records,
   pages and queries, the two accounting exceptions, `OutboxCompletionException`,
-  `OutboxBacklogSnapshot`, `InboxMaterializationFailure`, `MessagingFailureCodes`. The other two
-  are `OutboxMessageRecord` and `InboxMessageRecord`, which are deleted;
-- a table identity type (`StorageTable` in the prototype: schema and name, validated);
-- the shared rules that each database package calls and that never call back: failure-decision
-  normalization with the role's retry-delay rule and the code rule (today the internal
-  `FailureAccounting.cs`), and rebuilding a retained envelope through current admission;
+  `OutboxBacklogSnapshot` and `MessagingFailureCodes`. `OutboxMessageRecord` and
+  `InboxMessageRecord` don't move: PostgreSQL storage deletes them;
+- with PostgreSQL storage, a table identity type (`StorageTable` in the prototype: schema and
+  name, validated);
+- with PostgreSQL storage, the shared rules that each database package calls and that never call
+  back: failure-decision normalization with the role's retry-delay rule and the code rule (today
+  the internal `FailureAccounting.cs`), and rebuilding a retained envelope through current
+  admission;
 - the continuation contracts `IWorkflow<TStart, TState>`, `WorkflowKey`,
   `WorkflowSnapshot<TState>` and `WorkflowStatus`, which already use only `IncomingMessage` and
   keep their namespace.
 
-`OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`, `ConfigureInbox`, `EfOutbox`,
-`OutboxEnqueueRegistry`, both save validators and both capability registrations are deleted: no
-EF model maps the Messaging tables any more.
+`EfOutbox`, `OutboxEnqueueRegistry`, both save validators and both capability registrations are
+deleted with the contract moves: enqueue and intake write with SQL at once, so Gloaming stages no
+row for a later save to check.
 
-The contract moves and the mapping removal land in different steps. Until the PostgreSQL stores
-read a table identity, query dead letters with SQL and publish their DDL, they take the table name
-and the dead-letter reads from the EF mapping, and the mapping creates the tables in migrations.
-So the table identity type, the public shared rules, and the deletion of the two records,
-`ConfigureOutbox`, `ConfigureInbox` and their PostgreSQL variants land with PostgreSQL storage,
-which replaces each of them ([downstream cards](#downstream-cards)).
+The EF mapping of the Messaging tables goes in a later step. Until the PostgreSQL stores read a
+table identity, query dead letters with SQL and publish their DDL, they take the table name and
+the dead-letter reads from the EF mapping, and the mapping creates the tables in migrations. So
+PostgreSQL storage, which replaces each of them, adds the table identity type and the public
+shared rules and deletes `OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`,
+`ConfigureInbox` and their PostgreSQL variants ([downstream cards](#downstream-cards)). From then
+on no EF model maps the Messaging tables.
 
 **Hosting becomes EF-free** and is renamed `Gloaming.Messaging.Hosting`. Its workers resolve the
 role in a fresh scope, as today, and take one consumer-supplied delegate with BCL types that
@@ -465,24 +470,23 @@ contribution sets, recurrence and the event feed on SQL Server, on SQLite and wi
 
 ## Consequences
 
-- The Messaging tables leave EF models. Consumers apply the published DDL in their own
-  migrations, and EF LINQ access to outbox and inbox rows ends.
-- Dead-letter reads become SQL and no longer apply consumer query filters; database row
-  security still applies.
-- The inbox processor no longer owns its transaction. This changes the ownership statement in
+- With PostgreSQL storage, the Messaging tables leave EF models. Consumers apply the published
+  DDL in their own migrations, and EF LINQ access to outbox and inbox rows ends.
+- With PostgreSQL storage, dead-letter reads become SQL and no longer apply consumer query
+  filters; database row security still applies. Until then `GetAsync` and `ListAsync` stay EF
+  LINQ queries through the context.
+- The inbox processor no longer owns its transaction. This changed the ownership statement in
   [the design guide](../design.md#operation-and-transaction-ownership) and parts of
   [0010](0010-durable-inbox-local-processing.md) and
-  [0018](0018-serialized-inbox-failure-recovery.md), which the downstream cards edit when
-  they land.
-- Two more records are edited in place by the downstream cards that change their subject.
-  [0023](0023-logical-command-receipts.md) names the three receipt stores and their insert on the
-  caller's transaction, and [0047](0047-shared-staged-participation.md) no longer lists
-  `ReceiptScope`. 0047 still lists `OutboxEnqueueRegistry`, outbox rows staged by
-  `IOutbox.Enqueue`, the released outbox row in `DueIntentScope`, and the outgoing rows of
-  contributions and workflows as staged participants: in its status line, participant table and
-  differences, its adoption steps, its consequences, its outbox step and its outcomes for
-  natively ended transactions. Those participants leave staged participation; due intents,
-  contributions, recurrence, Workflows, audit and event-sourcing maintenance stay in it.
+  [0018](0018-serialized-inbox-failure-recovery.md), which the contract moves edited.
+- Two more records were edited in place by the steps that changed their subject. With command
+  receipts, [0023](0023-logical-command-receipts.md) names the three receipt stores and their
+  insert on the caller's transaction, and [0047](0047-shared-staged-participation.md) no longer
+  lists `ReceiptScope`. The contract moves removed from 0047's participants `OutboxEnqueueRegistry`,
+  the outbox rows staged by `IOutbox.Enqueue` and their verification, and the outgoing rows of
+  due intents, contributions and workflows. Due intents, contributions, recurrence, Workflows and
+  audit stay in staged participation; event-sourcing maintenance had already left it, because its
+  rebuild saves its own repair.
 - The SQL Server claim needs an index in the claim's `ORDER BY` order. In the first prototype
   run the index did not match and the spread was [0, 0, 198, 2] over 2503 ms; with a matching
   index it was even. The likely cause, not confirmed with a captured plan, is that with a sort
@@ -501,28 +505,29 @@ makes these changes:
 
 - `AddOutboxWorker<AccessDbContext>` (`Program.cs:18`) gains the connection delegate, using the
   EF adapter's body for `AccessDbContext`.
-- `AddPostgresOutboxDispatcher<AccessDbContext, InvitationEmailPublisher>`
+- With PostgreSQL storage, `AddPostgresOutboxDispatcher<AccessDbContext, InvitationEmailPublisher>`
   (`AccessRegistration.cs:144-146`) becomes the `Gloaming.Messaging.Postgres` registration and
-  names the outbox table identity, which the EF model no longer supplies.
+  names the outbox table identity, which the EF model then no longer supplies.
 - The dispatcher returns `FailureRecorded` for an accounted publication failure. The
   integration tests that expect an exception for a withheld or failed delivery
   (`InvitationDeliveryTests.cs:179-185,225,260`, `InvitationTests.cs:646-650`) assert that
   result instead. The privacy assertions on the exception message
-  (`InvitationDeliveryTests.cs:182-184`) move to the stored failure detail, because no
-  exception is thrown. Every `DispatchNextAsync` call in the tests passes an open connection
+  (`InvitationDeliveryTests.cs:182-184`) move to the exception the dispatcher logs for the
+  attempt through a registered logger, because none is thrown and the stored row keeps only the
+  failure code. Every `DispatchNextAsync` call in the tests passes an open connection
   (`FoundationFixture.cs:392-393`, `InvitationDeliveryTests.cs:136-268`,
   `InvitationTests.cs:649`).
 
 ## Downstream cards
 
 **Contract moves (X1, X3).** In effect on `main`. The nine interfaces moved into
-`Gloaming.Messaging` unconstrained, with their result enums, the EF-free option, failure,
-dead-letter and exception types, and the continuation contracts. `IOutbox`, `IInbox`,
+`Gloaming.Messaging` unconstrained, with their result enums, `InboxDelivery`, the EF-free option,
+failure, dead-letter and exception types, and the continuation contracts. `IOutbox`, `IInbox`,
 `IInboxProcessor`, `IInboxHandler`, `IOutboxDispatcher` and both dead-letter readers take the
 caller's transaction or open connection as this record states, with `FailureRecorded` for
 accounted failures (decision B3 for the dispatcher). `EfOutbox`, the registry, the save
 validators and their capability registrations are deleted, and `IOutbox` is implemented by
-`PostgresOutbox<TContext>`, an insert on the given transaction that still reads its table from
+`PostgresOutbox<TDbContext>`, an insert on the given transaction that still reads its table from
 the context's model. Hosting is renamed
 `Gloaming.Messaging.Hosting`, without an EF reference, with its delegate-based workers and the
 three registration helpers. Workflows, due intents and contribution sets enqueue with
@@ -559,25 +564,29 @@ removal and table identity changes above in the `BREAKING CHANGE` footer.
 `SqlServerErrors`. Prove that workers spread, with an index in `ORDER BY` order, and run the
 suite with `READ_COMMITTED_SNAPSHOT` both off and on; the prototype ran only with it off.
 Resolve the transitive NU1902/NU1903 before adding the dependency. The SQL Server suite is a
-Library project with one container; record its memory.
+Library project with one container; record its memory. Run the Messaging.Workflows and Messaging
+EF adapter suites on SQL Server through the shared-suite pattern too.
 
 **SQLite.** Create `Gloaming.Messaging.Sqlite` on Microsoft.Data.Sqlite with `STRICT` tables,
 TEXT ids, integer-millisecond times, a first-statement write lock and `SqliteErrors`. Document
 the limits above in the package README: one worker, handlers block every writer, WAL set by the
-consumer, one host. Keep the write-lock mutation proof.
+consumer, one host. Keep the write-lock mutation proof. Run the Messaging.Workflows and Messaging
+EF adapter suites on SQLite through the shared-suite pattern too.
 
-**Provider-neutral EF suites.** Run `Gloaming.EntityFrameworkCore`, Persistence ownership
-filtering, Auditing, Agents, Conversations, EventReactions, EventSourcing, Messaging.Workflows
-and the Messaging EF adapter on all three databases through the shared-suite pattern, and fix
-what leaks. Provider knowledge stays only where a database needs it: the audit stored-time
-check accepts Npgsql's microsecond timestamps under Npgsql alone and compares exactly
-elsewhere, the natively-ended-transaction probe (`ParticipationTransaction.cs`) is proven per
-driver, and SQLite's untranslated `DateTimeOffset` ranges and ordering are a documented SQLite
-limit ([database support](../compatibility.md#database-support)). PostgreSQL and SQLite suites
-are Fast; SQL Server suites are Library.
+**Provider-neutral EF suites.** In effect on `main` for `Gloaming.EntityFrameworkCore`,
+Persistence ownership filtering, Auditing, Agents with Agents.Workflows, Conversations,
+EventReactions and EventSourcing: each runs one shared suite on all three databases
+([database support](../compatibility.md#database-support)). Provider knowledge stays only where
+a database needs it: the audit stored-time check accepts Npgsql's microsecond timestamps under
+Npgsql alone and compares exactly elsewhere, the natively-ended-transaction probe
+(`ParticipationTransaction.cs`) is proven per driver, and SQLite's untranslated `DateTimeOffset`
+ranges and ordering are a documented SQLite limit. PostgreSQL and SQLite suites are Fast; SQL
+Server suites are Library. Messaging.Workflows and the Messaging EF adapter still run only on
+PostgreSQL; the SQL Server and SQLite steps above run them on those databases.
 
-**Command receipts.** Create `Gloaming.CommandReceipts` and its `.Postgres`, `.SqlServer` and
-`.Sqlite` packages with no EF reference, replacing
+**Command receipts.** In effect on `main`; [0023](0023-logical-command-receipts.md) describes
+the result. The step's brief was: create `Gloaming.CommandReceipts` and its `.Postgres`,
+`.SqlServer` and `.Sqlite` packages with no EF reference, replacing
 `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres`. Acquire takes the caller's
 transaction and serializes with the lock above; retain inserts on that transaction. Remove the
 staged participation and receipts' save validation. Prove exactly one execution under

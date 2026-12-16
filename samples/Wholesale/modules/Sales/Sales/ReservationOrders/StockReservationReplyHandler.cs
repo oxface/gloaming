@@ -59,7 +59,8 @@ internal sealed class StockReservationReplyHandler(
     }
 }
 
-// The host established this immutable operation before the processor began its RLS transaction.
+// The host established this immutable operation before the processing delegate began the step's
+// RLS transaction through the context.
 internal sealed class AdmittedStockReservationReplyHandler(
     SalesDbContext database,
     StockReservationReplyHandler handler

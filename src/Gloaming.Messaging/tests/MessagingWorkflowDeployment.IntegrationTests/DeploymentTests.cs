@@ -7,7 +7,8 @@ using WorkflowHost = Gloaming.Samples.WorkflowDeploymentDemo.Application;
 namespace Gloaming.Messaging.WorkflowDeployment.IntegrationTests;
 
 // Each command builds a fresh provider over the same stored workflow rows. Only the killed turn
-// needs a separate process: the inbox processor owns that transaction.
+// needs a separate process: the kill interrupts the step's transaction, which the processing
+// delegate begins through the context and commits after the step.
 public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
 {
     private const string Key = "84179010-ce2a-4085-87f5-806c71b14a65";

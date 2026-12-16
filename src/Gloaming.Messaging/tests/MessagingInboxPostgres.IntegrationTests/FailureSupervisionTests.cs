@@ -350,7 +350,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             OnHandle = (database, message, _) =>
             {
                 database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                // The handler's effects are saved in the processor's transaction before the
+                // The handler's effects are saved in the step's transaction before the
                 // token cancels; completion and commit no longer observe it.
                 database.SavedChanges += (_, _) => cancellation.Cancel();
                 return Task.CompletedTask;
