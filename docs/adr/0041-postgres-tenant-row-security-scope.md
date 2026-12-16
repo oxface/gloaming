@@ -31,7 +31,7 @@ describes the supported setup and limits.
 - Commit or full rollback ends the setting. Savepoints are created after setup and keep it.
 - By default the package rejects adopted transactions (`TransactionUsed`);
   [same-tenant adoption](#same-setting-same-tenant-adoption) adds an opt-in.
-  It also rejects ambient transactions, `Multiplexing` and `NoResetOnClose`.
+  It also rejects ambient transactions and `NoResetOnClose`.
 - Policies are deployed from the model by
   [`ApplyAsync`](#policy-deployment-from-the-model), not by migrations. They enable and force
   RLS and create one `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
@@ -98,7 +98,7 @@ Rejected alternatives:
 - The command guard accepts either a self-begun initialized transaction or a connection this
   interceptor initialized for the current tenant. `SaveChanges` still requires a caller
   transaction.
-- The rejections of adopted transactions, ambient transactions, `Multiplexing` and
+- The rejections of adopted transactions, ambient transactions and
   `NoResetOnClose` stay. `TransactionUsed` is relaxed only by same-tenant adoption.
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
@@ -408,7 +408,7 @@ Rejected alternatives:
   including Gloaming audit `tenant_key` and agent or conversation `PartitionKey`. Gloaming
   treats `PartitionKey` as opaque and can't check it. Rows under another spelling, and existing
   audit rows with NULL `tenant_key`, become invisible.
-- Connection mode needs reset-enabled, non-multiplexed Npgsql. It is unsupported behind
+- Connection mode needs reset-enabled Npgsql. It is unsupported behind
   transaction-mode or statement-mode external poolers, which would leak session settings and
   which Gloaming can't detect. Budget the extra round trip per EF-opened connection.
 - Build adopting contexts with `UseRls(..., adoption: ...)` on the shared connection, in the

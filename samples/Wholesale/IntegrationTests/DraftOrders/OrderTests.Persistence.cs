@@ -146,6 +146,41 @@ public sealed partial class OrderTests
     }
 
     [Theory]
+    [InlineData("40001")]
+    [InlineData("40P01")]
+    [InlineData("23514")]
+    public async Task SerializationFailureOrDeadlockIsNotAVersionConflict(string state)
+    {
+        string connection = await SeedAsync();
+        await using var provider = Provider(connection);
+        // The trigger raises the state on the root UPDATE without any competing writer.
+        await ExecuteAsync(
+            connection,
+            $"""
+            CREATE FUNCTION sales.d1_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '{state}'; END; $$;
+            CREATE TRIGGER d1_fault BEFORE UPDATE ON sales.draft_orders
+            FOR EACH ROW EXECUTE FUNCTION sales.d1_fault();
+            """
+        );
+        await using var write = DraftOrderComposition.CreateScope(provider);
+        var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        Assert.IsType<DraftOrderChangeResult.Changed>(
+            await ChangeAsync(write, 1, [new DraftOrderLineChange.Change(First, 7, 10)])
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
+            database.SaveChangesAsync(Token)
+        );
+
+        Assert.Equal(state, Assert.IsType<PostgresException>(failure.GetBaseException()).SqlState);
+        Assert.False(DraftOrderFailures.IsVersionConflict(failure));
+        await transaction.RollbackAsync(CancellationToken.None);
+        await AssertOriginalAsync(provider);
+    }
+
+    [Theory]
     [InlineData("sync")]
     [InlineData("async")]
     [InlineData("sync-false")]

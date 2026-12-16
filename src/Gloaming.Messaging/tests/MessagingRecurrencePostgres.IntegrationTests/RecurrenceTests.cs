@@ -357,7 +357,7 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
                 .InformationalVersion,
             _ => throw new ArgumentOutOfRangeException(nameof(written)),
         };
-        string other = written == "runtime" ? ".NET 10.0.0" : "0.0.1";
+        string other = written == "runtime" ? ".NET 0.0.0" : "0.0.1";
         Assert.NotEqual(other, current);
         string connection = await SetupAsync(definition);
         bool recorded;

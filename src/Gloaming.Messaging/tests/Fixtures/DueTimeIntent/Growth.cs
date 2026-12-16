@@ -134,7 +134,7 @@ internal static class Growth
 
         var rows = await database
             .Set<ReviewCycle>()
-            .FromSqlInterpolated(
+            .FromSql(
                 $"SELECT * FROM growth_proof.cycles WHERE scope_key = {scope} AND person_id = {person} FOR UPDATE"
             )
             .ToArrayAsync(token);

@@ -40,7 +40,8 @@ internal sealed class DraftOrderEdits(SalesDbContext database, IDraftOrderComman
             await transaction.CommitAsync(cancellationToken);
             return result;
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException failure)
+            when (!DatabaseFaults.IsSerializationFailureOrDeadlock(failure))
         {
             return new DraftOrderChangeResult.Conflict();
         }

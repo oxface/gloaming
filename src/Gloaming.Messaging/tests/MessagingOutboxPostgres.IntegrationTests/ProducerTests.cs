@@ -240,13 +240,13 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
             );
         else
         {
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            // Npgsql 11 reports this serialization failure as a concurrency failure.
+            var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
                 loser.SaveChangesAsync(Token)
             );
-            var update = Assert.IsType<DbUpdateException>(failure.InnerException);
             Assert.Equal(
                 PostgresErrorCodes.SerializationFailure,
-                Assert.IsType<PostgresException>(update.InnerException).SqlState
+                Assert.IsType<PostgresException>(failure.InnerException).SqlState
             );
         }
         await second.RollbackAsync(Token);

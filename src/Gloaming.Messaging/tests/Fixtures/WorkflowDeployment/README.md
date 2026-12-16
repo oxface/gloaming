@@ -10,7 +10,7 @@ disposable PostgreSQL database:
 ```bash
 export WORKFLOW_DEPLOYMENT_CONNECTION='<disposable PostgreSQL connection string>'
 dotnet build src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj -m:1
-host=src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/bin/Debug/net10.0/WorkflowDeployment.Proof.dll
+host=src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/bin/Debug/net11.0/WorkflowDeployment.Proof.dll
 dotnet $host setup
 dotnet $host start 84179010-ce2a-4085-87f5-806c71b14a65 src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/fixtures/input-v1.json
 dotnet $host receive 84179010-ce2a-4085-87f5-806c71b14a65 src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/fixtures/reply-v1.json e1140b42-2842-4775-b177-45ca37263e3d

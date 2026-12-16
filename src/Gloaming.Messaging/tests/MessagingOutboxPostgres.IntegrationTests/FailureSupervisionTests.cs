@@ -66,13 +66,14 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             .Services.GetRequiredService<IHostApplicationLifetime>()
             .ApplicationStopping.Register(() => stopping.TrySetResult());
         await host.StartAsync(Token);
+        OutboxFailureAccountingException? error = null;
         try
         {
             var worker = host
                 .Services.GetServices<IHostedService>()
                 .OfType<BackgroundService>()
                 .Single();
-            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
+            error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
                 worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal(message.MessageId, error.MessageId);
@@ -91,7 +92,16 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }
         finally
         {
-            await host.StopAsync(Token);
+            // On .NET 11, StopHost rethrows the worker fault from StopAsync.
+            if (stopHost && error is not null)
+                Assert.Same(
+                    error,
+                    await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
+                        host.StopAsync(Token)
+                    )
+                );
+            else
+                await host.StopAsync(Token);
         }
 
         Assert.Equal(1, entries);

@@ -56,15 +56,25 @@ Run relevant checks before review using the
 
 ## Dependency updates
 
-Dependabot groups EF Core, dotnet-ef and Microsoft.Extensions/ASP.NET Core servicing updates
-together because EF patch releases can raise their minimum dependency versions. Central package
-pins, the Npgsql driver/provider and the EF tool version travel in that update. SDK, Aspire,
-telemetry and Testcontainers updates retain their own groups.
+Dependabot updates the .NET release train in one `dotnet` group, majors included: EF Core,
+`dotnet-ef`, the Npgsql driver, provider and telemetry, Microsoft.Extensions, ASP.NET Core and
+Microsoft.Bcl, together with the Microsoft Agent Framework and AI Evaluation packages. EF patch
+releases raise their minimum Microsoft.Extensions versions, and an Agent Framework or AI
+Evaluation release can raise the Microsoft.Extensions major (Workflows 1.29.0 needs 11.0), so
+any of them updated alone would fail restore. Agent Framework packages also cannot raise
+Workflows' Agents dependency above a consumer's central pin this way.
 
-Microsoft Agent Framework packages update together so Workflows cannot raise its Agents
-dependency above a consumer's central pin. The AI Evaluation packages also update together,
-in a group declared before the broader Microsoft.Extensions servicing rule. These groups cover
-minor and patch updates; major updates retain individual review.
+A new .NET major is one manual retarget PR. Dependabot proposes only package versions with
+assets for the current target framework, and EF Core and ASP.NET Core packages target only their
+own .NET major, so their new major never appears in the group; a group PR that brings only part
+of a new train (an Agent Framework release that needs the next Microsoft.Extensions major, say)
+fails restore and is closed in favour of the retarget. That PR moves everything together:
+`TargetFramework` in `Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, the
+SDK major in `global.json` (the dotnet-sdk entry ignores SDK majors for this reason), every
+release-train pin and `dotnet-ef`, references that the new shared framework contains, and the
+code changes the new majors need. The `dotnet` group still takes the minor, patch and major
+updates Dependabot can offer for the current target. SDK feature-band and patch updates,
+Aspire, telemetry and Testcontainers updates retain their own groups.
 
 The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` depends on exact
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support

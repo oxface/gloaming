@@ -21,49 +21,32 @@ updates:
     # version bump reformats sources.
     ignore:
       - dependency-name: csharpier
-      # .NET release-train packages follow the libraries' target framework (net10.0), like the
-      # SDK: a new major arrives with the retarget, not as a separate update.
-      - dependency-name: "Microsoft.Extensions.*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "Microsoft.AspNetCore.*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "Microsoft.EntityFrameworkCore*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "Npgsql*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: dotnet-ef
-        update-types: ["version-update:semver-major"]
     groups:
-      agent-framework:
+      # The .NET release train and the packages built on it move in one PR, majors included.
+      # An agent-framework or evaluation release can raise the Microsoft.Extensions major, and
+      # EF's servicing releases raise Microsoft.Extensions floors, so a separate PR for either
+      # would not restore. Dependabot offers only versions with assets for the current
+      # TargetFramework, so a new .NET major never arrives here complete (EF Core and ASP.NET
+      # Core are left out): it is one manual retarget PR with the SDK, TargetFramework, pins and
+      # code fixes together.
+      dotnet:
         patterns:
           - Microsoft.Agents.AI
           - Microsoft.Agents.AI.*
-        update-types: [minor, patch]
-      # These have their own release cadence; match before Microsoft.Extensions.*.
-      ai-evaluation:
-        patterns:
-          - Microsoft.Extensions.AI.Evaluation
-          - Microsoft.Extensions.AI.Evaluation.*
-        update-types: [minor, patch]
-      # EF's servicing releases raise Microsoft.Extensions dependency floors.
-      # Update their direct pins together instead of adding unused project roots.
-      dotnet-servicing:
-        patterns:
+          - Microsoft.AspNetCore.*
+          - Microsoft.Bcl.*
           - Microsoft.EntityFrameworkCore
           - Microsoft.EntityFrameworkCore.*
-          - Npgsql.EntityFrameworkCore.*
-          - Npgsql
-          - dotnet-ef
-          - Microsoft.AspNetCore.*
           - Microsoft.Extensions.*
-        update-types: [minor, patch]
+          - Npgsql
+          - Npgsql.*
+          - dotnet-ef
       aspire:
         patterns: [Aspire.*]
         update-types: [minor, patch]
       opentelemetry:
         patterns:
           - OpenTelemetry.*
-          - Npgsql.OpenTelemetry
         update-types: [minor, patch]
       testcontainers:
         patterns: [Testcontainers.*]
@@ -141,8 +124,9 @@ updates:
     commit-message:
       prefix: chore
       include: scope
-    # The SDK major follows the libraries' target framework (net10.0), so a major SDK upgrade
-    # is made deliberately together with the retarget. Feature-band and patch updates still arrive.
+    # The tests run on the runtime the SDK installs, so an SDK major needs the new
+    # TargetFramework too. It arrives in the manual retarget PR that brings the release-train
+    # major. Feature-band and patch updates still arrive here.
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

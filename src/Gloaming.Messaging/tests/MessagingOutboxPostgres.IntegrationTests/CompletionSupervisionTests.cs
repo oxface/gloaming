@@ -65,13 +65,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             .Services.GetRequiredService<IHostApplicationLifetime>()
             .ApplicationStopping.Register(() => stopping.TrySetResult());
         await host.StartAsync(Token);
+        OutboxCompletionException? error = null;
         try
         {
             var worker = host
                 .Services.GetServices<IHostedService>()
                 .OfType<BackgroundService>()
                 .Single();
-            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
+            error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
                 worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal(message.MessageId, error.MessageId);
@@ -90,7 +91,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         }
         finally
         {
-            await host.StopAsync(Token);
+            // On .NET 11, StopHost rethrows the worker fault from StopAsync.
+            if (stopHost && error is not null)
+                Assert.Same(
+                    error,
+                    await Assert.ThrowsAsync<OutboxCompletionException>(() => host.StopAsync(Token))
+                );
+            else
+                await host.StopAsync(Token);
         }
 
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);

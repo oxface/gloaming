@@ -107,8 +107,13 @@ using var brokerObservation = broker?.Supervise(
     host.Services.GetRequiredService<IHostApplicationLifetime>(),
     host.Services.GetRequiredService<ILogger<BrokerSession>>()
 );
-await host.RunAsync();
-
-// StopHost stops the host after a worker fault but leaves the exit status at 0.
-if (workers.Any(worker => worker.ExecuteTask is { IsFaulted: true }))
+try
+{
+    await host.RunAsync();
+}
+// Under StopHost, RunAsync rethrows a hosted worker's fault after the host has logged it and
+// stopped; exit with 1 instead of crashing on the unhandled exception.
+catch (Exception) when (workers.Any(worker => worker.ExecuteTask is { IsFaulted: true }))
+{
     Environment.ExitCode = 1;
+}

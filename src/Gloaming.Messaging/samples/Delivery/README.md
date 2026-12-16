@@ -57,7 +57,7 @@ strings and queue authority.
 ## Guarantees and limits
 
 The worker host selects native StopHost supervision and one operation at a time per role.
-StopHost leaves the exit status at 0, so the worker sets 1 when a hosted worker faulted.
+StopHost rethrows a hosted worker's fault from `RunAsync`; the worker catches it and exits with 1.
 Dispatch leases default to 30 seconds (`Worker__LeaseSeconds`); native publication has a
 five-second deadline. Idle polling is 100 ms, ordinary failure delay one second. Rendering
 owns its failure budget and classification; dispatch keeps indefinite publisher retries.

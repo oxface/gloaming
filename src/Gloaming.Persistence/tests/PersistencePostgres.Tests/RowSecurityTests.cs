@@ -191,7 +191,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             await transaction.RollbackToSavepointAsync("before_bad_update", Token);
             await transaction.CreateSavepointAsync("before_bad_insert", Token);
             failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database.Database.ExecuteSqlInterpolatedAsync(
+                database.Database.ExecuteSqlAsync(
                     $"INSERT INTO workspace.\"Owned Notes\" (id, \"Partition\"\"Key\", body) VALUES ({Guid.NewGuid()}, {ProofDatabase.Beta}, 'Forged')",
                     Token
                 )
@@ -200,7 +200,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             await transaction.RollbackToSavepointAsync("before_bad_insert", Token);
             Assert.Equal(
                 0,
-                await database.Database.ExecuteSqlInterpolatedAsync(
+                await database.Database.ExecuteSqlAsync(
                     $"UPDATE workspace.\"Owned Notes\" SET body = 'Foreign' WHERE id = {proof.BetaId}",
                     Token
                 )
@@ -402,7 +402,6 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("reset")]
-    [InlineData("multiplex")]
     [InlineData("ambient begin")]
     [InlineData("ambient save")]
     public async Task AmbientTransactionsAndUnsafePoolModesAreRejected(string mode)
@@ -411,7 +410,6 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
         {
             NoResetOnClose = mode == "reset",
-            Multiplexing = mode == "multiplex",
         };
         try
         {
@@ -452,7 +450,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 mode == "ambient begin"
                     ? RelationalStrings.ConflictingAmbientTransaction
-                    : "Use reset-enabled, non-multiplexed Npgsql connections.",
+                    : "Use reset-enabled Npgsql connections.",
                 failure.Message
             );
             Assert.Null(database.Database.CurrentTransaction);

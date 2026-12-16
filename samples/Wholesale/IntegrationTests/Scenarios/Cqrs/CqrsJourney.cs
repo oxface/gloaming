@@ -122,13 +122,16 @@ public static class CqrsJourney
 
         await snapshot.CommitAsync(cancellationToken);
         await output.WriteLineAsync(
-            "Inventory availability=3 (10 on-hand minus 7 reserved); advisory read only."
+            "Inventory availability=3 (10 on-hand minus 7 reserved); advisory read only.".AsMemory(),
+            cancellationToken
         );
         await output.WriteLineAsync(
-            "Draft v2 total=45 EUR; rejected total=105 without changing state."
+            "Draft v2 total=45 EUR; rejected total=105 without changing state.".AsMemory(),
+            cancellationToken
         );
         await output.WriteLineAsync(
-            "Sales joined search: count=2, page=1, first total=45 EUR; cheap draft excluded before paging."
+            "Sales joined search: count=2, page=1, first total=45 EUR; cheap draft excluded before paging.".AsMemory(),
+            cancellationToken
         );
     }
 }

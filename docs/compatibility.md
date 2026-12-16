@@ -1,8 +1,14 @@
 # Package compatibility
 
-Gloaming packages target .NET 10. Package selection, application composition and migration
-ownership remain with the consumer. Native MAF owns workflow scheduling, request correlation
-and checkpoint serialization; consumers compose their own native graphs.
+Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
+application selects: the `.EntityFrameworkCore` packages need EF Core 11, the `.Postgres`
+packages also Npgsql's EF Core provider 11 (and with it Npgsql 11), the `.AspNetCore` packages
+the ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft Agent
+Framework 1.29 and `Gloaming.Evaluations` Microsoft AI Evaluation 11.1. Packages such as
+`Gloaming.Events.History` depend on no external package. Each package's nuspec lists its
+minimum versions. Package selection, application composition and migration ownership remain
+with the consumer. Native MAF owns workflow scheduling, request correlation and checkpoint
+serialization; consumers compose their own native graphs.
 
 ## Pre-1.0 versions
 
@@ -22,7 +28,7 @@ repair. Consumers own their migrations and decide whether to migrate, drain or d
 
 | Dependency | Repository pin and package-smoke baseline |
 | --- | --- |
-| .NET SDK / target | See the SDK in `global.json` at the release tag, with patch roll-forward / net10.0 |
+| .NET SDK / target | See the SDK in `global.json` at the release tag, with patch roll-forward / net11.0 |
 | MAF AI, Abstractions and Workflows | See the `Microsoft.Agents.AI`, `Microsoft.Agents.AI.Abstractions` and `Microsoft.Agents.AI.Workflows` pins at the release tag |
 | EF Core and Relational | See the `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` pins at the release tag |
 | Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
@@ -110,16 +116,24 @@ Review the changelog's breaking changes for every version between the current an
 one. They describe each change but not always the consumer action; these steps catch what a
 reading can miss:
 
-1. Move every Gloaming package to the selected version together and regenerate dependency
+1. If the selected release targets a newer .NET than the application, retarget first: the SDK
+   in `global.json` and every `TargetFramework`. Then move the release-train packages that the
+   selected Gloaming packages depend on (the requirements at the top of this page) to their
+   new major, together with the application's own Microsoft.Extensions, ASP.NET Core, EF Core,
+   Npgsql and `dotnet-ef` references. EF Core and ASP.NET Core packages restore only on their
+   own target framework or a newer one, so the retarget comes first. Remove the references
+   that restore flags with `NU1510`, because the newer shared framework contains them (on .NET
+   11, the `Microsoft.Extensions.*.Abstractions`, `Options` and `Primitives` packages).
+2. Move every Gloaming package to the selected version together and regenerate dependency
    locks. A release can add a transitive Gloaming dependency, such as `Gloaming.Json`.
-2. Rebuild every project, tests included, against the new packages. Optional parameters added
+3. Rebuild every project, tests included, against the new packages. Optional parameters added
    to public methods change their compiled signatures, and a release can make a public type
    internal; the changelog names it.
-3. Run `dotnet ef migrations has-pending-model-changes` for every context that maps a
+4. Run `dotnet ef migrations has-pending-model-changes` for every context that maps a
    Gloaming-provided table, then add and review the migrations. Column renames and length bounds
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
    renamed column.
-4. Compare each context's capability registrations, runtime grants and transaction lifetimes
+5. Compare each context's capability registrations, runtime grants and transaction lifetimes
    with the owning package README. Guards can start reading stored rows.
    The
    [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
@@ -128,7 +142,7 @@ reading can miss:
    share one transaction rule: they check a saved audit or enqueued row only while the
    transaction that staged it is current, so a later save in another transaction, or none,
    neither reads nor rejects it.
-5. Run the application's integration tests on the new version before deploying.
+6. Run the application's integration tests on the new version before deploying.
 
 ### Save capabilities run through the save coordinator
 

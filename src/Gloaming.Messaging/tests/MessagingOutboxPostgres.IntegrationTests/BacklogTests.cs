@@ -41,10 +41,8 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             database.ReadPostgresOutboxBacklogAsync("exports", Token)
         );
         if (unreachable)
-            // EF's execution strategy wraps the failed open as a likely transient failure.
-            Assert.IsType<NpgsqlException>(
-                Assert.IsType<InvalidOperationException>(error).InnerException
-            );
+            // Npgsql 11's default execution strategy no longer wraps transient failures.
+            Assert.IsType<NpgsqlException>(error);
         else
             Assert.Equal(
                 PostgresErrorCodes.UndefinedTable,

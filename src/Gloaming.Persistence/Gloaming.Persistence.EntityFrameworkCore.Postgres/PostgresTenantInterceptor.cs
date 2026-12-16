@@ -637,10 +637,8 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     private static void RequireResetOnClose(DbConnection connection)
     {
         var options = new NpgsqlConnectionStringBuilder(connection.ConnectionString);
-        if (options.NoResetOnClose || options.Multiplexing)
-            throw new InvalidOperationException(
-                "Use reset-enabled, non-multiplexed Npgsql connections."
-            );
+        if (options.NoResetOnClose)
+            throw new InvalidOperationException("Use reset-enabled Npgsql connections.");
     }
 
     private static void RequireTransaction(DbConnection connection, DbTransaction? transaction)

@@ -12,6 +12,9 @@ public static class DraftOrderFailures
     {
         ArgumentNullException.ThrowIfNull(exception);
 
+        if (DatabaseFaults.IsSerializationFailureOrDeadlock(exception))
+            return false;
+
         if (exception is DbUpdateConcurrencyException)
             return exception.Entries.Count > 0
                 && exception.Entries.All(entry =>
