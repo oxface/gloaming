@@ -293,7 +293,7 @@ internal static class Personnel
 
         var rows = await database
             .Set<ProbationCase>()
-            .FromSqlInterpolated(
+            .FromSql(
                 $"SELECT * FROM personnel_proof.cases WHERE scope_key = {scope} AND id = {id} FOR UPDATE"
             )
             .ToArrayAsync(token);

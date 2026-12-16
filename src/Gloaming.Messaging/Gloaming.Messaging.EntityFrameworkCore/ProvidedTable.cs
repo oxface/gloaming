@@ -224,6 +224,6 @@ public static class ProvidedTable
             key.IsRequired
         );
 
-    private static IEnumerable<string> Names(IEnumerable<IProperty>? properties) =>
+    private static IEnumerable<string> Names(IEnumerable<IPropertyBase>? properties) =>
         properties?.Select(property => property.Name) ?? [];
 }

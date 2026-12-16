@@ -42,9 +42,9 @@ failure. Ordinary publisher failures against an open session retain existing fen
 and worker retry. An open session is not a health or acceptance guarantee.
 
 Supervise each role and restart it after repair/broker recovery. Configure backoff and restart
-admission outside the library. Restart unexpected exits even when status is 0: native
-BackgroundService StopHost begins shutdown but leaves the exit status at 0. The sample worker
-sets 1 when the broker session ends and when a hosted worker faulted, using the
+admission outside the library. Restart unexpected exits whatever their status. On .NET 11,
+native BackgroundService StopHost rethrows the worker fault from `RunAsync`. The sample worker
+exits with 1 when the broker session ends and when a hosted worker faulted, using the
 [Hosting recipe](../Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md#select-a-worker).
 Ignore does not restart a faulted worker.
 

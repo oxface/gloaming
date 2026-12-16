@@ -145,9 +145,11 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         await using var provider = Provider(connection);
         string bad = UnpairedSurrogates[surrogate];
         // The driver itself cannot send this text, so a retained receipt could never exist.
-        await Assert.ThrowsAsync<EncoderFallbackException>(() =>
+        // Npgsql 11 wraps the encoder failure in its parameter-binding InvalidCastException.
+        var unsendable = await Assert.ThrowsAsync<InvalidCastException>(() =>
             ScalarAsync<string>(connection, "CAST(@value AS text)", bad)
         );
+        Assert.IsType<EncoderFallbackException>(unsendable.InnerException);
 
         var rejection = Assert.Throws<ArgumentException>(() =>
             Envelope(

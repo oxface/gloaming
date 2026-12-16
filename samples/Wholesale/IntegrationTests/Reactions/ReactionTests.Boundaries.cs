@@ -51,7 +51,7 @@ public sealed partial class ReactionTests
                         Token
                     );
             else if (path == "sql")
-                await database.Database.ExecuteSqlInterpolatedAsync(
+                await database.Database.ExecuteSqlAsync(
                     $"UPDATE sales.draft_orders SET is_submitted = TRUE, version = version + 1 WHERE id = {First}",
                     Token
                 );
