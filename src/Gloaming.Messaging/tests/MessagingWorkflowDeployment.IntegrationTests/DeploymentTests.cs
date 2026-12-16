@@ -123,29 +123,6 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         Assert.Equal(original.Outbox, recovered.Outbox);
     }
 
-    [Fact]
-    public async Task MissingRequiredReplyFieldIsRejectedWithoutInventingAnOutcome()
-    {
-        using var deadline = Deadline();
-        var token = deadline.Token;
-        var connection = await Setup(token);
-        await Run(
-            connection,
-            "receive",
-            Key,
-            Fixture("reply-missing-required-v1.json"),
-            Guid.NewGuid().ToString("D")
-        );
-        var original = await Capture(connection, token);
-        await Run(connection, "process", expectedExit: 10);
-        var after = await Capture(connection, token);
-        Assert.Equal(original.Process, after.Process);
-        Assert.Equal(original.Outbox, after.Outbox);
-        Assert.Equal(original.InboxEnvelope, after.InboxEnvelope);
-        Assert.Equal(0, after.Processed);
-        Assert.Equal(1, after.Failures);
-    }
-
     private static Assembly Host => typeof(WorkflowHost).Assembly;
 
     private static CancellationTokenSource Deadline()

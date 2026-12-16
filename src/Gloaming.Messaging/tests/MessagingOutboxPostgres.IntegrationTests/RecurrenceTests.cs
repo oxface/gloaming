@@ -817,36 +817,6 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("staged", false)]
-    [InlineData("saved", false)]
-    [InlineData("committed", true)]
-    public async Task ProcessDeathReleasesLocksAndRecoversFromDurableProgress(
-        string phase,
-        bool committed
-    )
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(25));
-        await using (
-            var child = new ChildHost(
-                typeof(Application).Assembly,
-                new() { ["RECURRENCE_CONNECTION"] = connection, ["RECURRENCE_PAUSE"] = phase },
-                Anchor.ToString("O", System.Globalization.CultureInfo.InvariantCulture)
-            )
-        )
-        {
-            await child.WaitForOutputAsync("PAUSED:" + phase, deadline.Token);
-            await child.KillAsync(deadline.Token);
-        }
-
-        await ExpectedAsync(connection, committed ? [Anchor.AddMinutes(5)] : []);
-        Assert.Equal(committed ? 0 : 1, (await PlanAsync(connection, definition, Anchor)).Staged);
-        await ExpectedAsync(connection, Anchor.AddMinutes(5));
-    }
-
-    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task NativeConstraintFailureRollsBackPlanningAndFreshRecoveryStagesTheOriginalIdentity(

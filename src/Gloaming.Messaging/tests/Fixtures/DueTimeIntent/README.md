@@ -65,7 +65,7 @@ provided outbox in a separate schema. Its save coordinator runs the selected rec
 and outbox guards on both native save paths. The provided occurrence model and handoff guards
 belong to the library; source generation, relevance and notification policy remain here.
 
-These process/race tests create empty disposable databases using native EF schema scripts.
+These provider and race tests create empty disposable databases using native EF schema scripts.
 They do not certify a populated consumer migration, restricted module grants, tenant RLS or
 two released scheduler library versions.
 Scopes are explicitly constrained in every lookup; this is query-isolation evidence, not an
@@ -77,22 +77,15 @@ There is no expiry/pruner. Removing a pending row loses that wake-up; deleting r
 reusing occurrence IDs or reconstructing history is an explicit owner action outside this
 protocol. Receiver notification intents retain their occurrence uniqueness evidence.
 
-The consumer process reads V1/V2 bodies. Release copies opaque payloads, so it can hand off a
-future body an old receiver cannot read; new body writers require compatible receivers before
-delivery. This does not select a general definition migration or payload upcaster.
-
-ChildHost runs the hosts from their own complete build output, so they need no ASP.NET shared
-framework. This is fixture composition, not a library dependency or minimal-package proof.
-Environment connection values are redacted by ChildHost. Finite roles accept an admitted scope
-and cutoff; test-only pauses expose staged/saved/committed boundaries so the parent can kill
-its own children.
+The consumer reads only V1 bodies. Release copies opaque payloads, so it can hand off a future
+body an old receiver cannot read; new body writers require compatible receivers before delivery.
+This does not select a general definition migration or payload upcaster.
 
 ## Proof owners
 
 - [Provider/clock/composition](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.cs)
 - [Lock and cancellation races](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Races.cs)
 - [Different review-cycle policy](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Growth.cs)
-- [Actual process recovery and opaque payloads](../../MessagingOutboxPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs)
 
 Run the outbox suite, which owns these tests:
 

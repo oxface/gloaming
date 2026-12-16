@@ -150,50 +150,6 @@ public static class Importing
         return true;
     }
 
-    public static async Task<bool> ApplyExpiredAsync(
-        ImportDatabase database,
-        ContributionSetKey key,
-        CancellationToken token
-    )
-    {
-        var batch = await CurrentAsync(database, key, token);
-        if (batch.State != ImportState.Collecting)
-            return false;
-
-        var head = await database
-            .Set<ContributionSetRecord>()
-            .AsNoTracking()
-            .SingleAsync(
-                row =>
-                    row.ScopeKey == key.ScopeKey
-                    && row.WorkId == key.WorkId
-                    && row.GenerationId == key.GenerationId,
-                token
-            );
-        if (head.State != ContributionSetState.TimedOut)
-            throw new InvalidOperationException(
-                "Only the current timed-out import generation may expire."
-            );
-
-        batch.State = ImportState.Expired;
-        return true;
-    }
-
-    public static async Task<ContributionTimeoutResult> TimeoutAsync(
-        ImportDatabase database,
-        ContributionSetKey key,
-        DateTimeOffset observed,
-        CancellationToken token
-    )
-    {
-        _ = await CurrentAsync(database, key, token);
-        return await new PostgresContributionSets<ImportDatabase>(database).TimeoutAsync(
-            key,
-            observed,
-            token
-        );
-    }
-
     private static async Task<ImportBatch> CurrentAsync(
         ImportDatabase database,
         ContributionSetKey key,

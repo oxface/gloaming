@@ -1,10 +1,10 @@
 # Recurrence native fixture
 
-Test-owned executable host for PostgreSQL recurrence process recovery.
-`MessagingOutboxPostgres.IntegrationTests/RecurrenceTests` launches only its own child and kills it after
-staging, native save or commit. Fresh planning observes the durable result. Changed zone rules
-are proven in process: the provider tests change a zone's offset under the same ID and rules
-version, and planning refuses without changing progress or retained occurrences.
+Test-owned PostgreSQL recurrence consumers for `MessagingOutboxPostgres.IntegrationTests/RecurrenceTests`.
+Rollback after staging or native save, and a lost commit response, leave durable progress that
+fresh planning observes. Changed zone rules are proven too: the provider tests change a
+zone's offset under the same ID and rules version, and planning refuses without changing
+progress or retained occurrences.
 
 The provider suite also executes elapsed UTC maintenance and explicitly zoned recurring indication
 payload adapters through spring gaps and both interval autumn offsets. Their payloads, recipients,

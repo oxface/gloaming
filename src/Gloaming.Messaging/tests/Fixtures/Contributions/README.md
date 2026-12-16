@@ -7,9 +7,7 @@ completion can become business rejection. Completion/timeout notices do not them
 business state. Current-generation checks, source-row locks, readers and duplicate outcome handling
 belong to these consumers. Production application adoption and human workflow policy remain consumer-owned.
 
-The executable host lets the provider suite kill only its own process after staging, SQL save or
-commit. Fresh retries recover retained contribution/notice identity and terminal state. Native
-contract tests separately exercise duplicate equal/changed content, both timeout/last-arrival lock
+Native contract tests exercise duplicate equal/changed content, both timeout/last-arrival lock
 winners, emitted-signal relevance, original/current/stored participant guards, rollback, response
 loss, JSONB boundaries and native save forms. Undefined persisted business enum states reject at
 the consumer read boundary. Payload/participant/threshold policies do not move into the library.

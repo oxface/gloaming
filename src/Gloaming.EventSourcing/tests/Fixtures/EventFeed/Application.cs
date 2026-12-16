@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -16,9 +15,7 @@ public static class Application
         string phase = args[0];
         await using var services = new ServiceCollection()
             .AddDbContext<FeedConsumer.Views>(options =>
-                options
-                    .UseNpgsql(connection)
-                    .AddInterceptors(new SaveBarrier(phase), new CommitBarrier(phase))
+                options.UseNpgsql(connection).AddInterceptors(new SaveBarrier(phase))
             )
             .BuildServiceProvider();
         var result = await FeedConsumer
@@ -60,18 +57,6 @@ public static class Application
         {
             await HoldAsync(phase, "saved", cancellationToken);
             return result;
-        }
-    }
-
-    private sealed class CommitBarrier(string phase) : DbTransactionInterceptor
-    {
-        public override async Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        )
-        {
-            await HoldAsync(phase, "committed", cancellationToken);
         }
     }
 }

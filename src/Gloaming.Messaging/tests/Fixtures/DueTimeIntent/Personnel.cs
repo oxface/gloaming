@@ -152,8 +152,7 @@ internal static class Personnel
         string scope,
         Guid id,
         string assignee,
-        DateTimeOffset due,
-        int payloadVersion = 1
+        DateTimeOffset due
     )
     {
         var row = new ProbationCase
@@ -165,7 +164,7 @@ internal static class Personnel
             OccurrenceId = Guid.NewGuid(),
             Status = CaseStatus.Active,
         };
-        Stage(database, row, payloadVersion);
+        Stage(database, row);
         database.Add(row);
         return row.OccurrenceId;
     }
@@ -196,7 +195,7 @@ internal static class Personnel
         row.OccurrenceId = Guid.NewGuid();
         row.Assignee = assignee;
         row.DueAt = due;
-        Stage(database, row, 1);
+        Stage(database, row);
         return (row.OccurrenceId, previous);
     }
 
@@ -272,14 +271,14 @@ internal static class Personnel
         return Acceptance.Accepted;
     }
 
-    private static void Stage(PersonnelDatabase database, ProbationCase row, int version) =>
+    private static void Stage(PersonnelDatabase database, ProbationCase row) =>
         NativeDueIntents.Stage(
             database,
             row.ScopeKey,
             row.Id,
             row.OccurrenceId,
             row.DueAt,
-            Payloads.Create(row.ScopeKey, Route, row.Id, row.OccurrenceId, version)
+            Payloads.Create(row.ScopeKey, Route, row.Id, row.OccurrenceId)
         );
 
     private static async Task<ProbationCase?> LockAsync(

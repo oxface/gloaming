@@ -203,7 +203,7 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
             Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(7), Token)
         );
         Assert.Equal(Suppression.Suppressed, replacement.Previous);
-        var stale = Payloads.Create(Scope, Personnel.Route, id, old, 1);
+        var stale = Payloads.Create(Scope, Personnel.Route, id, old);
         Assert.Equal(Acceptance.Stale, await AcceptAsync(connection, stale, Due.AddDays(7)));
         Assert.Empty(await ReleaseAsync(connection, Due));
         Assert.Single(await ReleaseAsync(connection, Due.AddDays(7)));
@@ -399,11 +399,10 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         string connection,
         Guid id,
         string scope = Scope,
-        DateTimeOffset? due = null,
-        int version = 1
+        DateTimeOffset? due = null
     ) =>
         WriteAsync(connection, database =>
-            Task.FromResult(Personnel.Open(database, scope, id, "assigned-hr", due ?? Due, version))
+            Task.FromResult(Personnel.Open(database, scope, id, "assigned-hr", due ?? Due))
         );
 
     private static Task<Guid[]> ReleaseAsync(

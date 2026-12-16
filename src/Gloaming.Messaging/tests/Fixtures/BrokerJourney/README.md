@@ -1,7 +1,7 @@
 # Separate-module durable RabbitMQ journey
 
 Test-only executable fixture. Start with the [public delivery example](../../../samples/Delivery/README.md);
-this host retains the operational and compatibility cases exercised by the delivery suite.
+this host retains the operational cases exercised by the delivery suite.
 
 A finite console composition of [Exports](../OutboxHost/README.md) and
 [Rendering](../InboxHost/README.md). Each owns its own context, schema and migration history.
@@ -45,39 +45,9 @@ after acknowledged intake. Redelivery retains identity; fresh processing recover
 repeating a completed job. Tests terminate no production infrastructure.
 [Supported protocol](../../../docs/inbox.md).
 
-## Schema compatibility journey
-
-Use fresh disposable empty module databases with the same connection/broker settings above:
-
-```bash
-dotnet run --project src/Gloaming.Messaging/tests/Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj -- --schema-compatibility
-```
-
-This finite mode submits v1, dispatches it and commits intake without processing. After disposing
-the initial scopes, it explicitly selects v2 for a second submission. Fresh receiving/processing
-scopes interpret both versions and create two local jobs. The journey checks original retained
-schemas/payloads in both databases and prints message IDs plus:
-
-```text
-retained schemas=1,2; local jobs=2; original envelopes unchanged
-```
-
-V1 uses ExportRequestId/Pages; v2 renames Pages to PageCount without changing business meaning.
-Rendering independently adopts the existing optional JSON codec. The original stored/wire
-envelope remains the inbox's duplicate-comparison evidence; the producer stays codec-free.
-Reusing the databases rejects rather than replaying completed work. The default single-v1 journey
-remains available; there is no long-running host, migration worker or deployment coordinator.
-
-Upgrade publishers, intake adapters and processors before selecting v2 writes. Keep v1 support
-for delayed/redriven work; rolling readers back to v1-only code remains unsafe while v2 work
-can arrive. Real process tests additionally kill dispatch/processing while historical v1 and new
-v2 work is retained, then recover through the existing roles and lease/locking protocols.
-The [family contract](../../../docs/schema-compatibility.md) records exact
-deduplication, rejection, operator retry and rollout/rollback limits.
-
 For a long-running API plus separate dispatch/intake/processing processes using these same
-adapters, see [the worker host](../../../samples/Delivery/README.md). The finite journey remains
-available; it is not the new worker startup path.
+adapters, see [the worker host](../../../samples/Delivery/README.md). The finite journey is not
+the worker startup path.
 
 Optional message diagnostic context and native telemetry setup are documented in the
 [Messaging observability contract](../../../docs/observability.md).

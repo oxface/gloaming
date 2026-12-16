@@ -175,7 +175,7 @@ rename; pause/drain them for the consumer's forward migration.
 
 The test-owned [Personnel/Growth consumers](../tests/Fixtures/DueTimeIntent/README.md) adopt
 these operations with different business generations and schemas. Provider tests retain actual
-lock races, cancelled waits, process replacement and old/new payload readers.
+lock races, cancelled waits, failed-save rollback and opaque payload release.
 The [contract tests](../tests/MessagingOutboxPostgres.IntegrationTests/DueIntentContractTests.cs) cover immutable
 participation, repeated saves, savepoint rollback, native async reads, unsupported mappings
 including query filters, and release under row security.

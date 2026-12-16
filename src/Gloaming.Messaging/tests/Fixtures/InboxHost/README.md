@@ -63,8 +63,7 @@ future schemas remain unsupported after retry.
 Upgrade every receiving/processing instance and the publishers before enabling v2 writes.
 Keep v1 support for retained work and late delivery. Producer rollback can resume v1 while the
 compatible reader remains deployed; a reader rollback cannot assume all v2 work has disappeared.
-See the [finite executable journey](../BrokerJourney/README.md#schema-compatibility-journey)
-and [full compatibility contract](../../../docs/schema-compatibility.md).
+See the [full compatibility contract](../../../docs/schema-compatibility.md).
 
 ## Failed work and authorized operator retry
 
@@ -126,52 +125,3 @@ create the recovery columns and the dead-letter lookup index.
 Optional message diagnostic context and native telemetry setup are documented in the
 [Messaging observability contract](../../../docs/observability.md).
 
-## Processed-inbox cleanup
-
-Choose a retention horizon that accepts possible re-execution after expiry. Receipt cleanup
-never removes RenderJob business state: the independent ExportRequestId key still keeps one
-local job for equivalent business requirements. Library delivery deduplication itself ends
-when the processed receipt is deleted. A changed envelope under that expired delivery key
-can also be admitted under current decoding/business rules.
-
-Apply `--setup` using migration authority, then separately authorize the finite cleanup
-command. The Rendering migration creates `receipt_id` and the retention index that
-`ConfigurePostgresInbox` maps; native migration locks apply. A column-restricted operator role
-needs receipt_id SELECT. No
-intake/processing/operator role should receive DELETE just to use this command.
-
-Example dedicated role provisioning, run explicitly by the database owner and adapted to
-local credential handling:
-
-```sql
-CREATE ROLE rendering_maintenance LOGIN PASSWORD 'replace-with-private-secret'
-    NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT;
-GRANT USAGE ON SCHEMA rendering TO rendering_maintenance;
-GRANT SELECT(subscription_key, producer_key, message_id, receipt_id, processed_at, dead_lettered_at),
-    DELETE ON rendering.incoming_work TO rendering_maintenance;
-```
-
-```bash
-export INBOX_DEMO_MAINTENANCE_CONNECTION_STRING='Host=localhost;Database=inbox_demo;Username=rendering_maintenance;Password=replace-with-private-secret'
-export INBOX_DEMO_PROCESSED_BEFORE='2026-09-01T00:00:00Z' # illustrative; choose your evidence horizon
-export INBOX_DEMO_CLEANUP_BATCH_SIZE=100
-dotnet run --project src/Gloaming.Messaging/tests/Fixtures/InboxHost/Messaging.InboxHost.csproj -- --cleanup
-```
-
-The command needs only these three settings. It authorizes the fixed `rendering.jobs`/`exports`
-lane, checks actual maintenance privileges, requests a thirty-second cancellation deadline,
-deletes one batch and emits JSON with SubscriptionKey, ProducerKey, ProcessedBefore, BatchSize
-and Deleted. It rejects owner/superuser/BYPASSRLS and expanded effective privileges. It starts
-no API, intake/processing worker, telemetry loop or migrations. Invoke manually or schedule
-through existing consumer infrastructure; no separate permanent worker is required.
-
-Only processed, non-dead-lettered receipts strictly before the explicit UTC-Z cutoff qualify;
-batch size is 1–1000. Other lanes and all unprocessed/dead-lettered work are preserved. Native
-DELETE locking can wait; repeated calls can delete another batch, and zero during contention
-is not global exhaustion. A lost commit response can leave deletion committed. Retention
-duration, repetition, scheduling, logs and business idempotency stay consumer-owned.
-
-The fixture's DELETE grant cannot prevent its credential holder deleting active rows
-through arbitrary SQL. Trusted invocation is required; install native policies for
-database-enforced tenant/lane/lifecycle restrictions. The library bypasses no RLS.
-See the [retention/authority contract](../../../docs/inbox-retention.md).

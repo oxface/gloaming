@@ -173,4 +173,4 @@ consumers remain independent.
 The [native consumers](../tests/Fixtures/Contributions/README.md) demonstrate all-chunk import
 readiness and a two-of-three offer indication whose budget policy can still reject technically
 complete replies. Their business state and readers remain application-owned. Provider tests cover
-native races, rollback, response loss, participant suppression, process recovery and retained JSON.
+native races, rollback, response loss, participant suppression and retained JSON.

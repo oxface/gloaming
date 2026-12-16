@@ -147,8 +147,8 @@ Only the receiving sample references Serialization. Messaging libraries and the 
 producer do not. Intake retains the original schema/payload for duplicate comparison; the
 handler decodes again during processing. EventDecodingException is translated into the
 consumer's admission/failure-policy boundary. Codec registrations do not grant operator authority
-or perform message retry. See the [executable journey](../../Gloaming.Messaging/tests/Fixtures/BrokerJourney/README.md#schema-compatibility-journey)
-and [Messaging contract](../../Gloaming.Messaging/docs/schema-compatibility.md) for the selected
+or perform message retry. See the
+[Messaging contract](../../Gloaming.Messaging/docs/schema-compatibility.md) for the selected
 PostgreSQL/HTTP/RabbitMQ and deployment/rollback boundaries.
 
 ## Event-store composition and deferred direction
