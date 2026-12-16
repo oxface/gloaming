@@ -6,11 +6,11 @@ using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.TestSupport;
 
 // MAAI001: these proofs drive the native load/store hooks directly to control each snapshot.
 #pragma warning disable MAAI001
-public sealed partial class PersistenceTests
+public abstract partial class PersistenceTests
 {
     private const int DefaultSnapshotBudget = 8 * 1024 * 1024;
 
@@ -22,7 +22,7 @@ public sealed partial class PersistenceTests
     )
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         ChatMessage[] first = [new(ChatRole.User, "first"), new(ChatRole.Assistant, "kept")];
         const int budget = 4096;
@@ -76,7 +76,7 @@ public sealed partial class PersistenceTests
     public async Task History_OverBudgetAgentRun_SurfacesTheTypedRefusalWithoutAHistoryRow()
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var client = new RecordingClient();
         var agent = new ChatClientAgent(
@@ -118,7 +118,7 @@ public sealed partial class PersistenceTests
             new(ChatRole.Assistant, "Found it"),
         ];
         JsonElement serialized;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             var provider = new EfChatHistoryProvider<DemoContext>(
                 database,
@@ -133,7 +133,7 @@ public sealed partial class PersistenceTests
             serialized = await agent.SerializeSessionAsync(session, cancellationToken: Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var stored = await fresh.Set<AgentHistorySnapshot>().SingleAsync(Token);
         var expected = JsonSerializer.Serialize(
             messages.ToList(),
@@ -190,7 +190,7 @@ public sealed partial class PersistenceTests
 
         foreach (var maxBytes in new[] { budget - 1, budget })
         {
-            await using var database = DemoContext.Open(connection);
+            await using var database = Open(connection);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var provider = BudgetedProvider(database, maxBytes, reduced);
             var agent = new ChatClientAgent(new RecordingClient());
@@ -232,7 +232,7 @@ public sealed partial class PersistenceTests
         var empty = SnapshotBytes([new(ChatRole.User, "")]);
         foreach (var extra in new[] { 1, 0 })
         {
-            await using var database = DemoContext.Open(connection);
+            await using var database = Open(connection);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var provider = new EfChatHistoryProvider<DemoContext>(
                 database,
@@ -275,7 +275,7 @@ public sealed partial class PersistenceTests
     public async Task History_RestorationLoadsALargerSnapshot_AndTheNextStoreIsMeasured()
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var agent = new ChatClientAgent(new RecordingClient());
         var session = await agent.CreateSessionAsync(Token);
@@ -299,7 +299,7 @@ public sealed partial class PersistenceTests
     [InlineData(-1)]
     public async Task History_NonPositiveBudget_IsRejectedWithItsParameterName(int maxBytes)
     {
-        await using var database = DemoContext.Open("Host=unused");
+        await using var database = Open(provider.UnreachableConnection);
 
         var rejected = Assert.Throws<ArgumentOutOfRangeException>(() =>
             BudgetedProvider(database, maxBytes, reduced: false)

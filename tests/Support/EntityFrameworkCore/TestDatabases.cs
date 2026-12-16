@@ -65,6 +65,20 @@ public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabas
 
     public override string BlockedSessionsSql =>
         "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+
+    public override string TryTransactionLockSql(long key) =>
+        $"SELECT pg_try_advisory_xact_lock({key}) AS \"Value\"";
+
+    public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""
+        SELECT table_name || '.' || column_name || '='
+            || coalesce(character_maximum_length::text, '') AS "Value"
+        FROM information_schema.columns
+        WHERE table_schema = {Literal(schema)}
+            AND data_type IN ('character varying', 'text')
+            AND table_name IN ({string.Join(", ", tables.Select(Literal))})
+        """;
+
+    private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
 }
 
 public sealed class SqlServerDatabase(SqlServerFixture sqlServer) : TestDatabase
@@ -112,6 +126,27 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer) : TestDatabase
 
     public override string BlockedSessionsSql =>
         "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0 AND wait_type LIKE 'LCK%'";
+
+    // sp_getapplock returns 0 or 1 when it grants the lock and -1 when the zero wait times out.
+    public override string TryTransactionLockSql(long key) => $"""
+        DECLARE @granted int;
+        EXEC @granted = sp_getapplock @Resource = N'{key}', @LockMode = N'Exclusive',
+            @LockOwner = N'Transaction', @LockTimeout = 0;
+        SELECT CAST(CASE WHEN @granted >= 0 THEN 1 ELSE 0 END AS bit) AS [Value]
+        """;
+
+    // nvarchar(max) reports a maximum length of -1.
+    public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""
+        SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME, '=',
+            CASE WHEN CHARACTER_MAXIMUM_LENGTH > 0
+                THEN CAST(CHARACTER_MAXIMUM_LENGTH AS nvarchar(10)) ELSE '' END) AS [Value]
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = {Literal(schema)}
+            AND DATA_TYPE IN ('nvarchar', 'varchar', 'nchar', 'char')
+            AND TABLE_NAME IN ({string.Join(", ", tables.Select(Literal))})
+        """;
+
+    private static string Literal(string value) => "N'" + value.Replace("'", "''") + "'";
 }
 
 public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
@@ -199,6 +234,19 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
         requested == IsolationLevel.ReadUncommitted
             ? IsolationLevel.ReadUncommitted
             : IsolationLevel.Serializable;
+
+    // SQLite has no schemas and records no length: EF's SQLite provider declares every string,
+    // and also every Guid and DateTimeOffset, as TEXT.
+    public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""
+        SELECT m.name || '.' || p.name || '=' AS "Value"
+        FROM sqlite_master AS m JOIN pragma_table_info(m.name) AS p
+        WHERE m.type = 'table' AND p.type = 'TEXT'
+            AND m.name IN ({string.Join(", ", tables.Select(Literal))})
+        """;
+
+    public override bool DeclaresTextLength => false;
+
+    private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
 }
 
 // SQLite needs no server: each proof gets its own database file in a directory the suite removes.

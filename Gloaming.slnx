@@ -16,6 +16,9 @@
   </Folder>
   <Folder Name="/Libraries/Agents/Tests/">
     <Project Path="src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/AgentsSqlite.Tests/AgentsSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/AgentsSqlServer.IntegrationTests/AgentsSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/TestSupport/Agents.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Agents/Samples/">
     <Project Path="src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersistenceDemo.csproj" />

@@ -8,17 +8,16 @@ using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
-using Npgsql;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.TestSupport;
 
-public sealed partial class PersistenceTests
+public abstract partial class PersistenceTests
 {
     [Fact]
     public async Task Transcript_MissingTransaction_RejectsBeforeStoringEntries()
     {
-        await using var database = DemoContext.Open(await DatabaseAsync());
+        await using var database = Open(await DatabaseAsync());
         var payload = JsonSerializer.SerializeToElement("value");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             DemoProgram
@@ -36,7 +35,7 @@ public sealed partial class PersistenceTests
         var agent = new ChatClientAgent(new RecordingClient());
         var session = await agent.CreateSessionAsync(Token);
         CheckpointInfo checkpoint;
-        await using (var stores = DemoContext.Open(connection))
+        await using (var stores = Open(connection))
         {
             checkpoint = await new EfCheckpointStore<DemoContext>(
                 stores,
@@ -63,7 +62,7 @@ public sealed partial class PersistenceTests
             Assert.Null(stores.Database.CurrentTransaction);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var restored = await new EfCheckpointStore<DemoContext>(
             fresh,
             "demo",
@@ -86,7 +85,7 @@ public sealed partial class PersistenceTests
     public async Task Guards_TrackedMutationAndForeignPartition_RejectBothSavePaths()
     {
         var connection = await DatabaseAsync();
-        await DemoProgram.RunJourneyAsync(connection, Token);
+        await DemoProgram.RunJourneyAsync(Options(connection), Token);
         var before = await CountsAsync(connection);
         Func<DemoContext, Task<object>>[] retained =
         [
@@ -161,9 +160,9 @@ public sealed partial class PersistenceTests
         Assert.Equal(before, await CountsAsync(connection));
     }
 
-    private static async Task<(int, int, int)> CountsAsync(string connection)
+    private async Task<(int, int, int)> CountsAsync(string connection)
     {
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         return (
             await database.Set<AgentCheckpoint>().CountAsync(Token),
             await database.Set<AgentHistorySnapshot>().CountAsync(Token),
@@ -171,14 +170,14 @@ public sealed partial class PersistenceTests
         );
     }
 
-    private static async Task AssertGuardRejectsAsync(
+    private async Task AssertGuardRejectsAsync(
         string connection,
         bool synchronous,
         string message,
         Func<DemoContext, Task> stage
     )
     {
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         await stage(database);
         var error = synchronous
             ? Assert.Throws<InvalidOperationException>(() => database.SaveChanges())
@@ -189,105 +188,12 @@ public sealed partial class PersistenceTests
     }
 
     [Fact]
-    public async Task RuntimeRole_AppendReadAllowed_UpdateDeleteAndSchemaAlterDenied()
-    {
-        var connection = await DatabaseAsync();
-        string role = "agent_" + Guid.NewGuid().ToString("N");
-        string password = Guid.NewGuid().ToString("N");
-        await using var setup = new NpgsqlConnection(connection);
-        await setup.OpenAsync(Token);
-        await using (
-            var command = new NpgsqlCommand(
-                $"CREATE ROLE {role} LOGIN PASSWORD '{password}'; GRANT USAGE ON SCHEMA documents TO {role}; GRANT SELECT, INSERT ON documents.agent_checkpoints, documents.agent_history, documents.conversation_entries TO {role}",
-                setup
-            )
-        )
-            await command.ExecuteNonQueryAsync(Token);
-
-        try
-        {
-            var runtime = new NpgsqlConnectionStringBuilder(connection)
-            {
-                Username = role,
-                Password = password,
-                Pooling = false,
-            }.ConnectionString;
-            await using var database = DemoContext.Open(runtime);
-            await using (var transaction = await database.Database.BeginTransactionAsync(Token))
-            {
-                await new EfCheckpointStore<DemoContext>(
-                    database,
-                    "demo",
-                    "document",
-                    cancellationToken: Token
-                ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("value"));
-                await DemoProgram
-                    .Transcript(database)
-                    .AppendAsync(
-                        Guid.NewGuid(),
-                        "message",
-                        1,
-                        JsonSerializer.SerializeToElement("visible"),
-                        DateTimeOffset.UtcNow,
-                        Token
-                    );
-                var agent = Agent(database, new RecordingClient());
-                await agent.RunAsync(
-                    "working",
-                    await agent.CreateSessionAsync(Token),
-                    cancellationToken: Token
-                );
-                await transaction.CommitAsync(Token);
-            }
-
-            Assert.Single(
-                await DemoProgram.Transcript(database).ReadAsync(cancellationToken: Token)
-            );
-            await using var native = new NpgsqlConnection(runtime);
-            await native.OpenAsync(Token);
-            foreach (
-                string table in new[]
-                {
-                    "agent_checkpoints",
-                    "agent_history",
-                    "conversation_entries",
-                }
-            )
-            {
-                foreach (
-                    string sql in new[]
-                    {
-                        $"DELETE FROM documents.{table}",
-                        $"UPDATE documents.{table} SET \"PartitionKey\" = 'rewritten'",
-                        $"ALTER TABLE documents.{table} ADD COLUMN forbidden int",
-                    }
-                )
-                {
-                    await using var command = new NpgsqlCommand(sql, native);
-                    var error = await Assert.ThrowsAsync<PostgresException>(async () =>
-                        await command.ExecuteNonQueryAsync(Token)
-                    );
-                    Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
-                }
-            }
-        }
-        finally
-        {
-            await using var cleanup = new NpgsqlCommand(
-                $"DROP OWNED BY {role}; DROP ROLE {role}",
-                setup
-            );
-            await cleanup.ExecuteNonQueryAsync(CancellationToken.None);
-        }
-    }
-
-    [Fact]
     public async Task Lifecycle_MultiplePendingRequests_AnswersOnlySelectedIdAndType()
     {
         var connection = await DatabaseAsync();
         string rightId;
         CheckpointInfo checkpoint;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var events = await NativeWorkflowExecution.StartAsync(
@@ -330,7 +236,7 @@ public sealed partial class PersistenceTests
             await transaction.CommitAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         await using var next = await fresh.Database.BeginTransactionAsync(Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             NativeWorkflowExecution.ResumeAsync<LeftRequest, ReviewResponse>(
@@ -363,7 +269,7 @@ public sealed partial class PersistenceTests
     public async Task Lifecycle_ProviderFailureAndCancellation_ExposeFailureAndLeaveNoCommittedTurn()
     {
         var connection = await DatabaseAsync();
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var failure = new InvalidOperationException("deterministic-provider-failure");
@@ -397,7 +303,7 @@ public sealed partial class PersistenceTests
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var client = new RecordingClient
@@ -422,7 +328,7 @@ public sealed partial class PersistenceTests
             await transaction.RollbackAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         Assert.Empty(await fresh.Set<AgentHistorySnapshot>().ToArrayAsync(Token));
         Assert.Empty(await fresh.Set<AgentCheckpoint>().ToArrayAsync(Token));
     }

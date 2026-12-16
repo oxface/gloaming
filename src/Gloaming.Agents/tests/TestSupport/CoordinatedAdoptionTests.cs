@@ -10,11 +10,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.TestSupport;
 
 // A test-owned consumer that adopts all three stores through the save coordinator, registered
 // in the test's own service collection; the sample's DemoContext registers them the same way.
-public sealed partial class PersistenceTests
+public abstract partial class PersistenceTests
 {
     private static readonly string[] Records = ["history", "checkpoint", "entry"];
 
@@ -263,7 +263,7 @@ public sealed partial class PersistenceTests
     [Fact]
     public async Task Keys_BeyondTheBoundOrBlank_RejectWithTheirParameterName()
     {
-        await using var database = DemoContext.Open("Host=unused");
+        await using var database = Open(provider.UnreachableConnection);
         AssertConstructorKey("partitionKey", key => new EfChatHistoryProvider<DemoContext>(
             database,
             key,
@@ -343,7 +343,7 @@ public sealed partial class PersistenceTests
         var client = new RecordingClient();
         JsonElement serialized;
         string sessionKey;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             var agent = Agent(database, client);
             var session = await agent.CreateSessionAsync(Token);
@@ -361,8 +361,8 @@ public sealed partial class PersistenceTests
             using var document = JsonDocument.Parse(
                 serialized.GetRawText().Replace(sessionKey, invalid, StringComparison.Ordinal)
             );
-            await using var database = DemoContext.Open(connection);
-            var provider = new EfChatHistoryProvider<DemoContext>(
+            await using var database = Open(connection);
+            var history = new EfChatHistoryProvider<DemoContext>(
                 database,
                 "demo",
                 "document",
@@ -370,7 +370,7 @@ public sealed partial class PersistenceTests
             );
             var agent = new ChatClientAgent(
                 client,
-                new ChatClientAgentOptions { ChatHistoryProvider = provider }
+                new ChatClientAgentOptions { ChatHistoryProvider = history }
             );
             var session = await agent.DeserializeSessionAsync(
                 document.RootElement,
@@ -384,7 +384,7 @@ public sealed partial class PersistenceTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
 #pragma warning disable MAAI001 // Native successful-invocation hook reaches the store path directly.
             var store = await Assert.ThrowsAsync<ArgumentException>(async () =>
-                await provider.InvokedAsync(
+                await history.InvokedAsync(
                     new(
                         agent,
                         session,
@@ -404,53 +404,58 @@ public sealed partial class PersistenceTests
     public async Task Mapping_KeyColumns_AreBoundedInTheProviderSchema()
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
-        var columns = await database
-            .Database.SqlQueryRaw<string>(
-                """
-                SELECT table_name || '.' || column_name || '='
-                    || coalesce(character_maximum_length::text, '') AS "Value"
-                FROM information_schema.columns
-                WHERE table_schema = 'documents' AND data_type IN ('character varying', 'text')
-                    AND table_name IN ('agent_history', 'agent_checkpoints', 'conversation_entries')
-                """
-            )
-            .ToArrayAsync(Token);
-
-        Assert.Equal(
-            [
-                "agent_checkpoints.CheckpointId=200",
-                "agent_checkpoints.ConversationKey=200",
-                "agent_checkpoints.ParentId=200",
-                "agent_checkpoints.PartitionKey=200",
-                "agent_checkpoints.Payload=",
-                "agent_checkpoints.SessionId=200",
-                "agent_history.AgentKey=200",
-                "agent_history.ConversationKey=200",
-                "agent_history.Id=200",
-                "agent_history.Messages=",
-                "agent_history.ParentId=200",
-                "agent_history.PartitionKey=200",
-                "agent_history.SessionKey=200",
-                "conversation_entries.ConversationKey=200",
-                "conversation_entries.PartitionKey=200",
-                "conversation_entries.Payload=",
-                "conversation_entries.Type=100",
-            ],
-            columns.Order(StringComparer.Ordinal)
+        await using var database = Open(connection);
+        string sql = provider.TextColumnLengthsSql(
+            "documents",
+            ["agent_history", "agent_checkpoints", "conversation_entries"]
         );
+        var columns = await database.Database.SqlQueryRaw<string>(sql).ToArrayAsync(Token);
+        string[] bounded =
+        [
+            "agent_checkpoints.CheckpointId=200",
+            "agent_checkpoints.ConversationKey=200",
+            "agent_checkpoints.ParentId=200",
+            "agent_checkpoints.PartitionKey=200",
+            "agent_checkpoints.Payload=",
+            "agent_checkpoints.SessionId=200",
+            "agent_history.AgentKey=200",
+            "agent_history.ConversationKey=200",
+            "agent_history.Id=200",
+            "agent_history.Messages=",
+            "agent_history.ParentId=200",
+            "agent_history.PartitionKey=200",
+            "agent_history.SessionKey=200",
+            "conversation_entries.ConversationKey=200",
+            "conversation_entries.PartitionKey=200",
+            "conversation_entries.Payload=",
+            "conversation_entries.Type=100",
+        ];
+
+        if (provider.DeclaresTextLength)
+            Assert.Equal(bounded, columns.Order(StringComparer.Ordinal));
+        else
+            // SQLite declares every string column TEXT with no length, and also stores the
+            // entry's Guid and DateTimeOffset as TEXT: no key column is bounded by the schema,
+            // only by the stores' own key checks.
+            Assert.Equal(
+                bounded
+                    .Select(x => x[..(x.IndexOf('=', StringComparison.Ordinal) + 1)])
+                    .Concat(["conversation_entries.Id=", "conversation_entries.OccurredAt="])
+                    .Order(StringComparer.Ordinal),
+                columns.Order(StringComparer.Ordinal)
+            );
     }
 
     private async Task<ServiceProvider> CoordinatedServicesAsync(string? omitted = null)
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
+        string connection = await provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
         services.AddScoped<AdmittedPartition>();
         services.AddDbContext<CoordinatedContext>(
-            (provider, options) =>
-                options
-                    .UseNpgsql(connection)
-                    .ConfigureGloamingCapabilities<CoordinatedContext>(provider)
+            (capabilities, options) =>
+                provider
+                    .Use(options, connection)
+                    .ConfigureGloamingCapabilities<CoordinatedContext>(capabilities)
         );
         if (omitted != "agent-history")
             services.AddAgentHistoryValidation<CoordinatedContext>(database => database.Partition);
@@ -465,18 +470,18 @@ public sealed partial class PersistenceTests
                 database.Partition
             );
 
-        var provider = services.BuildServiceProvider(validateScopes: true);
+        var built = services.BuildServiceProvider(validateScopes: true);
         try
         {
-            await using var scope = provider.CreateAsyncScope();
+            await using var scope = built.CreateAsyncScope();
             await scope
                 .ServiceProvider.GetRequiredService<CoordinatedContext>()
                 .Database.EnsureCreatedAsync(Token);
-            return provider;
+            return built;
         }
         catch
         {
-            await provider.DisposeAsync();
+            await built.DisposeAsync();
             throw;
         }
     }
@@ -604,12 +609,12 @@ public sealed partial class PersistenceTests
 }
 
 // The consumer's operation scope admits one partition before its context saves.
-internal sealed class AdmittedPartition
+public sealed class AdmittedPartition
 {
     public string? Key { get; set; } = "demo";
 }
 
-internal sealed class CoordinatedContext(
+public sealed class CoordinatedContext(
     DbContextOptions<CoordinatedContext> options,
     AdmittedPartition admitted
 ) : DbContext(options)

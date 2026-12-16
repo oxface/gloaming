@@ -9,13 +9,18 @@ namespace AgentPersistenceDemo;
 
 public static class AdoptionJourney
 {
-    public static async Task RunJourneyAsync(
+    public static Task RunJourneyAsync(
         string connection,
+        CancellationToken cancellationToken = default
+    ) => RunJourneyAsync(DemoContext.Options(connection), cancellationToken);
+
+    public static async Task RunJourneyAsync(
+        DbContextOptions<DemoContext> options,
         CancellationToken cancellationToken = default
     )
     {
         var client = new RecordingClient();
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = new DemoContext(options))
         {
             // Disposable proof setup only. Real modules own versioned migrations and grants.
             await database.Database.EnsureCreatedAsync(cancellationToken);
@@ -44,7 +49,7 @@ public static class AdoptionJourney
             await transaction.CommitAsync(cancellationToken);
         }
 
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = new DemoContext(options))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(
                 cancellationToken
@@ -73,7 +78,7 @@ public static class AdoptionJourney
         }
 
         int calls = client.Inputs.Count;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = new DemoContext(options))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(
                 cancellationToken
@@ -93,7 +98,7 @@ public static class AdoptionJourney
             await transaction.CommitAsync(cancellationToken);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = new DemoContext(options);
         if (
             calls != 2
             || client.Inputs.Count != calls
@@ -124,12 +129,30 @@ public static class AdoptionJourney
         new(database, database.Partition, "document");
 
     // Consumer-selected lock namespace for this one-document proof, not a library lock protocol.
+    // The statements below name it literally.
+    public const long LockKey = 48201029;
+
+    // Serializes this document's writers until the caller's transaction ends. The sample runs on
+    // PostgreSQL; its proofs also run it on SQL Server and SQLite.
     public static Task LockAsync(
         DemoContext database,
         CancellationToken cancellationToken = default
     ) =>
-        database.Database.ExecuteSqlRawAsync(
-            "SELECT pg_advisory_xact_lock(48201029)",
-            cancellationToken
-        );
+        database.Database.ProviderName switch
+        {
+            "Npgsql.EntityFrameworkCore.PostgreSQL" => database.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock(48201029)",
+                cancellationToken
+            ),
+            "Microsoft.EntityFrameworkCore.SqlServer" => database.Database.ExecuteSqlRawAsync(
+                "EXEC sp_getapplock @Resource = N'48201029', @LockMode = N'Exclusive', @LockOwner = N'Transaction'",
+                cancellationToken
+            ),
+            // EF's SQLite provider begins IMMEDIATE transactions, which already hold the
+            // database's single write lock until they end.
+            "Microsoft.EntityFrameworkCore.Sqlite" => Task.CompletedTask,
+            var provider => throw new NotSupportedException(
+                $"The sample has no document lock for {provider}."
+            ),
+        };
 }

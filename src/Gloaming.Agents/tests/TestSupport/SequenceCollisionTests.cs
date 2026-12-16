@@ -1,21 +1,26 @@
+using System.Data.Common;
 using System.Text.Json;
 using AgentPersistenceDemo;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
+using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Npgsql;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.TestSupport;
 
-public sealed partial class PersistenceTests
+public abstract partial class PersistenceTests
 {
     [Fact]
     public async Task Checkpoints_OverlappingUnlockedAppends_RejectDuplicateSequence()
     {
         var connection = await DatabaseAsync();
-        var winner = await CommitOneOfTwoAppendsAsync(connection, (database, text, token) =>
+        Func<DemoContext, string, CancellationToken, Task<CheckpointInfo>> append = (
+            database,
+            text,
+            token
+        ) =>
             new EfCheckpointStore<DemoContext>(
                 database,
                 "demo",
@@ -23,10 +28,40 @@ public sealed partial class PersistenceTests
                 cancellationToken: token
             )
                 .CreateCheckpointAsync("session", JsonSerializer.SerializeToElement(text))
-                .AsTask()
-        );
+                .AsTask();
+        if (provider.SingleWriter)
+        {
+            var (first, second) = await AppendOneAfterTheOtherAsync(
+                connection,
+                append,
+                sequence => new AgentCheckpoint
+                {
+                    PartitionKey = "demo",
+                    ConversationKey = "document",
+                    SessionId = "session",
+                    CheckpointId = "duplicate",
+                    Sequence = sequence,
+                    Payload = "{}",
+                }
+            );
+            await using var serialized = Open(connection);
+            Assert.Equal(
+                new[] { first.CheckpointId, second.CheckpointId },
+                (
+                    await new EfCheckpointStore<DemoContext>(
+                        serialized,
+                        "demo",
+                        "document",
+                        cancellationToken: Token
+                    ).RetrieveIndexAsync("session")
+                ).Select(x => x.CheckpointId)
+            );
+            return;
+        }
 
-        await using var fresh = DemoContext.Open(connection);
+        var winner = await CommitOneOfTwoAppendsAsync(connection, append);
+
+        await using var fresh = Open(connection);
         var store = new EfCheckpointStore<DemoContext>(
             fresh,
             "demo",
@@ -41,7 +76,11 @@ public sealed partial class PersistenceTests
     public async Task Transcript_OverlappingUnlockedAppends_RejectDuplicateSequence()
     {
         var connection = await DatabaseAsync();
-        var winner = await CommitOneOfTwoAppendsAsync(connection, (database, text, token) =>
+        Func<DemoContext, string, CancellationToken, Task<ConversationEntry>> append = (
+            database,
+            text,
+            token
+        ) =>
             DemoProgram
                 .Transcript(database)
                 .AppendAsync(
@@ -51,10 +90,36 @@ public sealed partial class PersistenceTests
                     JsonSerializer.SerializeToElement(text),
                     DateTimeOffset.UtcNow,
                     token
-                )
-        );
+                );
+        if (provider.SingleWriter)
+        {
+            var (first, second) = await AppendOneAfterTheOtherAsync(
+                connection,
+                append,
+                sequence => new ConversationEntry
+                {
+                    PartitionKey = "demo",
+                    ConversationKey = "document",
+                    Id = Guid.NewGuid(),
+                    Sequence = sequence,
+                    Type = "message",
+                    SchemaVersion = 1,
+                    Payload = "{}",
+                }
+            );
+            await using var serialized = Open(connection);
+            Assert.Equal(
+                new[] { (first.Id, 1L), (second.Id, 2L) },
+                (
+                    await DemoProgram.Transcript(serialized).ReadAsync(cancellationToken: Token)
+                ).Select(x => (x.Id, x.Sequence))
+            );
+            return;
+        }
 
-        await using var fresh = DemoContext.Open(connection);
+        var winner = await CommitOneOfTwoAppendsAsync(connection, append);
+
+        await using var fresh = Open(connection);
         var retained = Assert.Single(
             await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
         );
@@ -67,7 +132,7 @@ public sealed partial class PersistenceTests
     {
         var connection = await DatabaseAsync();
         // The same options the collision proofs build, with a rendezvous that admits one save.
-        var options = DemoContext.Options(connection, new AppendRendezvous(parties: 1));
+        var options = Options(connection, new AppendRendezvous(parties: 1));
 
         await using (var foreign = new DemoContext(options))
         {
@@ -106,21 +171,21 @@ public sealed partial class PersistenceTests
             await transaction.CommitAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var retained = Assert.Single(
             await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
         );
         Assert.Equal("\"kept\"", retained.Payload);
     }
 
-    private static async Task<TResult> CommitOneOfTwoAppendsAsync<TResult>(
+    private async Task<TResult> CommitOneOfTwoAppendsAsync<TResult>(
         string connection,
         Func<DemoContext, string, CancellationToken, Task<TResult>> append
     )
     {
         var rendezvous = new AppendRendezvous();
         // The runtime options, so both appends pass the save guards before they meet.
-        var options = DemoContext.Options(connection, rendezvous);
+        var options = Options(connection, rendezvous);
         await using var first = new DemoContext(options);
         await using var second = new DemoContext(options);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
@@ -146,8 +211,12 @@ public sealed partial class PersistenceTests
             await winnerTransaction.CommitAsync(deadline.Token);
 
             var error = await Assert.ThrowsAsync<DbUpdateException>(() => loser);
-            var postgres = Assert.IsType<PostgresException>(error.InnerException);
-            Assert.Equal(PostgresErrorCodes.UniqueViolation, postgres.SqlState);
+            Assert.True(
+                provider.IsUniqueViolation(
+                    Assert.IsAssignableFrom<DbException>(error.InnerException)
+                ),
+                error.InnerException?.Message
+            );
             await loserTransaction.RollbackAsync(deadline.Token);
             return retained;
         }
@@ -159,6 +228,45 @@ public sealed partial class PersistenceTests
                 ConfigureAwaitOptions.SuppressThrowing
             );
         }
+    }
+
+    // A single-writer database holds its write lock from BEGIN, so a second writer cannot begin
+    // while the first is open: two unlocked appends cannot overlap, and the second reads the
+    // first's committed sequence. The unique sequence index still refuses a duplicate row.
+    private async Task<(TResult First, TResult Second)> AppendOneAfterTheOtherAsync<TResult>(
+        string connection,
+        Func<DemoContext, string, CancellationToken, Task<TResult>> append,
+        Func<long, object> duplicate
+    )
+    {
+        await using var first = Open(connection);
+        await using var second = Open(connection);
+        var firstTransaction = await first.Database.BeginTransactionAsync(Token);
+        // EF's SQLite provider begins synchronously, so the blocked writer waits on another thread.
+        var secondBegin = Task.Run(() => second.Database.BeginTransactionAsync(Token), Token);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
+        Assert.False(secondBegin.IsCompleted, "The second writer must wait for the first.");
+
+        var firstResult = await append(first, "first", Token);
+        await firstTransaction.CommitAsync(Token);
+        await firstTransaction.DisposeAsync();
+        await using var secondTransaction = await secondBegin.WaitAsync(
+            TimeSpan.FromSeconds(10),
+            Token
+        );
+        var secondResult = await append(second, "second", Token);
+        await secondTransaction.CommitAsync(Token);
+
+        await using var writer = Open(connection);
+        writer.Add(duplicate(1));
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() =>
+            writer.SaveChangesAsync(Token)
+        );
+        Assert.True(
+            provider.IsUniqueViolation(Assert.IsAssignableFrom<DbException>(error.InnerException)),
+            error.InnerException?.Message
+        );
+        return (firstResult, secondResult);
     }
 
     private sealed class AppendRendezvous(int parties = 2) : SaveChangesInterceptor

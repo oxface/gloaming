@@ -5,9 +5,9 @@ using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.TestSupport;
 
-public sealed partial class PersistenceTests
+public abstract partial class PersistenceTests
 {
     private const int DefaultCheckpointBudget = 8 * 1024 * 1024;
 
@@ -26,7 +26,7 @@ public sealed partial class PersistenceTests
         using var within = Checkpoint(budget);
         using var beyond = Checkpoint(budget + 1);
         CheckpointInfo stored;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var store = new EfCheckpointStore<DemoContext>(
@@ -54,7 +54,7 @@ public sealed partial class PersistenceTests
             await transaction.CommitAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var reader = new EfCheckpointStore<DemoContext>(
             fresh,
             "demo",
@@ -74,7 +74,7 @@ public sealed partial class PersistenceTests
     [Fact]
     public async Task Checkpoints_DefaultBudget_AdmitsEightMiBAndRefusesOneByteMore()
     {
-        await using var database = DemoContext.Open(await DatabaseAsync());
+        await using var database = Open(await DatabaseAsync());
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new EfCheckpointStore<DemoContext>(
             database,
@@ -99,7 +99,7 @@ public sealed partial class PersistenceTests
     public async Task Checkpoints_OverBudgetWorkflowTurn_SurfacesTheTypedRefusalWithoutACheckpointRow()
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new EfCheckpointStore<DemoContext>(
             database,
@@ -128,7 +128,7 @@ public sealed partial class PersistenceTests
     [InlineData(-1)]
     public async Task Checkpoints_NonPositiveBudget_IsRejectedWithItsParameterName(int maxBytes)
     {
-        await using var database = DemoContext.Open(await DatabaseAsync());
+        await using var database = Open(await DatabaseAsync());
 
         var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
             new EfCheckpointStore<DemoContext>(

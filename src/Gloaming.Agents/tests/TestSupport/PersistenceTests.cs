@@ -8,29 +8,42 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
-using Npgsql;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.TestSupport;
 
-public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
+// The agent history, checkpoint and transcript stores on each database, through the sample's
+// consumer context; each database suite derives it once.
+public abstract partial class PersistenceTests(TestDatabase provider)
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    protected static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    protected TestDatabase Provider => provider;
 
     private async Task<string> DatabaseAsync()
     {
-        var connection = await postgres.CreateDatabaseAsync(Token);
-        await using var database = DemoContext.Open(connection);
+        var connection = await provider.CreateDatabaseAsync(Token);
+        await using var database = Open(connection);
         await database.Database.EnsureCreatedAsync(Token);
         return connection;
     }
 
+    // The sample's runtime options on this database.
+    private DbContextOptions<DemoContext> Options(
+        string connection,
+        params IInterceptor[] interceptors
+    ) => DemoContext.Options(options => provider.Use(options, connection), interceptors);
+
+    private DemoContext Open(string connection, string partition = "demo") =>
+        new(Options(connection), partition);
+
     [Fact]
     public async Task Workflow_ReconstructRefineAccept_PreservesNativeHistoryAndAvoidsProviderCallOnAccept()
     {
-        await DemoProgram.RunJourneyAsync(await DatabaseAsync(), Token);
+        await DemoProgram.RunJourneyAsync(Options(await DatabaseAsync()), Token);
     }
 
     [Fact]
@@ -40,7 +53,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var client = new RecordingClient();
         CheckpointInfo earlier;
         string earlierRequest;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var head = new DocumentHead();
@@ -58,7 +71,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var head = await database.Set<DocumentHead>().SingleAsync(Token);
@@ -75,7 +88,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var head = await database.Set<DocumentHead>().SingleAsync(Token);
@@ -111,7 +124,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var client = new RecordingClient();
         JsonElement earlier;
         string sessionKey;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             var agent = Agent(database, client);
             var session = await agent.CreateSessionAsync(Token);
@@ -130,7 +143,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             var agent = Agent(database, client);
             var session = await agent.DeserializeSessionAsync(earlier, cancellationToken: Token);
@@ -144,7 +157,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
 
         foreach (var scope in new[] { ("foreign", "document"), ("demo", "foreign") })
         {
-            await using var database = DemoContext.Open(connection, scope.Item1);
+            await using var database = Open(connection, scope.Item1);
             var agent = Agent(database, client, scope.Item2);
             var session = await agent.DeserializeSessionAsync(earlier, cancellationToken: Token);
             await Assert.ThrowsAsync<KeyNotFoundException>(() =>
@@ -152,7 +165,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             );
         }
 
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             var wrongSession = JsonDocument.Parse(
                 earlier.GetRawText().Replace(sessionKey, "wrong-session", StringComparison.Ordinal)
@@ -168,7 +181,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             wrongSession.Dispose();
         }
 
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             var agent = Agent(database, client, agentKey: "other-agent");
             var session = await agent.DeserializeSessionAsync(earlier, cancellationToken: Token);
@@ -183,7 +196,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     public async Task History_NativeToolsAndReducer_PreserveProtocolWithoutReducingVisibleEntries()
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         var client = new RecordingClient();
         var provider = new EfChatHistoryProvider<DemoContext>(database, "demo", "tools", "editor");
         var agent = new ChatClientAgent(client);
@@ -243,7 +256,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         Assert.Contains("new-context", client.Inputs[^1], StringComparison.Ordinal);
         await transaction.CommitAsync(Token);
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var visible = Assert.Single(
             await new EfConversationTranscript<DemoContext>(fresh, "demo", "reduction").ReadAsync(
                 cancellationToken: Token
@@ -258,7 +271,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     public async Task Checkpoints_RejectPayloadBeyondReaderDepthBeforeStaging()
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new EfCheckpointStore<DemoContext>(
             database,
@@ -285,7 +298,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var connection = await DatabaseAsync();
         using var value = JsonDocument.Parse(new string('[', 64) + new string(']', 64));
         CheckpointInfo key;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             key = await new EfCheckpointStore<DemoContext>(
@@ -297,7 +310,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var restored = await new EfCheckpointStore<DemoContext>(
             fresh,
             "demo",
@@ -311,7 +324,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     public async Task Checkpoints_IndexParentAndOpaquePayload_PreserveOrderAndIsolation()
     {
         var connection = await DatabaseAsync();
-        await using var database = DemoContext.Open(connection);
+        await using var database = Open(connection);
         var store = new EfCheckpointStore<DemoContext>(
             database,
             "demo",
@@ -326,7 +339,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var second = await store.CreateCheckpointAsync("session", value.RootElement, first);
         var third = await store.CreateCheckpointAsync("session", value.RootElement, first);
         await transaction.CommitAsync(Token);
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var reader = new EfCheckpointStore<DemoContext>(
             fresh,
             "demo",
@@ -367,7 +380,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     public async Task Transaction_Rollback_RemovesNativeContextCheckpointTranscriptAndBusinessHead()
     {
         var connection = await DatabaseAsync();
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var head = new DocumentHead();
@@ -392,12 +405,12 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.RollbackAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         Assert.Empty(await fresh.Set<AgentHistorySnapshot>().ToArrayAsync(Token));
         Assert.Empty(await fresh.Set<AgentCheckpoint>().ToArrayAsync(Token));
         Assert.Empty(await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token));
         Assert.Empty(await fresh.Set<DocumentHead>().ToArrayAsync(Token));
-        await DemoProgram.RunJourneyAsync(connection, Token);
+        await DemoProgram.RunJourneyAsync(Options(connection), Token);
     }
 
     [Fact]
@@ -405,7 +418,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     {
         var connection = await DatabaseAsync();
         Guid id = Guid.NewGuid();
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var store = DemoProgram.Transcript(database);
@@ -428,7 +441,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             var store = DemoProgram.Transcript(database);
             var first = Assert.Single(await store.ReadAsync(maxCount: 1, cancellationToken: Token));
@@ -456,7 +469,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.RollbackAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         Assert.Equal(
             2,
             (await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)).Count
@@ -469,7 +482,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         var connection = await DatabaseAsync();
         var occurredAt = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(3));
         ConversationEntry appended;
-        await using (var database = DemoContext.Open(connection))
+        await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             appended = await DemoProgram
@@ -485,7 +498,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         var stored = Assert.Single(
             await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token)
         );
@@ -514,7 +527,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
         string name
     )
     {
-        await using var database = DemoContext.Open(await DatabaseAsync());
+        await using var database = Open(await DatabaseAsync());
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var transcript = DemoProgram.Transcript(database);
         Task Append(
@@ -565,17 +578,26 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
     public async Task ConsumerLock_RejectsSecondAcquisitionUntilCommit_ThenAppendsInSequence()
     {
         var connection = await DatabaseAsync();
-        await using var first = DemoContext.Open(connection);
-        await using var second = DemoContext.Open(connection);
+        await using var first = Open(connection);
+        await using var second = Open(connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
         await DemoProgram.LockAsync(first, Token);
-        await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
-        var secondNative = (NpgsqlConnection)second.Database.GetDbConnection();
-        await using var attempt = new NpgsqlCommand(
-            "SELECT pg_try_advisory_xact_lock(48201029)",
-            secondNative
-        );
-        Assert.Equal(false, await attempt.ExecuteScalarAsync(Token));
+        Task<IDbContextTransaction> secondBegin;
+        if (provider.SingleWriter)
+        {
+            // SQLite has no lock to try: the first transaction holds the database's write lock
+            // from BEGIN, so the second writer cannot even begin until the first ends. EF's
+            // SQLite provider begins synchronously, so it waits on another thread.
+            secondBegin = Task.Run(() => second.Database.BeginTransactionAsync(Token), Token);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
+            Assert.False(secondBegin.IsCompleted);
+        }
+        else
+        {
+            secondBegin = Task.FromResult(await second.Database.BeginTransactionAsync(Token));
+            Assert.False(await TryLockAsync(second));
+        }
+
         var one = await new EfCheckpointStore<DemoContext>(
             first,
             "demo",
@@ -593,7 +615,13 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                 Token
             );
         await firstTransaction.CommitAsync(Token);
-        Assert.Equal(true, await attempt.ExecuteScalarAsync(Token));
+        await using var secondTransaction = await secondBegin.WaitAsync(
+            TimeSpan.FromSeconds(10),
+            Token
+        );
+        if (!provider.SingleWriter)
+            Assert.True(await TryLockAsync(second));
+
         var two = await new EfCheckpointStore<DemoContext>(
             second,
             "demo",
@@ -611,7 +639,7 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                 Token
             );
         await secondTransaction.CommitAsync(Token);
-        await using var fresh = DemoContext.Open(connection);
+        await using var fresh = Open(connection);
         Assert.Equal(
             new[] { one.CheckpointId, two.CheckpointId },
             (
@@ -629,6 +657,14 @@ public sealed partial class PersistenceTests(PostgreSqlFixture postgres)
                 x.Sequence
             )
         );
+    }
+
+    // Tries the sample's document lock from the context's transaction without waiting.
+    private async Task<bool> TryLockAsync(DemoContext database)
+    {
+        string sql = provider.TryTransactionLockSql(DemoProgram.LockKey);
+        // Not composed, so the statement runs as written inside the context's transaction.
+        return Assert.Single(await database.Database.SqlQueryRaw<bool>(sql).ToListAsync(Token));
     }
 
     private static ChatClientAgent Agent(
