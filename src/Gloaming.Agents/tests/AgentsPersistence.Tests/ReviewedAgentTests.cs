@@ -161,7 +161,8 @@ public sealed class ReviewedAgentTests
                     cancellationToken: Token
                 )
             );
-            Assert.EndsWith(".$type", error.Path, StringComparison.Ordinal);
+            // System.Text.Json 11 writes a `$` name in bracket notation: ...[0]['$type'].
+            Assert.EndsWith("['$type']", error.Path, StringComparison.Ordinal);
 
             var accepted = await NativeWorkflowExecution.ResumeAsync<Review, Response>(
                 Build(client),

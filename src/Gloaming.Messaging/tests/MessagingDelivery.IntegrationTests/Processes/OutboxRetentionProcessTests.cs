@@ -7,7 +7,6 @@ using Npgsql;
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 
 public sealed class OutboxRetentionProcessTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     [Fact(Timeout = 90_000)]
     public async Task FiniteCleanupUsesSeparateMetadataOnlyAuthorityAndRejectsOwnerCredentials()
@@ -64,7 +63,7 @@ public sealed class OutboxRetentionProcessTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cleanup-before-death' AND wait_event = 'advisory')",
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleanup-before-death' AND wait_event = 'advisory')",
                 token
             );
             await killed.KillAsync(token);
@@ -74,7 +73,7 @@ public sealed class OutboxRetentionProcessTests(PostgreSqlFixture postgres)
             await release.ExecuteNonQueryAsync(token);
         await WaitAsync(
             connection,
-            "SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cleanup-before-death')",
+            "SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleanup-before-death')",
             token
         );
         await using var read = ExportDbContext.Create(connection);

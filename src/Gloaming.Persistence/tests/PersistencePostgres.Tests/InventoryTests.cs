@@ -834,15 +834,16 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 .SharedTypeEntity<LedgerAudit>("Varchar")
                 .ToTable("Varchar Keys", "workspace");
             varchar.Property(row => row.TenantKey).HasColumnName("Tenant Key").HasMaxLength(200);
-            varchar.WithRlsPolicy(nameof(LedgerAudit.TenantKey), Setting);
+            varchar.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
             var text = modelBuilder
                 .SharedTypeEntity<LedgerAudit>("Text")
                 .ToTable("text_keys", "workspace");
             text.Property(row => row.TenantKey).HasColumnName("tenant_key");
-            text.WithRlsPolicy(nameof(LedgerAudit.TenantKey), Setting);
+            text.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
             var uuid = modelBuilder.Entity<LedgerEntry>().ToTable("uuid_keys", "workspace");
             uuid.Property(row => row.Owner).HasColumnName("Tenant\"Id");
-            uuid.WithRlsPolicy(nameof(LedgerEntry.Owner), Setting);
+            uuid.WithRlsPolicy(nameof(LedgerEntry.Owner));
+            modelBuilder.HasRlsSetting(Setting);
         }
     }
 
@@ -853,7 +854,8 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         {
             var audit = modelBuilder.Entity<LedgerAudit>().ToTable("ledger_audit");
             audit.Property(row => row.TenantKey).HasColumnName("tenant_key");
-            audit.WithRlsPolicy(nameof(LedgerAudit.TenantKey), LedgerDatabase.Setting);
+            audit.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
+            modelBuilder.HasRlsSetting(LedgerDatabase.Setting);
         }
     }
 

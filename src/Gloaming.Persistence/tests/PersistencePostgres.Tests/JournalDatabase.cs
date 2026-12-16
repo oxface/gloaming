@@ -32,7 +32,8 @@ internal sealed class JournalDatabase(
         entries.Property(row => row.Text).HasColumnName("text");
         entries
             .HasTenantOwnership(row => row.Partition, () => RequiredPartition, "PartitionScope")
-            .WithRls(ProofDatabase.Setting);
+            .WithRls();
+        modelBuilder.HasRlsSetting(ProofDatabase.Setting);
     }
 
     internal static Task<ProofDatabase> CreateProofAsync(
@@ -90,7 +91,7 @@ internal sealed class AdoptionOperation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>();
+        services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
         services.AddTenantOwnershipValidation<ConsumerDatabase, string>(context =>
             context.RequiredPartition
         );
@@ -102,7 +103,7 @@ internal sealed class AdoptionOperation : IAsyncDisposable
         services.AddPostgresTenantRowSecurity<PlainDatabase>();
         services.AddDbContext<ConsumerDatabase>(
             (provider, options) =>
-                options.UseNpgsql(proof.Runtime).UseRls<ConsumerDatabase>(provider, scope)
+                options.UseNpgsql(proof.Runtime).UseRls<ConsumerDatabase>(provider)
         );
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
@@ -116,14 +117,11 @@ internal sealed class AdoptionOperation : IAsyncDisposable
 
     // The adopting-context recipe: native options on the shared connection, then UseRls with the
     // operation's provider. Options built without UseRls would skip setup and the command guard.
-    internal TContext Adopting<TContext>(
-        DbConnection connection,
-        RlsAdoption adoption = RlsAdoption.SameSettingAndTenant
-    )
+    internal TContext Adopting<TContext>(DbConnection connection)
         where TContext : DbContext
     {
         var options = new DbContextOptionsBuilder<TContext>().UseNpgsql(connection);
-        options.UseRls<TContext>(_scope.ServiceProvider, adoption: adoption);
+        options.UseRls<TContext>(_scope.ServiceProvider);
         return ActivatorUtilities.CreateInstance<TContext>(_scope.ServiceProvider, options.Options);
     }
 

@@ -105,8 +105,8 @@ AddPostgresOutboxDeadLetters provide bounded List/Get and identity-preserving Re
 counts and oldest eligible age using one database statement time on a fresh independent context.
 It registers no services and takes no claims/row locks. Native grants/RLS apply; EF filters do
 not. A metadata-only SELECT role needs six lifecycle columns and schema USAGE, with no payload
-SELECT or UPDATE; dispatch grants suffice. See [snapshot semantics and native consumer
-health/metrics](../docs/outbox-observability.md).
+SELECT or UPDATE; dispatch grants suffice. See [snapshot semantics and consumer health
+checks](../docs/outbox-observability.md).
 
 `await database.DeleteCompletedPostgresOutboxBatchAsync(routeKey, completedBefore, batchSize, token)`
 is separately authorized maintenance on a fresh context. It deletes at most 1–1000 completed

@@ -17,7 +17,9 @@ setup modes.
 `ICustomerProfiles.ChangeAsync` replaces a customer's display name and address line as one
 versioned edit. It requires a human actor. The service begins its own transaction and commits
 the profile change with its audit entry. A stale version returns Conflict and leaves the
-accepted profile unchanged.
+accepted profile unchanged. A database serialization failure (`40001`) or deadlock (`40P01`) is
+not a Conflict and escapes as an exception, here and in draft saves: `DatabaseFaults` recognizes
+both, and `DraftOrderFailures.IsVersionConflict` returns false for them.
 
 ## Private drafts
 
@@ -45,7 +47,7 @@ profiles and addresses, drafts, draft lines, draft grants, order allowances, aud
 command receipts. Every EF command, including queries, then needs a transaction that the caller
 began. The [API](../../Api/README.md#restricted-logins-and-sales-row-security) uses it with its
 restricted Sales login. The Worker's one-Organization operator roles call
-`AddSalesOperatorDatabase(connection)`: the same model with `UseRls` in
+`AddSalesOperatorDatabase(connection)`: the same model registered with
 `RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also
 carry the Organization. `AddSalesDatabase` without row security remains for trusted hosts that rely
 on EF filters and save validation: the workers' finite setup on the table owner's connection,

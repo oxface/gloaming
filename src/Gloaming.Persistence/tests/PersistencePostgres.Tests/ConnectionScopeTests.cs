@@ -288,7 +288,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<FolderDatabase>();
+        services.AddPostgresTenantRowSecurity<FolderDatabase>(RlsScope.TransactionOrConnection);
         services.AddDbContext<FolderDatabase>(
             (provider, options) =>
                 options
@@ -296,7 +296,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                         npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
                     )
                     .AddInterceptors(trace)
-                    .UseRls<FolderDatabase>(provider, RlsScope.TransactionOrConnection)
+                    .UseRls<FolderDatabase>(provider)
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
@@ -422,7 +422,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(
                 0,
-                await database.Database.ExecuteSqlInterpolatedAsync(
+                await database.Database.ExecuteSqlAsync(
                     $"UPDATE workspace.\"Owned Notes\" SET body = 'Foreign' WHERE id = {proof.BetaId}",
                     Token
                 )
@@ -446,7 +446,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
             failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database.Database.ExecuteSqlInterpolatedAsync(
+                database.Database.ExecuteSqlAsync(
                     $"INSERT INTO workspace.\"Owned Notes\" (id, \"Partition\"\"Key\", body) VALUES ({Guid.NewGuid()}, {ProofDatabase.Beta}, 'Forged')",
                     Token
                 )
@@ -471,15 +471,14 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [InlineData("adopted")]
     [InlineData("ambient")]
     [InlineData("ambient after open")]
+    [InlineData("enlisted after open")]
     [InlineData("reset")]
-    [InlineData("multiplex")]
     public async Task AdoptedAndAmbientTransactionsAndUnsafePoolModesStayRejected(string mode)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
         {
             NoResetOnClose = mode == "reset",
-            Multiplexing = mode == "multiplex",
         };
         try
         {
@@ -503,7 +502,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 return;
             }
 
-            if (mode == "ambient after open")
+            if (mode is "ambient after open" or "enlisted after open")
             {
                 // The initialized session reads until an ambient transaction is current.
                 await database.Database.OpenConnectionAsync(Token);
@@ -513,6 +512,15 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             using var ambient = mode.StartsWith("ambient", StringComparison.Ordinal)
                 ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
                 : null;
+
+            // An explicitly enlisted transaction is not Transaction.Current, but it is the same
+            // System.Transactions transaction on the connection, so it is rejected the same way.
+            // EF enlists only an open connection, so the session is already initialized.
+            using var enlisted =
+                mode == "enlisted after open" ? new CommittableTransaction() : null;
+            if (enlisted is not null)
+                database.Database.EnlistTransaction(enlisted);
+
             var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 database.Notes.IgnoreQueryFilters().CountAsync(Token)
             );
@@ -521,9 +529,9 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 {
                     "ambient" =>
                         "RLS connection scope needs a native PostgreSQL connection that EF opened; ambient transactions are unsupported.",
-                    "ambient after open" =>
+                    "ambient after open" or "enlisted after open" =>
                         "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
-                    _ => "Use reset-enabled, non-multiplexed Npgsql connections.",
+                    _ => "Use reset-enabled Npgsql connections.",
                 },
                 failure.Message
             );
@@ -537,29 +545,10 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void OneDbContextTypeUsesOneScopePerOperationScope()
-    {
-        var services = new ServiceCollection();
-        services.AddScoped<ITenantContextAccessor, TenantContextAccessor>();
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        new DbContextOptionsBuilder<ConsumerDatabase>().UseRls<ConsumerDatabase>(
-            scope.ServiceProvider,
-            RlsScope.TransactionOrConnection
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            new DbContextOptionsBuilder<ConsumerDatabase>().UseRls<ConsumerDatabase>(
-                scope.ServiceProvider
-            )
-        );
+    public void AnUnknownScopeIsRejectedAtRegistration() =>
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new DbContextOptionsBuilder<ConsumerDatabase>().UseRls<ConsumerDatabase>(
-                scope.ServiceProvider,
-                (RlsScope)0
-            )
+            new ServiceCollection().AddPostgresTenantRowSecurity<ConsumerDatabase>((RlsScope)0)
         );
-    }
 
     // Reads the backend and its setting, and whether a SQL-level prepared statement from an
     // earlier lease survived the reset: DISCARD ALL deallocates it, the reset that keeps
@@ -614,10 +603,10 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         internal static PlainDatabase Create(string connection)
         {
             var services = new ServiceCollection();
-            services.AddPostgresTenantRowSecurity<PlainDatabase>();
+            services.AddPostgresTenantRowSecurity<PlainDatabase>(RlsScope.TransactionOrConnection);
             var provider = services.BuildServiceProvider();
             var options = new DbContextOptionsBuilder<PlainDatabase>().UseNpgsql(connection);
-            options.UseRls<PlainDatabase>(provider, RlsScope.TransactionOrConnection);
+            options.UseRls<PlainDatabase>(provider);
             return new PlainDatabase(options.Options);
         }
     }
@@ -731,13 +720,14 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             folders.Property(row => row.TenantKey).HasColumnName("tenant_key");
             folders.Property(row => row.Name).HasColumnName("name");
             folders.HasMany(row => row.Files).WithOne().HasForeignKey(row => row.FolderId);
-            folders.WithRlsPolicy(nameof(Folder.TenantKey), ProofDatabase.Setting);
+            folders.WithRlsPolicy(nameof(Folder.TenantKey));
             var files = modelBuilder.Entity<FolderFile>().ToTable("folder_files", "workspace");
             files.Property(row => row.Id).HasColumnName("id");
             files.Property(row => row.FolderId).HasColumnName("folder_id");
             files.Property(row => row.TenantKey).HasColumnName("tenant_key");
             files.Property(row => row.Name).HasColumnName("name");
-            files.WithRlsPolicy(nameof(FolderFile.TenantKey), ProofDatabase.Setting);
+            files.WithRlsPolicy(nameof(FolderFile.TenantKey));
+            modelBuilder.HasRlsSetting(ProofDatabase.Setting);
         }
     }
 

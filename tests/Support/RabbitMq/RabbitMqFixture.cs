@@ -1,3 +1,4 @@
+using DotNet.Testcontainers.Containers;
 using Testcontainers.RabbitMq;
 
 namespace Gloaming.Tests.Infrastructure;
@@ -10,6 +11,10 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     public string ConnectionString => broker.GetConnectionString();
 
     public async ValueTask InitializeAsync() => await broker.StartAsync();
+
+    /// <summary>Runs a command, such as <c>rabbitmqctl</c>, inside the broker's container.</summary>
+    public Task<ExecResult> ExecAsync(IList<string> command, CancellationToken cancellation) =>
+        broker.ExecAsync(command, cancellation);
 
     public async ValueTask DisposeAsync() => await broker.DisposeAsync();
 }

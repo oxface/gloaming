@@ -11,7 +11,6 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
 {
     [Theory]
@@ -67,13 +66,14 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             .Services.GetRequiredService<IHostApplicationLifetime>()
             .ApplicationStopping.Register(() => stopping.TrySetResult());
         await host.StartAsync(Token);
+        OutboxFailureAccountingException? error = null;
         try
         {
             var worker = host
                 .Services.GetServices<IHostedService>()
                 .OfType<BackgroundService>()
                 .Single();
-            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
+            error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
                 worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal(message.MessageId, error.MessageId);
@@ -92,7 +92,16 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }
         finally
         {
-            await host.StopAsync(Token);
+            // On .NET 11, StopHost rethrows the worker fault from StopAsync.
+            if (stopHost && error is not null)
+                Assert.Same(
+                    error,
+                    await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
+                        host.StopAsync(Token)
+                    )
+                );
+            else
+                await host.StopAsync(Token);
         }
 
         Assert.Equal(1, entries);
@@ -135,7 +144,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'held-accounting' AND wait_event = 'advisory')"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'held-accounting' AND wait_event = 'advisory')"
             );
             await using var successor = Context(connection);
             Assert.Equal(
@@ -208,7 +217,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cancel-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cancel-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             await cancellation.CancelAsync();
             await locked!.DisposeAsync();
@@ -273,7 +282,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'shutdown-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             var stop = worker.StopAsync(Token);
             await locked!.DisposeAsync();

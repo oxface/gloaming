@@ -13,7 +13,6 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class RegistrationTests(PostgreSqlFixture postgres)
 {
     [Fact]

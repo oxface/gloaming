@@ -7,10 +7,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
 
 // Since payload admission, only direct SQL can retain an occurrence that current admission rejects.
-[Collection("Messaging PostgreSQL")]
 public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

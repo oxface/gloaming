@@ -9,7 +9,6 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class RetentionTests(PostgreSqlFixture postgres)
 {
     private static readonly DateTimeOffset Cutoff = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
@@ -238,7 +237,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cleaner-one' AND wait_event = 'advisory')"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleaner-one' AND wait_event = 'advisory')"
             );
             competitor = second.DeleteCompletedPostgresOutboxBatchAsync(
                 "exports",
@@ -248,7 +247,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             );
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cleaner-two' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleaner-two' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             await using var dispatch = Context(connection);
             Assert.Equal(
@@ -305,7 +304,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         );
         await WaitAsync(
             connection,
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'cancel-retention' AND cardinality(pg_blocking_pids(pid)) > 0)"
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cancel-retention' AND cardinality(pg_blocking_pids(pid)) > 0)"
         );
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);

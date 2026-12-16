@@ -60,11 +60,13 @@
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/">
     <Project Path="src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflow.Tests/MessagingWorkflow.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingContributionsPostgres.IntegrationTests/MessagingContributionsPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/" />

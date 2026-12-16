@@ -63,13 +63,13 @@ public static class SalesDatabase
     )
         where TCustomizer : IModelCustomizer
     {
-        AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>();
+        AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>(scope);
         return services.AddDbContext<SalesDbContext>(
             (provider, options) =>
             {
                 Configure(options, connection);
                 options.ReplaceService<IModelCustomizer, TCustomizer>();
-                options.UseRls<SalesDbContext>(provider, scope);
+                options.UseRls<SalesDbContext>(provider);
             }
         );
     }

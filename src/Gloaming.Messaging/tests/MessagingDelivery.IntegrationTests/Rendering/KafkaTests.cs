@@ -15,9 +15,8 @@ using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.AdoptionTest
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
 
-[Collection("Rendering PostgreSQL")]
+[Collection("Rendering")]
 public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
-    : IClassFixture<KafkaFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

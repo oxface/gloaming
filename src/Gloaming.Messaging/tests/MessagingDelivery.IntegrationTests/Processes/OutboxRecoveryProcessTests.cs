@@ -17,7 +17,6 @@ using Npgsql;
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 
 public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private const string OperatorToken = "process-outbox-operator-proof-0123456789";
@@ -57,7 +56,7 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
             await WaitAsync(async () =>
                 await ScalarAsync(
                     connection,
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'budget-before-death' AND wait_event = 'advisory')"
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'budget-before-death' AND wait_event = 'advisory')"
                 )
             );
             // The held write is the second failure record. A claim that lost its lease before

@@ -414,7 +414,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
                     options
                         .UseNpgsql(proof.Lane)
                         .UseRls<AccountsLane>(provider)
-                        .UseRlsLane<AccountsLane>(provider, AccountsDatabase.LaneRole),
+                        .UseRlsLane<AccountsLane>(provider),
                 TenantContext.Tenantless(),
                 registerTenantRls: true
             )
@@ -432,7 +432,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             (provider, options) =>
                 options
                     .UseNpgsql(proof.Lane)
-                    .UseRlsLane<AccountsLane>(provider, AccountsDatabase.LaneRole)
+                    .UseRlsLane<AccountsLane>(provider)
                     .UseRls<AccountsLane>(provider),
             TenantContext.Tenantless(),
             registerTenantRls: true
@@ -452,10 +452,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         await using var connection = new NpgsqlConnection(proof.Lane);
         await connection.OpenAsync(Token);
         await using var lane = new LaneOperation<AccountsLane>(
-            (provider, options) =>
-                options
-                    .UseNpgsql(connection)
-                    .UseRlsLane<AccountsLane>(provider, AccountsDatabase.LaneRole),
+            (provider, options) => options.UseNpgsql(connection).UseRlsLane<AccountsLane>(provider),
             TenantContext.Tenantless()
         );
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -545,8 +542,6 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     private sealed class PolicyLane(DbContextOptions<PolicyLane> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            Account
-                .Map(modelBuilder)
-                .WithRlsPolicy(nameof(Account.TenantId), AccountsDatabase.Setting);
+            Account.Map(modelBuilder).WithRlsPolicy(nameof(Account.TenantId));
     }
 }

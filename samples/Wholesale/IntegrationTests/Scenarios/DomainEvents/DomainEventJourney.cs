@@ -123,12 +123,17 @@ public static class DomainEventJourney
         )
             throw new InvalidOperationException("The committed submission and allowance disagree.");
 
-        await output.WriteLineAsync("Submitted 40.00 EUR through SaveChanges required handling.");
         await output.WriteLineAsync(
-            "Rejected 70.00 EUR: combined 110.00 exceeds allowance 100.00; rolled back submission."
+            "Submitted 40.00 EUR through SaveChanges required handling.".AsMemory(),
+            cancellationToken
         );
         await output.WriteLineAsync(
-            "Edited and submitted 50.00 EUR through explicit staging; reserved=90.00 EUR, allowance v3."
+            "Rejected 70.00 EUR: combined 110.00 exceeds allowance 100.00; rolled back submission.".AsMemory(),
+            cancellationToken
+        );
+        await output.WriteLineAsync(
+            "Edited and submitted 50.00 EUR through explicit staging; reserved=90.00 EUR, allowance v3.".AsMemory(),
+            cancellationToken
         );
     }
 

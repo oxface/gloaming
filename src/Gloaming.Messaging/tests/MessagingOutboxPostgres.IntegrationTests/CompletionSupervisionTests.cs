@@ -12,7 +12,7 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
+[Collection("Outbox telemetry")]
 public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
 {
     [Theory]
@@ -65,13 +65,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             .Services.GetRequiredService<IHostApplicationLifetime>()
             .ApplicationStopping.Register(() => stopping.TrySetResult());
         await host.StartAsync(Token);
+        OutboxCompletionException? error = null;
         try
         {
             var worker = host
                 .Services.GetServices<IHostedService>()
                 .OfType<BackgroundService>()
                 .Single();
-            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
+            error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
                 worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal(message.MessageId, error.MessageId);
@@ -90,7 +91,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         }
         finally
         {
-            await host.StopAsync(Token);
+            // On .NET 11, StopHost rethrows the worker fault from StopAsync.
+            if (stopHost && error is not null)
+                Assert.Same(
+                    error,
+                    await Assert.ThrowsAsync<OutboxCompletionException>(() => host.StopAsync(Token))
+                );
+            else
+                await host.StopAsync(Token);
         }
 
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
@@ -156,14 +164,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'blocked-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             if (backendDies)
             {
                 Assert.True(
                     await ScalarAsync(
                         connection,
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'blocked-completion'"
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion'"
                     )
                 );
                 var error = await Assert.ThrowsAsync<OutboxCompletionException>(() => attempt);
@@ -267,14 +275,14 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         {
             await WaitAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'shutdown-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
             );
             var stop = worker.StopAsync(Token);
             if (backendDies)
                 Assert.True(
                     await ScalarAsync(
                         connection,
-                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'shutdown-completion'"
+                        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-completion'"
                     )
                 );
             else

@@ -18,16 +18,14 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 // and bypasses no RLS, then records that open connection until it leaves the Open state. That
 // record is its only state. Commands on any other connection are rejected, so a misconfigured
 // login fails instead of reading or writing nothing under the tenant policy.
-internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider provider)
-    : DbTransactionInterceptor,
-        IDbConnectionInterceptor,
-        IDbCommandInterceptor,
-        IDisposable
+internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(
+    IServiceProvider provider,
+    string role
+) : DbTransactionInterceptor, IDbConnectionInterceptor, IDbCommandInterceptor, IDisposable
     where TLane : DbContext
 {
     private static readonly ConditionalWeakTable<IModel, object> ValidModels = new();
     private readonly ConditionalWeakTable<DbConnection, object> _verified = new();
-    private string? _role;
 
     public void Dispose()
     {
@@ -35,16 +33,6 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
             connection.StateChange -= Ended;
 
         _verified.Clear();
-    }
-
-    internal void Use(string role)
-    {
-        if (_role is { } selected && selected != role)
-            throw new InvalidOperationException(
-                "Use one exempt role for an RLS lane DbContext type within an operation scope."
-            );
-
-        _role = role;
     }
 
     public void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
@@ -142,8 +130,8 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
     }
 
     // The lane's preconditions, checked before any SQL: its own context type, a model without
-    // tenant ownership or RLS selection, no UseRls on the same options, an installed exempt role
-    // and an established tenantless operation.
+    // tenant ownership or RLS selection, no UseRls on the same options and an established
+    // tenantless operation.
     private string Require(DbContext? context)
     {
         if (context is not TLane lane)
@@ -162,8 +150,6 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
                 "A DbContext type installs either UseRls or UseRlsLane, not both."
             );
 
-        string role = _role
-            ?? throw new InvalidOperationException("Install UseRlsLane for this DbContext.");
         if (provider.GetRequiredService<ITenantContextAccessor>().Current.Tenant is not null)
             throw new InvalidOperationException(
                 "An RLS lane requires an established TenantContext.Tenantless(); this operation selected a tenant."
@@ -186,7 +172,7 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(IServiceProvider
                     $"An RLS lane model must not declare HasTenantOwnership; {entity.DisplayName()} does."
                 );
 
-            if (entity.FindAnnotation(TenantRowSecurityExtensions.SettingAnnotation) is not null)
+            if (entity.FindAnnotation(TenantRowSecurityExtensions.SelectedAnnotation) is not null)
                 throw new InvalidOperationException(
                     $"An RLS lane model must not select tables with WithRls or WithRlsPolicy; {entity.DisplayName()} does."
                 );

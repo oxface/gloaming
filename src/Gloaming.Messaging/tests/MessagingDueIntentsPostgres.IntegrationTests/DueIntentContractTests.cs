@@ -11,9 +11,8 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -383,6 +382,10 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     [InlineData("state-type")]
     [InlineData("column")]
     [InlineData("scope-collation")]
+    [InlineData("name-length")]
+    [InlineData("check-constraint")]
+    [InlineData("pending-index")]
+    [InlineData("required-tenant")]
     public void UnsupportedNativeMappingsFailBeforeAnyConnection(string fault)
     {
         var options = new DbContextOptionsBuilder<FaultyDatabase>()
@@ -652,6 +655,27 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
                     break;
                 case "scope-collation":
                     row.Property(value => value.ScopeKey).UseCollation("default");
+                    break;
+                case "name-length":
+                    row.Property(value => value.MessageName).HasMaxLength(64);
+                    break;
+                case "check-constraint":
+                    row.ToTable(table =>
+                        table.HasCheckConstraint("ck_due_intent_state", "state > 0")
+                    );
+                    break;
+                case "pending-index":
+                    row.HasIndex(value => new
+                        {
+                            value.ScopeKey,
+                            value.DueAt,
+                            value.ScheduleId,
+                            value.OccurrenceId,
+                        })
+                        .HasFilter(null);
+                    break;
+                case "required-tenant":
+                    row.Property(value => value.TenantKey).IsRequired().IsConcurrencyToken();
                     break;
                 case "query-filter":
                     row.HasQueryFilter(value => value.TenantKey != "hidden");

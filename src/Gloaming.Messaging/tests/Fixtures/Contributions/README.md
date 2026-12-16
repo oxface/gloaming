@@ -1,19 +1,17 @@
-# Contribution native consumers
+# Contribution native consumer
 
-Test-owned import and offer consumers adopt the public technical contribution protocol in separate
-schemas. Importing selects all three chunk results and computes its own final row count. Offers
-selects two responses from three vendors, then independently applies its own budget rule; technical
-completion can become business rejection. Completion/timeout notices do not themselves update
-business state. Current-generation checks, source-row locks, readers and duplicate outcome handling
-belong to these consumers. Production application adoption and human workflow policy remain consumer-owned.
+A test-owned import consumer adopts the public technical contribution protocol in its own schema.
+It requires all three chunk results and computes its own final row count. Completion and timeout
+notices do not themselves update business state. Current-generation checks, source-row locks,
+readers and duplicate outcome handling belong to the consumer, not the library.
 
 The executable host lets the provider suite kill only its own process after staging, SQL save or
-commit. Fresh retries recover retained contribution/notice identity and terminal state. Native
-contract tests separately exercise duplicate equal/changed content, both timeout/last-arrival lock
-winners, emitted-signal relevance, original/current/stored participant guards, rollback, response
-loss, JSONB boundaries and native save forms. Undefined persisted business enum states reject at
-the consumer read boundary. Payload/participant/threshold policies do not move into the library.
+commit; fresh retries recover retained contribution and notice identity and terminal state
+([process tests](../../MessagingContributionsPostgres.IntegrationTests/ContributionConsumerTests.cs)).
+[Contract tests](../../MessagingContributionsPostgres.IntegrationTests/ContributionTests.cs) cover
+consumer-selected counts, duplicate and changed content, timeout and last-arrival lock winners,
+participant guards, rollback, response loss and JSONB boundaries.
 
-Run `MessagingOutboxPostgres.IntegrationTests` from the root. The [public contract](../../../docs/contributions.md)
-defines complete native mapping/transaction/authority/retention obligations. This fixture is
-not evidence of two released contribution library versions.
+Run `MessagingContributionsPostgres.IntegrationTests` from the root. The
+[public contract](../../../docs/contributions.md) defines the mapping, transaction, authority and
+retention obligations.

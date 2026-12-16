@@ -5,7 +5,7 @@ when cooperating workers must exclude each other across those deliveries. Native
 transaction advisory locks are sufficient for this selected composition; Gloaming supplies no
 library interface or reusable mechanism for it.
 
-> **Untested example.** The snippet below targets Npgsql 10 and PostgreSQL 18, but the Gloaming
+> **Untested example.** The snippet below targets Npgsql 11 and PostgreSQL 18, but the Gloaming
 > repository does not compile or run it. Treat it as a starting point: the application owns its
 > tests. Check stable full-key encoding, same-key exclusion between real worker processes,
 > progress for different keys, and lock release on commit, rollback, rollback to a
