@@ -129,7 +129,8 @@ internal sealed class MembershipAdministration(
             await transaction.CommitAsync(cancellationToken);
             return new MembershipChangeResult.Changed(View(membership));
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException failure)
+            when (!DatabaseFaults.IsSerializationFailureOrDeadlock(failure))
         {
             await transaction.RollbackAsync(CancellationToken.None);
             return new MembershipChangeResult.Conflict();

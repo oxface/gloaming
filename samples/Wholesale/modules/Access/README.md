@@ -67,7 +67,9 @@ authority and target state, so two administrators cannot suspend each other conc
 accepted change stages its audit entry through
 [Gloaming.Auditing](../../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md)
 in the same transaction. A retry with the old revision after a success returns Conflict; after a
-lost commit response, read again to see the current state.
+lost commit response, read again to see the current state. A database serialization failure
+(`40001`) or deadlock (`40P01`) is not a Conflict: it rolls back and escapes as an exception, and
+retrying it is the host's choice.
 
 Suspension refuses the next admission to that Organization only; the user's identity link and
 other memberships remain. Reactivation updates the same membership row.
