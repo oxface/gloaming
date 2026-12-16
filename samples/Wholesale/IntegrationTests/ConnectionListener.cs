@@ -20,7 +20,8 @@ internal sealed class ConnectionListener : IDisposable
 
     internal string Amqp => $"amqp://unused:unused@127.0.0.1:{Port}";
 
-    // Read after the child exits: a connection it opened is still queued.
+    // Read after the child exits: on Linux a connection it opened stays queued until accepted,
+    // even after the child closes it.
     internal bool Reached => listener.Pending();
 
     internal async Task WaitForConnectionAsync(CancellationToken token)
