@@ -422,7 +422,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(
                 0,
-                await database.Database.ExecuteSqlInterpolatedAsync(
+                await database.Database.ExecuteSqlAsync(
                     $"UPDATE workspace.\"Owned Notes\" SET body = 'Foreign' WHERE id = {proof.BetaId}",
                     Token
                 )
@@ -446,7 +446,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
             failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database.Database.ExecuteSqlInterpolatedAsync(
+                database.Database.ExecuteSqlAsync(
                     $"INSERT INTO workspace.\"Owned Notes\" (id, \"Partition\"\"Key\", body) VALUES ({Guid.NewGuid()}, {ProofDatabase.Beta}, 'Forged')",
                     Token
                 )
@@ -473,14 +473,12 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [InlineData("ambient after open")]
     [InlineData("enlisted after open")]
     [InlineData("reset")]
-    [InlineData("multiplex")]
     public async Task AdoptedAndAmbientTransactionsAndUnsafePoolModesStayRejected(string mode)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
         {
             NoResetOnClose = mode == "reset",
-            Multiplexing = mode == "multiplex",
         };
         try
         {
@@ -533,7 +531,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                         "RLS connection scope needs a native PostgreSQL connection that EF opened; ambient transactions are unsupported.",
                     "ambient after open" or "enlisted after open" =>
                         "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
-                    _ => "Use reset-enabled, non-multiplexed Npgsql connections.",
+                    _ => "Use reset-enabled Npgsql connections.",
                 },
                 failure.Message
             );

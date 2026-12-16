@@ -206,10 +206,10 @@ only the local value, so the session keeps the same tenant until the connection 
   still closed is opened by EF and qualifies.
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
-- Ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an ambient
-  transaction or an unsafe pool mode fails at the open. A System.Transactions transaction
-  enlisted with `Database.EnlistTransaction` counts as ambient: once it is enlisted, commands
-  on the initialized connection are rejected. Adopted transactions follow
+- Ambient transactions and `NoResetOnClose` stay rejected; an ambient transaction or an unsafe
+  pool mode fails at the open. A System.Transactions transaction enlisted with
+  `Database.EnlistTransaction` counts as ambient: once it is enlisted, commands on the
+  initialized connection are rejected. Adopted transactions follow
   [same-tenant adoption](#same-tenant-adoption).
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
@@ -279,7 +279,7 @@ Rejected, with the transaction left untouched:
 - a transaction begun outside a selected owner on a connection that connection scope
   initialized for the same tenant: it carries the tenant, but Gloaming didn't see it begin;
 - an owner transaction that was committed, rolled back or disposed;
-- ambient transactions, `Multiplexing` and `NoResetOnClose`.
+- ambient transactions and `NoResetOnClose`.
 
 The adopting context stays bound to the one lifetime it joined, and only the owner ends it: the
 adopting context's commit and rollback are always rejected, before any SQL and without ending
@@ -639,7 +639,7 @@ yourself.
 Missing/empty settings deny rows and reject inserts under the matching policies.
 Permission/grant checks within a tenant remain consumer-owned.
 
-Use scoped, unpooled DbContext options and ordinary reset-enabled, non-multiplexed Npgsql.
+Use scoped, unpooled DbContext options and ordinary reset-enabled Npgsql.
 An already-open connection is supported when this context begins the transaction, or when it
 adopts an open owner transaction from its operation scope with same-tenant adoption. Other
 adopted transactions and ambient transactions, including ones enlisted with

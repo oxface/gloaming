@@ -35,7 +35,7 @@ describes the supported setup and limits.
 - The package accepts an adopted transaction (`TransactionUsed`) only under
   [same-tenant adoption](#same-setting-same-tenant-adoption).
   It rejects ambient transactions, including System.Transactions transactions enlisted with
-  `Database.EnlistTransaction`, `Multiplexing` and `NoResetOnClose`.
+  `Database.EnlistTransaction`, and `NoResetOnClose`.
 - Policies are deployed from the model by
   [`ApplyAsync`](#policy-deployment-from-the-model), not by migrations. They enable and force
   RLS and create one `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
@@ -104,8 +104,8 @@ can't disagree about it within an operation scope.
 - The command guard accepts either a self-begun initialized transaction or a connection this
   interceptor initialized for the current tenant. `SaveChanges` still requires a caller
   transaction.
-- The rejections of ambient transactions, `Multiplexing` and `NoResetOnClose` stay. Adopted
-  transactions follow same-tenant adoption.
+- The rejections of ambient transactions and `NoResetOnClose` stay. Adopted transactions
+  follow same-tenant adoption.
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
 `DISCARD ALL`, or its prepared-statement-preserving equivalent, and sends it ahead of the first
@@ -419,7 +419,7 @@ Rejected alternatives:
   including Gloaming audit `tenant_key` and agent or conversation `PartitionKey`. Gloaming
   treats `PartitionKey` as opaque and can't check it. Rows under another spelling, and existing
   audit rows with NULL `tenant_key`, become invisible.
-- Connection mode needs reset-enabled, non-multiplexed Npgsql. It is unsupported behind
+- Connection mode needs reset-enabled Npgsql. It is unsupported behind
   transaction-mode or statement-mode external poolers, which would leak session settings and
   which Gloaming can't detect. Budget the extra round trip per EF-opened connection.
 - Build adopting contexts with `UseRls(provider)` on the shared connection, in the

@@ -135,7 +135,7 @@ serializers retain their own limits.
 A page can split one original source transaction; projection atomicity belongs to the selected page.
 
 Every projection turn owns a fresh scope/context and native ReadCommitted transaction. Ambient
-transactions, multiplexing, already open connections and pretracked/enlisted/current-transaction
+transactions, already open connections and pretracked/enlisted/current-transaction
 contexts are unsupported. Factories must return a context whose native connection is closed. The first
 turn creates progress at Start. A turn that finds no events while its progress is already at
 the head does not update the checkpoint and commits nothing, returns `NoWork` and cannot return

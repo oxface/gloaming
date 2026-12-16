@@ -1,4 +1,4 @@
-# Outbox backlog and worker health
+# Outbox backlog
 
 Read a route's visible retained work without claiming, publishing or registering recovery:
 
@@ -50,74 +50,35 @@ dead_lettered_at, available_at, lease_until and queued_at. Payload/identity SELE
 UPDATE are unnecessary. Existing dispatch credentials already read these columns. There is
 no schema migration, additional index, permission reconciliation or grant expansion.
 
-## Native sample health and metrics
+## Health checks and gauges
 
-[OutboxDemo](../tests/Fixtures/OutboxHost/README.md#backlog-and-health) supplies editable consumer
-wiring. Its authenticated `/operations/outbox/status` fixes exports.render and returns a live
-snapshot with no-store caching. Database errors, including EF-wrapped native connection faults,
-return 503 with no error details. Without its configured operator credential the route is absent.
-
-Native `/health/live` reports process liveness. `/health/ready` reads storage afresh and checks
-that the expected dispatch BackgroundService's execution task is running when `--worker` is
-selected. Faulted, cancelled, completed or missing workers are unready. An operator-only host
-expects no worker. Responses contain only native Healthy/Unhealthy status. The sample requests
-a three-second health-check deadline. Delayed work, idle polling and dead letters do not
-themselves fail readiness; thresholds remain consumer policy. A running task does not prove
-transport availability, timely publication or business progress.
-
-The dedicated host has one expected dispatch BackgroundService; its sampler is a separate
-native IHostedService. A larger host must explicitly identify its expected worker set rather
-than copying that topology assumption. Native StopHost usually shuts down on a worker fault;
-under Ignore the process can stay live while readiness reports the stopped worker. Neither
-health checks nor sampling restart workers or retry messages.
-
-The sample's IMeterFactory-owned meter is **Gloaming.OutboxDemo.Outbox**:
-
-| Instrument | Unit |
-| --- | --- |
-| exports.outbox.pending | {message} |
-| exports.outbox.eligible | {message} |
-| exports.outbox.delayed | {message} |
-| exports.outbox.leased | {message} |
-| exports.outbox.dead_letters | {message} |
-| exports.outbox.oldest_eligible.age | s |
-| exports.outbox.observation.age | s |
-
-These observable gauges have no message, tenant or route dimensions. A sampler reads every
-five seconds after the preceding read, with a requested three-second query deadline. Positive
-OUTBOX_DEMO_OBSERVATION_SECONDS changes the interval within native Task.Delay bounds.
-Callbacks read a cached immutable successful observation and perform no database I/O. Before
-the first success, every gauge is absent, meaning unknown. OldestEligibleAge is absent when
-no row is eligible. Query faults log a warning and retain prior values; observation.age uses
-monotonic elapsed time since that successful query **started**, including its latency, so old
-values remain visibly stale. The next successful read replaces the observation. Readiness
-independently queries current storage and does not trust that cache.
-
-Individual instrument callbacks can straddle observations; the live snapshot API supplies
-the coherent count partition. Exporters can retain a prior value after an instrument becomes
-absent, so interpret eligible count and observation age together. Multiple host replicas may
-observe the same backlog: summing their gauges double-counts that work. Select an observer or
-use an appropriate per-instance/max policy. Sampling frequency and aggregate-query cost need
-consumer workload assessment; this capability supplies no capacity benchmark.
-
-Subscribe through a native MeterListener or the host's selected OpenTelemetry SDK:
+The package registers no health check, meter or sampler. Call the read from the host's own
+wiring, for example a native health check whose threshold is the consumer's choice:
 
 ```csharp
-services.AddOpenTelemetry().WithMetrics(metrics =>
-    metrics.AddMeter("Gloaming.OutboxDemo.Outbox"));
+public sealed class ExportOutboxHealthCheck(IServiceScopeFactory scopes) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
+        var backlog = await database.ReadPostgresOutboxBacklogAsync(
+            "exports.render", cancellationToken);
+        return backlog.DeadLetters == 0
+            ? HealthCheckResult.Healthy()
+            : HealthCheckResult.Degraded();
+    }
+}
 ```
 
-Host SDK/exporter dependencies and resource identity stay explicit. These consumer instruments
-are separate from the [Gloaming.Messaging attempt meter](observability.md#metrics). Their native
-listener proofs do not certify a particular dashboard or exporter for the new gauges.
-
-Consumer alert examples include a stale observation older than the chosen sampling/deadline
-tolerance, eligible work exceeding an age threshold, and dead letters requiring operator review.
-Choose actual values, aggregation and escalation for the owning workload. Pending delayed work
-alone need not indicate an outage. Health responses, alert delivery, dashboards and deployment
-restart policy are consumer responsibilities.
+A gauge should report one cached snapshot per sampling interval, not query from its callback,
+and should expose how old that snapshot is. Separate instruments read from one snapshot share
+its partition; separate reads do not. Replicas that each sample the same route can observe
+overlapping work, so summing their gauges double-counts it. Read failures throw; report them as
+unknown rather than as an empty backlog. Pending delayed work alone need not indicate an outage.
+Neither a health check nor a sampler restarts workers or retries messages.
 
 [Restricted Sales inspection](../../../samples/Wholesale/Worker/Broker/sales-outbox-dispatch.md#backlog-inspection)
-uses the callable read for fixed routes without a broker. PostgreSQL, MeterListener, HTTP and
-process tests exercise the native composition. [Completed-outbox retention](outbox-retention.md)
+uses the callable read for fixed routes without a broker. [Completed-outbox retention](outbox-retention.md)
 does not change these observations or grant maintenance authority to a metadata reader.

@@ -628,10 +628,8 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             return;
 
         var options = new NpgsqlConnectionStringBuilder(connectionString);
-        if (options.NoResetOnClose || options.Multiplexing)
-            throw new InvalidOperationException(
-                "Use reset-enabled, non-multiplexed Npgsql connections."
-            );
+        if (options.NoResetOnClose)
+            throw new InvalidOperationException("Use reset-enabled Npgsql connections.");
 
         _resetOnClose = connectionString;
     }

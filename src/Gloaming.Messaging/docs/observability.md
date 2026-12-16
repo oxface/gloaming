@@ -120,9 +120,8 @@ The only dimensions are `operation` (`dispatch`, `process`) and `result` (`publi
 do not depend on trace sampling; process termination before disposal cannot emit a finished
 attempt. They do not count every committed lease, broker delivery or business effect.
 No per-message/tenant/route labels, backlog gauges or alert policy are supplied by this meter.
-The [outbox snapshot and native consumer example](outbox-observability.md) provide a separate
-callable read, sample-owned backlog gauges and worker/storage readiness. Those instruments
-use their own consumer meter and explicitly expose observation age.
+The [outbox backlog snapshot](outbox-observability.md) is a separate callable read; a host
+that wants backlog gauges or readiness builds them on it with its own meter.
 
 ## Native host and transport wiring
 
@@ -205,7 +204,8 @@ native RabbitMQ blocked/unblocked/terminal-session events. They do not establish
 rejection or durable disconnect accounting. Host stop and exporter timeouts do not promise
 flushing or deadlines for arbitrary consumer code.
 
-Outbox backlog/oldest-age reads and consumer health/gauges are supported as described above.
+Outbox backlog/oldest-age reads are supported as described above; health checks and gauges
+built on them are consumer wiring.
 Inbox backlog, automatic alerts, dashboard inspection, durable telemetry, automatic
 tenant/actor propagation and deployment supervision/scaling are not supplied. Typed accounting/
 completion faults use native host supervision as described above. OTLP export can

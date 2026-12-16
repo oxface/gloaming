@@ -195,7 +195,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await database.SaveChangesAsync(Token);
         Assert.Equal(
             1,
-            await database.Database.ExecuteSqlInterpolatedAsync(
+            await database.Database.ExecuteSqlAsync(
                 $"""
                 UPDATE operations.accepted_log
                 SET details = jsonb_build_object('Version', 5)
@@ -243,7 +243,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await using (var other = AuditDatabase.Open(connection))
             Assert.Equal(
                 1,
-                await other.Database.ExecuteSqlInterpolatedAsync(
+                await other.Database.ExecuteSqlAsync(
                     $"""
                     UPDATE operations.accepted_log
                     SET details = jsonb_build_object('Version', 5)
@@ -328,7 +328,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await database.SaveChangesAsync(Token);
         Assert.Equal(
             1,
-            await database.Database.ExecuteSqlInterpolatedAsync(
+            await database.Database.ExecuteSqlAsync(
                 $"""
                 UPDATE operations.accepted_log
                 SET details = jsonb_build_object('Version', 5)
@@ -601,7 +601,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         if (changeStoredNote)
             Assert.Equal(
                 1,
-                await database.Database.ExecuteSqlInterpolatedAsync(
+                await database.Database.ExecuteSqlAsync(
                     $"UPDATE operations.extended_log SET note = 'changed' WHERE id = {staged.Id}",
                     Token
                 )

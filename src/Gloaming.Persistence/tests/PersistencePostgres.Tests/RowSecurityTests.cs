@@ -191,7 +191,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             await transaction.RollbackToSavepointAsync("before_bad_update", Token);
             await transaction.CreateSavepointAsync("before_bad_insert", Token);
             failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database.Database.ExecuteSqlInterpolatedAsync(
+                database.Database.ExecuteSqlAsync(
                     $"INSERT INTO workspace.\"Owned Notes\" (id, \"Partition\"\"Key\", body) VALUES ({Guid.NewGuid()}, {ProofDatabase.Beta}, 'Forged')",
                     Token
                 )
@@ -200,7 +200,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             await transaction.RollbackToSavepointAsync("before_bad_insert", Token);
             Assert.Equal(
                 0,
-                await database.Database.ExecuteSqlInterpolatedAsync(
+                await database.Database.ExecuteSqlAsync(
                     $"UPDATE workspace.\"Owned Notes\" SET body = 'Foreign' WHERE id = {proof.BetaId}",
                     Token
                 )
@@ -402,7 +402,6 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("reset")]
-    [InlineData("multiplex")]
     [InlineData("ambient begin")]
     [InlineData("ambient save")]
     public async Task AmbientTransactionsAndUnsafePoolModesAreRejected(string mode)
@@ -411,7 +410,6 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
         {
             NoResetOnClose = mode == "reset",
-            Multiplexing = mode == "multiplex",
         };
         try
         {
@@ -452,7 +450,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 mode == "ambient begin"
                     ? RelationalStrings.ConflictingAmbientTransaction
-                    : "Use reset-enabled, non-multiplexed Npgsql connections.",
+                    : "Use reset-enabled Npgsql connections.",
                 failure.Message
             );
             Assert.Null(database.Database.CurrentTransaction);
@@ -466,17 +464,11 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
 
     // Setup remembers the reset-on-close verdict only for the connection string that passed, so
     // a context of the same type and operation scope on an unsafe connection is still refused.
-    [Theory]
-    [InlineData("reset")]
-    [InlineData("multiplex")]
-    public async Task AnUnsafePoolModeIsRejectedAfterASafeTransactionInTheSameScope(string mode)
+    [Fact]
+    public async Task AnUnsafePoolModeIsRejectedAfterASafeTransactionInTheSameScope()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
-        {
-            NoResetOnClose = mode == "reset",
-            Multiplexing = mode == "multiplex",
-        };
+        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime) { NoResetOnClose = true };
         try
         {
             await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
@@ -488,7 +480,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 notes.Database.BeginTransactionAsync(Token)
             );
-            Assert.Equal("Use reset-enabled, non-multiplexed Npgsql connections.", failure.Message);
+            Assert.Equal("Use reset-enabled Npgsql connections.", failure.Message);
             Assert.Null(notes.Database.CurrentTransaction);
         }
         finally

@@ -112,10 +112,8 @@ public static class TenantRowSecurityInventory
             );
 
         var options = new NpgsqlConnectionStringBuilder(runtimeConnection);
-        if (options.NoResetOnClose || options.Multiplexing)
-            throw new InvalidOperationException(
-                "Use reset-enabled, non-multiplexed Npgsql connections."
-            );
+        if (options.NoResetOnClose)
+            throw new InvalidOperationException("Use reset-enabled Npgsql connections.");
 
         var violations = new List<string>();
         var verified = new List<TenantRowSecurityTable>();

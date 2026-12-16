@@ -36,16 +36,19 @@ public static class RenderInboxRetention
             cancellationToken
         );
         await output.WriteLineAsync(
-            JsonSerializer.Serialize(
-                new
-                {
-                    SubscriptionKey = RenderExportHandler.Subscription,
-                    ProducerKey = "exports",
-                    ProcessedBefore = processedBefore.ToUniversalTime(),
-                    BatchSize = batchSize,
-                    Deleted = deleted,
-                }
-            )
+            JsonSerializer
+                .Serialize(
+                    new
+                    {
+                        SubscriptionKey = RenderExportHandler.Subscription,
+                        ProducerKey = "exports",
+                        ProcessedBefore = processedBefore.ToUniversalTime(),
+                        BatchSize = batchSize,
+                        Deleted = deleted,
+                    }
+                )
+                .AsMemory(),
+            cancellationToken
         );
     }
 

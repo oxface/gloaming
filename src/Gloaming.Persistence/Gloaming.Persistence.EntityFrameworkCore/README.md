@@ -95,7 +95,7 @@ version when the consumer needs it.
 ## Supported configuration and limits
 
 The proofs cover native string and GUID keys and ordinary unshared single-table entities,
-including native EF 10 scalar, nested and optional complex values stored as ordinary columns
+including native EF Core scalar, nested and optional complex values stored as ordinary columns
 in their owner's table, and complex values/collections mapped to JSON columns. Inline and
 JSON values may coexist. Inline complex leaves are checked recursively against the owner
 table; JSON members inherit their container. Ownership remains a directly mapped CLR scalar
@@ -124,11 +124,11 @@ are excluded on the protected owner as well as on an explicitly selected owned e
 | --- | --- |
 | Inline class/record values, structs and nullable record structs | Supported when their scalar leaves map to the owner table. |
 | Primitive arrays/lists on the entity or inside an inline complex value | Supported as native PostgreSQL array columns; these are scalar properties, not EF complex collections. |
-| Root primitive collections explicitly mapped to `jsonb` | Supported with Npgsql 10. |
+| Root primitive collections explicitly mapped to `jsonb` | Supported (tested with Npgsql 11.0.0). |
 | Converted non-tenant scalar leaves | Supported through native EF configuration; ownership scalar converters remain excluded. |
 | Optional inline values with required members or a native discriminator marker | Supported, including present values with all consumer leaves null when a marker is configured. |
-| Complex collections | Use JSON on relational EF 10; a separate collection table is an entity/relationship mapping. |
-| JSON complex subtree below an inline complex parent | Rejected by native EF 10; keep JSON as a separate root value or map the containing value to JSON. |
+| Complex collections | Supported as JSON; a separate collection table is an entity/relationship mapping. |
+| JSON complex subtree below an inline complex parent | Rejected by native EF Core 11; keep JSON as a separate root value or map the containing value to JSON. |
 | Owned entity graphs, inheritance, shared/split entity tables, view mappings | Deliberate unsupported ownership shapes, including native-valid variants. |
 
 The [positive value-shape journey](../tests/Fixtures/RelationalOwnership/ValueShapeJourney.cs)
@@ -154,11 +154,13 @@ ownership API, serializer or save path is required. A complex value has no separ
 identity; EF's term "table splitting" for its inline columns does not mean multiple entity
 types sharing a table, which remains unsupported. Nested required/optional values use the
 same mapping. An optional complex value needs a required member or native discriminator
-marker so EF 10 can distinguish absence from a present value; relational complex collections
-still require JSON. Entity
-navigations, keys/indexes into complex members and EF 11 features are outside this contract.
+marker so EF Core can distinguish absence from a present value; relational complex collections
+are supported only as JSON. Entity navigations, keys/indexes into complex members (including
+EF Core 11's indexes over JSON members) and other complex-type features beyond the shapes on
+this page are outside this contract.
 See Microsoft's [complex-type guide](https://learn.microsoft.com/en-us/ef/core/modeling/complex-types)
-and [EF 10 release notes](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-10.0/whatsnew).
+and the [EF Core 10 release notes](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-10.0/whatsnew),
+which made complex types fully supported, including JSON mapping.
 
 The [independent relational consumer](../tests/Fixtures/RelationalOwnership/README.md) proves
 explicit column names/facets, null scalar leaves, replacement, nested-only updates, optional
@@ -189,15 +191,16 @@ JSON values need no separate guard registration, serializer or library-owned sch
 Configure member names, enum conversion and column types through native EF/Npgsql.
 The [independent consumer](../tests/Fixtures/JsonOwnership/README.md) proves multiple JSON columns,
 init-only record values, collection replacement/in-place edits after reload, optional selection
-transitions, root collections and explicit nullable string-enum conversion with EF 10.0.13,
-Npgsql 10.0.3 and PostgreSQL 18.6. Both native save paths detect foreign JSON-only changes even
+transitions, root collections and explicit nullable string-enum conversion with EF 11.0.1,
+Npgsql 11.0.0 and PostgreSQL 18.6. Both native save paths detect foreign JSON-only changes even
 with automatic change detection disabled. The optional RLS adapter accepts the same JSON shape
 under its ownership mappings (unconverted `string` on `text` or `varchar`, or unconverted
 `Guid` on `uuid`) and deployed policy requirements; its RLS JSON proof uses `string`
 ownership.
 
-Native EF 10 limitations still apply. Complex collection declarations must implement `IList<T>`
-(the proof uses `List<T>`); `IReadOnlyList<T>` declarations are rejected. Constructors cannot
+Native EF Core 11 limitations still apply. Complex collection declarations
+must implement `IList<T>` (the proof uses `List<T>`); `IReadOnlyList<T>` declarations are
+rejected. Constructors cannot
 bind complex-member/collection parameters: positional records containing them need an
 EF-compatible constructor, such as a private parameterless constructor, or separate persistence
 value types. Scalar-only leaf records are exercised without that extra constructor. Initialize
