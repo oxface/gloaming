@@ -70,7 +70,7 @@ OutboxBacklogSnapshot is detached aggregate metadata: pending/eligible/delayed/l
 dead-letter counts, database observation time and nullable oldest eligible age. The PostgreSQL
 package supplies its callable read independently of dispatch/recovery. Health, sampling,
 instrument names and alert thresholds stay consumer wiring; see
-[backlog and worker health](../docs/outbox-observability.md).
+[outbox backlog](../docs/outbox-observability.md).
 
 Inbox composition is independent: IInbox<TDbContext> retains delivery in a caller-owned
 native transaction; IInboxProcessor<TDbContext> owns the separate processing save/commit.

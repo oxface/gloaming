@@ -2,7 +2,7 @@ using Gloaming.Messaging.DueTimeProof;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
 
 public sealed partial class DueTimeIntentTests
 {

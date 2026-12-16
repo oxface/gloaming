@@ -14,7 +14,7 @@ using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryPr
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
 // Since payload admission, only direct SQL can retain a row that current admission rejects.
-[Collection("Messaging PostgreSQL")]
+[Collection("Outbox telemetry")]
 public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
 {
     private static readonly Policy Forbidden = new(_ =>

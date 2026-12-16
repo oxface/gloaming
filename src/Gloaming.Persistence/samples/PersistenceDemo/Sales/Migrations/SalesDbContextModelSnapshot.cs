@@ -47,7 +47,7 @@ namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
 
                     b.HasAnnotation(
                             "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.PersistenceDemo.Sales.SalesDbContext, PersistenceDemo, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                            "Gloaming.Samples.PersistenceDemo.Sales.SalesDbContext|RequiredOrganizationKey"
                         )
                         .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                         .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
@@ -80,7 +80,7 @@ namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
 
                 b.HasAnnotation(
                         "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.PersistenceDemo.Sales.SalesDbContext, PersistenceDemo, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                        "Gloaming.Samples.PersistenceDemo.Sales.SalesDbContext|RequiredOrganizationKey"
                     )
                     .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");

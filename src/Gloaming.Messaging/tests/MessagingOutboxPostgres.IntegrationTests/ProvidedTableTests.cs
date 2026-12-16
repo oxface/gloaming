@@ -1,6 +1,5 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
@@ -10,8 +9,6 @@ public sealed class ProvidedTableTests
 {
     private const string Outbox =
         "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresOutbox maps; a context may only add indexes, check constraints, annotations and tenant ownership of TenantKey.";
-    private const string Occurrences =
-        "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.";
 
     [Theory]
     [InlineData("converter")]
@@ -40,24 +37,6 @@ public sealed class ProvidedTableTests
                         new RecordingPublisher(),
                         new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
                     )
-                )
-                .Message
-        );
-    }
-
-    [Theory]
-    [InlineData("occurrence-name-length")]
-    [InlineData("occurrence-check-constraint")]
-    [InlineData("occurrence-pending-index")]
-    [InlineData("occurrence-required-tenant")]
-    public void OccurrenceMappingDriftFailsBeforeAnyConnection(string fault)
-    {
-        using var database = Faulty(fault);
-        Assert.Equal(
-            Occurrences,
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    new PostgresDueIntents<FaultyDatabase>(database)
                 )
                 .Message
         );
@@ -127,13 +106,13 @@ public sealed class ProvidedTableTests
     {
         using var database = Faulty("none");
         Assert.Equal(
-            "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add indexes, check constraints and annotations.",
+            "Keep the ContributionSetRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    ProvidedTable.RequireMapping<RecurringIntentRecord>(
+                    ProvidedTable.RequireMapping<ContributionSetRecord>(
                         database,
-                        nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
-                        model => model.ConfigurePostgresRecurrence("fixed")
+                        nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
+                        model => model.ConfigurePostgresContributions("fixed")
                     )
                 )
                 .Message
@@ -181,7 +160,9 @@ public sealed class ProvidedTableTests
         protected override void OnModelCreating(ModelBuilder model)
         {
             var outbox = model.ConfigurePostgresOutbox("fixed", "outbox");
-            var occurrences = model.ConfigurePostgresDueIntents("fixed");
+            // Due intents compose here only as a positive control; their drift cases live in
+            // the due-intent suite.
+            model.ConfigurePostgresDueIntents("fixed");
             switch (fault)
             {
                 case "converter":
@@ -246,28 +227,6 @@ public sealed class ProvidedTableTests
                     break;
                 case "concurrent-route":
                     outbox.Property(row => row.RouteKey).IsConcurrencyToken();
-                    break;
-                case "occurrence-required-tenant":
-                    occurrences.Property(row => row.TenantKey).IsRequired().IsConcurrencyToken();
-                    break;
-                case "occurrence-name-length":
-                    occurrences.Property(row => row.MessageName).HasMaxLength(64);
-                    break;
-                case "occurrence-check-constraint":
-                    occurrences.ToTable(table =>
-                        table.HasCheckConstraint("ck_due_intent_state", "state > 0")
-                    );
-                    break;
-                case "occurrence-pending-index":
-                    occurrences
-                        .HasIndex(row => new
-                        {
-                            row.ScopeKey,
-                            row.DueAt,
-                            row.ScheduleId,
-                            row.OccurrenceId,
-                        })
-                        .HasFilter(null);
                     break;
                 case "added-index":
                     outbox.HasIndex(row => new { row.RouteKey, row.DispatchedAt });

@@ -7,12 +7,12 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.ContributionsPostgres.IntegrationTests;
 
-[Collection("Messaging PostgreSQL")]
 public sealed class ContributionTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -609,6 +609,76 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await ExpectedAsync(connection, ContributionSetState.Completed, 2, 1, false);
     }
 
+    // The retained outcome keeps the definition's tenant; it is not the set's scope key.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetainedOutcomeNoticeKeepsItsOwnTenantKey(bool timeout)
+    {
+        string connection = await SetupAsync(tenant: "outcome-tenant");
+        if (timeout)
+            Assert.Equal(ContributionTimeoutResult.TimedOut, await TimeoutAsync(connection, Due));
+        else
+        {
+            await AddAsync(connection, "a", Value(17));
+            Assert.Equal(ContributionResult.Completed, await AddAsync(connection, "b", Value(23)));
+        }
+
+        await using var read = Open(connection);
+        var message = await read.Set<OutboxMessageRecord>().SingleAsync(Token);
+        Assert.Equal(timeout ? TimeoutId : CompleteId, message.MessageId);
+        Assert.Equal("outcome-tenant", message.TenantKey);
+        Assert.NotEqual(Key.ScopeKey, message.TenantKey);
+    }
+
+    [Fact]
+    public async Task IdenticalKeysInSeparateSchemasKeepTheirOwnProgressAndNotice()
+    {
+        string connection = await SetupAsync(timeout: false);
+        await using (var separate = OpenSeparate(connection))
+            await separate.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(Token);
+
+        await WriteSeparateAsync(connection, database =>
+        {
+            new PostgresContributionSets<SeparateDatabase>(database).Register(
+                Key,
+                Definition(false)
+            );
+            return Task.FromResult(true);
+        });
+        Assert.Equal(ContributionResult.Accepted, await AddAsync(connection, "a", Value(17)));
+        foreach (
+            (string contributor, ContributionResult expected) in new[]
+            {
+                ("a", ContributionResult.Accepted),
+                ("b", ContributionResult.Completed),
+            }
+        )
+            Assert.Equal(
+                expected,
+                await WriteSeparateAsync(connection, database =>
+                    new PostgresContributionSets<SeparateDatabase>(database).AddAsync(
+                        Key,
+                        contributor,
+                        Value(17),
+                        Token
+                    )
+                )
+            );
+
+        await ExpectedAsync(connection, ContributionSetState.Open, 1, 0, false);
+        await using var read = OpenSeparate(connection);
+        Assert.Equal(
+            ContributionSetState.Completed,
+            (await read.Set<ContributionSetRecord>().SingleAsync(Token)).State
+        );
+        Assert.Equal(2, await read.Set<ContributionRecord>().CountAsync(Token));
+        Assert.Equal(
+            CompleteId,
+            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
+        );
+    }
+
     [Theory]
     [InlineData("{\"x\":1,\"x\":2}")]
     [InlineData("{\"outer\":[{\"x\":1,\"x\":2}]}")]
@@ -900,7 +970,8 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private async Task<string> SetupAsync(
         bool timeout = true,
         string[]? expected = null,
-        int? required = null
+        int? required = null,
+        string? tenant = null
     )
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
@@ -911,7 +982,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         {
             new PostgresContributionSets<ContributionDatabase>(database).Register(
                 Key,
-                Definition(timeout, expected, required)
+                Definition(timeout, expected, required, tenant)
             );
             return Task.FromResult(true);
         });
@@ -921,28 +992,30 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static ContributionSetDefinition Definition(
         bool timeout,
         string[]? expected = null,
-        int? required = null
+        int? required = null,
+        string? tenant = null
     ) =>
         new(
             expected ?? AllExpected,
             required ?? (expected ?? AllExpected).Length,
-            Message(CompleteId, "consumer.completed"),
+            Message(CompleteId, "consumer.completed", tenant),
             timeout
                 ? new(
                     Due,
-                    Message(SignalId, "consumer.timeout-signal"),
-                    Message(TimeoutId, "consumer.timed-out")
+                    Message(SignalId, "consumer.timeout-signal", tenant),
+                    Message(TimeoutId, "consumer.timed-out", tenant)
                 )
                 : null
         );
 
-    private static OutgoingMessage Message(Guid id, string name) =>
+    private static OutgoingMessage Message(Guid id, string name, string? tenant = null) =>
         new(
             id,
             "selected-route",
             name,
             99,
             JsonSerializer.SerializeToElement(new { body = "retained" }),
+            tenant,
             correlationId: "conversation",
             causationId: "cause",
             traceParent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
@@ -1072,6 +1145,43 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         );
         while ((long)(await command.ExecuteScalarAsync(deadline.Token))! == 0)
             await Task.Delay(25, deadline.Token);
+    }
+
+    private static readonly ServiceProvider SeparateCapabilities = new ServiceCollection()
+        .AddPostgresContributions<SeparateDatabase>()
+        .BuildServiceProvider();
+
+    private static SeparateDatabase OpenSeparate(string connection) =>
+        new(
+            new DbContextOptionsBuilder<SeparateDatabase>()
+                .UseNpgsql(connection)
+                .ConfigureGloamingCapabilities<SeparateDatabase>(SeparateCapabilities)
+                .Options
+        );
+
+    private static async Task<T> WriteSeparateAsync<T>(
+        string connection,
+        Func<SeparateDatabase, Task<T>> operation
+    )
+    {
+        await using var database = OpenSeparate(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        T result = await operation(database);
+        await database.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+        return result;
+    }
+
+    // The same provided tables in another schema of the same database.
+    private sealed class SeparateDatabase(DbContextOptions<SeparateDatabase> options)
+        : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder model)
+        {
+            model.ConfigurePostgresOutbox("separate", "outbox");
+            model.ConfigurePostgresDueIntents("separate");
+            model.ConfigurePostgresContributions("separate");
+        }
     }
 
     private sealed class ContributionDatabase(DbContextOptions<ContributionDatabase> options)

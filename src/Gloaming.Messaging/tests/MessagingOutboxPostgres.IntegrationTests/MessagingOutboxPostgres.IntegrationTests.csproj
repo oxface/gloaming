@@ -4,10 +4,6 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Fixtures/Contributions/Contributions.Proof.csproj" />
-    <ProjectReference Include="../Fixtures/Recurrence/Recurrence.Proof.csproj" />
-    <ProjectReference Include="../../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
-    <ProjectReference Include="../Fixtures/DueTimeIntent/DueTimeIntent.Proof.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.Hosting/Gloaming.Messaging.EntityFrameworkCore.Hosting.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />

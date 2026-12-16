@@ -6,10 +6,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 
-public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, BrokerRecoveryFixture rabbit)
-    : IClassFixture<PostgreSqlFixture>,
-        IClassFixture<BrokerRecoveryFixture>
+// The test stops the shared broker's application, so it runs alone.
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class BrokerOutages;
+
+[Collection(typeof(BrokerOutages))]
+public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixture broker)
 {
+    private readonly BrokerControl rabbit = new(broker);
+
     [Fact]
     public async Task LiveBrokerLossStopsIdleDispatchAndBlockedIntakeThenFreshRolesRecoverRetainedWork()
     {

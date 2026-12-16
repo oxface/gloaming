@@ -1,7 +1,7 @@
 # Ordered visible entries
 
 `EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
-EF context. This .NET 10 EF Relational package has no agent framework or model vendor;
+EF context. This .NET 11 EF Relational package has no agent framework or model vendor;
 its one Gloaming dependency is the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 
 ```csharp

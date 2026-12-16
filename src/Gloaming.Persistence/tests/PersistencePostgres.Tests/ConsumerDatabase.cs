@@ -54,7 +54,8 @@ internal sealed class ConsumerDatabase(
         );
         notes
             .HasTenantOwnership(row => row.Partition, () => RequiredPartition, "PartitionScope")
-            .WithRls(ProofDatabase.Setting);
+            .WithRls();
+        modelBuilder.HasRlsSetting(ProofDatabase.Setting);
     }
 }
 
@@ -108,8 +109,8 @@ internal sealed class Operation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>();
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>(); // Idempotent registration.
+        services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
+        services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope); // Idempotent registration.
 
         if (validateWrites)
             services.AddTenantOwnershipValidation<ConsumerDatabase, string>(context =>
@@ -131,8 +132,8 @@ internal sealed class Operation : IAsyncDisposable
                 options.ConfigureGloamingCapabilities<ConsumerDatabase>(provider);
                 if (installRls)
                 {
-                    options.UseRls<ConsumerDatabase>(provider, scope);
-                    options.UseRls<ConsumerDatabase>(provider, scope); // Idempotent installation.
+                    options.UseRls<ConsumerDatabase>(provider);
+                    options.UseRls<ConsumerDatabase>(provider); // Idempotent installation.
                 }
             }
         );

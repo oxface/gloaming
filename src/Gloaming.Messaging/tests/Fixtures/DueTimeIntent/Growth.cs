@@ -32,7 +32,6 @@ internal sealed class ReviewCycle
     public DateTimeOffset ApprovedClosureAt { get; set; }
     public DateTimeOffset PreparationAt { get; set; }
     public Guid OccurrenceId { get; set; }
-    public bool UnfinishedReviewCancelled { get; set; }
 }
 
 internal sealed class PreparationIndication
@@ -71,7 +70,6 @@ internal static class Growth
         row.ApprovedClosureAt = closure;
         row.PreparationAt = preparation;
         row.OccurrenceId = Guid.NewGuid();
-        row.UnfinishedReviewCancelled = false;
         NativeDueIntents.Stage(
             database,
             scope,
@@ -81,19 +79,6 @@ internal static class Growth
             Payloads.Create(scope, Route, person, row.OccurrenceId)
         );
         return row.OccurrenceId;
-    }
-
-    internal static async Task CancelUnfinishedReviewAsync(
-        GrowthDatabase database,
-        string scope,
-        Guid person,
-        CancellationToken token
-    )
-    {
-        var row = await LockAsync(database, scope, person, token)
-            ?? throw new InvalidOperationException("An approved closure anchor is required.");
-        // Cancelling an unfinished review does not replace the last approved closure's cycle.
-        row.UnfinishedReviewCancelled = true;
     }
 
     internal static async Task<Acceptance> AcceptAsync(
@@ -149,7 +134,7 @@ internal static class Growth
 
         var rows = await database
             .Set<ReviewCycle>()
-            .FromSqlInterpolated(
+            .FromSql(
                 $"SELECT * FROM growth_proof.cycles WHERE scope_key = {scope} AND person_id = {person} FOR UPDATE"
             )
             .ToArrayAsync(token);

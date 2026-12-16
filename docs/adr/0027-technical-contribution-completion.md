@@ -36,11 +36,12 @@ and actual old/new deployed readers/writers.
 ## Consequences
 
 One module concentrates repeated contribution/terminal/timeout atomicity without another package
-or dependency. Import and offer consumers demonstrate different counts/readers/business outcomes.
+or dependency. Provider tests cover adoption, rollback and recovery, and consumer-selected
+required counts.
 Arrival reads no clock: the native lock winner determines terminal closure after timeout eligibility.
 Strict business deadlines, FIFO, fairness and exactly-once external effects are not supplied.
 The [owning contract](../../src/Gloaming.Messaging/docs/contributions.md) defines supported setup
-and limits; process and provider proofs establish different parts of that contract.
+and limits; the provider proofs establish it.
 
 ## Amendment 2026-12-08: no pre-1.0 retained-data compatibility
 

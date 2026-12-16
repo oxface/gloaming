@@ -31,8 +31,8 @@ accounting, unreadable-envelope recovery, receipt-generation/revision-conditiona
 and schema and grant obligations.
 See [outbox dead letters and operator retry](docs/outbox-recovery.md) for envelope rebuild and
 publication failures, lease fencing, acceptance uncertainty, inspection, supervision and grants.
-See [outbox backlog and worker health](docs/outbox-observability.md) for the callable route
-snapshot, native consumer gauges/readiness and metadata-only authority.
+See [outbox backlog](docs/outbox-observability.md) for the callable route snapshot, its use in
+consumer health checks and gauges, and metadata-only authority.
 See [completed-outbox retention](docs/outbox-retention.md) for an authorized, finite cleanup
 batch, separate maintenance credentials and the sender identity-history boundary.
 See [processed-inbox retention](docs/inbox-retention.md) for finite cleanup, receipt generations
@@ -49,9 +49,11 @@ Tests run from the repository root:
 
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflow.Tests/MessagingWorkflow.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingContributionsPostgres.IntegrationTests/MessagingContributionsPostgres.IntegrationTests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj
@@ -59,10 +61,11 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-Provider tests require a reachable Docker-compatible runtime. The inbox suite uses a
-shared container with separate databases and bounded parallelism; the outbox suite uses a
-sequential collection. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
-proofs start a Kafka broker. Architecture tests remain repository-owned.
+Provider tests require a reachable Docker-compatible runtime. The inbox, outbox, due-intent,
+contribution and recurrence suites each share one PostgreSQL container, with separate databases
+and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
+proofs start a Kafka broker; that suite shares one container of each kind. Architecture tests
+remain repository-owned.
 
 See [durable message observability](docs/observability.md) for optional W3C context and its columns, native
 activity/meter names, failure logs and host-owned exporter configuration.

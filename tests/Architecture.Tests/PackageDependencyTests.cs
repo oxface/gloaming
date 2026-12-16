@@ -10,7 +10,6 @@ public sealed class PackageDependencyTests
 {
     private const string Ef = "Microsoft.EntityFrameworkCore";
     private const string EfRelational = "Microsoft.EntityFrameworkCore.Relational";
-    private const string DiAbstractions = "Microsoft.Extensions.DependencyInjection.Abstractions";
     private const string Logging = "Microsoft.Extensions.Logging.Abstractions";
     private const string NpgsqlEf = "Npgsql.EntityFrameworkCore.PostgreSQL";
     private const string AspNetCore = "Microsoft.AspNetCore.App";
@@ -63,12 +62,12 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.EntityFrameworkCore"],
             packages: [EfRelational]
         ),
-        ["Gloaming.EntityFrameworkCore"] = Declares(packages: [Ef, DiAbstractions]),
+        ["Gloaming.EntityFrameworkCore"] = Declares(packages: [Ef]),
         ["Gloaming.Evaluations"] = Declares(packages: ["Microsoft.Extensions.AI.Evaluation"]),
         ["Gloaming.EventReactions"] = Declares(),
         ["Gloaming.EventReactions.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.EventReactions"],
-            packages: [EfRelational, DiAbstractions]
+            packages: [EfRelational]
         ),
         ["Gloaming.Events.History"] = Declares(),
         ["Gloaming.Events.Serialization"] = Declares(),
@@ -81,28 +80,25 @@ public sealed class PackageDependencyTests
                 "Gloaming.Events.History",
                 "Gloaming.Json",
             ],
-            packages: [EfRelational, DiAbstractions]
+            packages: [EfRelational]
         ),
         // The feed's callback guard uses ParticipationTransactions.Current (ADR 0047).
         ["Gloaming.EventSourcing.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],
-            packages: [NpgsqlEf, DiAbstractions]
+            packages: [NpgsqlEf]
         ),
         ["Gloaming.Json"] = Declares(),
         ["Gloaming.Messaging"] = Declares(projects: ["Gloaming.Json"]),
         ["Gloaming.Messaging.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging"],
-            packages: [EfRelational, DiAbstractions]
+            packages: [EfRelational]
         ),
-        [Hosting] = Declares(
-            projects: ["Gloaming.Messaging.EntityFrameworkCore"],
-            packages: [Ef, DiAbstractions, "Microsoft.Extensions.Hosting.Abstractions", Logging]
-        ),
+        [Hosting] = Declares(projects: ["Gloaming.Messaging.EntityFrameworkCore"], packages: [Ef]),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
-            packages: [Logging, NpgsqlEf]
+            packages: [NpgsqlEf]
         ),
-        ["Gloaming.Messaging.RabbitMQ"] = Declares(packages: [Logging, "RabbitMQ.Client"]),
+        ["Gloaming.Messaging.RabbitMQ"] = Declares(packages: ["RabbitMQ.Client"]),
         ["Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres"] = Declares(
             projects:
             [
@@ -118,7 +114,7 @@ public sealed class PackageDependencyTests
                 "Gloaming.Messaging",
                 "Gloaming.Messaging.EntityFrameworkCore",
             ],
-            packages: [EfRelational, DiAbstractions]
+            packages: [EfRelational]
         ),
         ["Gloaming.Persistence.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],

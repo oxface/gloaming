@@ -96,12 +96,11 @@ public static class TenantRowSecurityInventory
     /// names the affected object and the rule.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
     /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
-    public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync<TContext>(
-        TContext context,
+    public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync(
+        DbContext context,
         string runtimeConnection,
         CancellationToken cancellationToken
     )
-        where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeConnection);
@@ -109,14 +108,12 @@ public static class TenantRowSecurityInventory
         var targets = TenantRowSecurityExtensions.Targets(context.Model);
         if (targets.Count == 0)
             throw new InvalidOperationException(
-                $"{typeof(TContext).Name} selects no tables for tenant row security."
+                $"{context.GetType().Name} selects no tables for tenant row security."
             );
 
         var options = new NpgsqlConnectionStringBuilder(runtimeConnection);
-        if (options.NoResetOnClose || options.Multiplexing)
-            throw new InvalidOperationException(
-                "Use reset-enabled, non-multiplexed Npgsql connections."
-            );
+        if (options.NoResetOnClose)
+            throw new InvalidOperationException("Use reset-enabled Npgsql connections.");
 
         var violations = new List<string>();
         var verified = new List<TenantRowSecurityTable>();

@@ -111,6 +111,8 @@ const response = await fetch(path, {
 A 200 returns the committed profile. Invalid input or antiforgery returns 400, an unknown
 customer/address pair 404 and a stale version 409. `displayName` allows up to 256 characters and
 `addressLine` up to 512. Sales commits the customer, address and audit entry in one transaction.
+Here and in the sections below, a database serialization failure or deadlock returns 500, not
+409: it does not mean the version was stale.
 
 ## Membership administration
 

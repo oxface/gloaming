@@ -1,6 +1,6 @@
 # Transport-independent message envelopes
 
-Transport-independent .NET 10 incoming/outgoing envelopes, `IMessagePublisher` and native
+Transport-independent .NET 11 incoming/outgoing envelopes, `IMessagePublisher` and native
 messaging trace/metric instrumentation for transports and providers. The only dependency is
 [Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission. No EF, hosting,
 transport, tenancy, actor identity or event-sourcing dependency.

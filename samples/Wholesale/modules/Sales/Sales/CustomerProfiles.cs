@@ -104,7 +104,8 @@ internal sealed class CustomerProfiles(
             await transaction.CommitAsync(cancellationToken);
             return new ProfileChangeResult.Updated(candidate.ToProfile());
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException failure)
+            when (!DatabaseFaults.IsSerializationFailureOrDeadlock(failure))
         {
             await transaction.RollbackAsync(CancellationToken.None);
             return new ProfileChangeResult.Conflict();

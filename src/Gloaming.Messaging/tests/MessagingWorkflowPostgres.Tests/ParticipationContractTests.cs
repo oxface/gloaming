@@ -10,17 +10,15 @@ using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 namespace Gloaming.Messaging.WorkflowPostgres.Tests;
 
 // The transaction requirement, pin, latch and stored-read contracts workflows take from the
-// shared staged-participation API (ADR 0047, step 4), through the save coordinator. The test
-// context registers the workflow guard before the outbox and inbox guards, so the workflow
-// guard judges a save first.
+// shared staged-participation API (ADR 0047, step 4), through the save coordinator.
+// EntityFrameworkCore.Tests proves those rules once, without a database; these cases prove
+// that workflows take part in each one under their own name, and prove the stored read, which
+// needs a database. The test context registers the workflow guard before the outbox and inbox
+// guards, so the workflow guard judges a save first.
 public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AFailedOperationRejectsLaterOperationsAndSavesInTheSameTransaction(
-        bool asynchronous
-    )
+    [Fact]
+    public async Task AFailedOperationRejectsLaterOperationsAndSavesInTheSameTransaction()
     {
         string connection = await Database(fixture);
         var methods = new WorkspaceMethods();
@@ -44,7 +42,7 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
                     )
                 ).Message
             );
-            Assert.Equal(FailedState, await RejectedSave(db, asynchronous));
+            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
             await tx.RollbackAsync(Token);
         }
 
@@ -54,10 +52,8 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     // The save coordinator faults its own operation after a rejected save, so a later save fails
     // there before the workflow guard runs again; the scope latch behind it is proven in
     // EntityFrameworkCore.Tests.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ARejectedSaveRejectsEveryLaterSaveInTheLease(bool asynchronous)
+    [Fact]
+    public async Task ARejectedSaveRejectsEveryLaterSaveInTheLease()
     {
         string connection = await Database(fixture);
         var methods = new WorkspaceMethods();
@@ -73,12 +69,12 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
             route.CurrentValue = "other";
             Assert.Equal(
                 "The outgoing workflow request was changed.",
-                await RejectedSave(db, asynchronous)
+                await RejectedSave(db, asynchronous: true)
             );
 
             // Restoring the proposal doesn't recover the lease.
             route.CurrentValue = original;
-            Assert.Equal(Discarded, await RejectedSave(db, asynchronous));
+            Assert.Equal(Discarded, await RejectedSave(db, asynchronous: true));
             await tx.RollbackAsync(Token);
         }
 
@@ -118,10 +114,8 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
         Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ASaveRechecksTheAmbientTransactionRule(bool asynchronous)
+    [Fact]
+    public async Task ASaveRechecksTheAmbientTransactionRule()
     {
         string connection = await Database(fixture);
         await using (var db = Context(connection))
@@ -132,7 +126,7 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
 
             // Npgsql would also refuse to enlist the open connection, but only after the guard.
             using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-                Assert.Equal(Requirement, await RejectedSave(db, asynchronous));
+                Assert.Equal(Requirement, await RejectedSave(db, asynchronous: true));
 
             await tx.RollbackAsync(Token);
         }
@@ -173,9 +167,12 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     // EF's wrapper stays current when its native transaction ends underneath it. The requirement
     // rejects that transaction at staging and at save. A staging failure latches the scope, which
     // the next save reports; a rejected save faults the save coordinator, which rejects the next
-    // save before any guard runs.
+    // save before any guard runs. Workflows are the only capability with the plain Native
+    // requirement, so each Npgsql ending is proven here once, each at a different step.
     [Theory]
-    [MemberData(nameof(NativeEndings))]
+    [InlineData("commit", "stage")]
+    [InlineData("rollback", "save")]
+    [InlineData("dispose", "save-async")]
     public async Task ANativelyEndedTransactionIsRejectedAndLatches(string ending, string step)
     {
         string connection = await Database(fixture);
@@ -217,16 +214,6 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
         }
 
         await AssertNothingStored(connection);
-    }
-
-    public static TheoryData<string, string> NativeEndings()
-    {
-        TheoryData<string, string> cases = [];
-        foreach (string ending in new[] { "commit", "rollback", "dispose" })
-        foreach (string step in new[] { "stage", "save", "save-async" })
-            cases.Add(ending, step);
-
-        return cases;
     }
 
     private static async Task AssertNothingStored(string connection)
