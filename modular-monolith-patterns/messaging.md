@@ -51,10 +51,11 @@ Use receipts for an explicitly selected action whose accepted result must be rec
 lost response. The client/operator retains the action ID before sending and reuses it for that
 same intent. A deliberate new action uses a new ID.
 
-Authorize before exposing a retained result. In one fresh ReadCommitted context/transaction,
-acquire the full scope/operation/action key and compare stable consumer-selected input.
-An existing result is decoded with a compatible reader; a new accepted decision retains its
-result/reference with the business and outgoing changes before save/commit.
+Authorize before exposing a retained result. In one transaction (ReadCommitted where the
+database has it), acquire the full scope/operation/action key and compare stable
+consumer-selected input. An existing result is decoded with a compatible reader; a new accepted
+decision retains its result/reference on the same transaction, which commits it with the
+business and outgoing changes.
 
 The consumer owns comparison meaning, result format and readers, permissions, retention and
 migration. Retain evidence for module lifetime under the current contract; explicit removal ends

@@ -1,14 +1,17 @@
 # Package compatibility
 
 Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
-application selects: the `.EntityFrameworkCore` packages need EF Core 11, the `.Postgres`
-packages also Npgsql's EF Core provider 11 (and with it Npgsql 11), the `.AspNetCore` packages
-the ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft Agent
-Framework 1.29 and `Gloaming.Evaluations` Microsoft AI Evaluation 11.1. Packages such as
-`Gloaming.Events.History` depend on no external package. Each package's nuspec lists its
-minimum versions. Package selection, application composition and migration ownership remain
-with the consumer. Native MAF owns workflow scheduling, request correlation and checkpoint
-serialization; consumers compose their own native graphs.
+application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
+`.EntityFrameworkCore.Postgres` packages also Npgsql's EF Core provider 11 (and with it Npgsql
+11), and the command-receipt stores only their ADO.NET driver: Npgsql 11 for
+`Gloaming.CommandReceipts.Postgres`, Microsoft.Data.SqlClient 8 (with the patched
+Microsoft.Bcl.Cryptography 11) for `.SqlServer` and Microsoft.Data.Sqlite 11 for `.Sqlite`, with
+no EF. The `.AspNetCore` packages need the ASP.NET Core 11 shared framework, the
+`Gloaming.Agents.*` packages Microsoft Agent Framework 1.29 and `Gloaming.Evaluations` Microsoft
+AI Evaluation 11.1. Packages such as `Gloaming.Events.History` depend on no external package.
+Each package's nuspec lists its minimum versions. Package selection, application composition
+and migration ownership remain with the consumer. Native MAF owns workflow scheduling, request
+correlation and checkpoint serialization; consumers compose their own native graphs.
 
 ## Pre-1.0 versions
 
@@ -34,7 +37,7 @@ repair. Consumers own their migrations and decide whether to migrate, drain or d
 | Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
 | Microsoft AI Evaluation / Reporting | See the `Microsoft.Extensions.AI.Evaluation` and `Microsoft.Extensions.AI.Evaluation.Reporting` pins at the release tag |
 | PostgreSQL provider proofs | 18.6 |
-| SQL Server provider proofs | SQL Server 2022 at the image digest `SqlServerFixture` pins (16.0.4335.5), with EF Core's SQL Server provider and Microsoft.Data.SqlClient 7.1.2 |
+| SQL Server provider proofs | SQL Server 2022 at the image digest `SqlServerFixture` pins (16.0.4335.5), with EF Core's SQL Server provider and Microsoft.Data.SqlClient 8.0.0 |
 | SQLite provider proofs | The e_sqlite3 of SQLitePCLRaw.bundle_e_sqlite3 3.0.5, through Microsoft.Data.Sqlite.Core 11.0.1 and EF Core's SQLite provider |
 
 The [central pins](../Directory.Packages.props) and [SDK selection](../global.json) define
@@ -229,16 +232,47 @@ reading can miss:
    neither reads nor rejects it.
 6. Run the application's integration tests on the new version before deploying.
 
+### Command receipts move to ADO.NET stores
+
+Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; the
+[receipt stores](../src/Gloaming.CommandReceipts/README.md) run on the caller's transaction
+([0023](adr/0023-logical-command-receipts.md)). For each module that used it:
+
+1. Reference `Gloaming.CommandReceipts.Postgres` (or `.SqlServer` or `.Sqlite`), construct the
+   store with the table's schema and name, and pass the native transaction to `AcquireAsync`
+   and `RetainAsync`; an EF caller passes `Database.CurrentTransaction.GetDbTransaction()`.
+   Remove `AddPostgresCommandReceipts`, which registered the receipt save capability,
+   `ConfigureCommandReceipts` and any `ValidateCommandReceiptChanges` call. `Retain` inserts at
+   once, so commit only when every write in the transaction succeeded.
+2. Keep the table in a migration you own. `ConfigureCommandReceipts` mapped it in the context's
+   model; remove that mapping and the next `migrations add` drops the table. Either map the same
+   six columns yourself, as Sales does, or exclude the table from the model and keep it through
+   SQL migrations. A new table comes from `CreateTableSql()`.
+3. The column names are fixed. The old mapping let a context rename the scope column, and Sales
+   had renamed it to `organization_key`; the stores' SQL names `scope_key`. Rename such a column
+   back in a migration, and update raw SQL, grants and row-security policies that name it. A
+   table with the default names and types needs no change; its constraint names differ from
+   `CreateTableSql()`'s, which the stores don't read.
+4. The stores' SQL applies no EF query filter and no EF command timeout: database permissions
+   and row security apply, and commands use the connection string's command timeout.
+5. Text admission changed. Comparison input and result payloads must be well-formed UTF-16 with
+   no NUL on every database: `AcquireAsync` and `RetainAsync` reject other input, and the
+   `CommandReceiptContent` constructor rejects other payloads, as it already rejected NUL.
+   Scope and operation text follow the same rule and also may not end with a space. No stored
+   receipt is repaired or migrated.
+
 ### Save capabilities run through the save coordinator
 
 Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are
-gone, except the outbox, inbox and command-receipt validators, which
-[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. Every other save
-capability's guard runs only where the consumer installs the
-[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). For each context:
+gone, except the outbox and inbox validators, which
+[ADR 0050](adr/0050-messaging-storage-seam.md) removes with those capabilities. Command receipts
+no longer take part in a save: their stores insert on the caller's transaction
+([0023](adr/0023-logical-command-receipts.md)). Every other save capability's guard runs only
+where the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md).
+For each context:
 
-1. Remove the `Validate…Changes` calls from its save overrides, including any remaining outbox,
-   inbox or receipt call; the save coordinator runs those guards once the capability is
+1. Remove the `Validate…Changes` calls from its save overrides, including any remaining outbox
+   or inbox call; the save coordinator runs those guards once the capability is
    registered. Keep the context's own checks: they now run before the Gloaming guards rather
    than between them.
 2. Register every capability its model declares, in every composition that registers the
