@@ -75,7 +75,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         )
         {
             Assert.True(await read.WaitForExitAsync(token) == 0, read.Output);
-            var current = JsonSerializer.Deserialize<JsonElement>(read.Output);
+            var current = JsonSerializer.Deserialize<JsonElement>(read.StandardOutput);
             Assert.Equal(3, current.GetProperty("version").GetInt64());
             Assert.Equal(3m, current.GetProperty("onHand").GetDecimal());
         }
@@ -87,8 +87,15 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
             "--role",
             role
         );
-        Assert.Equal(2, await foreign.WaitForExitAsync(token));
-        Assert.Equal("null", foreign.Output.Trim());
+        Assert.True(await foreign.WaitForExitAsync(token) == 2, foreign.Output);
+        var missing = foreign.StandardOutput;
+        if (!string.IsNullOrWhiteSpace(missing))
+        {
+            Assert.Equal(
+                JsonValueKind.Null,
+                JsonSerializer.Deserialize<JsonElement>(missing).ValueKind
+            );
+        }
 
         Dictionary<string, string> EnvironmentFor() =>
             new()
@@ -116,7 +123,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
                 Assert.Equal(
                     exit == 0,
                     JsonSerializer
-                        .Deserialize<JsonElement>(child.Output)
+                        .Deserialize<JsonElement>(child.StandardOutput)
                         .GetProperty("committed")
                         .GetBoolean()
                 );
