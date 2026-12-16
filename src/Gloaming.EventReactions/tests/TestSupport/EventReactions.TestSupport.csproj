@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.EventReactions/Gloaming.EventReactions.csproj" />
+    <ProjectReference Include="../../Gloaming.EventReactions.EntityFrameworkCore/Gloaming.EventReactions.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
+    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <PackageReference Include="xunit.v3.assert" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

@@ -6,11 +6,21 @@ This family guide and package-local contracts describe supported ownership mappi
 
 HasTenantOwnership configures a consumer-populated ownership property and context-bound equality
 filter. Its save guard, registered with AddTenantOwnershipValidation and run by the save
-coordinator, rejects missing/foreign ownership and changes to ownership before protected saves. Native ownership concurrency predicates also reject detached targeting of a foreign
-stored row. The supported configuration covers ordinary unshared single-table entities with native
+coordinator, compares tracked entries' owners in memory with EF property equality (exact for
+text) and rejects missing/foreign
+ownership and changes to ownership before protected saves. A detached object that targets a
+foreign stored row is rejected separately, by the native ownership concurrency predicate, which
+the database evaluates with its own text equality. That predicate refuses the write only when
+owner values the database treats as equal are one owner to the consumer. SQL Server's default
+collation treats owners differing only in case or trailing spaces as equal; the suites prove
+that for the read filter, where save validation then refuses an edit to the loaded row, not for
+a detached write (see the [SQL Server limits](../../../docs/compatibility.md#database-support)).
+The supported configuration
+covers ordinary unshared single-table entities with native
 string/GUID ownership keys, including native EF scalar, nested and optional complex values in
-ordinary owner-table columns, alongside JSON complex values/collections; PostgreSQL is the
-verified provider. Complex-only changes retain ordinary root ownership validation and concurrency.
+ordinary owner-table columns, alongside JSON complex values/collections; PostgreSQL, SQL Server
+and SQLite are the verified providers ([database support](../../../docs/compatibility.md#database-support)).
+Complex-only changes retain ordinary root ownership validation and concurrency.
 The payload proofs also include record structs, nullable structs, primitive arrays/lists,
 root primitive JSON collections, optional discriminator markers and converted non-tenant leaves.
 Completed-model shape validation rejects excluded owned/inherited graphs before changed-entry

@@ -21,16 +21,26 @@ internal static class FeedStorage
         return connection;
     }
 
-    internal static NpgsqlCommand Command(DbContext database, string sql)
-    {
-        var command = new NpgsqlCommand(
+    // The package's one way to build a command, after ADR 0050's ADO.NET convention. It sets no
+    // CommandTimeout, so every feed command inherits the connection string's Command Timeout,
+    // whatever timeout EF is given.
+    internal static NpgsqlCommand Command(DbContext database, string sql) =>
+        new(
             sql,
             Connection(database),
             database.Database.CurrentTransaction?.GetDbTransaction() as NpgsqlTransaction
         );
-        command.CommandTimeout = database.Database.GetCommandTimeout() ?? command.CommandTimeout;
-        return command;
+
+    // The package's one quoting function: Npgsql's, which always double-quotes and doubles
+    // embedded double quotes.
+    internal static string Quote(string identifier)
+    {
+        using var identifiers = new NpgsqlCommandBuilder();
+        return identifiers.QuoteIdentifier(identifier);
     }
+
+    internal static string Table(string table, string? schema) =>
+        (schema is null ? "" : Quote(schema) + ".") + Quote(table);
 
     internal static async Task<FeedPage> ReadAsync(
         DbContext database,

@@ -23,17 +23,28 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
     public static DemoContext Open(string connection, string partition = "demo") =>
         new(Options(connection), partition);
 
-    // Every runtime context saves through the save coordinator. Options may be shared: the save
-    // coordinator keeps each context's operation apart. Extra interceptors run after it.
     public static DbContextOptions<DemoContext> Options(
         string connection,
         params IInterceptor[] interceptors
-    ) =>
-        new DbContextOptionsBuilder<DemoContext>()
-            .UseNpgsql(connection)
+    ) => Options(options => options.UseNpgsql(connection), interceptors);
+
+    // Every runtime context saves through the save coordinator. Options may be shared: the save
+    // coordinator keeps each context's operation apart. Extra interceptors run after it. The
+    // sample runs on PostgreSQL; its proofs select SQL Server or SQLite through useDatabase.
+    public static DbContextOptions<DemoContext> Options(
+        Action<DbContextOptionsBuilder> useDatabase,
+        params IInterceptor[] interceptors
+    )
+    {
+        ArgumentNullException.ThrowIfNull(useDatabase);
+
+        var options = new DbContextOptionsBuilder<DemoContext>();
+        useDatabase(options);
+        return options
             .ConfigureGloamingCapabilities<DemoContext>(Capabilities)
             .AddInterceptors(interceptors)
             .Options;
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

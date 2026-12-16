@@ -23,6 +23,12 @@ only this library, native EF/Npgsql and DI, with no database connection or sampl
 dotnet test --project src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj
 ```
 
+The [database behaviour suite](tests/TestSupport/DatabaseBehaviourTests.cs) runs the
+coordinator, the participation transaction requirements and the stored reads on a real
+PostgreSQL, SQL Server and SQLite database; the
+[database support table](../../docs/compatibility.md#database-support) states what it proves and
+each database's limits.
+
 [Wholesale reaction tests](../../samples/Wholesale/IntegrationTests/Reactions/ReactionTests.Faults.cs)
 separately prove real PostgreSQL saving and rollback with ownership and outbox roles. The [test guide](../../tests/README.md)
 distinguishes library contracts, adopter wiring and Wholesale business assertions.
@@ -186,11 +192,16 @@ these obligations:
   native transaction is committed, rolled back or disposed underneath it, or its connection closes.
   The requirement rejects that transaction with the scope's message when the provider refuses
   either value with `InvalidOperationException` or `ObjectDisposedException`, or returns no
-  connection; Npgsql does in each of these cases. A provider that keeps returning both values for
+  connection. Each driver the [provider suites](../../docs/compatibility.md#database-support) run does one of these in every
+  case: Npgsql refuses the isolation level of a committed or rolled-back transaction and both
+  values of a disposed one, and returns no connection once the connection closes; SqlClient and
+  Microsoft.Data.Sqlite return no connection. A provider that keeps returning both values for
   an ended transaction passes the check, and its first command fails instead. Npgsql derives a
   native transaction's completion from its connection's transaction status and reuses the object,
   even a disposed one, for the next transaction begun natively on that connection; once the
-  connection is in a transaction again, the object passes as the original.
+  connection is in a transaction again, the object passes as the original. Microsoft.Data.Sqlite
+  reports a ReadCommitted transaction as Serializable, so `NativeReadCommitted` rejects every
+  SQLite transaction.
 - **Failure latch.** Call `Fail` when a staging operation fails. A failed requirement check,
   capability rule or stored read latches the state too. A check the capability runs itself, such
   as a read of a row it changed with native SQL, calls `Fail` when it rejects. A latched lease

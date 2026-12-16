@@ -1,7 +1,7 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Accepted. Command receipts are in effect on `main`; the other
-[downstream cards](#downstream-cards) implement the rest.
+Date: 2026-12-15. Status: Accepted. Command receipts and the ADO.NET pass over RLS and the feed
+are in effect on `main`; the other [downstream cards](#downstream-cards) implement the rest.
 
 ## Context
 
@@ -312,11 +312,13 @@ Every package that issues raw SQL follows these rules:
 2. **One timeout rule.** Storage never sets `CommandTimeout`, so every command inherits the
    driver's connection-string default (`Command Timeout` in Npgsql and SqlClient, `Default
    Timeout` in Microsoft.Data.Sqlite; 7 on all three in the prototype). This replaces "the
-   context's timeout or 30 seconds" (`PostgresCommands.cs:21`) and the feed's context timeout
-   (`FeedStorage.cs:34`). An EF consumer that sets EF's timeout sets the connection string too.
+   context's timeout or 30 seconds" (`PostgresCommands.cs:21`) and the context's timeout the
+   feed's command helper used to copy. Commands that EF itself issues, such as a projection's
+   output save, keep EF's timeout. An EF consumer that sets EF's timeout sets the connection
+   string too.
 3. **One quoting function per database**, used by every package on that database and applied
    to a validated table identity. On PostgreSQL that is `NpgsqlCommandBuilder.QuoteIdentifier`,
-   which RLS already uses (`TenantRowSecurityExtensions.cs:242-251`); on SQL Server brackets
+   which RLS and the feed use (`RlsCommands.cs`, `FeedStorage.cs`); on SQL Server brackets
    with `]` doubled, on SQLite double quotes with `"` doubled. The prototype's table names
    contain `"` and `]`. It replaces EF's `ISqlGenerationHelper` in Messaging.
 4. **One public error classifier per database package that classifies errors** (`PostgresErrors`,
@@ -340,11 +342,21 @@ Every package that issues raw SQL follows these rules:
    (PostgreSQL intake requires `ReadCommitted`; SQLite takes the write lock with its first
    statement).
 
-RLS and the feed are PostgreSQL mechanisms by nature. Both already build only `NpgsqlCommand`s.
-RLS sets no timeout and quotes through `NpgsqlCommandBuilder`, so rules 2 and 3 already hold
-there; the feed sets the context's timeout (`FeedStorage.cs:27-34`), which rule 2 changes. The
-review also listed EF raw SQL in the feed and mixed `DbCommand` construction in RLS; neither is
-on `d335dabe`.
+RLS and the feed are PostgreSQL mechanisms by nature, so both keep `NpgsqlCommand` and bind
+`NpgsqlDbType` where a value needs it. On `main` each builds every command it issues through one
+internal helper that sets no `CommandTimeout` (`RlsCommands.Command`, `FeedStorage.Command`) and
+quotes every identifier through `NpgsqlCommandBuilder.QuoteIdentifier` (`RlsCommands.Quote`,
+`FeedStorage.Quote`). Two changes moved commands onto the driver's timeout. RLS policy deployment
+(`TenantRowSecurityInventory.ApplyAsync`) runs its DDL through the RLS helper instead of EF raw
+SQL, and the feed's helper stopped copying the context's timeout onto its commands: reads, the
+checkpoint statements of projection turns and activation, and the projection output
+verification. A projection's output rows are still saved by EF's `SaveChanges`, which keeps EF's
+timeout, as does any EF work in the consumer's callback. The output verification also stopped
+quoting through EF's `ISqlGenerationHelper`, which leaves an identifier bare when PostgreSQL
+doesn't need quotes; Npgsql always quotes, so the text differs but names the same objects.
+Neither package classifies database errors, so rule 4 gives them no classifier. The `DbCommand`
+parameters in RLS belong to EF command-interceptor overrides, which receive EF's commands; the
+package constructs none.
 
 ### Provider test seam
 
@@ -536,10 +548,12 @@ consumer, one host. Keep the write-lock mutation proof.
 **Provider-neutral EF suites.** Run `Gloaming.EntityFrameworkCore`, Persistence ownership
 filtering, Auditing, Agents, Conversations, EventReactions, EventSourcing, Messaging.Workflows
 and the Messaging EF adapter on all three databases through the shared-suite pattern, and fix
-what leaks: `AuditRecord.cs:87-102` (Npgsql timestamp precision), the
-natively-ended-transaction probe that relies on Npgsql behaviour (`ParticipationTransaction.cs:16-25`),
-and `DateTimeOffset` ordering on SQLite. PostgreSQL and SQLite suites are Fast; SQL Server
-suites are Library.
+what leaks. Provider knowledge stays only where a database needs it: the audit stored-time
+check accepts Npgsql's microsecond timestamps under Npgsql alone and compares exactly
+elsewhere, the natively-ended-transaction probe (`ParticipationTransaction.cs`) is proven per
+driver, and SQLite's untranslated `DateTimeOffset` ranges and ordering are a documented SQLite
+limit ([database support](../compatibility.md#database-support)). PostgreSQL and SQLite suites
+are Fast; SQL Server suites are Library.
 
 **Command receipts.** Create `Gloaming.CommandReceipts` and its `.Postgres`, `.SqlServer` and
 `.Sqlite` packages with no EF reference, replacing
@@ -550,8 +564,10 @@ concurrent attempts on each database in one behaviour suite, with a lock-removal
 database. Edit 0023 in place to name the new packages and the caller-transaction insert, and
 remove `ReceiptScope` and the receipts adoption step from 0047's participants.
 
-**ADO.NET pass over RLS and the feed.** Apply rules 2 to 4 to
-`Gloaming.Persistence.EntityFrameworkCore.Postgres` and the EventSourcing feed. RLS already
-meets rules 2 and 3; give it the PostgreSQL classifier where it classifies errors. The feed
-stops setting the context's timeout, which changes behaviour for a consumer who sets only EF's
-timeout; say so in the commit footer. `NpgsqlCommand` and `NpgsqlDbType` stay.
+**ADO.NET pass over RLS and the feed.** In effect on `main`, as the convention above describes:
+`Gloaming.Persistence.EntityFrameworkCore.Postgres` and the EventSourcing feed each have one
+command helper, the driver's timeout and one quoting function, and neither classifies errors.
+RLS policy deployment and the feed's own commands stopped taking EF's command timeout, which
+changes behaviour for a consumer who sets only EF's timeout; a projection's EF output save keeps
+EF's timeout. EF's command interceptors and logging no longer see the policy DDL.
+`NpgsqlCommand` and `NpgsqlDbType` stay.

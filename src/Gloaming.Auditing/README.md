@@ -12,19 +12,26 @@ Tenancy, Persistence, Events, EventSourcing, Messaging, web, transport, hosting 
 consumer setup; no registration abstraction or unused DI package is added.
 
 Use `ConfigureAudit` in the owning DbContext and select the native provider mapping, for
-example `audit.Property(row => row.Details).HasColumnType("jsonb")` with PostgreSQL. The
+example `audit.Property(row => row.Details).HasColumnType("jsonb")` with PostgreSQL, or a text
+column with a value converter on SQL Server and SQLite
+([database support](../../docs/compatibility.md#database-support)). The
 relational mapping includes the tenant/type/item/time/ID timeline index by default.
 Ownership and native index customization remain consumer configuration.
 
 Executable consumers are the Wholesale Sales profile mutation and Inventory inbox stock
-issue. The independent `tests/AuditingPostgres.Tests` executable adopts the same interface in an
-ordinary tenantless EF context with custom mapping. Run it from the repository root:
+issue. One behaviour suite in [`tests/TestSupport`](tests/TestSupport) adopts the same interface in
+an ordinary tenantless EF context with custom mapping, and runs on PostgreSQL, SQL Server and
+SQLite. Run them from the repository root:
 
 ```bash
 dotnet test --project src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj
+dotnet test --project src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj
+dotnet test --project src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj
 ```
 
-PostgreSQL is the exercised provider. Classification, authorization, required-audit
+PostgreSQL, SQL Server and SQLite are the exercised providers; the
+[database support table](../../docs/compatibility.md#database-support) lists each database's
+limits. Classification, authorization, required-audit
 selection, disclosure, query visibility and retention remain consumer-owned.
 
 The sample's scoped `SalesAudit` and `InventoryAudit` wrappers capture actor/tenant from the

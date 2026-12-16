@@ -11,7 +11,7 @@ public static class AgentCheckpointsModelExtensions
     internal const string CapabilityKey = "agent-checkpoints";
 
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
-    /// <remarks>Key, session and parent-reference columns hold at most 200 characters.</remarks>
+    /// <remarks>Maps key, session and parent-reference columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<AgentCheckpoint> ConfigureAgentCheckpoints(
         this ModelBuilder model,
         string schema,

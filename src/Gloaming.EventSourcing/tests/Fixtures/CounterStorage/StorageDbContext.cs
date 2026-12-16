@@ -1,16 +1,19 @@
+using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.EventSourcing.CounterStorage;
 
-public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
-    : DbContext(options)
+// The options select the database; the payload mapping is the consumer's JSON column for that
+// database, such as jsonb on PostgreSQL or text through a value converter elsewhere.
+public sealed class StorageDbContext(
+    DbContextOptions<StorageDbContext> options,
+    Func<PropertyBuilder<JsonElement>, PropertyBuilder<JsonElement>> mapPayload
+) : DbContext(options)
 {
     public DbSet<EventStreamRecord> Streams => Set<EventStreamRecord>();
     public DbSet<StoredEventRecord> Events => Set<StoredEventRecord>();
-
-    public static DbContextOptions<StorageDbContext> Options(string connection) =>
-        new DbContextOptionsBuilder<StorageDbContext>().UseNpgsql(connection).Options;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -27,9 +30,6 @@ public sealed class StorageDbContext(DbContextOptions<StorageDbContext> options)
             .Property(row => row.Description)
             .HasColumnName("description")
             .HasMaxLength(128);
-        modelBuilder
-            .Entity<StoredEventRecord>()
-            .Property(row => row.Payload)
-            .HasColumnType("jsonb");
+        mapPayload(modelBuilder.Entity<StoredEventRecord>().Property(row => row.Payload));
     }
 }

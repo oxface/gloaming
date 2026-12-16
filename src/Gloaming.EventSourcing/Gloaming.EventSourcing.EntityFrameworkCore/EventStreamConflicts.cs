@@ -6,8 +6,9 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Classifies a failed save of event-stream rows, so a caller can retry a lost race without matching provider constraint names.</summary>
 public static class EventStreamConflicts
 {
-    // SQLSTATE unique_violation. DbException.SqlState keeps this provider-free; providers that
-    // leave SqlState empty report a lost creation race as not a stream conflict.
+    // SQLSTATE unique_violation. DbException.SqlState keeps this provider-free, but of the drivers
+    // the suites run only Npgsql reports it: SqlClient leaves SqlState null, so a lost creation
+    // race on SQL Server is not recognized as a stream conflict.
     private const string UniqueViolation = "23505";
 
     // SQLSTATE serialization_failure and deadlock_detected. Npgsql 11 reports both as
@@ -24,6 +25,13 @@ public static class EventStreamConflicts
     /// A failure that also names any other row, such as a unique violation in a table the save
     /// shares with the append, returns false. Npgsql can report every row of a failed command
     /// batch, so a lost race in a save that writes other rows also returns false.
+    /// <para>
+    /// A unique violation is recognized by SQLSTATE 23505 in <see cref="DbException.SqlState"/>,
+    /// which Npgsql reports. Microsoft.Data.SqlClient leaves it null, so on SQL Server a lost
+    /// insert (error 2627 or 2601) returns false; classify it with the driver's error number. A
+    /// lost concurrency-token update (<see cref="DbUpdateConcurrencyException"/>) returns true
+    /// whatever the provider.
+    /// </para>
     /// <para>
     /// A failure caused by a database serialization failure (SQLSTATE 40001) or deadlock (40P01)
     /// returns false whatever exception type the provider reports it as. Npgsql 11 reports both

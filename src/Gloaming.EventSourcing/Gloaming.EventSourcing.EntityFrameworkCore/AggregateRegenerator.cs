@@ -7,7 +7,8 @@ using IsolationLevel = System.Data.IsolationLevel;
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
 /// <summary>
-/// Executes one complete regeneration using fresh scopes and native read-committed transactions.
+/// Executes one complete regeneration using fresh scopes and native transactions that request read committed.
+/// SQLite runs them serializable, and its BEGIN can wait for another writer and fail before any load.
 /// The supplied scope factory establishes any required authorized context before returning a scope.
 /// </summary>
 public sealed class AggregateRegenerator<TAggregate, TContext>
