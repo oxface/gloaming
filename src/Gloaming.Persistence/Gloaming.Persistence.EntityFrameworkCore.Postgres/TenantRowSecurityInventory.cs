@@ -30,7 +30,11 @@ public static class TenantRowSecurityInventory
     /// columns and exempt roles must exist.</para></summary>
     /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
     /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
-    public static async Task ApplyAsync(DbContext context, CancellationToken cancellationToken)
+    public static async Task ApplyAsync<TContext>(
+        TContext context,
+        CancellationToken cancellationToken
+    )
+        where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(context);
 
