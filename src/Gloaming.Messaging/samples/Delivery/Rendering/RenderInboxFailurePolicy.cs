@@ -1,4 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging;
 using Npgsql;
 
 namespace Gloaming.Samples.Messaging.Rendering;

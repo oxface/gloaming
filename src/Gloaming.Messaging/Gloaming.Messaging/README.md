@@ -1,7 +1,8 @@
 # Transport-independent message envelopes
 
-Transport-independent .NET 11 incoming/outgoing envelopes, `IMessagePublisher` and native
-messaging trace/metric instrumentation for transports and providers. The only dependency is
+Transport-independent .NET 11 incoming/outgoing envelopes, `IMessagePublisher`, the
+storage-neutral [outbox and inbox role contracts](#role-contracts) and native messaging
+trace/metric instrumentation for transports and providers. The only dependency is
 [Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission. No EF, hosting,
 transport, tenancy, actor identity or event-sourcing dependency.
 
@@ -52,6 +53,49 @@ InboxMessageConflictException identifies delivery identity reused with incompati
 content, with SubscriptionKey/ProducerKey/MessageId properties and no payload/tenant details
 in its error text. See [the complete contract](../docs/capabilities.md).
 
+## Role contracts
+
+The outbox and inbox roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace.
+A storage package implements them; the
+[PostgreSQL package](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) is the current
+implementation. Each takes a type parameter `TStore`, the key that names one module's
+registration. EF consumers use their context type by convention; Gloaming never resolves the
+key to a store.
+
+| Role | Operation | Transaction |
+| --- | --- | --- |
+| `IOutbox<TStore>` | `EnqueueAsync(transaction, message, ct)` inserts the message at once. | The caller's; the caller commits. |
+| `IOutboxDispatcher<TStore>` | `DispatchNextAsync(connection, ct)` claims, publishes and completes one message. | Its own short transactions on the caller's open connection. |
+| `IInbox<TStore>` | `ReceiveAsync(transaction, subscriptionKey, message, ct)` retains intake. | The caller's ReadCommitted transaction; the caller commits. |
+| `IInboxProcessor<TStore>` | `ProcessNextAsync(transaction, subscriptionKey, handler, ct)` processes one delivery. | The caller's ReadCommitted transaction; the caller commits. |
+| `IInboxHandler<TStore>` | `HandleAsync(InboxDelivery, ct)` applies local effects. | The step's transaction, in `InboxDelivery.Transaction`. |
+| `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync` and `RetryAsync`. | The caller's; the caller commits. |
+| `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` returns a retry or dead-letter decision. | None. |
+
+Results, options, failures, failure decisions, dead-letter records, pages and queries, the
+accounting and completion exceptions, `MessagingFailureCodes` and `OutboxBacklogSnapshot` live
+here too.
+
+Enqueue writes the row before the caller's other writes are saved. Commit only when every write
+in the transaction succeeded: a caller that catches a failed save and commits anyway commits
+the message. An EF caller begins its transaction through the context and passes
+`GetDbTransaction()`:
+
+```csharp
+await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+// Decide and change business state.
+await outbox.EnqueueAsync(transaction.GetDbTransaction(), message, cancellationToken);
+await database.SaveChangesAsync(cancellationToken);
+await transaction.CommitAsync(cancellationToken);
+```
+
+The dispatcher begins its own transactions with ADO.NET on the connection it receives. It
+never opens, closes or disposes that connection. The processing step runs in the caller's
+transaction: it locks one delivery, sets a savepoint, calls the handler, then records
+completion, or rolls back to the savepoint and records the failure. This package registers
+nothing. The optional [hosting package](../Gloaming.Messaging.Hosting/README.md) supplies
+workers and DI registration of handlers and failure policies.
+
 ## Payload admission
 
 A payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576 bytes) of
@@ -62,7 +106,7 @@ UTF-8 and no `\u0000` or unpaired surrogate escape. No object may repeat a prope
 any nesting level, because JSONB keeps only the last one and the stored or published payload
 would lose the others; names are compared after decoding escapes. Both constructors and
 `FromPayload` admit the payload through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule)
-and reject any violation with `JsonException`, before inbox intake or outbox staging, even when
+and reject any violation with `JsonException`, before inbox intake or outbox enqueue, even when
 producer serializer/parser options allow more. The limits are fixed constants, not options.
 Numbers count in full positional notation, so `1e131000` counts as 131,001 bytes; see the
 package for the complete counting rule.
@@ -80,7 +124,7 @@ admitted envelope's payload and text are storable by the PostgreSQL inbox in a U
 so a remaining intake failure reflects storage, transaction or receipt-conflict state rather
 than invalid input. The subscription key is the consumer's configuration and is not admitted.
 
-Inbox intake, outbox and due-intent staging and contribution registration receive envelopes
+Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
 constructed, and so admitted, before any SQL runs, and contribution values are admitted when
 they are constructed, so the PostgreSQL providers write only admitted payloads. Inbox
 processing, outbox dispatch, due-intent release and contribution additions and timeouts admit

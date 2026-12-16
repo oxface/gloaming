@@ -7,6 +7,7 @@ using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
@@ -161,9 +162,10 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
         await using var scope = workflow.Scope();
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        scope
+        await scope
             .ServiceProvider.GetRequiredService<IOutbox<SalesDbContext>>()
-            .Enqueue(
+            .EnqueueAsync(
+                transaction.GetDbTransaction(),
                 OutgoingMessage.FromPayload(
                     Guid.NewGuid(),
                     name,
@@ -174,7 +176,8 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
                     WorkflowProof.Alpha,
                     correlation.ToString("D"),
                     Guid.NewGuid().ToString("D")
-                )
+                ),
+                token
             );
         await database.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
@@ -193,7 +196,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         await scope
             .ServiceProvider.GetRequiredService<IInbox<TDatabase>>()
-            .ReceiveAsync(subscription, message, token);
+            .ReceiveAsync(transaction.GetDbTransaction(), subscription, message, token);
         await transaction.CommitAsync(token);
     }
 

@@ -21,7 +21,7 @@ The receiver's RenderJob still stores Pages. Wire DTOs remain local to each cons
 ```csharp
 // Existing callers keep writing schema 1. Select schema 2 only after upgrading consumers.
 var commands = new ExportRequestCommands(database,
-    new EfOutbox<ExportDbContext>(database), renderSchemaVersion: 2);
+    new PostgresOutbox<ExportDbContext>(database), renderSchemaVersion: 2);
 await using var transaction = await database.Database.BeginTransactionAsync(cancellation);
 await commands.SubmitAsync(exportId, expectedVersion: 1, cancellationToken: cancellation);
 await database.SaveChangesAsync(cancellation);

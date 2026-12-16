@@ -24,8 +24,6 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                 .HasDefaultSchema("inventory")
                 .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
                 .HasAnnotation("Gloaming:Requires:event-streams", "AddEventStreamValidation")
-                .HasAnnotation("Gloaming:Requires:inbox", "AddInboxValidation")
-                .HasAnnotation("Gloaming:Requires:outbox", "AddOutboxValidation")
                 .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipValidation")
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);

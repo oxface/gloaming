@@ -1,6 +1,8 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.RabbitMQ;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Samples.Messaging.Worker.Transport;
@@ -30,7 +32,10 @@ public static class MessagingJourney
             await using var transaction = await sender.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            var commands = new ExportRequestCommands(sender, new EfOutbox<ExportDbContext>(sender));
+            var commands = new ExportRequestCommands(
+                sender,
+                new PostgresOutbox<ExportDbContext>(sender)
+            );
             if (
                 await commands.SubmitAsync(export, 1, cancellationToken)
                 != ExportSubmissionResult.Accepted
@@ -79,7 +84,10 @@ public static class MessagingJourney
             .BuildServiceProvider();
         var dispatched = await dispatching
             .GetRequiredService<IOutboxDispatcher<ExportDbContext>>()
-            .DispatchNextAsync(cancellationToken);
+            .DispatchNextAsync(
+                await dispatchContext.OpenDispatchConnectionAsync(cancellationToken),
+                cancellationToken
+            );
         var delivery = await channel.BasicGetAsync(queue, autoAck: false, cancellationToken)
             ?? throw new InvalidOperationException("No confirmed export was available.");
         var received = await new RabbitMqRenderReceiver(
@@ -87,9 +95,10 @@ public static class MessagingJourney
             provider.GetRequiredService<IServiceScopeFactory>()
         ).ReceiveAsync(delivery, cancellationToken);
         await using var processing = provider.CreateAsyncScope();
-        var processed = await processing
-            .ServiceProvider.GetRequiredService<IInboxProcessor<RenderDbContext>>()
-            .ProcessNextAsync(RenderExportHandler.Subscription, cancellationToken);
+        var processed = await processing.ServiceProvider.ProcessNextAsync<RenderDbContext>(
+            RenderExportHandler.Subscription,
+            cancellationToken
+        );
         output.WriteLine(
             $"delivery {delivery.BasicProperties.MessageId}: outbox={dispatched}; inbox={received}; local job={processed}"
         );

@@ -186,16 +186,15 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task HandlerReturningNormallyAfterCancellationRollsBackBeforeTheProcessorSaves()
+    public async Task HandlerReturningNormallyAfterCancellationRollsBackBeforeTheHandlerSaves()
     {
         string connection = await DatabaseAsync(fixture);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
         int savesAfterCancellation = 0;
-        // The handler saves, cancellation arrives, and the handler returns normally with its
-        // reply still staged. Rollback must not depend on EF or Npgsql observing the token.
+        // The handler saves, cancellation arrives, and the handler returns normally. Rollback
+        // must not depend on EF or Npgsql observing the token at the handler base's save.
         var scenario = new HandlerScenario
         {
-            Reply = true,
             OnHandle = async (database, message, token) =>
             {
                 database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
@@ -228,7 +227,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.NotNull(processed.ProcessedAt);
         Assert.Equal(0, processed.FailureCount);
         Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Single(await recovered.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await recovered.Set<OutboxMessageRecord>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -404,7 +403,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(message.MessageId, failure.MessageId);
         var association = Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
         Assert.Equal(
-            "Inbox handlers must retain the processor's native transaction.",
+            "Inbox handlers must retain the processing step's transaction.",
             association.Message
         );
         await using var observer = Context(connection);

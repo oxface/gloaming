@@ -24,26 +24,13 @@ internal sealed class DueIntentScope
 
     internal void Fail() => scope.Fail();
 
-    internal void Record(
-        DbContext database,
-        DueIntentRecord row,
-        bool inserted,
-        OutboxMessageRecord? outgoing = null
-    )
+    internal void Record(DbContext database, DueIntentRecord row, bool inserted)
     {
         database.ChangeTracker.DetectChanges();
-        scope.Add(
-            new Proposal(
-                row,
-                inserted,
-                database.Entry(row).CurrentValues.Clone(),
-                outgoing,
-                outgoing is null ? null : database.Entry(outgoing).CurrentValues.Clone()
-            )
-        );
+        scope.Add(new Proposal(row, inserted, database.Entry(row).CurrentValues.Clone()));
     }
 
-    // The outbox guard has its own registration, which AddPostgresDueIntents adds.
+    // A release inserts its outbox row at once on the transaction, so no outbox row is staged here.
     internal void Validate(DbContext database)
     {
         Prepare(database);
@@ -123,24 +110,6 @@ internal sealed class DueIntentScope
 
             if (entry.State == EntityState.Unchanged)
                 unchanged.Add(new(entry, JsonText));
-
-            if (proposal.Outgoing is not null)
-            {
-                var outgoing = database.Entry(proposal.Outgoing);
-                if (
-                    outgoing.State is not (EntityState.Added or EntityState.Unchanged)
-                    || !ParticipantValues.MatchesExceptGenerated(
-                        outgoing.CurrentValues,
-                        proposal.OutgoingValues!
-                    )
-                )
-                    throw new InvalidOperationException(
-                        "Keep the original released outbox proposal tracked with its occurrence."
-                    );
-
-                if (outgoing.State == EntityState.Unchanged)
-                    unchanged.Add(new(outgoing));
-            }
         }
 
         return unchanged;
@@ -167,11 +136,5 @@ internal sealed class DueIntentScope
         }
     }
 
-    private sealed record Proposal(
-        DueIntentRecord Row,
-        bool Inserted,
-        PropertyValues Values,
-        OutboxMessageRecord? Outgoing,
-        PropertyValues? OutgoingValues
-    );
+    private sealed record Proposal(DueIntentRecord Row, bool Inserted, PropertyValues Values);
 }

@@ -22,8 +22,7 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     private const string Row = "row_to_json(intents)::text";
     private const string Shape =
         "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add indexes, check constraints and annotations.";
-    private const string Filtered =
-        "Recurrence generations and the outbox they release into accept no query filters.";
+    private const string Filtered = "Recurrence generations accept no query filters.";
     private const string OccurrencesFiltered =
         "Remove the query filters declared on DueIntentRecord: release locks a bounded batch before EF filters apply. Select work by scope key and restrict rows with PostgreSQL row-level security.";
 
@@ -984,7 +983,6 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("generation-filter", Filtered)]
     [InlineData("finite-filter", OccurrencesFiltered)]
-    [InlineData("outbox-filter", Filtered)]
     [InlineData("key", Shape)]
     [InlineData("revision-token", Shape)]
     [InlineData("revision-type", Shape)]
@@ -1260,7 +1258,7 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
 
         protected override void OnModelCreating(ModelBuilder model)
         {
-            var outgoing = model.ConfigurePostgresOutbox("recurrence", "outbox");
+            model.ConfigurePostgresOutbox("recurrence", "outbox");
             var finite = model.ConfigurePostgresDueIntents("recurrence");
             var row = model.ConfigurePostgresRecurrence("recurrence");
             switch (fault)
@@ -1274,9 +1272,6 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
                     finite.HasQueryFilter("wrong-finite", value =>
                         value.State == DueIntentState.Pending
                     );
-                    break;
-                case "outbox-filter":
-                    outgoing.HasQueryFilter("wrong-outbox", value => value.TenantKey != null);
                     break;
                 case "key":
                     row.HasKey(value => new { value.ScopeKey, value.ScheduleId });

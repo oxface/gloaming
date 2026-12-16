@@ -1,5 +1,7 @@
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker.Broker;
@@ -37,7 +39,7 @@ public sealed partial class SalesReplyTests
             services.AddPostgresInboxDeadLetters<SalesDbContext>()
         );
         await using var scope = services.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<SalesDbContext>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<SalesDbContext>();
         const string subscription = StockReservationReplyAdmission.Subscription;
         var page = await letters.ListAsync(subscription, "inventory", new(1), token);
         Assert.Equal(alphaReply.MessageId, Assert.Single(page.Items).MessageId);
@@ -47,9 +49,7 @@ public sealed partial class SalesReplyTests
             services.AddPostgresInboxDeadLetters<SalesDbContext>()
         );
         await using var betaScope = betaServices.CreateAsyncScope();
-        var betaLetters = betaScope.ServiceProvider.GetRequiredService<
-            IInboxDeadLetters<SalesDbContext>
-        >();
+        var betaLetters = betaScope.ServiceProvider.InboxDeadLetters<SalesDbContext>();
         var betaObserved = (
             await betaLetters.GetAsync(subscription, "inventory", betaReply.MessageId, token)
         )!;
@@ -99,7 +99,7 @@ public sealed partial class SalesReplyTests
                 .Single(
                     (
                         await betaScope
-                            .ServiceProvider.GetRequiredService<IInboxDeadLetters<SalesDbContext>>()
+                            .ServiceProvider.InboxDeadLetters<SalesDbContext>()
                             .ListAsync(subscription, "inventory", new(), token)
                     ).Items
                 )
@@ -128,7 +128,7 @@ public sealed partial class SalesReplyTests
             services.AddPostgresInboxDeadLetters<SalesDbContext>()
         );
         await using var scope = services.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<SalesDbContext>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<SalesDbContext>();
         const string subscription = StockReservationReplyAdmission.Subscription;
         Assert.Single((await letters.ListAsync(subscription, "inventory", new(), token)).Items);
         var observed = Assert.IsType<InboxDeadLetter>(

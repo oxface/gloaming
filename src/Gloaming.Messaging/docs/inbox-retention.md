@@ -85,10 +85,11 @@ Revision and failure/redrive counts describe transitions within that generation.
 The existing dead-letter metadata includes ReceiptId; retry requires both observed tokens:
 
 ```csharp
-var item = await deadLetters.GetAsync(subscription, producer, messageId, cancellationToken);
+var item = await deadLetters.GetAsync(
+    transaction.GetDbTransaction(), subscription, producer, messageId, cancellationToken);
 if (item is not null)
-    await deadLetters.RetryAsync(subscription, producer, messageId,
-        item.ReceiptId, item.Revision, cancellationToken);
+    await deadLetters.RetryAsync(transaction.GetDbTransaction(), subscription, producer,
+        messageId, item.ReceiptId, item.Revision, cancellationToken);
 ```
 
 An old generation cannot retry a later receipt even when their revision values match.

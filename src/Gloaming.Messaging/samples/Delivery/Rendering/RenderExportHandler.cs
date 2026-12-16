@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Events.Serialization;
 using Gloaming.Messaging;
@@ -6,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Messaging.Rendering;
 
-public sealed class RenderExportHandler(RenderDbContext database) : IInboxHandler<RenderDbContext>
+public sealed class RenderExportHandler(RenderDbContext database)
+    : EfInboxHandler<RenderDbContext>(database)
 {
     public const string Subscription = "rendering.jobs";
 
@@ -57,17 +59,21 @@ public sealed class RenderExportHandler(RenderDbContext database) : IInboxHandle
         return command;
     }
 
-    public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    )
     {
         var command = Decode(message);
-        var existing = await database
+        var existing = await Database
             .Set<RenderJob>()
             .SingleOrDefaultAsync(
                 row => row.ExportRequestId == command.ExportRequestId,
                 cancellationToken
             );
         if (existing is null)
-            database.Add(RenderJob.Create(command.ExportRequestId, command.PageCount));
+            Database.Add(RenderJob.Create(command.ExportRequestId, command.PageCount));
         else if (existing.Pages != command.PageCount)
             throw new InvalidDataException(
                 "An export job identity was reused with different rendering requirements."

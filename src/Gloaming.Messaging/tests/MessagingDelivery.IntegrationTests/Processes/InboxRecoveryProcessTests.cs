@@ -4,6 +4,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -235,6 +236,7 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
         await scope
             .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
             .ReceiveAsync(
+                transaction.GetDbTransaction(),
                 RenderExportHandler.Subscription,
                 new IncomingMessage(
                     messageId,

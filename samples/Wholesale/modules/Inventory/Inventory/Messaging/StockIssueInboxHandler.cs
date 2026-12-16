@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -8,6 +9,7 @@ using Gloaming.Tenancy;
 namespace Gloaming.Samples.Wholesale.Inventory.Messaging;
 
 internal sealed class StockIssueInboxHandler(
+    InventoryDbContext database,
     AdmittedOrganizations organizations,
     ITenantContextInitializer tenancy,
     IActorContextInitializer actorInitializer,
@@ -16,9 +18,13 @@ internal sealed class StockIssueInboxHandler(
     IStockPositionCommands commands,
     IOutbox<InventoryDbContext> outbox,
     StockIssueMessages messages
-) : IInboxHandler<InventoryDbContext>
+) : EfInboxHandler<InventoryDbContext>(database)
 {
-    public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    )
     {
         var command = StockIssueMessageAdmission.Validate(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
@@ -40,7 +46,11 @@ internal sealed class StockIssueInboxHandler(
         {
             audit.StockIssued(command.StockPositionId, accepted.Proposed.Version, command.Quantity);
             // Only an admitted workflow command receives a reply; the inbox commit includes it.
-            outbox.Enqueue(messages.StockIssueRecorded(accepted.Proposed, command.Quantity));
+            await outbox.EnqueueAsync(
+                transaction,
+                messages.StockIssueRecorded(accepted.Proposed, command.Quantity),
+                cancellationToken
+            );
             return;
         }
 
@@ -53,8 +63,10 @@ internal sealed class StockIssueInboxHandler(
             _ => throw new InvalidOperationException("Unknown stock issue decision."),
         };
         var shortage = result as StockPositionChangeResult.InsufficientStock;
-        outbox.Enqueue(
-            messages.StockIssueDeclined(command, reason, shortage?.Available, shortage?.Requested)
+        await outbox.EnqueueAsync(
+            transaction,
+            messages.StockIssueDeclined(command, reason, shortage?.Available, shortage?.Requested),
+            cancellationToken
         );
     }
 }

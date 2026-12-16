@@ -9,15 +9,15 @@ Aspire host, broker, tenancy or actor library. Collection is host configuration.
 Choose the producer activity explicitly where the consumer maps its outgoing message:
 
 ```csharp
-outbox.Enqueue(OutgoingMessage.FromPayload(
+await outbox.EnqueueAsync(transaction.GetDbTransaction(), OutgoingMessage.FromPayload(
     messageId, routeKey, messageName, schemaVersion, payload, serializerOptions,
     correlationId: conversationId, causationId: incomingMessageId,
     traceParent: Activity.Current?.Id,
-    traceState: Activity.Current?.TraceStateString));
+    traceState: Activity.Current?.TraceStateString), cancellationToken);
 ```
 
-This call stages work in the caller's native transaction. SaveChanges and commit remain
-explicit. The library never reads Activity.Current to populate an envelope. An incoming
+This call inserts the row at once on the caller's transaction. Commit remains explicit. The
+library never reads Activity.Current to populate an envelope. An incoming
 adapter similarly supplies received `traceParent`/`traceState`; these identify its received
 upstream context, which can differ from the producer's original context after transport
 publication. MessageId remains delivery identity; correlation and causation remain business
@@ -25,8 +25,8 @@ metadata. None of these diagnostic fields establishes tenant/producer/actor admi
 
 Both provided records retain nullable `trace_parent` and `trace_state` text columns; rows
 without captured context remain executable. Library registration does not create tables or
-perform migrations. Pending outgoing-envelope validation includes the captured context,
-protecting it from replacement before save.
+perform migrations. The inserted row carries the captured context exactly as the envelope holds
+it.
 
 Inbox deduplication compares existing delivery identity and business content, **excluding
 diagnostic context**. Publication retries can carry different send spans. The first committed
@@ -66,7 +66,7 @@ Subscribe to `ActivitySource` **`Gloaming.Messaging`**:
 | Activity | Kind | Boundary |
 | --- | --- | --- |
 | `gloaming.outbox.dispatch` | Internal | After a committed claim: publication through observed fenced completion, or failure/cancellation. |
-| `gloaming.inbox.process` | Consumer | After locked selection: handler, save, completion and observed commit; failure includes failure accounting/dead-letter state, after savepoint rollback when the handler ran. |
+| `gloaming.inbox.process` | Consumer | After locked selection: handler and completion written in the caller's transaction; failure includes failure accounting/dead-letter state, after savepoint rollback when the handler ran. The caller's commit follows the activity. |
 
 A link to retained context is supplied at activity creation, so samplers can inspect it.
 Outbox publisher-exception accounting and consumer dead-letter decisions remain failed attempts;
@@ -83,8 +83,9 @@ in the callable log.
 
 Attributes are `messaging.message.id`, optional `gloaming.messaging.correlation_id` and
 `gloaming.messaging.causation_id`, `gloaming.messaging.result`, and `error.type` on failure.
-No payload or credentials are added as attributes. Published/Processed are reported only
-after observed completion/commit, ClaimLost reports ambiguous recorded acceptance, and
+No payload or credentials are added as attributes. Published is reported only after observed
+completion commit, and Processed after completion is written in the caller's transaction, which
+the caller then commits. ClaimLost reports ambiguous recorded acceptance, and
 requested cancellation is distinct from failure. Uncertain external or commit outcomes
 retain the storage protocol's existing guarantees; a span does not resolve uncertainty.
 
@@ -103,7 +104,7 @@ provider or transport can use to emit the same signals. The dispatch/processing 
 determine boundaries and emit their
 own generated failure logs before the attempt ends. These are operation failure logs
 (including publisher or handler exceptions), not PostgreSQL engine diagnostics. Database
-tracing/logging comes separately from native Npgsql/EF instrumentation. EF hosted workers
+tracing/logging comes separately from native Npgsql/EF instrumentation. Hosted workers
 retain their existing supervision logs.
 
 ## Metrics

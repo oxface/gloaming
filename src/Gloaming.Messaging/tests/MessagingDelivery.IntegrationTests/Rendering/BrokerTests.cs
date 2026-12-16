@@ -4,11 +4,13 @@ using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Worker.Transport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using RabbitMQ.Client;
@@ -360,7 +362,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
                 ExportSubmissionResult.Accepted,
                 await new ExportRequestCommands(
                     database,
-                    new EfOutbox<ExportDbContext>(database),
+                    new PostgresOutbox<ExportDbContext>(database),
                     renderSchemaVersion: schema
                 ).SubmitAsync(id, 1, Token)
             );
@@ -380,7 +382,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         OutboxCompletionException failure;
         await using (var database = ExportDbContext.Create(sender))
             failure = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                Dispatcher(database, channel, queue).DispatchNextAsync(Token)
+                Dispatcher(database, channel, queue).DispatchNextAsync(database, Token)
             );
 
         var completionError = Assert.IsType<PostgresException>(failure.InnerException);
@@ -403,7 +405,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         await using (var fresh = ExportDbContext.Create(sender))
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await Dispatcher(fresh, channel, queue).DispatchNextAsync(Token)
+                await Dispatcher(fresh, channel, queue).DispatchNextAsync(fresh, Token)
             );
         var second = await DeliveryAsync(channel, queue);
         Assert.Equal(first.BasicProperties.MessageId, second.BasicProperties.MessageId);
@@ -469,7 +471,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Assert.Equal(
                 InboxRetryResult.Retried,
                 await recoveryScope
-                    .ServiceProvider.GetRequiredService<IInboxDeadLetters<RenderDbContext>>()
+                    .ServiceProvider.InboxDeadLetters<RenderDbContext>()
                     .RetryAsync(
                         stopped.SubscriptionKey,
                         stopped.ProducerKey,

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -272,9 +273,10 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     internal static async Task<InboxProcessingResult> ProcessAsync(IServiceProvider services)
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IInboxProcessor<RenderDbContext>>()
-            .ProcessNextAsync(RenderExportHandler.Subscription, Token);
+        return await scope.ServiceProvider.ProcessNextAsync<RenderDbContext>(
+            RenderExportHandler.Subscription,
+            Token
+        );
     }
 
     internal static async Task SqlAsync(string connection, string sql)

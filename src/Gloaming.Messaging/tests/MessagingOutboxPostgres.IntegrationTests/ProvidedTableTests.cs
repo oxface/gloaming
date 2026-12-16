@@ -58,7 +58,7 @@ public sealed class ProvidedTableTests
             new RecordingPublisher(),
             new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
         );
-        _ = new EfOutbox<FaultyDatabase>(database);
+        _ = new PostgresOutbox<FaultyDatabase>(database);
         _ = new PostgresDueIntents<FaultyDatabase>(database);
     }
 

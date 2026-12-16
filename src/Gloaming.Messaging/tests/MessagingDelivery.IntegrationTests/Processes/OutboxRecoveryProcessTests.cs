@@ -6,12 +6,14 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
@@ -329,7 +331,11 @@ public sealed class OutboxRecoveryProcessTests(PostgreSqlFixture postgres)
         );
         await using var database = ExportDbContext.Create(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        new EfOutbox<ExportDbContext>(database).Enqueue(message);
+        await new PostgresOutbox<ExportDbContext>(database).EnqueueAsync(
+            transaction.GetDbTransaction(),
+            message,
+            Token
+        );
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
         return message;

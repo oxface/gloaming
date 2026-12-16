@@ -18,19 +18,18 @@ mapping/save guards; no workflow runner, recurrence package or business approval
 // In the module's native OnModelCreating:
 model.ConfigurePostgresOutbox("inventory", "outbox_messages");
 
-// In the native save overrides, before base:
-this.ValidateOutboxChanges();                               // SaveChanges
-await this.ValidateOutboxChangesAsync(cancellationToken);   // SaveChangesAsync
-
 // Native context registration remains consumer-owned.
 services.AddPostgresOutbox<InventoryDbContext>();
 services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryPublisher>(
     new OutboxDispatchOptions(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)));
 ```
 
-Producer and dispatcher registrations are independent and scoped. The publisher/options
-are bound to the specified context, not a global IMessagePublisher; a second dispatcher
-registration for the same context throws. Each context owns one
+Producer and dispatcher registrations are independent and scoped. `AddPostgresOutbox` binds
+`IOutbox<TDbContext>` to `PostgresOutbox<TDbContext>`; a caller can also construct
+`new PostgresOutbox<TDbContext>(context)` without registering anything. The context supplies the
+mapped table name and command timeout, so the transaction need not be the context's. The
+publisher/options are bound to the specified context, not a global IMessagePublisher; a second
+dispatcher registration for the same context throws. Each context owns one
 outbox table; modules can use separate schemas/table names. Existing tenant ownership/filter
 utilities can protect TenantKey explicitly; tenantless rows are also supported.
 
@@ -39,13 +38,21 @@ Producer journey:
 ```csharp
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 // Decide/change business state using native concurrency predicates.
-outbox.Enqueue(message);
+await outbox.EnqueueAsync(transaction.GetDbTransaction(), message, cancellationToken);
 await database.SaveChangesAsync(cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```
 
-Dispatch uses an independent context with no pending business changes, native/enlisted or
-ambient transaction. It owns short ReadCommitted claim and completion/retry transactions.
+Enqueue inserts the row at once with SQL on the caller's open transaction, without an ambient
+transaction, and preserves the caller's isolation level. No change tracker, registry or save
+guard is involved. The row is written before the business save: commit only when every write in
+the transaction succeeded, or the message commits without the business change.
+
+Dispatch takes an open connection with no transaction on it, for example from
+`OpenDispatchConnectionAsync` on an independent context, and never opens, closes or disposes it.
+It begins short ReadCommitted claim and completion/retry transactions on that connection with
+ADO.NET, so EF transaction interceptors, including a row-security lane's per-transaction check,
+don't run for them; connection interceptors run when the context opens the connection.
 FOR UPDATE SKIP LOCKED skips locked candidates; a fresh lease token, database-clock expiry
 and attempt increment are committed before publication. Completion or retry requires the
 same token, undispatched status and an unexpired lease. Stale publishers cannot complete or
@@ -118,18 +125,22 @@ repetition. See [retention, identity history
 and maintenance authority](../docs/outbox-retention.md).
 
 Inbox-only consumers configure/register the inbox independently and need no outbox table or
-publisher. Intake requires caller-owned native ReadCommitted isolation. A retained key combines
+publisher. Intake requires the caller's open ReadCommitted transaction without an ambient
+transaction; the caller commits. A retained key combines
 subscription, producer and message ID; incompatible envelope redelivery throws rather than
 silently deduplicates. A separate comparison statement observes a concurrent winning insert.
 If retention removed the winner, intake tries insertion again. Three unobservable conflicting-key
 observations throw DbUpdateConcurrencyException; native SELECT/RLS visibility remains required.
 Payload equality uses PostgreSQL JSONB values, including numeric equality, not a lexical hash.
 
-Processing holds FOR UPDATE SKIP LOCKED through bounded local handler work, SaveChanges,
-completion and native commit. No inbox lease expires while the handler owns that transaction.
-On a handler, save or completion failure, savepoint rollback undoes local effects while retaining
-the original delivery lock. Native SQL commits only failure accounting and consumer-selected
-retry/dead-letter state. Without a keyed policy, the nonnegative RetryDelay remains the default.
+Processing runs one step in the caller's open ReadCommitted transaction, without an ambient
+transaction; the caller commits it when a result returns and rolls it back when the step
+throws. FOR UPDATE SKIP LOCKED holds the delivery through bounded local handler work, completion
+and the caller's commit. No inbox lease expires while that transaction is open.
+On a handler or completion failure, savepoint rollback undoes local effects while retaining
+the original delivery lock. Native SQL records only failure accounting and consumer-selected
+retry/dead-letter state, which the caller's commit makes durable. Without a keyed policy, the
+nonnegative RetryDelay remains the default.
 A retained envelope that was read but cannot be rebuilt never reaches a handler: it is
 dead-lettered with `materialization-failed` under the same lock, with no savepoint and no policy,
 and logged by message ID only. A provider read failure is not charged to the delivery.
@@ -141,7 +152,9 @@ grants remain explicit; see [recovery setup](../docs/inbox-recovery.md). Cancell
 loss may leave no recorded failure; a commit response may be ambiguous.
 DeadLetteredAt maps to `dead_lettered_at`, with a partial dead-letter lookup index. Reads use typed
 EF projections, respect query filters/RLS and return no payload; cursors are scoped positions.
-Rollback/policy/accounting SQL or accounting-commit failure throws
+Every dead-letter operation runs on the caller's transaction, which the caller commits. List and
+Get read through the context, so the transaction must be the one begun through that context.
+Rollback/policy/accounting SQL failure throws
 InboxFailureAccountingException with delivery identity and both original errors. Accounting
 is unconfirmed, not necessarily uncommitted. The optional inbox worker faults on this exception;
 native host supervision and consumer repair/restart policy govern what follows.
@@ -171,7 +184,7 @@ accept query filters: their native SQL operations ignore them, and their dead-le
 respect them. Tenant ownership of their `TenantKey`, which makes that column required and a
 concurrency token, is the one accepted column change. Occurrence, contribution and recurrence
 records reject query filters, and the contribution and recurrence operations also require
-unfiltered occurrence and outbox records.
+unfiltered occurrence records.
 
 ## Identifiers
 
@@ -186,7 +199,7 @@ rejects any other name with an `ArgumentException` for that parameter.
 Envelopes admit at most 1 MiB of canonical JSON: the UTF-8 length of the payload's PostgreSQL
 JSONB text rendering, in which every number appears in full positional form. See
 [payload admission](../Gloaming.Messaging/README.md#payload-admission). Contribution values
-follow the same rule. Intake, staging and contribution registration receive payloads admitted
+follow the same rule. Intake, enqueue, due-intent staging and contribution registration receive payloads admitted
 before any SQL runs, so this provider writes only payloads within the budget. Inbox processing,
 outbox dispatch, due-intent release and contribution additions and timeouts admit an envelope
 again when they rebuild it from a row. That check rejects a row another writer stored beyond

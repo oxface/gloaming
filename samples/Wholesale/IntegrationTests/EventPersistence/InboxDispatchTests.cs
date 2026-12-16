@@ -4,12 +4,14 @@ using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using OpenTelemetry;
@@ -460,7 +462,12 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var result = await scope
             .ServiceProvider.GetRequiredService<IInbox<InventoryDbContext>>()
-            .ReceiveAsync(StockIssueMessageAdmission.Subscription, message, Token);
+            .ReceiveAsync(
+                transaction.GetDbTransaction(),
+                StockIssueMessageAdmission.Subscription,
+                message,
+                Token
+            );
         await transaction.CommitAsync(Token);
         return result;
     }
@@ -468,9 +475,10 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     private static async Task<InboxProcessingResult> ProcessAsync(ServiceProvider provider)
     {
         await using var scope = provider.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IInboxProcessor<InventoryDbContext>>()
-            .ProcessNextAsync(StockIssueMessageAdmission.Subscription, Token);
+        return await scope.ServiceProvider.ProcessNextAsync<InventoryDbContext>(
+            StockIssueMessageAdmission.Subscription,
+            Token
+        );
     }
 
     private static async Task SqlAsync(string connection, string sql)

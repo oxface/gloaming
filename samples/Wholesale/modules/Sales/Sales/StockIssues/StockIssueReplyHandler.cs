@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -14,16 +15,20 @@ internal sealed class StockIssueReplyHandler(
     SalesDbContext database,
     ITenantContextInitializer tenancy,
     IActorContextInitializer actor
-) : IInboxHandler<SalesDbContext>
+) : EfInboxHandler<SalesDbContext>(database)
 {
-    public async Task HandleAsync(IncomingMessage message, CancellationToken cancellationToken)
+    protected override async Task HandleAsync(
+        IncomingMessage message,
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    )
     {
         var reply = StockIssueReplyAdmission.Decode(message, organizations);
         tenancy.Initialize(TenantContext.ForTenant(new TenantId(message.TenantKey!)));
         actor.Initialize(new ActorContext(Actor.System(new ActorId("sales.stock-issue-worker"))));
 
         Guid requestId = Guid.Parse(message.CorrelationId!);
-        var progress = await database
+        var progress = await Database
             .Set<StockIssueRequestRow>()
             .SingleOrDefaultAsync(row => row.Id == requestId, cancellationToken)
             ?? throw new InvalidDataException(

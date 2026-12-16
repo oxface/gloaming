@@ -56,7 +56,7 @@ public static class PostgresRecurrenceConfiguration
         return row;
     }
 
-    /// <summary>Registers typed recurrence operations and all required recurrence, finite-intent and outbox save guards.</summary>
+    /// <summary>Registers typed recurrence operations and the required recurrence and finite-intent save guards.</summary>
     public static IServiceCollection AddPostgresRecurrence<TContext>(
         this IServiceCollection services
     )

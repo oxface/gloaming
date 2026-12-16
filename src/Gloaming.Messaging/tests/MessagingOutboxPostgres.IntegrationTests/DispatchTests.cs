@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 
@@ -18,7 +20,11 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var publisher = new RecordingPublisher();
         await using var writer = Context(connection);
         await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-        new EfOutbox<OutboxConsumer>(writer).Enqueue(message);
+        await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+            transaction.GetDbTransaction(),
+            message,
+            Token
+        );
         await writer.SaveChangesAsync(Token);
         await using (var before = Context(connection))
             Assert.Equal(

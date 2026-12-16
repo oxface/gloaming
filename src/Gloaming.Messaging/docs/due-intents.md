@@ -38,8 +38,8 @@ services.AddDbContext<PersonnelDatabase>((provider, options) =>
         .ConfigureGloamingCapabilities<PersonnelDatabase>(provider));
 ```
 
-This registers due-intent and outbox validation, with native asynchronous reads in async saves.
-The save coordinator runs both on every native save overload. It never opens, commits or rolls
+This registers due-intent validation, with native asynchronous reads in async saves.
+The save coordinator runs it on every native save overload. It never opens, commits or rolls
 back a transaction. Raw/bulk SQL and deliberately omitted save wiring
 remain outside the tracked-write contract.
 
@@ -128,17 +128,19 @@ the surrounding operation fails.
 | AlreadyReleased | Handoff has committed; this operation cannot recall it. |
 | Missing | No visible occurrence matches the complete key. |
 
-Release stages Pending to Released and the exact retained envelope in the owning outbox.
-Required validation observes both participants even when detached or prematurely accepted.
+Release stages Pending to Released and inserts the exact retained envelope into the owning
+outbox at once on the context's transaction, before the save. Commit only after the save
+succeeds: otherwise the messages commit while their occurrences stay pending.
+Required validation observes the occurrence even when detached or prematurely accepted.
 An Unchanged participant must already match native stored values in the original transaction;
 the occurrence payload is compared as JSON, because PostgreSQL normalizes jsonb text on storage.
 Native key reads detect premature AcceptAllChanges and rollback to a savepoint. Genuine repeated
 saves, including SaveChanges(false) followed by AcceptAllChanges, remain supported. Values and
 returned delivery IDs are proposals until native commit. The guard uses the shared
 [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
-Its stored reads select every mapped column, including the released outbox row's payload, so a
-role that saves again in the same transaction needs `SELECT` on those columns. A pooled context
-starts each lease with fresh state.
+Its stored reads select every mapped occurrence column, so a role that saves again in the same
+transaction needs `SELECT` on those columns. The outbox insert needs INSERT on the outbox. A
+pooled context starts each lease with fresh state.
 
 The receiver still checks current source state, generation, due time and recipient/relevance
 under its own concurrency protocol. Not-yet-due is distinct from stale work and may require

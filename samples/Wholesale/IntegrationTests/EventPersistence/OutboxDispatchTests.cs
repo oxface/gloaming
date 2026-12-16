@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -37,7 +39,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         await using var provider = Services(connectionString, channel);
         await using (var scope = provider.CreateAsyncScope())
             await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                Dispatcher(scope).DispatchNextAsync(Token)
+                scope.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
             );
         var first = await ReceiveAsync(channel);
         await SqlAsync(
@@ -47,7 +49,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         await using (var recovery = provider.CreateAsyncScope())
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await Dispatcher(recovery).DispatchNextAsync(Token)
+                await recovery.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
             );
         var second = await ReceiveAsync(channel);
         Assert.Equal(first.MessageId, second.MessageId);
@@ -91,13 +93,13 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         await using (var scope = provider.CreateAsyncScope())
             Assert.Equal(
                 OutboxDispatchResult.FailureRecorded,
-                await Dispatcher(scope).DispatchNextAsync(Token)
+                await scope.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
             );
         await DeclareAsync(channel);
         await using (var scope = provider.CreateAsyncScope())
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await Dispatcher(scope).DispatchNextAsync(Token)
+                await scope.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
             );
         Assert.NotNull((await ReceiveAsync(channel)).MessageId);
     }
@@ -176,9 +178,6 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
             ),
             Token
         );
-
-    private static IOutboxDispatcher<InventoryDbContext> Dispatcher(AsyncServiceScope scope) =>
-        scope.ServiceProvider.GetRequiredService<IOutboxDispatcher<InventoryDbContext>>();
 
     private static ServiceProvider Services(string connectionString, IChannel channel)
     {

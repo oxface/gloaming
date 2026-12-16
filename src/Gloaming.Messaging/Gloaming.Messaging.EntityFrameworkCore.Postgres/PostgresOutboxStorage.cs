@@ -6,16 +6,20 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
-// Outbox-specific native model/command support. Publication never holds this storage's transaction.
+// Outbox-specific native model/command support. The context supplies the mapped table name and
+// command timeout; operations run on the caller's transaction or connection. Publication never
+// holds this storage's transaction.
 internal sealed class PostgresOutboxStorage
 {
     private readonly DbContext database;
+    private readonly int timeout;
     internal string Table { get; }
 
     internal PostgresOutboxStorage(DbContext database)
     {
         ValidateModel(database);
         this.database = database;
+        timeout = PostgresCommands.Timeout(database);
         var entity = database.Model.FindEntityType(typeof(OutboxMessageRecord))!;
         Table = database
             .GetService<ISqlGenerationHelper>()
@@ -51,7 +55,8 @@ internal sealed class PostgresOutboxStorage
         );
     }
 
-    internal void RequireIndependentOperation()
+    // Retention and diagnostics still own their transactions on the context.
+    internal void RequireFreshContext(string operation)
     {
         if (
             database.Database.CurrentTransaction is not null
@@ -60,19 +65,27 @@ internal sealed class PostgresOutboxStorage
             || database.ChangeTracker.HasChanges()
         )
             throw new InvalidOperationException(
-                "Dispatch requires an independent context without a producer, enlisted or ambient transaction or pending business changes."
+                $"{operation} require an independent context without a producer, enlisted or ambient transaction or pending business changes."
             );
-    }
-
-    internal void RequireFreshContext(string operation = "Outbox dead-letter operations")
-    {
-        RequireIndependentOperation();
         if (database.ChangeTracker.Entries().Any())
             throw new InvalidOperationException(
                 $"{operation} require a fresh context without tracked entities."
             );
     }
 
+    // EF LINQ reads run in the context's own transaction, so the caller's transaction must be it.
+    internal void RequireContextTransaction(DbTransaction transaction, string operation)
+    {
+        PostgresCommands.RequireTransaction(transaction, operation, readCommitted: false);
+        if (!ReferenceEquals(database.Database.CurrentTransaction?.GetDbTransaction(), transaction))
+            throw new InvalidOperationException(
+                $"{operation} read through the context; pass the transaction begun through the context."
+            );
+    }
+
+    internal DbCommand Command(DbTransaction transaction, string sql) =>
+        PostgresCommands.Create(transaction, timeout, sql);
+
     internal DbCommand Command(IDbContextTransaction transaction, string sql) =>
-        PostgresCommands.Create(database, transaction, sql);
+        Command(transaction.GetDbTransaction(), sql);
 }

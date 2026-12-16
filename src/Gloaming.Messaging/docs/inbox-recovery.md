@@ -14,7 +14,7 @@ services.AddPostgresInboxProcessor<RenderDbContext>(
 services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>("rendering.jobs");
 ```
 
-Implement `IInboxFailurePolicy<TDbContext>.Decide(InboxFailure)`. Return either
+Implement `IInboxFailurePolicy<TStore>.Decide(InboxFailure)`. Return either
 `new InboxFailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
 `new InboxFailureDecision.DeadLetter(safeCode)`. A zero delay makes the delivery eligible again at
 once, as for the outbox. The optional worker polls again at once after `FailureRecorded`, so a
@@ -32,26 +32,28 @@ decisions and policy exceptions abort accounting, preserving both errors in
 InboxFailureAccountingException (derived from AggregateException).
 These are trusted application-code obligations, not a sandbox against context misuse.
 
-Omission retains indefinite retry **for handler, save and completion failures** by the existing
+Omission retains indefinite retry **for handler and completion failures** by the existing
 nonnegative InboxProcessingOptions.RetryDelay, with technical code `processing-failed`
-(`MessagingFailureCodes.ProcessingFailed`).
+(`MessagingFailureCodes.ProcessingFailed`). A failed save in an `EfInboxHandler` is a handler
+failure.
 
 A provider read error is not evidence of a bad envelope and does not enter failure accounting.
 If the retained values were read but cannot be materialized as an IncomingMessage, the processor
 dead-letters the row with `materialization-failed` (`MessagingFailureCodes.MaterializationFailed`)
 under the original delivery lock, as the outbox does. No failure policy is consulted: the same
 retained values would fail again on every selection. The handler is never called for this row.
-After committing accounting the processor returns `FailureRecorded`. Later deliveries remain
+After recording the dead letter the processor returns `FailureRecorded`, which the caller's
+commit makes durable. Later deliveries remain
 eligible. Repair the row, then use operator retry; a redrive without repair repeats the same
 materialization and accounting.
 
 ## What commits after a failure
 
 The processor acquires its delivery row lock **before** establishing a native savepoint.
-Handler/save/completion failure rolls local work back to that savepoint, including earlier
+Handler/completion failure rolls local work back to that savepoint, including earlier
 executed saves and outgoing SQL. The original delivery lock remains held. Parameterized native
-SQL commits only the failure decision/metadata in the surviving transaction. Failed tracked
-proposals are never saved again; dispose the entire scope.
+SQL records only the failure decision/metadata in the surviving transaction, which the caller
+then commits. Failed tracked proposals are never saved again; dispose the entire scope.
 
 FailureCount is committed failure observations within the retained receipt generation. FailuresSinceRedrive counts them since
 the latest applied retry. Both increment once with Revision, LastFailedAt and LastFailureCode.
@@ -59,27 +61,30 @@ Retry sets database-clock AvailableAt; dead-letter state sets DeadLetteredAt and
 Success retains failure/redrive evidence and increments revision with completion. All recorded
 times come from PostgreSQL.
 
-A recorded failure is a durable outcome, so the processor returns `FailureRecorded` and logs it
-once: with the original handler, save or completion exception, or, for an envelope that cannot be
+A recorded failure is an outcome, so the processor returns `FailureRecorded` and logs it
+once: with the original handler or completion exception, or, for an envelope that cannot be
 rebuilt, with the message ID only, because validation messages can describe retained values.
+The caller's commit makes it durable.
 Dead-letter state is not Processed. An exception from
-`ProcessNextAsync` means no durable outcome is known. The optional worker treats
+`ProcessNextAsync` means no outcome is known; the caller rolls back. The optional worker treats
 `FailureRecorded` as found work: it polls again at once in a fresh scope, without another log
 entry or its `FailureDelay`; the recorded retry delay already holds back the failed delivery,
 unless it is zero.
 Other processors skip the locked delivery and process unrelated work, including
 while rollback/accounting is in progress.
 
-Rollback, policy, metadata SQL or accounting commit failure throws
+Rollback, policy or metadata SQL failure throws
 InboxFailureAccountingException. Its SubscriptionKey/ProducerKey/MessageId identify the retained
 delivery; ProcessingFailure and AccountingFailure preserve the original errors, also retained
-in that order by InnerExceptions. Accounting was not confirmed: a lost commit response may
-still leave the metadata committed. Disposal rolls back uncommitted work. No later transaction
+in that order by InnerExceptions. Accounting was not confirmed; roll the transaction back, as
+disposal does. A failure of the caller's commit is an ordinary exception, not this one: a lost
+commit response may still leave the outcome committed. No later transaction
 writes retry metadata after releasing the lock, so an obsolete attempt cannot overwrite a successor.
 
 Cancellation of the handler or its save, connection loss and process death do not guarantee a
-recorded failure. Once the handler has returned or thrown, savepoint rollback, accounting,
-completion and their commit run with `CancellationToken.None`; requested cancellation waits for
+recorded failure. Once the handler has returned or thrown, savepoint rollback, accounting and
+completion run with `CancellationToken.None`, and the EF adapter's transaction body commits with
+it too; requested cancellation waits for
 these bounded writes instead of turning a known outcome into an uncertain one. A transaction
 that cannot recover its savepoint is disposed without another accounting write. Counts describe
 committed observations, not all handler entries/crashes. A cap limits recorded failures across
@@ -119,17 +124,21 @@ Process death and other unrecorded attempts retain the failure-accounting limits
 services.AddPostgresInboxDeadLetters<RenderDbContext>();
 
 // Authenticate/authorize first; select permitted subscription/producer in consumer code.
-var page = await deadLetters.ListAsync(
+await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+var page = await deadLetters.ListAsync(transaction.GetDbTransaction(),
     "rendering.jobs", "exports", new(PageSize: 25), cancellationToken);
-var item = await deadLetters.GetAsync(
+var item = await deadLetters.GetAsync(transaction.GetDbTransaction(),
     "rendering.jobs", "exports", messageId, cancellationToken);
 if (item is not null)
-    await deadLetters.RetryAsync("rendering.jobs", "exports", messageId,
-        item.ReceiptId, item.Revision, cancellationToken);
+    await deadLetters.RetryAsync(transaction.GetDbTransaction(), "rendering.jobs", "exports",
+        messageId, item.ReceiptId, item.Revision, cancellationToken);
+await transaction.CommitAsync(cancellationToken);
 ```
 
-IInboxDeadLetters requires a fresh context with no tracked entities or native/enlisted/ambient
-transaction. It owns a short ReadCommitted transaction and needs no handler, worker or publisher.
+IInboxDeadLetters runs each operation on the caller's open transaction, without an ambient
+transaction, and the caller commits. List and Get read through the context, so pass the
+transaction begun through the context that resolved the store; another transaction throws
+`InvalidOperationException`. It needs no handler, worker or publisher.
 Resolving it grants no authority; consumer authorization, database grants and RLS govern the row.
 
 ListAsync returns a detached InboxDeadLetterPage with at most 100 items (default 50) and
@@ -155,9 +164,10 @@ ReceiptId, revision, safe failure code, counts and lifecycle times. They exclude
 correlation/causation, tracing and exception text. Inspection takes no processing claim or
 row lock; its observed revision can become stale immediately.
 
-List/Get use typed AsNoTracking EF projections in their own short ReadCommitted transactions.
+List/Get use typed AsNoTracking EF projections in the caller's transaction.
 They respect configured query filters and PostgreSQL grants/RLS. Native transaction-start
-RLS setup runs through the consumer's existing EF interceptor. SELECT authority suffices for
+RLS setup runs through the consumer's existing EF interceptor when the caller begins the
+transaction through the context. SELECT authority suffices for
 inspection; retry needs its existing UPDATE grants. Retry uses native SQL, so EF query filters
 are not its authorization boundary. Authorize every invocation and establish admitted tenant
 context/appropriate credentials before use.
@@ -195,8 +205,8 @@ lookup index on `(subscription_key, producer_key, dead_lettered_at, message_id)`
 where `processed_at IS NULL AND dead_lettered_at IS NOT NULL`. Processed-receipt retention
 requires the immutable nonnull UUID `receipt_id`, with a native `gen_random_uuid()` default and
 a nonempty constraint. The Rendering, Inventory and Sales migrations create this shape.
-Tracked-save validation rejects all recovery edits; native/bulk writes remain privileged and
-outside that guard.
+Recovery writes use SQL; tracked edits of the record are not supported and no save guard checks
+them. Native/bulk writes remain privileged.
 
 Apply consumer-owned migrations before deploying the binary that uses them. Every processor and
 operator of one inbox runs the same Gloaming release; mixed releases and rollback across a schema

@@ -1,5 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +36,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         await ReceiveAsync(provider, message);
         Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         var original = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
         Assert.Equal(
             InboxRetryResult.Retried,

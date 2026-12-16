@@ -70,7 +70,7 @@ actor. Its incoming wire contract has no trusted initiator, so initiator remains
 Its scoped InventoryAudit wrapper gathers established actor/tenant, clock and UUIDv7; the
 business call supplies stock identity, version and quantity. It needs no message or Activity
 context.
-The processor's transaction covers header/facts/inline state/audit/reply/completion.
+The processing step's transaction covers header/facts/inline state/audit/reply/completion.
 Refusal replies, duplicate delivery, ordinary direct commands, seeds and replay do not gain
 automatic accepted-change auditing.
 

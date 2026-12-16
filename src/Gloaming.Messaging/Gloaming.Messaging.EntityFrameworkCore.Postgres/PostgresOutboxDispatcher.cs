@@ -1,6 +1,8 @@
 using System.Data;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using IsolationLevel = System.Data.IsolationLevel;
@@ -15,7 +17,6 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
     // The longest delay CancellationTokenSource.CancelAfter accepts.
     private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-    private readonly TDbContext database;
     private readonly IMessagePublisher publisher;
     private readonly OutboxDispatchOptions options;
     private readonly string[]? routeKeys;
@@ -24,17 +25,15 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
     private readonly IOutboxFailurePolicy<TDbContext>? failurePolicy;
     private readonly ILogger<PostgresOutboxDispatcher<TDbContext>>? logger;
 
-    /// <summary>Validates options and native EF model metadata without opening a database connection.</summary>
-    /// <remarks>
-    /// The context must have its provider/model configured; table existence is checked by actual dispatch SQL.
-    /// An optional native logger records selected-attempt failures while the attempt activity remains current.
-    /// </remarks>
+    // The context supplies the mapped table name and command timeout; dispatch runs on the
+    // caller's connection. An optional native logger records selected-attempt failures while the
+    // attempt activity remains current.
     public PostgresOutboxDispatcher(
         TDbContext database,
         IMessagePublisher publisher,
         OutboxDispatchOptions options,
-        ILogger<PostgresOutboxDispatcher<TDbContext>>? logger = null,
-        IOutboxFailurePolicy<TDbContext>? failurePolicy = null
+        ILogger<PostgresOutboxDispatcher<TDbContext>>? logger,
+        IOutboxFailurePolicy<TDbContext>? failurePolicy
     )
     {
         ArgumentNullException.ThrowIfNull(database);
@@ -44,7 +43,6 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         routeKeys = options.RouteKeys?.ToArray();
         ValidateOptions(options with { RouteKeys = routeKeys });
         storage = new(database);
-        this.database = database;
         this.publisher = publisher;
         this.options = options;
         this.logger = logger;
@@ -54,15 +52,21 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
 
     /// <inheritdoc />
     public async Task<OutboxDispatchResult> DispatchNextAsync(
+        DbConnection connection,
         CancellationToken cancellationToken = default
     )
     {
+        ArgumentNullException.ThrowIfNull(connection);
         cancellationToken.ThrowIfCancellationRequested();
-        storage.RequireIndependentOperation();
+        if (connection.State != ConnectionState.Open || Transaction.Current is not null)
+            throw new InvalidOperationException(
+                "Dispatch requires an open connection without an ambient transaction; the dispatcher begins its own transactions on it."
+            );
+
         // The lease starts on the database clock during the claim, so a local clock started
         // before the claim never outlasts it.
         long claimStarted = Stopwatch.GetTimestamp();
-        var retained = await ClaimAsync(cancellationToken);
+        var retained = await ClaimAsync(connection, cancellationToken);
         if (retained is null)
             return OutboxDispatchResult.NoWork;
 
@@ -73,7 +77,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         }
         catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
         {
-            return await DeadLetterUnreadableAsync(retained, rebuildFailure)
+            return await DeadLetterUnreadableAsync(connection, retained, rebuildFailure)
                 ? OutboxDispatchResult.FailureRecorded
                 : OutboxDispatchResult.ClaimLost;
         }
@@ -110,7 +114,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
                 try
                 {
                     // The failure already happened; cancelling its record would only lose it.
-                    recorded = await RecordFailureAsync(claim, publicationFailure);
+                    recorded = await RecordFailureAsync(connection, claim, publicationFailure);
                 }
                 catch (Exception storageFailure)
                 {
@@ -137,7 +141,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
             {
                 // The publisher has accepted the message. Cancelling completion cannot undo
                 // that; it would only make the outcome uncertain and force a redelivery.
-                completed = await CompleteAsync(claim);
+                completed = await CompleteAsync(connection, claim);
             }
             catch (Exception completionFailure)
             {
@@ -213,9 +217,12 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
             );
     }
 
-    private async Task<RetainedClaim?> ClaimAsync(CancellationToken cancellationToken)
+    private async Task<RetainedClaim?> ClaimAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    )
     {
-        await using var transaction = await database.Database.BeginTransactionAsync(
+        await using var transaction = await connection.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
             cancellationToken
         );
@@ -273,6 +280,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
     }
 
     private async Task<bool> DeadLetterUnreadableAsync(
+        DbConnection connection,
         RetainedClaim claim,
         Exception rebuildFailure
     )
@@ -283,7 +291,7 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         {
             // No envelope exists for the consumer policy to classify, and the same retained
             // values fail again on every claim. Stop the row with a fixed technical code.
-            recorded = await RecordFailureAsync(claim.MessageId, claim.Token, (_, _) =>
+            recorded = await RecordFailureAsync(connection, claim.MessageId, claim.Token, (_, _) =>
                 new OutboxFailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed)
             );
         }
@@ -309,10 +317,9 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         return recorded;
     }
 
-    private async Task<bool> CompleteAsync(Claim claim)
+    private async Task<bool> CompleteAsync(DbConnection connection, Claim claim)
     {
-        storage.RequireIndependentOperation();
-        await using var transaction = await database.Database.BeginTransactionAsync(
+        await using var transaction = await connection.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
             CancellationToken.None
         );
@@ -354,8 +361,13 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         return changed == 1;
     }
 
-    private Task<bool> RecordFailureAsync(Claim claim, Exception publicationFailure) =>
+    private Task<bool> RecordFailureAsync(
+        DbConnection connection,
+        Claim claim,
+        Exception publicationFailure
+    ) =>
         RecordFailureAsync(
+            connection,
             claim.Message.MessageId,
             claim.Token,
             (failureCount, failuresSinceRedrive) =>
@@ -370,13 +382,13 @@ internal sealed partial class PostgresOutboxDispatcher<TDbContext> : IOutboxDisp
         );
 
     private async Task<bool> RecordFailureAsync(
+        DbConnection connection,
         Guid messageId,
         Guid token,
         Func<long, long, OutboxFailureDecision> decide
     )
     {
-        storage.RequireIndependentOperation();
-        await using var transaction = await database.Database.BeginTransactionAsync(
+        await using var transaction = await connection.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
             CancellationToken.None
         );

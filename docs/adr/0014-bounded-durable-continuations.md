@@ -20,16 +20,18 @@ type across tenants; optional TenantKey is checked on lookups and original-value
 Scalar Version advances once per accepted turn and arbitrates native competing writers.
 
 The runner allocates request IDs, matches replies, restores detached candidate state, executes
-the selected method and tracks process/returned outgoing request together. Mandatory native
-save validation binds those tracked proposals to their originating transaction. Direct callers
-own save/commit; existing inbox processing owns reply save/completion/commit. Existing outbox
+the selected method, tracks the process and inserts the returned outgoing request at once
+through the module's `IOutbox` on the same transaction. Mandatory native
+save validation binds the tracked process proposals to their originating transaction. Direct callers
+own save/commit; in inbox processing the EF inbox handler saves and the processing step's caller
+commits with completion. Existing outbox
 workers deliver requests. No workflow worker or transport dependency is introduced.
 
-Save validation verifies any unchanged process/request proposal against native stored values
+Save validation verifies any unchanged process proposal against native stored values
 in that same transaction. Matching tracked values alone cannot distinguish completed writes
-from premature acceptance or savepoint rollback. JSON comparison remains semantic; generated
-request delivery fields are excluded. Repeated saves require native SELECT access to all mapped
-process/request columns. Native key lookup ignores EF filters while database permissions/RLS
+from premature acceptance or savepoint rollback. JSON comparison remains semantic. Repeated
+saves require native SELECT access to all mapped
+process columns. Native key lookup ignores EF filters while database permissions/RLS
 remain effective. The save coordinator runs the validation: sync saves read synchronously and
 async saves await the native reads with cancellation. No new public lifecycle hook, schema or execution protocol
 is introduced.

@@ -2,6 +2,7 @@ using System.Data;
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -180,9 +181,7 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         where TContext : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        return await scope
-            .ServiceProvider.GetRequiredService<IOutboxDispatcher<TContext>>()
-            .DispatchNextAsync(token);
+        return await scope.ServiceProvider.DispatchNextAsync<TContext>(token);
     }
 
     internal async Task<InboxProcessingResult> ProcessAsync<TContext>(CancellationToken token)
@@ -193,9 +192,7 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
             typeof(TContext) == typeof(SalesDbContext)
                 ? StockReservationReplyAdmission.Subscription
                 : StockReservationAdmission.Subscription;
-        return await scope
-            .ServiceProvider.GetRequiredService<IInboxProcessor<TContext>>()
-            .ProcessNextAsync(subscription, token);
+        return await scope.ServiceProvider.ProcessNextAsync<TContext>(subscription, token);
     }
 
     internal async Task StepAsync(CancellationToken token)

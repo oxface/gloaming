@@ -5,8 +5,10 @@ using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -32,7 +34,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await using var database = ExportDbContext.Create(connection);
             Assert.Equal(
                 OutboxDispatchResult.FailureRecorded,
-                await Dispatch(database, sender, receiver.Endpoint).DispatchNextAsync(Token)
+                await Dispatch(database, sender, receiver.Endpoint)
+                    .DispatchNextAsync(database, Token)
             );
             var row = await ReadAsync(connection);
             Assert.Equal(failure, row.FailureCount);
@@ -117,7 +120,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using (var fresh = ExportDbContext.Create(connection))
             Assert.Equal(
                 OutboxDispatchResult.Published,
-                await Dispatch(fresh, sender, receiver.Endpoint).DispatchNextAsync(Token)
+                await Dispatch(fresh, sender, receiver.Endpoint).DispatchNextAsync(fresh, Token)
             );
         var completed = await ReadAsync(connection);
         Assert.Equal(4, completed.Attempts);
@@ -144,7 +147,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using (var database = ExportDbContext.Create(connection))
         {
             var failure = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                Dispatch(database, sender, receiver.Endpoint, policy).DispatchNextAsync(Token)
+                Dispatch(database, sender, receiver.Endpoint, policy)
+                    .DispatchNextAsync(database, Token)
             );
             Assert.Equal(message, failure.MessageId);
             Assert.IsType<PostgresException>(failure.InnerException);
@@ -161,7 +165,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var successor = ExportDbContext.Create(connection);
         Assert.Equal(
             OutboxDispatchResult.Published,
-            await Dispatch(successor, sender, receiver.Endpoint).DispatchNextAsync(Token)
+            await Dispatch(successor, sender, receiver.Endpoint).DispatchNextAsync(successor, Token)
         );
         Assert.Equal(2, receiver.Messages.Count);
         Assert.All(receiver.Messages, item => Assert.Equal(message, item.MessageId));
@@ -185,7 +189,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using (var database = ExportDbContext.Create(connection))
             Assert.Equal(
                 OutboxDispatchResult.FailureRecorded,
-                await Dispatch(database, sender, receiver.Endpoint).DispatchNextAsync(Token)
+                await Dispatch(database, sender, receiver.Endpoint)
+                    .DispatchNextAsync(database, Token)
             );
         Assert.Equal(message, Assert.Single(receiver.Messages).MessageId);
         var row = await ReadAsync(connection);
@@ -258,7 +263,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using (var producer = ExportDbContext.Create(connection))
         {
             await using var transaction = await producer.Database.BeginTransactionAsync(Token);
-            new EfOutbox<ExportDbContext>(producer).Enqueue(message);
+            await new PostgresOutbox<ExportDbContext>(producer).EnqueueAsync(
+                transaction.GetDbTransaction(),
+                message,
+                Token
+            );
             await producer.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
@@ -270,7 +279,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 Assert.Equal(
                     OutboxDispatchResult.FailureRecorded,
                     await Dispatch(database, sender, new Uri("http://127.0.0.1:1/unused"))
-                        .DispatchNextAsync(Token)
+                        .DispatchNextAsync(database, Token)
                 );
             var stopped = await ReadAsync(connection);
             Assert.Equal("export-contract-unsupported", stopped.LastFailureCode);
@@ -288,7 +297,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 Assert.Equal(
                     OutboxRetryResult.Retried,
                     await scope
-                        .ServiceProvider.GetRequiredService<IOutboxDeadLetters<ExportDbContext>>()
+                        .ServiceProvider.OutboxDeadLetters<ExportDbContext>()
                         .RetryAsync("exports.render", message.MessageId, stopped.Revision, Token)
                 );
             }
@@ -316,7 +325,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             ExportSubmissionResult.Accepted,
             await new ExportRequestCommands(
                 database,
-                new EfOutbox<ExportDbContext>(database)
+                new PostgresOutbox<ExportDbContext>(database)
             ).SubmitAsync(id, 1, Token)
         );
         await database.SaveChangesAsync(Token);

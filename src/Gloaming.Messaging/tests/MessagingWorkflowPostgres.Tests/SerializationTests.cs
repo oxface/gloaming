@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -39,7 +40,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             first = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 database,
-                new EfOutbox<WorkflowDatabase>(database),
+                new PostgresOutbox<WorkflowDatabase>(database),
                 definition
             ).StartAsync(key, new("workspace"), Token);
             await database.SaveChangesAsync(Token);
@@ -64,7 +65,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var result = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 database,
-                new EfOutbox<WorkflowDatabase>(database),
+                new PostgresOutbox<WorkflowDatabase>(database),
                 definition
             ).HandleReplyAsync(key, reply, Token);
 
@@ -103,7 +104,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             var frozenRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 db,
-                new EfOutbox<WorkflowDatabase>(db),
+                new PostgresOutbox<WorkflowDatabase>(db),
                 frozen
             );
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -117,7 +118,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
         var laterRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             fresh,
-            new EfOutbox<WorkflowDatabase>(fresh),
+            new PostgresOutbox<WorkflowDatabase>(fresh),
             builder.Build()
         );
         await laterRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
@@ -165,7 +166,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             first = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 db,
-                new EfOutbox<WorkflowDatabase>(db),
+                new PostgresOutbox<WorkflowDatabase>(db),
                 definition
             ).StartAsync(key, new("workspace"), Token);
             await db.SaveChangesAsync(Token);
@@ -176,7 +177,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
         var runner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             fresh,
-            new EfOutbox<WorkflowDatabase>(fresh),
+            new PostgresOutbox<WorkflowDatabase>(fresh),
             definition
         );
         var reply = new IncomingMessage(

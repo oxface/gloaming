@@ -1,6 +1,8 @@
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
@@ -39,7 +41,7 @@ public sealed partial class RetentionTests
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
             scope
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-                .ReceiveAsync("render", message, deadline.Token)
+                .ReceiveAsync(transaction.GetDbTransaction(), "render", message, deadline.Token)
         );
         await transaction.RollbackAsync(Token);
         await using var fresh = Context(connection);
@@ -198,7 +200,7 @@ public sealed partial class RetentionTests
         services.AddPostgresInboxDeadLetters<InboxConsumer>();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         Assert.Equal(
             PostgresErrorCodes.InsufficientPrivilege,
             (

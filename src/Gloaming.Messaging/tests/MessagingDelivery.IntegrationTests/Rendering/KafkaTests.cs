@@ -5,11 +5,13 @@ using Confluent.Kafka;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Worker.Transport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.AdoptionTests;
 
@@ -35,7 +37,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
                 ExportSubmissionResult.Accepted,
                 await new ExportRequestCommands(
                     database,
-                    new EfOutbox<ExportDbContext>(database)
+                    new PostgresOutbox<ExportDbContext>(database)
                 ).SubmitAsync(id, 1, Token)
             );
             await database.SaveChangesAsync(Token);
@@ -48,7 +50,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             Assert.Equal(
                 OutboxDispatchResult.Published,
                 await Dispatcher(database, new KafkaExportPublisher(producer, topic))
-                    .DispatchNextAsync(Token)
+                    .DispatchNextAsync(database, Token)
             );
 
         string receiver = await ReceiverAsync();

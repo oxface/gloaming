@@ -11,6 +11,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 internal sealed class PostgresInboxStorage
 {
     private readonly DbContext database;
+    private readonly int timeout;
     internal string Table { get; }
 
     internal PostgresInboxStorage(DbContext database)
@@ -42,6 +43,7 @@ internal sealed class PostgresInboxStorage
         );
 
         this.database = database;
+        timeout = PostgresCommands.Timeout(database);
         Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);
     }
 
@@ -58,8 +60,21 @@ internal sealed class PostgresInboxStorage
             );
     }
 
+    internal DbCommand Command(DbTransaction transaction, string sql) =>
+        PostgresCommands.Create(transaction, timeout, sql);
+
     internal DbCommand Command(IDbContextTransaction transaction, string sql) =>
-        PostgresCommands.Create(database, transaction, sql);
+        Command(transaction.GetDbTransaction(), sql);
+
+    // EF LINQ reads run in the context's own transaction, so the caller's transaction must be it.
+    internal void RequireContextTransaction(DbTransaction transaction, string operation)
+    {
+        PostgresCommands.RequireTransaction(transaction, operation, readCommitted: false);
+        if (!ReferenceEquals(database.Database.CurrentTransaction?.GetDbTransaction(), transaction))
+            throw new InvalidOperationException(
+                $"{operation} read through the context; pass the transaction begun through the context."
+            );
+    }
 
     // The envelope columns are read as text and decoded afterwards, so a retained row that the
     // current reader cannot materialize is still selected and locked, and is dead-lettered under
@@ -100,7 +115,7 @@ internal sealed class PostgresInboxStorage
     // The stable statement clock bounds the pending index scan; volatile clock_timestamp() would
     // read every delayed entry of the subscription on an idle poll.
     internal async Task<LockedDelivery?> LockNextAsync(
-        IDbContextTransaction transaction,
+        DbTransaction transaction,
         string subscriptionKey,
         CancellationToken cancellationToken
     )
@@ -138,7 +153,7 @@ internal sealed class PostgresInboxStorage
     }
 
     internal async Task CompleteAsync(
-        IDbContextTransaction transaction,
+        DbTransaction transaction,
         string subscriptionKey,
         IncomingMessage message,
         CancellationToken cancellationToken
@@ -159,7 +174,7 @@ internal sealed class PostgresInboxStorage
     }
 
     internal async Task RecordFailureAsync(
-        IDbContextTransaction transaction,
+        DbTransaction transaction,
         string subscriptionKey,
         LockedDelivery delivery,
         InboxFailureDecision decision,

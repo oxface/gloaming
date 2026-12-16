@@ -3,10 +3,14 @@ using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 
 namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
@@ -96,7 +100,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             "UPDATE receiver.inbox SET dead_lettered_at = '2026-10-01T00:00:00Z'"
         );
         await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         var first = await letters.ListAsync("render", "exports", new(2, "review"), Token);
         Assert.Equal(
             ids.OrderBy(id => id.ToString("D"), StringComparer.Ordinal).Take(2),
@@ -158,14 +162,33 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var offlineLetters = offlineScope.ServiceProvider.GetRequiredService<
             IInboxDeadLetters<InboxConsumer>
         >();
+        var untouchable = new UntouchableTransaction();
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            offlineLetters.ListAsync("other", "exports", new(2, "review", first.NextCursor), Token)
+            offlineLetters.ListAsync(
+                untouchable,
+                "other",
+                "exports",
+                new(2, "review", first.NextCursor),
+                Token
+            )
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            offlineLetters.ListAsync("render", "other", new(2, "review", first.NextCursor), Token)
+            offlineLetters.ListAsync(
+                untouchable,
+                "render",
+                "other",
+                new(2, "review", first.NextCursor),
+                Token
+            )
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            offlineLetters.ListAsync("render", "exports", new(2, "Review", first.NextCursor), Token)
+            offlineLetters.ListAsync(
+                untouchable,
+                "render",
+                "exports",
+                new(2, "Review", first.NextCursor),
+                Token
+            )
         );
     }
 
@@ -187,7 +210,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         capture.Commands.Clear();
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         var item = Assert.IsType<InboxDeadLetter>(
             await letters.GetAsync("render", "exports", original.MessageId, Token)
         );
@@ -243,7 +266,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     [InlineData(1, null, "not-a-cursor!")]
     [InlineData(1, null, "bnVsbA")]
     [InlineData(1, null, "e30")]
-    public async Task InvalidQueriesRejectBeforeOpeningStorage(
+    public async Task InvalidQueriesRejectBeforeUsingTheTransaction(
         int size,
         string? code,
         string? after
@@ -254,66 +277,69 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var transaction = new UntouchableTransaction();
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync("render", "exports", new(size, code, after), Token)
+            letters.ListAsync(transaction, "render", "exports", new(size, code, after), Token)
         );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync("render", "exports", new(1, new string('x', 129)), Token)
+            letters.ListAsync(transaction, "render", "exports", new(1, new string('x', 129)), Token)
         );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync("render", "exports", new(1, After: new string('x', 1025)), Token)
+            letters.ListAsync(
+                transaction,
+                "render",
+                "exports",
+                new(1, After: new string('x', 1025)),
+                Token
+            )
         );
     }
 
     [Fact]
-    public async Task ReadsRejectDirtyOrOwnedTransactionsAndObserveCancellation()
+    public async Task ReadsRejectAForeignOrAmbientTransactionAndObserveCancellation()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        database.Add(new HandledItem { Id = Guid.NewGuid() });
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            letters.ListAsync("render", "exports", new(), Token)
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            letters.GetAsync("render", "exports", Guid.NewGuid(), Token)
-        );
-        database.ChangeTracker.Clear();
-        await using (var transaction = await database.Database.BeginTransactionAsync(Token))
+        await using (var foreign = new NpgsqlConnection(connection))
         {
+            await foreign.OpenAsync(Token);
+            await using var other = await foreign.BeginTransactionAsync(Token);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.ListAsync("render", "exports", new(), Token)
+                letters.ListAsync(other, "render", "exports", new(), Token)
             );
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.GetAsync("render", "exports", Guid.NewGuid(), Token)
+                letters.GetAsync(other, "render", "exports", Guid.NewGuid(), Token)
             );
         }
 
+        await using var owned = await database.Database.BeginTransactionAsync(Token);
+        var transaction = owned.GetDbTransaction();
         using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.ListAsync("render", "exports", new(), Token)
+                letters.ListAsync(transaction, "render", "exports", new(), Token)
             );
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.GetAsync("render", "exports", Guid.NewGuid(), Token)
+                letters.GetAsync(transaction, "render", "exports", Guid.NewGuid(), Token)
             );
         }
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            letters.ListAsync("render", "exports", new(), cancelled.Token)
+            letters.ListAsync(transaction, "render", "exports", new(), cancelled.Token)
         );
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            letters.GetAsync("render", "exports", Guid.NewGuid(), cancelled.Token)
+            letters.GetAsync(transaction, "render", "exports", Guid.NewGuid(), cancelled.Token)
         );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync(" ", "exports", new(), Token)
+            letters.ListAsync(transaction, " ", "exports", new(), Token)
         );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.GetAsync("render", "exports", Guid.Empty, Token)
+            letters.GetAsync(transaction, "render", "exports", Guid.Empty, Token)
         );
     }
 
@@ -325,7 +351,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var message = Message();
         await RetainFailureAsync(provider, message);
         await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         var before = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
         await using (var owner = Context(connection))
         await using (var transaction = await owner.Database.BeginTransactionAsync(Token))
@@ -398,7 +424,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             await RetainFailureAsync(provider, Message());
 
         await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
+        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         var page = await letters.ListAsync("render", "exports", new(2), Token);
         Assert.NotNull(page.NextCursor);
         foreach (var item in (await letters.ListAsync("render", "exports", new(), Token)).Items)
@@ -417,7 +443,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await using var restarted = DeadLetterProvider(connection);
         await using var fresh = restarted.CreateAsyncScope();
         var continued = await fresh
-            .ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>()
+            .ServiceProvider.InboxDeadLetters<InboxConsumer>()
             .ListAsync("render", "exports", new(2, After: page.NextCursor), Token);
         Assert.Empty(continued.Items);
         Assert.Null(continued.NextCursor);
@@ -473,7 +499,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     )
         where TDbContext : DbContext
     {
-        var letters = services.GetRequiredService<IInboxDeadLetters<TDbContext>>();
+        var letters = services.InboxDeadLetters<TDbContext>();
         return query => letters.ListAsync("render", "exports", query, Token);
     }
 

@@ -2,6 +2,7 @@ using System.Data;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
@@ -52,11 +53,11 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
             InboxReceiveResult.Queued,
             await first
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-                .ReceiveAsync("render", message, Token)
+                .ReceiveAsync(winning.GetDbTransaction(), "render", message, Token)
         );
         var waiting = second
             .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-            .ReceiveAsync("render", message, Token);
+            .ReceiveAsync(competing.GetDbTransaction(), "render", message, Token);
         // Observe the actual unique-key wait, rather than guessing concurrency from a sleep.
         await WaitAsync(async () =>
         {
@@ -142,24 +143,19 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
-    public async Task UnsupportedIntakeIsolationAndMissingTransactionRejectBeforeInsertion(
-        IsolationLevel isolation
-    )
+    public async Task UnsupportedIntakeIsolationRejectsBeforeInsertion(IsolationLevel isolation)
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);
         await using var scope = provider.CreateAsyncScope();
         var inbox = scope.ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            inbox.ReceiveAsync("render", Message(), Token)
-        );
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
         await using var transaction = await database.Database.BeginTransactionAsync(
             isolation,
             Token
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            inbox.ReceiveAsync("render", Message(), Token)
+            inbox.ReceiveAsync(transaction.GetDbTransaction(), "render", Message(), Token)
         );
         await transaction.RollbackAsync(Token);
         await using var fresh = Context(connection);

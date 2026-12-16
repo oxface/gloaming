@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -56,7 +56,8 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             descriptor.ServiceType == typeof(IHostedService)
         );
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -115,7 +116,8 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -161,7 +163,8 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         );
         // A failure delay longer than the proof's deadline: the lane must not wait for it.
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -199,7 +202,8 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)),
+            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -228,8 +232,17 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         );
         Action<IServiceCollection>[] registrations =
         [
-            services => services.AddOutboxWorker<OutboxConsumer>(options),
-            services => services.AddInboxWorker<OutboxConsumer>("render", options),
+            services =>
+                services.AddOutboxWorker<OutboxConsumer>(
+                    options,
+                    EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+                ),
+            services =>
+                services.AddInboxWorker<OutboxConsumer>(
+                    "render",
+                    options,
+                    EfMessaging.ProcessInTransactionAsync<OutboxConsumer>
+                ),
         ];
 
         foreach (var register in registrations)

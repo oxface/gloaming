@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -194,52 +195,69 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 );
     }
 
+    // The caller opens storage when it begins the transaction; the reader rejects invalid
+    // arguments and a requested cancellation before it uses that transaction.
     [Theory]
     [InlineData(0, null, null)]
     [InlineData(101, null, null)]
     [InlineData(1, " ", null)]
     [InlineData(1, null, "garbage")]
-    public async Task InvalidQueriesRejectBeforeOpeningUnavailableStorage(
+    public async Task InvalidQueriesRejectBeforeUsingTheTransaction(
         int size,
         string? code,
         string? cursor
     )
     {
+        await using var provider = UnavailableReader();
+        await using var scope = provider.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            StoreAsync("Host=unavailable;Database=unused;Username=unused", store =>
-                store.ListAsync("exports", new(size, code, cursor), Token)
-            )
+            store.ListAsync(new UnusableTransaction(), "exports", new(size, code, cursor), Token)
         );
     }
 
     [Fact]
-    public async Task FreshContextGuardAndRequestedCancellationDoNotOpenStorage()
+    public async Task CancellationAndInvalidRetriesRejectBeforeUsingTheTransaction()
+    {
+        await using var provider = UnavailableReader();
+        await using var scope = provider.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            store.ListAsync(new UnusableTransaction(), "exports", new(), cancelled.Token)
+        );
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            store.RetryAsync(new UnusableTransaction(), "exports", Guid.Empty, 0, Token)
+        );
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            store.RetryAsync(new UnusableTransaction(), "exports", Guid.NewGuid(), -1, Token)
+        );
+    }
+
+    private static ServiceProvider UnavailableReader()
     {
         var services = new ServiceCollection();
         services.AddDbContext<OutboxConsumer>(options =>
             options.UseNpgsql("Host=unavailable;Database=unused;Username=unused")
         );
         services.AddPostgresOutboxDeadLetters<OutboxConsumer>();
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<OutboxConsumer>();
-        var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
-        database.Attach(new BusinessState { Id = Guid.NewGuid() });
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            store.ListAsync("exports", new(), Token)
-        );
-        database.ChangeTracker.Clear();
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            store.ListAsync("exports", new(), cancelled.Token)
-        );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RetryAsync("exports", Guid.Empty, 0, Token)
-        );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RetryAsync("exports", Guid.NewGuid(), -1, Token)
-        );
+        return services.BuildServiceProvider();
+    }
+
+    private sealed class UnusableTransaction : System.Data.Common.DbTransaction
+    {
+        private const string Used = "The reader used the transaction.";
+
+        public override System.Data.IsolationLevel IsolationLevel =>
+            throw new InvalidOperationException(Used);
+
+        protected override System.Data.Common.DbConnection DbConnection =>
+            throw new InvalidOperationException(Used);
+
+        public override void Commit() => throw new InvalidOperationException(Used);
+
+        public override void Rollback() => throw new InvalidOperationException(Used);
     }
 
     [Fact]
@@ -422,7 +440,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         await using var scope = provider.CreateAsyncScope();
         return await scope
-            .ServiceProvider.GetRequiredService<IOutboxDeadLetters<TDbContext>>()
+            .ServiceProvider.OutboxDeadLetters<TDbContext>()
             .ListAsync("exports", query, Token);
     }
 

@@ -21,7 +21,9 @@ options.ConfigureGloamingCapabilities<WorkDatabase>(serviceProvider);
 ```
 
 The save coordinator comes from `Gloaming.EntityFrameworkCore`. The registration also adds the
-finite-intent and outbox guards, and the save coordinator runs them on both native save paths. The constructor inspects the native
+finite-intent guard, and the save coordinator runs them on both native save paths. Completion and
+timeout notices are inserted into the outbox at once on the context's transaction, before the
+save; commit only after the save succeeds. The constructor inspects the native
 model without opening a connection. Missing/changed mappings fail before operation I/O.
 
 Consumer migrations deploy `contribution_sets` and `contributions` before writers start. Schema
@@ -37,7 +39,7 @@ as strings by the provided record. Native registration validates their JSONB rep
 contributions accumulate. A positive bigint Revision is the set concurrency token; State uses
 explicit integer values 1..3. Content is immutable name/positive schema/JSONB payload. Keep the
 [provided tables](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables),
-with no query filters on them, the occurrences or the outbox. DueAt, when present, is UTC timestamp precision 6. Required
+with no query filters on them or the occurrences. DueAt, when present, is UTC timestamp precision 6. Required
 guards reject direct edits/deletes; explicit maintenance/removal requires separate authority.
 
 Use a fresh owning context and original explicit native PostgreSQL ReadCommitted transaction
@@ -127,14 +129,14 @@ lock/update their own current-generation row and reject stale input/outcomes.
 
 ## Save, recovery and deployment
 
-Required guards retain exact original/current proposal snapshots for set, contribution and outgoing
+Required guards retain exact original/current proposal snapshots for set and contribution
 participants, plus finite suppression. Omitted/detached/mutated/prematurely accepted participants or
 changed EF original values reject before SQL. Unchanged proposals require matching native stored
 values in the original transaction, including after savepoint rollback. Successful true saves and
 false saves followed by native AcceptAllChanges support repeated validation. Native failure,
 cancellation, conflict or validation failure requires disposal and fresh recovery. The guards use
 the shared [staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
-Their stored reads select every mapped column, including outgoing outbox payloads, so a role that
+Their stored reads select every mapped set and contribution column, so a role that
 saves again in the same transaction needs `SELECT` on those columns. A pooled context starts
 each lease with fresh state.
 

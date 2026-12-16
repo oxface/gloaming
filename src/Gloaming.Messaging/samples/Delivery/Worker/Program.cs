@@ -1,7 +1,7 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Samples.Messaging.ServiceDefaults;
@@ -71,7 +71,10 @@ switch (role)
                 TimeSpan.FromSeconds(1)
             )
         );
-        builder.Services.AddOutboxWorker<ExportDbContext>(polling);
+        builder.Services.AddOutboxWorker<ExportDbContext>(
+            polling,
+            EfMessaging.OpenDispatchConnectionAsync<ExportDbContext>
+        );
         break;
     }
     case "receive":
@@ -91,7 +94,11 @@ switch (role)
         string connection = WorkerSetup.Connection(builder.Configuration, "Rendering");
         await WorkerSetup.RequireRenderingAsync(connection, startup.Token);
         RenderServices.AddRendering(builder.Services, connection);
-        builder.Services.AddInboxWorker<RenderDbContext>(RenderExportHandler.Subscription, polling);
+        builder.Services.AddInboxWorker<RenderDbContext>(
+            RenderExportHandler.Subscription,
+            polling,
+            EfMessaging.ProcessInTransactionAsync<RenderDbContext>
+        );
         break;
     }
     default:

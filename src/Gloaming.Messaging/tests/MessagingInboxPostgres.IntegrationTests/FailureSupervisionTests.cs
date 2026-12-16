@@ -1,10 +1,12 @@
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -24,7 +26,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(disconnect));
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -89,7 +92,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             OnHandle = async (database, message, token) =>
             {
                 database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                new EfOutbox<InboxConsumer>(database).Enqueue(
+                await new PostgresOutbox<InboxConsumer>(database).EnqueueAsync(
+                    database.Database.CurrentTransaction!.GetDbTransaction(),
                     OutgoingMessage.FromPayload(
                         Guid.NewGuid(),
                         "replies",
@@ -97,7 +101,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                         1,
                         new { message.MessageId },
                         new JsonSerializerOptions()
-                    )
+                    ),
+                    token
                 );
                 await database.SaveChangesAsync(token);
                 throw processingFailure;
@@ -109,7 +114,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
 
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -180,7 +186,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         if (worker)
             services.AddInboxWorker<InboxConsumer>(
                 "render",
-                new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+                new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+                EfMessaging.ProcessInTransactionAsync<InboxConsumer>
             );
 
         await using var provider = services.BuildServiceProvider();

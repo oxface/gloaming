@@ -389,8 +389,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     [InlineData(true, "head")]
     [InlineData(false, "content")]
     [InlineData(true, "content")]
-    [InlineData(false, "outbox")]
-    [InlineData(true, "outbox")]
     [InlineData(false, "timer")]
     [InlineData(true, "timer")]
     [InlineData(false, "accept")]
@@ -419,9 +417,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 EntityState.Unchanged;
         else if (fault == "content")
             database.ChangeTracker.Entries<ContributionRecord>().Single().State =
-                EntityState.Unchanged;
-        else if (fault == "outbox")
-            database.ChangeTracker.Entries<OutboxMessageRecord>().Single().State =
                 EntityState.Unchanged;
         else if (fault == "timer")
             database.ChangeTracker.Entries<DueIntentRecord>().Single().State =
@@ -467,7 +462,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             Value(23),
             Token
         );
-        Assert.Equal(4, await SaveAsync(database, asynchronous, accept));
+        Assert.Equal(3, await SaveAsync(database, asynchronous, accept));
         if (!accept)
             database.ChangeTracker.AcceptAllChanges();
 
@@ -883,7 +878,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             record == Filtered
-                ? "Contribution sets, contributions and the outbox they release into accept no query filters."
+                ? "Contribution sets and contributions accept no query filters."
                 : $"Keep the {record} table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
@@ -924,8 +919,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await database.SaveChangesAsync(Token);
         int before = interceptor.Reads;
         Assert.Equal(0, await database.SaveChangesAsync(Token));
-        // The outbox guard also reads the enqueued completion notice, asynchronously.
-        Assert.Equal(before + 5, interceptor.Reads);
+        Assert.Equal(before + 3, interceptor.Reads);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

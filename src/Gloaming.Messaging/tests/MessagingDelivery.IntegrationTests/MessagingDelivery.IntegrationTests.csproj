@@ -29,6 +29,7 @@
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../../../../tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
     <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
+    <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
     <Using Include="Xunit" />
     <Using Include="Gloaming.Samples.Messaging.Exports" />
     <Using Include="Gloaming.Samples.Messaging.Rendering" />

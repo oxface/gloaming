@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Samples.Messaging.Worker.Transport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -108,7 +110,7 @@ public sealed class SchemaCompatibilityProcessTests(
                 ExportSubmissionResult.Accepted,
                 await new ExportRequestCommands(
                     writer,
-                    new EfOutbox<ExportDbContext>(writer),
+                    new PostgresOutbox<ExportDbContext>(writer),
                     renderSchemaVersion: 2
                 ).SubmitAsync(newExport, 1, token)
             );

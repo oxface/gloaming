@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Samples.Messaging.Exports;
 
@@ -81,7 +82,13 @@ public sealed class ExportRequestCommands(
         if (!request.TrySubmit())
             return ExportSubmissionResult.Ineligible;
         // A directed integration command, using ordinary JSON without an event codec or aggregate store.
-        outbox.Enqueue(
+        // The outbox row is inserted at once on the caller's transaction; the caller saves the request
+        // and commits both.
+        await outbox.EnqueueAsync(
+            database.Database.CurrentTransaction?.GetDbTransaction()
+                ?? throw new InvalidOperationException(
+                    "Submit inside the caller's transaction on this context."
+                ),
             OutgoingMessage.FromPayload<object>(
                 Guid.NewGuid(),
                 "exports.render",
@@ -93,7 +100,8 @@ public sealed class ExportRequestCommands(
                 WireJson,
                 traceParent: Activity.Current?.Id,
                 traceState: Activity.Current?.TraceStateString
-            )
+            ),
+            cancellationToken
         );
         return ExportSubmissionResult.Accepted;
     }

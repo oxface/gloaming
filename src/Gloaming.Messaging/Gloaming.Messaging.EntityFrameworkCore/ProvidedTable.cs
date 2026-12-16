@@ -9,9 +9,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <summary>
 /// Holds a provided table to the mapping its <c>Configure*</c> method declares, whatever the EF
 /// provider. The PostgreSQL, recurrence and workflow packages run it when they construct their
-/// operations (the provider-neutral <see cref="EfOutbox{TDbContext}"/> checks only that the
-/// outbox model is configured); a package that provides its own Messaging table calls it the
-/// same way.
+/// operations; a package that provides its own Messaging table calls it the same way.
 /// </summary>
 /// <remarks>
 /// The check applies the <c>Configure*</c> method to an empty model built with the context's

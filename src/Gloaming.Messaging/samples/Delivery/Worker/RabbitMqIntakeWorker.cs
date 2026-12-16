@@ -1,4 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging;
 using Gloaming.Samples.Messaging.Worker.Transport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

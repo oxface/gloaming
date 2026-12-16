@@ -76,7 +76,7 @@ public static class PostgresDueIntentConfiguration
         return row;
     }
 
-    /// <summary>Registers typed operations and required due-intent/outbox validation; install ConfigureGloamingCapabilities on the scoped context.</summary>
+    /// <summary>Registers typed operations and required due-intent validation; install ConfigureGloamingCapabilities on the scoped context.</summary>
     public static IServiceCollection AddPostgresDueIntents<TContext>(
         this IServiceCollection services
     )
@@ -85,7 +85,6 @@ public static class PostgresDueIntentConfiguration
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddScoped<PostgresDueIntents<TContext>>();
-        services.AddOutboxValidation<TContext>();
         return services.TryAddGloamingCapability<TContext>(
             Capability,
             CapabilityPhase.Validate,

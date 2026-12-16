@@ -4,6 +4,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryProof;
@@ -140,7 +141,11 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             "UPDATE messages.pending SET available_at = clock_timestamp() + interval '1 hour'",
             Token
         );
-        new EfOutbox<OutboxConsumer>(writer).Enqueue(Message());
+        await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+            transaction.GetDbTransaction(),
+            Message(),
+            Token
+        );
         await writer.SaveChangesAsync(Token);
         await using var reader = Context(connection);
         var before = await reader

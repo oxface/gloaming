@@ -17,10 +17,13 @@ schema, JSONB payload and tenant/correlation/causation metadata, including compl
 Incompatible identity reuse throws explicitly. Producer and tenant metadata do not authorize
 access; trusted transport mapping, admission and decoding remain consumer policy.
 
-Callable processing uses a fresh context and owns one native ReadCommitted transaction.
-FOR UPDATE SKIP LOCKED holds a selected delivery through bounded local handler work, save,
-completion and commit. Other processors skip that row. Local business effects and optional
-outgoing work share the transaction; external effects belong in the outbox. Native row locks
+Callable processing runs one step in a caller-owned native ReadCommitted transaction, with the
+handler the caller passes; the caller uses a fresh context, begins the transaction and commits it.
+FOR UPDATE SKIP LOCKED holds a selected delivery through bounded local handler work, completion
+and the caller's commit. Other processors skip that row. Local business effects and optional
+outgoing work share the transaction; external effects belong in the outbox. The handler receives
+the delivery's transaction, so an EF handler uses the context that began it without adopting a
+transaction. Native row locks
 release on connection loss, so no inbox lease, renewal or stale-token API is needed. Outbox
 publication retains ADR 0009's lease because transport acceptance occurs outside its transaction.
 
@@ -31,7 +34,8 @@ loss can be ambiguous. Completed receipts remain until explicit supported retent
 Business constraints/version predicates still protect different deliveries touching the same
 aggregate. The handler contract is for trusted local code, not a sandbox against manual commits.
 
-Optional sequential hosting uses fresh scopes and cooperative cancellation. Transport lifecycle,
+Optional sequential hosting uses fresh scopes, a consumer-supplied transaction delegate and
+cooperative cancellation. Transport lifecycle,
 acknowledgements, setup/migrations, poison policy, retention, redrive, scaling and cross-module
 coordination remain explicit or deferred. Native RabbitMQ and HTTP consumers demonstrate acceptance
 boundaries; optional native session ownership is separate from transport routing/acknowledgement.

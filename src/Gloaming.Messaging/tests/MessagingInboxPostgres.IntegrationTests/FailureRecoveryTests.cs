@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -58,7 +60,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     {
         await using var scope = provider.CreateAsyncScope();
         return await scope
-            .ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>()
+            .ServiceProvider.InboxDeadLetters<InboxConsumer>()
             .RetryAsync(
                 "render",
                 message.ProducerKey,
@@ -91,7 +93,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     )
     {
         database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-        new EfOutbox<InboxConsumer>(database).Enqueue(
+        await new PostgresOutbox<InboxConsumer>(database).EnqueueAsync(
+            database.Database.CurrentTransaction!.GetDbTransaction(),
             OutgoingMessage.FromPayload(
                 Guid.NewGuid(),
                 "replies",
@@ -99,7 +102,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 1,
                 new { message.MessageId },
                 new JsonSerializerOptions()
-            )
+            ),
+            token
         );
         await database.SaveChangesAsync(token);
         throw new IOException("private handler details must not become a durable code");
@@ -255,9 +259,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
             Assert.Equal(0, (await ReadAsync(connection, message.MessageId)).FailureCount);
             await using var inspection = provider.CreateAsyncScope();
-            var deadLetters = inspection.ServiceProvider.GetRequiredService<
-                IInboxDeadLetters<InboxConsumer>
-            >();
+            var deadLetters = inspection.ServiceProvider.InboxDeadLetters<InboxConsumer>();
             Assert.Null(
                 await deadLetters
                     .GetAsync("render", "exports", message.MessageId, Token)
@@ -351,8 +353,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("sql")]
-    [InlineData("commit")]
-    [InlineData("rollback")]
     [InlineData("policy")]
     [InlineData("invalid")]
     [InlineData("null")]
@@ -364,16 +364,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await SqlAsync(
                 connection,
                 "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
-            );
-        if (fault == "commit")
-            await SqlAsync(
-                connection,
-                """
-                CREATE FUNCTION receiver.reject_accounting_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'accounting commit failed'; END; $$;
-                CREATE CONSTRAINT TRIGGER reject_accounting_commit AFTER UPDATE ON receiver.inbox
-                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receiver.reject_accounting_commit();
-                """
             );
 
         var policy = new FailureScenario();
@@ -392,8 +382,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var provider = RecoveryProvider(
             connection,
             new HandlerScenario { OnHandle = FailAfterSaveAsync },
-            policy,
-            fault == "rollback" ? new RollbackFailure() : null
+            policy
         );
         var message = Message();
         await ReceiveAsync(provider, message);
@@ -502,17 +491,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") },
             new LostCommitResponse()
         );
-        if (handlerFails)
-        {
-            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
-                ProcessAsync(provider)
-            );
-            Assert.Equal(message.MessageId, failure.MessageId);
-            Assert.IsType<IOException>(failure.ProcessingFailure);
-            Assert.IsType<IOException>(failure.AccountingFailure);
-        }
-        else
-            await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
+        // The commit is the caller's, so its lost response reaches the caller unchanged.
+        await Assert.ThrowsAsync<IOException>(() => ProcessAsync(provider));
 
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(1, row.Revision);
@@ -524,7 +504,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RecoveryRejectsDirtyAndOwnedTransactionsAndPolicyRegistrationConflicts()
+    public async Task RecoveryRejectsAmbientTransactionsInvalidArgumentsAndPolicyRegistrationConflicts()
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);
@@ -536,29 +516,53 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
         var recovery = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        database.Add(new HandledItem { Id = Guid.NewGuid() });
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            recovery.RetryAsync("render", "exports", Guid.NewGuid(), Guid.NewGuid(), 0, Token)
-        );
-        database.ChangeTracker.Clear();
-        await using (var transaction = await database.Database.BeginTransactionAsync(Token))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                recovery.RetryAsync("render", "exports", Guid.NewGuid(), Guid.NewGuid(), 0, Token)
-            );
-
+        await using var owned = await database.Database.BeginTransactionAsync(Token);
+        var transaction = owned.GetDbTransaction();
         using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                recovery.RetryAsync("render", "exports", Guid.NewGuid(), Guid.NewGuid(), 0, Token)
+                recovery.RetryAsync(
+                    transaction,
+                    "render",
+                    "exports",
+                    Guid.NewGuid(),
+                    Guid.NewGuid(),
+                    0,
+                    Token
+                )
             );
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            recovery.RetryAsync("render", "exports", Guid.Empty, Guid.NewGuid(), 0, Token)
+            recovery.RetryAsync(
+                transaction,
+                "render",
+                "exports",
+                Guid.Empty,
+                Guid.NewGuid(),
+                0,
+                Token
+            )
         );
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            recovery.RetryAsync("render", "exports", Guid.NewGuid(), Guid.NewGuid(), -1, Token)
+            recovery.RetryAsync(
+                transaction,
+                "render",
+                "exports",
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                -1,
+                Token
+            )
         );
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            recovery.RetryAsync("render", "exports", Guid.NewGuid(), Guid.Empty, 0, Token)
+            recovery.RetryAsync(
+                transaction,
+                "render",
+                "exports",
+                Guid.NewGuid(),
+                Guid.Empty,
+                0,
+                Token
+            )
         );
     }
 
@@ -837,44 +841,26 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
     private static async Task<T> DeadLettersAsync<T>(
         ServiceProvider provider,
-        Func<IInboxDeadLetters<InboxConsumer>, Task<T>> call
+        Func<CommittedInboxDeadLetters<InboxConsumer>, Task<T>> call
     )
     {
         await using var scope = provider.CreateAsyncScope();
-        return await call(
-            scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>()
-        );
+        return await call(scope.ServiceProvider.InboxDeadLetters<InboxConsumer>());
     }
 
     // No local work ran before an unreadable row's accounting, so it has no savepoint rollback.
-    [Theory]
-    [InlineData("sql")]
-    [InlineData("commit")]
-    [InlineData("response")]
-    public async Task UnreadableDeliveryAccountingPreservesFailuresAndCommitUncertainty(
-        string fault
-    )
+    [Fact]
+    public async Task UnreadableDeliveryAccountingPreservesFailures()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
         await using (var intake = Provider(connection))
             await ReceiveAsync(intake, message);
         await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
-        if (fault == "sql")
-            await SqlAsync(
-                connection,
-                "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
-            );
-        if (fault == "commit")
-            await SqlAsync(
-                connection,
-                """
-                CREATE FUNCTION receiver.reject_accounting_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'accounting commit failed'; END; $$;
-                CREATE CONSTRAINT TRIGGER reject_accounting_commit AFTER UPDATE ON receiver.inbox
-                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receiver.reject_accounting_commit();
-                """
-            );
+        await SqlAsync(
+            connection,
+            "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
+        );
 
         await using var provider = RecoveryProvider(
             connection,
@@ -885,8 +871,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             new FailureScenario
             {
                 Decide = _ => throw new InvalidOperationException("policy must not run"),
-            },
-            fault == "response" ? new LostCommitResponse() : null
+            }
         );
         var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
             ProcessAsync(provider)
@@ -899,10 +884,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Same(failure.AccountingFailure, failure.InnerExceptions[1]);
         Assert.Equal(2, failure.InnerExceptions.Count);
         var row = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(fault == "response" ? 1 : 0, row.FailureCount);
-        Assert.Equal(fault == "response" ? 1 : 0, row.FailuresSinceRedrive);
-        Assert.Equal(fault == "response" ? 1 : 0, row.Revision);
-        Assert.Equal(fault == "response", row.DeadLetteredAt is not null);
+        Assert.Equal(0, row.FailureCount);
+        Assert.Equal(0, row.FailuresSinceRedrive);
+        Assert.Equal(0, row.Revision);
+        Assert.Null(row.DeadLetteredAt);
         Assert.Null(row.ProcessedAt);
         Assert.Equal("", row.CorrelationId);
     }
@@ -947,16 +932,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(0, row.Revision);
         Assert.Null(row.DeadLetteredAt);
         Assert.Null(row.ProcessedAt);
-    }
-
-    private sealed class RollbackFailure : DbTransactionInterceptor
-    {
-        public override ValueTask<InterceptionResult> RollingBackToSavepointAsync(
-            DbTransaction transaction,
-            TransactionEventData eventData,
-            InterceptionResult result,
-            CancellationToken cancellationToken = default
-        ) => throw new IOException("savepoint rollback unavailable");
     }
 
     private sealed class LostCommitResponse : DbTransactionInterceptor

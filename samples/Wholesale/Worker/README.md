@@ -17,7 +17,8 @@ dotnet run --project samples/Wholesale/Worker -- --transport local --role run
 
 Choose one transport for a pair of Sales and Inventory databases: both transports relay the same
 reservation routes from the Sales outbox. Outbox and inbox workers come from the
-[EF messaging hosting package](../../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md).
+[messaging hosting package](../../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md),
+with the EF adapter's connection and transaction bodies for each module context.
 Long-running roles never migrate, seed or create queues; the explicit setup and seed roles do.
 
 ## Logins

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -252,12 +253,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             OnPublish = (_, _) =>
                 publicationFails ? throw new IOException("publisher failed") : Task.CompletedTask,
         };
-        await using var database = new OutboxConsumer(
-            new DbContextOptionsBuilder<OutboxConsumer>()
-                .UseNpgsql(connection)
-                .AddInterceptors(new LostCommitResponse(2))
-                .Options
-        );
+        await using var lostResponse = LostCommitProxy.Start(connection, 2);
+        await using var database = Context(lostResponse.ConnectionString);
         var dispatcher = RegisteredDispatcher.Create(
             database,
             publisher,
@@ -271,7 +268,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(original.MessageId, error.MessageId);
             Assert.IsType<IOException>(error.PublicationFailure);
-            Assert.IsType<IOException>(error.AccountingFailure);
+            Assert.IsAssignableFrom<NpgsqlException>(error.AccountingFailure);
         }
         else
         {
@@ -279,9 +276,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 dispatcher.DispatchNextAsync(Token)
             );
             Assert.Equal(original.MessageId, error.MessageId);
-            Assert.IsType<IOException>(error.InnerException);
+            Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
         }
 
+        Assert.Equal(1, lostResponse.Dropped);
         var row = await ReadAsync(connection, original.MessageId);
         Assert.Equal(publicationFails ? 1 : 0, row.FailureCount);
         Assert.Equal(publicationFails, row.DeadLetteredAt is not null);

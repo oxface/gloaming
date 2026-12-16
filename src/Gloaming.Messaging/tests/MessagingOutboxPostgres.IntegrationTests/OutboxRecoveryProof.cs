@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,7 +31,7 @@ internal static class OutboxRecoveryProof
 
     internal static async Task<T> StoreAsync<T>(
         string connection,
-        Func<IOutboxDeadLetters<OutboxConsumer>, Task<T>> call,
+        Func<CommittedOutboxDeadLetters<OutboxConsumer>, Task<T>> call,
         DbTransactionInterceptor? interceptor = null
     )
     {
@@ -46,9 +47,7 @@ internal static class OutboxRecoveryProof
             new ServiceProviderOptions { ValidateScopes = true }
         );
         await using var scope = provider.CreateAsyncScope();
-        return await call(
-            scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>()
-        );
+        return await call(scope.ServiceProvider.OutboxDeadLetters<OutboxConsumer>());
     }
 
     internal static async Task FailAsync(

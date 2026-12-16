@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Samples.Messaging.Worker.Transport;
@@ -92,10 +93,10 @@ public static class SchemaCompatibilityJourney
         {
             await using var scope = upgraded.CreateAsyncScope();
             if (
-                await scope
-                    .ServiceProvider.GetRequiredService<IInboxProcessor<RenderDbContext>>()
-                    .ProcessNextAsync(RenderExportHandler.Subscription, cancellationToken)
-                != InboxProcessingResult.Processed
+                await scope.ServiceProvider.ProcessNextAsync<RenderDbContext>(
+                    RenderExportHandler.Subscription,
+                    cancellationToken
+                ) != InboxProcessingResult.Processed
             )
                 throw new InvalidOperationException("Expected one pending render command.");
         }
@@ -151,7 +152,7 @@ public static class SchemaCompatibilityJourney
         await using var transaction = await database.Database.BeginTransactionAsync(cancellation);
         var commands = new ExportRequestCommands(
             database,
-            new EfOutbox<ExportDbContext>(database),
+            new PostgresOutbox<ExportDbContext>(database),
             schema
         );
         if (await commands.SubmitAsync(id, 1, cancellation) != ExportSubmissionResult.Accepted)
@@ -196,7 +197,11 @@ public static class SchemaCompatibilityJourney
                 )
                 .BuildServiceProvider();
             var dispatcher = services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
-            if (await dispatcher.DispatchNextAsync(cancellation) != OutboxDispatchResult.Published)
+            var opened = await database.OpenDispatchConnectionAsync(cancellation);
+            if (
+                await dispatcher.DispatchNextAsync(opened, cancellation)
+                != OutboxDispatchResult.Published
+            )
                 throw new InvalidOperationException("Expected a retained outgoing render command.");
         }
 

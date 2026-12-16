@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Producer;
 using Gloaming.Samples.Messaging.Rendering;
@@ -204,7 +205,7 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
         Assert.Equal(
             InboxRetryResult.Retried,
             await scope
-                .ServiceProvider.GetRequiredService<IInboxDeadLetters<RenderDbContext>>()
+                .ServiceProvider.InboxDeadLetters<RenderDbContext>()
                 .RetryAsync(
                     stopped.SubscriptionKey,
                     stopped.ProducerKey,

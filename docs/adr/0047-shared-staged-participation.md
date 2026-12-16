@@ -5,10 +5,10 @@ that limits `InternalsVisibleTo` to each package's own test assemblies
 ([0049](0049-package-boundaries-without-friend-access.md)), the Messaging pilot, in which due
 intents, contributions and recurrence use the public API in
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` ([pilot names](#pilot-2026-12-13-settled-names)),
-Workflows on the same API, audit, which verifies
-its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)),
-and the outbox, which verifies rows `IOutbox.Enqueue` staged with the narrower read
-([outbox step](#outbox-step-2026-12-13-key-and-generated-reads)). Event-sourcing maintenance
+Workflows on the same API, and audit, which verifies
+its stored rows with the direct stored reads ([audit step](#audit-step-2026-12-13-direct-stored-reads)).
+The outbox, the inbox and command receipts stage nothing: they write their rows with SQL on the
+caller's transaction ([0050](0050-messaging-storage-seam.md)). Event-sourcing maintenance
 adopted the API and then left it ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)): its
 rebuild saves its own repair. Command receipts adopted it too and then left it: under
 [0050](0050-messaging-storage-seam.md) they insert on the caller's ADO.NET transaction and stage
@@ -18,11 +18,11 @@ exact-version friend dependencies and the friend-side release check. The
 [second](#amendment-2026-12-12-public-extension-api-instead-of-friend-access) replaces the
 internal module and its friend grants with a public extension API. The
 [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) makes every transaction
-requirement, and the audit and outbox guards and the committed feed's callback guard through
+requirement, and the audit guard and the committed feed's callback guard through
 `ParticipationTransactions.Current`, reject a native transaction committed, rolled back or
 disposed underneath EF's wrapper. The
-[2026-12-14 audit note](#note-2026-12-14-saved-audits-released-with-their-transaction) gives the
-audit guard the outbox's rule for saved rows once their transaction is no longer current.
+[2026-12-14 audit note](#note-2026-12-14-saved-audits-released-with-their-transaction) releases
+saved audits once their transaction is no longer current.
 
 ## Context
 
@@ -36,44 +36,40 @@ participant that EF already reports as `Unchanged` may be a genuine earlier save
 ([0008](0008-native-optimistic-aggregate-rebuilding.md)). Only its native stored values in the
 original transaction tell these apart.
 
-Seven private implementations of this mechanism exist in six packages. Five attach evidence to
-the `DbContext` instance and two attach it to the staged row. Each repeats the lease check and
-transaction pinning. Six verify `Unchanged` participants against stored values; the outbox guard
-skips them. Their guarantees differ in ways no contract records. Command receipts had an
-eighth, `ReceiptScope`, until [0050](0050-messaging-storage-seam.md) moved them to the caller's
-ADO.NET transaction.
+Six private implementations of this mechanism exist in five packages. Five attach evidence to
+the `DbContext` instance and one attaches it to the staged row. Each repeats the lease check and
+transaction pinning. All six verify `Unchanged` participants against stored values. Their
+guarantees differ in ways no contract records.
 
 | Implementation                                                                    | Association                                                           | Transaction checked at save                                                     | Failure latch                                      | `Unchanged` participants                                         | Value comparison                                                                                                            |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DueIntentScope` in `Gloaming.Messaging.EntityFrameworkCore.Postgres`             | Context lease: occurrence and its released outbox row                 | Pinned wrapper; connected, ReadCommitted, no ambient or enlisted transaction    | Operation and save failures                        | Stored values, sync and async                                    | Property comparer, structural JSON rejecting an undefined element, exact `DateTimeOffset`; generated outbox columns ignored |
-| `ContributionScope` in the same package                                           | Context lease: set, contributions and outgoing rows                   | Same check, shared with due intents                                             | Operation and save failures                        | Stored values, sync and async                                    | As due intents, plus structural comparison of `jsonb` text                                                                  |
+| `DueIntentScope` in `Gloaming.Messaging.EntityFrameworkCore.Postgres`             | Context lease: occurrence                                             | Pinned wrapper; connected, ReadCommitted, no ambient or enlisted transaction    | Operation and save failures                        | Stored values, sync and async                                    | Property comparer, structural JSON rejecting an undefined element, exact `DateTimeOffset`                                   |
+| `ContributionScope` in the same package                                           | Context lease: set and contributions                                  | Same check, shared with due intents                                             | Operation and save failures                        | Stored values, sync and async                                    | As due intents, plus structural comparison of `jsonb` text                                                                  |
 | `RecurrenceScope` in `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context lease: generation row                                         | Same shape, from a private copy of the due-intent check                         | Operation and save failures                        | Stored values, sync and async                                    | CLR `Equals`                                                                                                                |
-| `WorkflowChangeRegistry` in `Gloaming.Messaging.Workflows.EntityFrameworkCore`    | Context lease: process and outgoing request                           | Wrapper identity only                                                           | None                                               | Stored values, sync and async; generated request fields excluded | Structural JSON, otherwise CLR `Equals`                                                                                     |
+| `WorkflowChangeRegistry` in `Gloaming.Messaging.Workflows.EntityFrameworkCore`    | Context lease: process                                                | Wrapper identity only                                                           | None                                               | Stored values, sync and async                                    | Structural JSON, otherwise CLR `Equals`                                                                                     |
 | `MaintenanceWriteRegistry` in `Gloaming.EventSourcing.EntityFrameworkCore`        | Context lease: one header/state pair, which must be the whole tracker | Wrapper identity only                                                           | One write per lease; no latch on failed validation | Stored values, sync and async                                    | Property comparer, structural JSON, exact `DateTimeOffset`                                                                  |
 | `AuditStageRegistry` in `Gloaming.Auditing.EntityFrameworkCore`                   | Staged row, with its context lease                                    | Wrapper identity; connected                                                     | None                                               | Stored values for registered rows, sync and async                | Pending: exact JSON text. Stored: PostgreSQL microsecond timestamps and JSONB normalization                                 |
-| `OutboxEnqueueRegistry` in `Gloaming.Messaging.EntityFrameworkCore`               | Staged row, with its context lease                                    | Wrapper identity only                                                           | None                                               | Not verified                                                     | Field equality and exact payload text with the enqueued message; sync only                                                  |
 
 The differences that change a guarantee:
 
-- An outbox row staged by `IOutbox.Enqueue` and then prematurely accepted, or whose insert a
-  savepoint rollback undid, passes the outbox guard. The business change can commit without
-  its message. Outbox rows staged by due intents, contributions and workflows are verified by
-  those scopes.
-- Workflows, maintenance and outbox compare only the transaction wrapper at save, and audit
+- Workflows and maintenance compare only the transaction wrapper at save, and audit
   also requires a connection. Any other shape check happens at staging, or not at all.
 - Recurrence and, for non-JSON values, workflows compare with CLR `Equals`. This is
   exact for their current columns, but would drift from the others for a JSON or timestamp
   column.
-- Row-keyed guards visit only rows the context still tracks. A staged audit or outbox row
+- The row-keyed audit guard visits only rows the context still tracks. A staged audit row
   detached before saving is never verified, and its evidence lives as long as the row object;
   the context-keyed scopes reject a detached proposal.
 - Recurrence carries a copy of the due-intent transaction check because
   `Gloaming.Messaging.EntityFrameworkCore.Postgres` grants it no internal access.
 
 Related verifiers stay outside this decision. The committed feed's projection writes verify
-rows after a save the feed itself owns, so no staged evidence crosses a caller's save. Inbox,
-tenant ownership, event-stream append and event-reaction guards validate tracked state without
-staged evidence and read nothing from the database. Event-sourcing maintenance no longer stages
+rows after a save the feed itself owns, so no staged evidence crosses a caller's save. Tenant
+ownership, event-stream append and event-reaction guards validate tracked state without
+staged evidence and read nothing from the database. The outbox and inbox write their rows with
+SQL on the caller's transaction at once, and due intents, contributions and workflows enqueue
+their outgoing messages the same way, so no outbox or inbox row is staged
+([0050](0050-messaging-storage-seam.md)). Event-sourcing maintenance no longer stages
 evidence either: its rebuild saves its own repair inside the caller's transaction
 ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)). The
 Agents and Conversations EF stores (`EfChatHistoryProvider`, `EfCheckpointStore`,
@@ -115,9 +111,7 @@ The module owns:
   the original transaction. Sync saves use native synchronous key reads; async saves use
   cancellable async reads. Reads happen only for `Unchanged` participants, which in a correct
   flow an earlier save in the same transaction wrote. A read finds the row by its key and, by
-  default, selects every mapped column, so the saving role needs `SELECT` on all of them. The
-  one exception is the outbox `Enqueue` read, which finds the row by its key and selects only
-  the database-generated columns ([Outbox `Enqueue` verification](#outbox-enqueue-verification)).
+  default, selects every mapped column, so the saving role needs `SELECT` on all of them.
 
 These checks stay at save time, not only at staging, because the caller owns the transaction
 between the two. It can commit and begin another transaction, possibly at another isolation
@@ -134,9 +128,7 @@ Each capability keeps:
   PostgreSQL normalization. Overrides that need relational metadata stay in the relational
   capability package;
 - its exception messages and its public registration, through which the save coordinator runs
-  its guard. The save coordinator is the capability's only save integration, except for the
-  outbox and inbox validators: they keep public `Validate…Changes` methods
-  until [ADR 0050](0050-messaging-storage-seam.md) removes those capabilities from EF models.
+  its guard. The save coordinator is the capability's only save integration.
 
 The interface is internal. The sketch shows signatures only; names settle in the pilot review:
 
@@ -168,7 +160,7 @@ internal static class ParticipantValues
 internal enum StoredRead
 {
     AllColumns = 1,
-    KeyAndGenerated = 2, // by key, generated columns only; outbox Enqueue verification only
+    KeyAndGenerated = 2, // by key, generated columns only
 }
 
 internal sealed record StoredParticipant(
@@ -330,72 +322,18 @@ name any tightened guarantee.
    [0050](0050-messaging-storage-seam.md) moved them to the caller's ADO.NET transaction, where
    `RetainAsync` inserts at once and no staged proposal crosses a caller's save.
 4. Workflows (`Native`). Staging and save also require a connected transaction, save re-checks
-   the ambient and enlisted rules that staging already applies, and failures latch. The stored
-   check also compares generated request columns, as due intents already do for their outbox
-   rows.
+   the ambient and enlisted rules that staging already applies, and failures latch.
 5. Event-sourcing maintenance: none. The rebuild saves its own repair inside the caller's
    transaction, so no staged proposal crosses a caller's save
    ([step 5](#step-5-2026-12-13-event-sourcing-maintenance)).
 6. Audit (`Pinned`): no transaction change. Its stored verification moves onto the shared
    reads, with its PostgreSQL normalization as a comparison override. It keeps its exact-text
    pending check and its row association.
-7. Outbox (`Pinned`): staging and save also require a connected transaction. It keeps its
-   field and exact payload-text checks and its row association. It verifies `Unchanged` rows
-   staged by `IOutbox.Enqueue` with the narrower stored read below, which this step adds to
-   the module, and it carries that section's grant and policy obligations.
-
-### Outbox `Enqueue` verification
-
-The outbox guard verifies `Unchanged` rows staged by `IOutbox.Enqueue`, closing the outbox
-gap recorded in Context. Its stored read is narrower than the module's default:
-
-- **Reads.** The read finds the row by its key, `message_id`, and selects only the
-  database-generated columns: `queued_at`, `available_at`, `revision`, `failure_count`,
-  `failures_since_redrive` and `redrive_count`. It compares them with the tracked values that
-  `INSERT ... RETURNING` populated. It never reads the payload or the other columns the
-  producer supplied.
-- **Detection.** Premature acceptance and an insert undone by a savepoint rollback both leave
-  no row written by this transaction. The read finds no row, or a row that another
-  transaction committed under the same key, whose generated timestamps differ from the
-  tracked ones, and the save is rejected. The tracked guard already rejects later edits and
-  deletes of a staged row, so only raw SQL or bulk writes, which no capability covers, could
-  change the unread columns. As for audit, the check runs only on a later save in the same
-  context lease, for a staged row the context still tracks.
-- **Rule amendment.** The module's stored-verification rule reads every mapped column by
-  default. This decision amends it to allow a read of the key and the database-generated
-  columns, and the outbox `Enqueue` verification is the only participant that uses it.
-  Outgoing rows that due intents, contributions and workflows verify keep the full read.
-- **Producer grant.** A restricted producer that saves again in the same context lease after
-  an enqueued row was saved needs `SELECT` on `message_id`, in addition to its `SELECT` on the
-  six generated columns. It still needs no payload `SELECT` and no lifecycle `UPDATE`
-  ([outbox recovery](../../src/Gloaming.Messaging/docs/outbox-recovery.md)).
-
-The adoption step owns these obligations; this record changes no code, grant or policy:
-
-- The documented restricted producer grant, and the finite provisioning and effective-grant
-  verification that check it, add `SELECT` on `message_id`. Existing producer roles need a
-  reviewed grant update before they run the new binaries.
-- Wholesale's outbox reads become tenant-scoped for the producer, so the producer cannot read
-  another tenant's `message_id`. Today `wholesale_outbox_read`
-  (`FOR SELECT TO PUBLIC USING (true)`) makes every queued row visible to any role with a
-  column `SELECT` grant
-  ([Wholesale RLS](../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md)). The producer's
-  read scope is role-targeted or otherwise excludes the separately granted dispatcher, which
-  keeps cross-tenant visibility for its scan and its lease-fenced updates. The shared policy
-  verifier, used by both role checks, recognizes the new inventory.
-
-#### Considered options
-
-- **Full verification**, reading every outbox column like the other participants. It needs
-  producer `SELECT` on the payload, which the restricted producer deliberately lacks, and
-  adds no detection the narrower read misses on a tracked flow.
-- **No verification**, keeping the recorded gap. A business change could then commit without
-  its message after premature acceptance or an undone savepoint.
 
 ## Consequences
 
-`Gloaming.EntityFrameworkCore` gains friend grants to seven packages and one test suite, and
-the seven packages pin its exact version and check its release. Gloaming's NuGet packages
+`Gloaming.EntityFrameworkCore` gains friend grants to six packages and one test suite, and
+the six packages pin its exact version and check its release. Gloaming's NuGet packages
 release as one train, so packages from one release always share a version and pass both. A
 newer consumer override, which NuGet only warns about, fails at the release check before
 anything is staged, instead of binding silently across releases under the fixed
@@ -414,13 +352,6 @@ a third form.
 A fix to lease, transaction, latch or stored-verification rules lands once. Capability rules,
 proposal shapes and messages remain local. Raw SQL, bulk writes, omitted staging and omitted
 guards remain outside every capability's contract.
-
-Once the outbox step lands, a later save in the same context lease rejects an `Enqueue` row
-that was prematurely accepted or whose insert a savepoint undid. A staged row detached before
-that save, or a transaction committed with no later save, stays outside the guarantee.
-Restricted producers that save again need `SELECT` on `message_id`. A multi-tenant
-application that grants it scopes its producers' outbox reads by tenant, as Wholesale's
-adoption step does.
 
 ## Amendment 2026-12-12: one Gloaming version without pins
 
@@ -472,7 +403,7 @@ This replaces:
 - "The interface is internal" and the `internal` modifiers in the interface sketch. The types
   and members become public; their names and the namespace settle in the pilot review;
 - [Visibility](#visibility): `Gloaming.EntityFrameworkCore` may grant `InternalsVisibleTo` only
-  to its own test suite, `EntityFrameworkCore.Tests`, and the seven packages reference it with
+  to its own test suite, `EntityFrameworkCore.Tests`, and the six packages reference it with
   ordinary minimum-version dependencies. Its paragraph against a public seam no longer applies;
 - adoption step 1, which is now 0049's architecture test;
 - the friend grants in the Consequences; and its amendment of [0044](0044-json-admission-package.md).
@@ -489,9 +420,8 @@ guard checks, and every check can only reject a save. The API exposes EF's track
 `EntityEntry` and `PropertyValues`, which are part of EF's public API rather than its
 `.Internal` namespaces.
 
-The pilot, its proofs, its stop condition, the adoption order from step 2 on, each capability's
-proposals, rules and messages, and the
-[outbox `Enqueue` verification](#outbox-enqueue-verification) stay as decided. The pilot also
+The pilot, its proofs, its stop condition, the adoption order from step 2 on, and each
+capability's proposals, rules and messages stay as decided. The pilot also
 documents the public API and shows its public API difference.
 
 ## Pilot 2026-12-13: settled names
@@ -509,8 +439,9 @@ these ways:
   stored mismatch) name it in their messages; each capability keeps the messages of its own
   rules. A failed `RequireTransaction` latches the state, as the capabilities' operations already
   did.
-- `StoredParticipants` and `StoredRead` are not public yet. The row-keyed audit and outbox steps
-  add the direct stored reads and the outbox's narrower read.
+- `StoredParticipants` and `StoredRead` are not public yet. The row-keyed
+  [audit step](#audit-step-2026-12-13-direct-stored-reads) adds the direct stored reads, and
+  [`StoredRead`](#storedread-key-and-generated-reads) adds the narrower read.
 
 The pilot needs no hook beyond a proposal, a tracked-rule callback, a generated-value filter and a
 property comparison override. Due intents use the override for their payload, which is jsonb text
@@ -549,7 +480,8 @@ for row-keyed capabilities. It differs from the sketch in these ways:
   same connected wrapper. The
   [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) replaces the
   connection check with `ParticipationTransactions.Current` at `Pinned`.
-- `StoredRead` isn't added either; the outbox step adds it with the narrower read.
+- `StoredRead` isn't added either; [`StoredRead`](#storedread-key-and-generated-reads) adds it
+  with the narrower read.
 
 Audit keeps its row association, its exact-text pending check and its check of an `Unchanged`
 row's tracked values against the staged envelope. Its stored check moves onto the shared reads: it
@@ -569,9 +501,8 @@ order JSONB stores. Two public failures change:
 
 ### Note 2026-12-14: saved audits released with their transaction
 
-The audit guard now follows the outbox's transaction rule
-([outbox step](#outbox-step-2026-12-13-key-and-generated-reads)). While the EF transaction that
-staged an audit is current, it keeps everything above: the association, the exact-text pending
+While the EF transaction that staged an audit is current, the audit guard keeps everything
+above: the association, the exact-text pending
 check, the tracked-envelope check and the stored read. Once that transaction is no longer current,
 a later save, in another transaction or with none, neither reads nor rejects the saved `Unchanged`
 audit. Until this note such a save rejected with `Save audits in the active native transaction
@@ -579,72 +510,30 @@ that staged them.`, so a context that had saved an audit couldn't run another op
 0.3.0 skipped every `Unchanged` audit; the rejection arrived with the stored check added after
 that release.
 
-The guard tells transactions apart by EF's transaction object, as the outbox's does. A staged
+The guard tells transactions apart by EF's transaction object. A staged
 audit that no save reached stays bound, and a wrapper whose native transaction ended underneath it
-still rejects through `ParticipationTransactions.Current`. The two guards each keep their own
+still rejects through `ParticipationTransactions.Current`. The guard keeps its own
 condition rather than a shared helper: the rule is one reference comparison against
 `DatabaseFacade.CurrentTransaction`.
 
-## Outbox step 2026-12-13: key-and-generated reads
+## StoredRead: key-and-generated reads
 
-Adoption step 7 adds `StoredRead` to `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, and a
-third `StoredParticipant` parameter, `Read`, which defaults to `StoredRead.AllColumns`. It differs
+`StoredRead` is public in `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, with a third
+`StoredParticipant` parameter, `Read`, which defaults to `StoredRead.AllColumns`. It differs
 from the sketch in these ways:
 
 - `StoredRead.KeyAndGenerated` finds the row by key and selects the key and every scalar property
-  EF marks as generated (any `ValueGenerated` other than `Never`), and compares only those. For the
-  provided outbox mapping they are `message_id` and the six columns
-  [Outbox `Enqueue` verification](#outbox-enqueue-verification) names. Like EF's own
-  `GetDatabaseValues`, the read is untracked and ignores query filters; it is built from EF's
-  public provider-extension expressions, with no reflection over generic methods.
+  EF marks as generated (any `ValueGenerated` other than `Never`), and compares only those. Like
+  EF's own `GetDatabaseValues`, the read is untracked and ignores query filters; it is built from
+  EF's public provider-extension expressions, with no reflection over generic methods.
 - The stored reads reject an undefined `Read` before any read: the direct reads with
   `ArgumentException`, a scope's `Verify` with its message for an invalid participant.
-- `StoredParticipants.RequireTransaction` still isn't added. The outbox's `Pinned` rule stays in
-  the capability with its messages, as audit's does; the
-  [2026-12-13 amendment](#amendment-2026-12-13-natively-ended-transactions) replaces its
-  connection check with `ParticipationTransactions.Current`.
+- `StoredParticipants.RequireTransaction` still isn't added.
 
-The outbox keeps its row association, its field and exact payload-text checks for added rows and
-its messages. It adds `ValidateOutboxChangesAsync`, which its capability registration uses, so
-async saves read asynchronously; sync saves use `ValidateOutboxChanges`.
-
-The stored check runs only while the transaction that enqueued the row is current. Once that
-transaction has ended, the dispatcher may claim the committed row and advance the generated
-`revision` and `available_at` the check compares, so a later save in another transaction neither
-reads nor rejects the row, as before this step. Rejecting such saves instead, as the context-keyed
-scopes do for their proposals, would break a scope that runs several operations in sequence on one
-context, as Wholesale's organization admission test does. The guard tells transactions apart by
-EF's transaction object, not the native transaction, because Npgsql may reuse a native transaction
-object for a later transaction; a native transaction adopted again with `UseTransaction` therefore
-counts as ended.
-
-Public failures that change:
-
-- `Enqueue` rejects a current transaction whose native transaction has lost its connection, with
-  its existing message, `Enqueue requires the caller's explicit native EF transaction.`
-- A save rejects an added row, or an `Unchanged` row while the transaction that enqueued it is
-  current, whose transaction has lost its connection, with `Save outgoing work in the native
-  transaction that enqueued it.` When no earlier guard rejects first, this happens before the
-  save's own commands, instead of failing with Npgsql's `Transaction is already completed`.
-- An `Unchanged` enqueued row whose stored key and generated columns don't match in the enqueuing
-  transaction rejects with `An unchanged outbox participant must already match stored values in
-  the original transaction.`: after premature acceptance, after a savepoint rollback undid the
-  insert, or when another transaction's row holds the same key.
-- A producer that saves again in the enqueuing transaction needs `SELECT` on `message_id`; without
-  it the read fails with PostgreSQL's `42501`.
-
-Due intents, contributions and workflows stage their outgoing rows through the outbox's
-`Enqueue`, so where the outbox guard is installed it also reads those rows with the narrower read
-when they are `Unchanged`, beside the capability's own full read. Due intents' registration
-installs it.
-
-Wholesale carries the obligations. The Sales reply producer's finite provisioning and startup
-verification add `SELECT` on `message_id`. The Sales reply policy migration's
-`wholesale_outbox_read` expression admits every row to a role with table-wide `SELECT`, which the
-separately granted dispatcher holds, and otherwise only the operation tenant's rows. The shared
-`SalesOutboxPolicies` verifier, used by both role checks, compares that expression as PostgreSQL
-renders it, so a dispatcher on a database with the reply policies starts only once that migration
-is applied.
+No Gloaming capability uses `KeyAndGenerated`. The outbox and inbox stage nothing: enqueue and
+intake insert with SQL on the caller's transaction ([0050](0050-messaging-storage-seam.md)), and
+due intents, contributions and workflows enqueue their outgoing messages the same way, so their
+scopes hold only their own rows.
 
 Due intents need no stored check of their own: their payload is jsonb text, so the provider reads
 every retained occurrence, and a suppression stages a tracked change that the shared stored reads
@@ -668,11 +557,10 @@ rolled-back or closed transaction, and both members of a disposed one.
 The amendment adds `ParticipationTransactions.Current(database, requirement)` to
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. It returns the context's current transaction
 when it meets the requirement and `null` otherwise; it pins and latches nothing and issues no
-command. `ParticipationScope.RequireTransaction` runs it, and the row-keyed audit and outbox guards
-replace their own `Connection` checks with it at `Pinned`, keeping their association and messages.
-The [audit](#audit-step-2026-12-13-direct-stored-reads) and
-[outbox](#outbox-step-2026-12-13-key-and-generated-reads) steps kept these rules in the
-capabilities with their messages; the shared check leaves the messages there and gives every
+command. `ParticipationScope.RequireTransaction` runs it, and the row-keyed audit guard
+replaces its own `Connection` check with it at `Pinned`, keeping its association and messages.
+The [audit step](#audit-step-2026-12-13-direct-stored-reads) kept that rule in the
+capability with its messages; the shared check leaves the messages there and gives every
 adopter one rule.
 
 The committed feed's callback guard runs it at `Pinned` too. After a projection callback, the
@@ -701,10 +589,9 @@ underneath EF's wrapper:
   completed; it is no longer usable.` after a commit or rollback, which already latched; the
   `Native` and `Pinned` ones failed at their first command with `Transaction is already
   completed`. A save their own guard rejects now latches the lease for those too.
-- `IOutbox.Enqueue` and `IAudit.Stage` reject with `Enqueue requires the caller's explicit native
-  EF transaction.` and `Audit staging requires an active native EF transaction.`; an outbox or
-  audit save rejects with `Save outgoing work in the native transaction that enqueued it.` and
-  `Save audits in the active native transaction that staged them.` They used to accept a committed
+- `IAudit.Stage` rejects with `Audit staging requires an active native EF transaction.`; an
+  audit save rejects with `Save audits in the active native transaction that staged them.` They
+  used to accept a committed
   or rolled-back transaction, whose first command then failed with `Transaction is already
   completed`. These guards latch nothing.
 - Where any of these used to throw `ObjectDisposedException` for a disposed native transaction,
@@ -713,7 +600,5 @@ underneath EF's wrapper:
   transaction fails with `The callback replaced or completed the owning transaction.` before the
   turn's save. It used to fail at its next command with `Transaction is already completed`, or
   with `ObjectDisposedException` from the guard after disposal. The status stays `Failed`.
-- A save runs its guards in registration or override order, and due intents' validator runs the
-  outbox guard before its own check, so the first guard to run names the failure. A due-intent,
-  contribution or Workflows save carrying an enqueued outbox row can therefore fail with the
-  outbox's message instead of its own.
+- A save runs its guards in registration or override order, so the first guard to run names the
+  failure.

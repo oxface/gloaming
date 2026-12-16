@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Hosting;
+using Gloaming.Messaging.Hosting;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -280,7 +280,8 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres) : IClassFixture<Po
         builder.Services.AddLocalReservationWorkers();
         builder.Services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100))
+            new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100)),
+            EfMessaging.ProcessInTransactionAsync<InventoryDbContext>
         );
         using var workers = builder.Build();
         await workers.StartAsync(token);

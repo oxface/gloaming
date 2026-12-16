@@ -23,7 +23,7 @@ pass. Each concern below states its current contract and boundary.
 | Actor and tenant context | [ActorIdentity](../src/Gloaming.ActorIdentity/README.md) and [Tenancy](../src/Gloaming.Tenancy/README.md) are independent. Context attributes work; it grants no authority. Authentication, identity mapping, admission and permissions stay consumer-owned. |
 | HTTP establishment | The actor adapter wraps native policy evaluation after scheme-specific authentication. Tenancy resolves after native authorization and actor completion, before endpoint work. Native authorization handlers cannot assume established tenancy. See [actor setup](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md) and [tenancy setup](../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md). |
 | Persistence | [Ownership filtering and protected saves](../src/Gloaming.Persistence/docs/capabilities.md) cover the documented ordinary single-table model. Same-tenant relationships and business concurrency remain native consumer mappings. Optional PostgreSQL RLS also requires deployed policies, restricted credentials and a caller-owned transaction for protected writes; protected reads need one too unless the context opts in to connection scope. |
-| Save preparation | The [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md), installed per context, orders selected preparation/change detection/validation through native saving and fails closed on an unregistered capability. It is the only place Gloaming takes part in a save, apart from the outbox and inbox validators that [ADR 0050](adr/0050-messaging-storage-seam.md) removes; no middleware silently commits. Raw SQL/bulk paths need their own enforcement. Capability authors bind staged rows to a context lease and native transaction with its public staged-participation API ([ADR 0047](adr/0047-shared-staged-participation.md)). |
+| Save preparation | The [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md), installed per context, orders selected preparation/change detection/validation through native saving and fails closed on an unregistered capability. It is the only place Gloaming takes part in a save; no middleware silently commits. Raw SQL/bulk paths need their own enforcement. Capability authors bind staged rows to a context lease and native transaction with its public staged-participation API ([ADR 0047](adr/0047-shared-staged-participation.md)). |
 | Logical command receipts | [CommandReceipts](../src/Gloaming.CommandReceipts/README.md) serializes cooperating attempts and inserts immutable results on the caller's PostgreSQL, SQL Server or SQLite transaction, from EF or plain ADO.NET. The caller owns admission, logical identity, comparison/reader semantics, schema and migrations. Retain for module lifetime; explicit removal ends protection. No serializer, handler runtime or automatic expiry is selected. |
 | Local facts and reactions | [EventReactions](../src/Gloaming.EventReactions/docs/local-dispatch.md) provides explicit sources, ordered bounded waves and typed reactions. The caller owns the transaction and save/commit; complex dependency ordering belongs in explicit application orchestration. Replay emits no historical external effects. |
 | Event payloads and history | [Events](../src/Gloaming.Events/docs/capabilities.md) supplies independent JSON identity/upcasting and range validation. Consumers own payload semantics, queries, temporal selection and reader-before-writer rollout. Range integrity alone does not certify excluded rows or a database snapshot. |
@@ -35,7 +35,7 @@ pass. Each concern below states its current contract and boundary.
 | Recurring work | The optional [recurrence module](../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md) retains immutable calendar generations and bounded forward progress, staging finite occurrences in the same native transaction. Consumers own verified calendar inputs, current-generation relevance and workers. |
 | Entity work exclusion | The [native application recipe](../modular-monolith-patterns/entity-work.md) uses a versioned complete consumer key and transaction advisory lock. No new reusable mechanism, FIFO guarantee or authority model is introduced. |
 | Parallel contributions | [Technical contribution sets](../src/Gloaming.Messaging/docs/contributions.md) retain named content and one completion/timeout notice atomically. Consumers select participants/count and own authorization, business quorum/acceptance, relevance, readers and native transaction ownership. |
-| Durable continuations | The optional [combined EF package](../src/Gloaming.Messaging/docs/workflows.md) retains input/progress, invokes the saved continuation and stages one next request atomically. Consumer methods own branching and compensation; admission, save/commit and delivery remain explicit. No human-assignment model, scheduler or general replay engine is supplied. |
+| Durable continuations | The optional [combined EF package](../src/Gloaming.Messaging/docs/workflows.md) retains input/progress, invokes the saved continuation and enqueues one next request in the same transaction. Consumer methods own branching and compensation; admission, save/commit and delivery remain explicit. No human-assignment model, scheduler or general replay engine is supplied. |
 
 ## Operation and transaction ownership
 
@@ -47,13 +47,16 @@ scope if establishment fails. A worker establishes a fresh scope per operation.
 See [ADR 0001](adr/0001-opaque-operation-identities.md) and the
 [native composition recipe](../src/Gloaming.Tenancy/docs/composition.md).
 
-Most operations stage work for caller-owned save/commit. The separately invoked inbox
-processor deliberately owns its bounded row-lock/savepoint/handler/completion transaction;
+Most operations stage or write work for caller-owned save/commit. The outbox and inbox roles
+take the caller's transaction, including the inbox processing step, which locks one delivery,
+runs its handler after a savepoint and records completion or failure for the caller to commit.
+The outbox dispatcher begins its own short transactions on a connection the caller opened;
 the optional aggregate regenerator owns fresh attempt scopes and native transactions.
 These selected protocols do not introduce a universal unit of work. Follow their exact
 rollback, cancellation, uncertain-commit and cleanup contracts:
 [inbox](../src/Gloaming.Messaging/docs/inbox.md),
-[failure recovery](../src/Gloaming.Messaging/docs/inbox-recovery.md) and
+[failure recovery](../src/Gloaming.Messaging/docs/inbox-recovery.md),
+[outbox recovery](../src/Gloaming.Messaging/docs/outbox-recovery.md) and
 [regeneration](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations).
 
 Native transaction ownership includes failure recovery: dispose failed state and retry a
@@ -100,8 +103,9 @@ sample's compiled Kafka adapters over the same inbox/outbox interfaces, proven a
 broker; it adds no Kafka runtime/package or general transport matrix.
 
 Callable messaging persistence/delivery remains usable without Hosting abstractions. The
-explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Hosting/README.md)
-adds sequential polling, fresh scopes and fault supervision. Consumers may write native
+explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md)
+adds sequential polling, fresh scopes and fault supervision over a connection or transaction
+delegate the consumer supplies. Consumers may write native
 workers around the same operations. The optional
 [RabbitMQ session package](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md)
 owns native acquired resources and setup/cleanup phases; transport topology, acceptance,

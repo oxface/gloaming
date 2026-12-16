@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -111,9 +113,10 @@ public static class InboxJourney
             provider.GetRequiredService<AdmittedOrganizations>()
         ).ReceiveAsync(delivery, cancellationToken);
         await using var processing = provider.CreateAsyncScope();
-        var result = await processing
-            .ServiceProvider.GetRequiredService<IInboxProcessor<InventoryDbContext>>()
-            .ProcessNextAsync(StockIssueMessageAdmission.Subscription, cancellationToken);
+        var result = await processing.ServiceProvider.ProcessNextAsync<InventoryDbContext>(
+            StockIssueMessageAdmission.Subscription,
+            cancellationToken
+        );
         await using var read = Scope(provider);
         var audit = await read
             .ServiceProvider.GetRequiredService<InventoryDbContext>()

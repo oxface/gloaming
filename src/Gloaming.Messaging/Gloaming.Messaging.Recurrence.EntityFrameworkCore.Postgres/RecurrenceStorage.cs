@@ -33,18 +33,8 @@ internal sealed class RecurrenceStorage
         );
 
         // The finite operations constructed above already reject DueIntentRecord filters.
-        if (
-            entity.GetDeclaredQueryFilters().Count != 0
-            || database
-                .Model.FindEntityType(
-                    typeof(Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord)
-                )!
-                .GetDeclaredQueryFilters()
-                .Count != 0
-        )
-            throw new InvalidOperationException(
-                "Recurrence generations and the outbox they release into accept no query filters."
-            );
+        if (entity.GetDeclaredQueryFilters().Count != 0)
+            throw new InvalidOperationException("Recurrence generations accept no query filters.");
 
         Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);
     }

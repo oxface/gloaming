@@ -1,10 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Transactional outbox and inbox records, save guards, typed callable roles and keyed handlers for EF Core, without a hosted worker.</Description>
+    <Description>The thin EF Core adapter for the storage-neutral messaging roles: the provided outbox and inbox mappings, opening a context connection for dispatch, an EF inbox handler base and worker bodies, without a database provider.</Description>
     <PackageTags>messaging;outbox;inbox;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>

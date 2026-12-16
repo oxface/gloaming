@@ -3,6 +3,7 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -52,7 +53,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             InboxReceiveResult.Queued,
             await scope
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-                .ReceiveAsync("render", first, InboxProof.Token)
+                .ReceiveAsync(transaction.GetDbTransaction(), "render", first, InboxProof.Token)
         );
 
         var duplicate = InboxProof.ReceiveAsync(

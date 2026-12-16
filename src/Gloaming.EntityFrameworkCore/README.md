@@ -12,9 +12,8 @@ installed, it fails closed: a save on a context whose current model declares a c
 registration throws before any Gloaming capability runs, and names the registration to add. The
 context's own `SaveChanges` override runs before the interceptor, and options without the save
 coordinator get no coordinator validation. A capability's save guard has no other public entry
-point, except the outbox and inbox validators: [ADR 0050](../../docs/adr/0050-messaging-storage-seam.md)
-removes those capabilities from EF models, and they keep their public `Validate…Changes`
-methods until that removal lands.
+point. The Messaging outbox and inbox and command receipts have no save guard: they write their
+rows with SQL on the caller's transaction.
 
 The independent [coordinator contract suite](tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj) uses
 only this library, native EF/Npgsql and DI, with no database connection or sample dependency:
@@ -31,7 +30,7 @@ distinguishes library contracts, adopter wiring and Wholesale business assertion
 
 ```csharp
 services.AddTenantOwnershipValidation<OrdersContext, string>(db => db.RequiredTenant);
-services.AddOutboxValidation<OrdersContext>();
+services.AddWorkflowValidation<OrdersContext>();
 services.AddEventReactions<OrdersContext, OrdersModule>(events =>
     events.AddReaction<OrderSubmitted, ReserveAllowance>());
 services.AddDbContext<OrdersContext>((provider, options) =>
@@ -39,7 +38,7 @@ services.AddDbContext<OrdersContext>((provider, options) =>
 ```
 
 Feature packages supply the helpers above. Their model helpers declare requirements per context:
-HasTenantOwnership, ConfigureOutbox and ConfigureEventReactions in this example. Cached model
+HasTenantOwnership, ConfigureWorkflows and ConfigureEventReactions in this example. Cached model
 annotations contain stable keys, never scoped services. Runtime bindings are typed by context.
 Another context's registration cannot enable a capability here. Storage declarations do not start
 workers or invent integration-message mappings.
@@ -78,10 +77,11 @@ pass, then run Validate bindings with automatic change detection suspended, so a
 `Entries()` call doesn't scan the tracker again; EF's own detection still runs after the save
 coordinator when automatic detection is on. The save coordinator adds only that one pass. A
 guard that calls `DetectChanges()` itself still scans: a staged-participation scope's `Verify`
-(workflows, due intents, contributions and recurrence) and the outbox and inbox
-guards do. The [workflow composition proof](../Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/ChangeDetectionTests.cs)
-records four passes per save with automatic detection off: one from the save coordinator and one
-per guard (workflow, outbox and inbox). Registration order is preserved within each phase.
+(workflows, due intents, contributions and recurrence) does. The
+[workflow composition proof](../Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/ChangeDetectionTests.cs)
+saves a context that maps workflows, outbox and inbox with automatic detection off. Only the
+workflow capability declares a guard there, so the save scans twice: once in the save
+coordinator and once in the workflow guard. Registration order is preserved within each phase.
 Validators therefore see handler-created work even when registered first, and inspect the
 detected proposal rather than change it. Async validation defaults to the sync callback;
 asynchronous preparation supplies its own path. Domain handlers lacking sync support reject
@@ -113,8 +113,8 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's due intents, contribution sets, recurrence and workflows use it; audit and the outbox
-use its transaction check and direct stored reads. Applications
+Messaging's due intents, contribution sets, recurrence and workflows use it; audit uses its
+transaction check and direct stored reads. Applications
 that only consume those capabilities don't use this API.
 
 ```csharp
@@ -215,7 +215,7 @@ these obligations:
   entity type must be one EF can query directly, not an owned type. It suits a row whose other
   columns the saving role may not read and whose insert returned its generated values: a row
   whose insert did not survive is missing, and another transaction's row under the same key has
-  its own generated values. The outbox uses it for rows `Enqueue` staged.
+  its own generated values. No Gloaming capability uses it.
 
 A row-keyed capability, which keeps its evidence with each staged row instead of with the context
 lease, keeps that association and its own transaction checks and messages. It checks the current
@@ -240,12 +240,12 @@ Every check can only reject a save. Code that builds its own `StagedParticipatio
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging, EventSourcing and Auditing capability suites, and the
-narrower read in the Messaging outbox suite. The Messaging (the outbox, and due intents,
-contributions and recurrence between them), Workflows, EventSourcing and Auditing suites prove the
-transaction check against natively committed, rolled-back and disposed Npgsql transactions. Due
-intents, contributions and recurrence share the `NativeReadCommitted` rule, so each of the three
-Messaging capabilities proves one ending.
+PostgreSQL stored reads in the Messaging, EventSourcing and Auditing capability suites.
+`StoredRead.KeyAndGenerated` has no PostgreSQL proof. The Messaging (due intents, contributions
+and recurrence between them), Workflows, EventSourcing and Auditing suites prove the transaction
+check against natively committed, rolled-back and disposed Npgsql transactions. Due intents,
+contributions and recurrence share the `NativeReadCommitted` rule, so each of the three Messaging
+capabilities proves one ending.
 
 ## Boundaries
 
