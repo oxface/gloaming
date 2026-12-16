@@ -8,13 +8,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 // Protects: the reply host's credentials and Organization admission.
 public sealed partial class SalesReplyTests
 {
-    // The library certifies the selected tenant policies and the login's role; RuntimeLogin
-    // certifies its grants, and the host checks its command-specific outbox policies.
-    private const string LibraryVerifier = "PostgreSQL tenant row security verification failed:";
-    private const string LoginVerifier = "login is not restricted to its declared privileges";
-    private const string OutboxVerifier = "The Sales outbox policies are unsafe.";
-
+    // The runtime database is a listener, so each refusal shows that startup stopped before a
+    // connection; the "none" row is the paired control that reaches it.
     [Theory(Timeout = 60_000)]
+    [InlineData("none")]
     [InlineData("ConnectionStrings__SalesRepliesSetup")]
     [InlineData("ConnectionStrings__SalesDispatchSetup")]
     [InlineData("ConnectionStrings__SalesDispatch")]
@@ -27,34 +24,37 @@ public sealed partial class SalesReplyTests
     public async Task ReplyHostRejectsAlternateCredentialsBeforeConnections(string key)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
+        using var database = new ConnectionListener();
         var environment = DemoOrganizations.Admit(
             new()
             {
-                ["ConnectionStrings__SalesReplies"] =
-                    "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
+                ["ConnectionStrings__SalesReplies"] = database.Postgres,
                 ["Organization"] = "wholesale-alpha",
                 ["Parameters__postgres-password"] = "",
             }
         );
-        environment[key] = "deliberately-forbidden-value";
+        if (key != "none")
+            environment[key] = "deliberately-forbidden-value";
+
         await using var worker = new ChildHost(
             typeof(WorkflowComposition).Assembly,
             environment,
             "--role",
             "process-sales-replies"
         );
+        if (key == "none")
+        {
+            await database.WaitForConnectionAsync(token);
+            return;
+        }
+
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-        Assert.Contains(
-            "Keep credentials other than ConnectionStrings:SalesReplies out of the Sales reply host.",
-            worker.Output,
-            StringComparison.Ordinal
-        );
+        Assert.False(database.Reached);
         Assert.DoesNotContain(
             "deliberately-forbidden-value",
             worker.Output,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain("Application started", worker.Output, StringComparison.Ordinal);
     }
 
     [Theory(Timeout = 60_000)]
@@ -62,21 +62,23 @@ public sealed partial class SalesReplyTests
     [InlineData(DemoOrganizations.Beta, true)]
     [InlineData("WHOLESALE-ALPHA", true)]
     [InlineData(" wholesale-alpha", true)]
+    // Without a configured set nothing is admitted, not even a demo Organization.
     [InlineData(DemoOrganizations.Alpha, false)]
+    // The paired control: an admitted Organization goes on to open the runtime connection.
+    [InlineData(DemoOrganizations.Alpha, true)]
     public async Task OrganizationAdmissionPrecedesDatabaseConnections(
         string organization,
         bool configured
     )
     {
         CancellationToken token = TestContext.Current.CancellationToken;
+        using var database = new ConnectionListener();
         var environment = new Dictionary<string, string>
         {
-            ["ConnectionStrings__SalesReplies"] =
-                "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
+            ["ConnectionStrings__SalesReplies"] = database.Postgres,
             ["Organization"] = organization,
             ["Parameters__postgres-password"] = "",
         };
-        // Without a configured set nothing is admitted, not even a demo Organization.
         if (configured)
             environment["AdmittedOrganizations__0"] = DemoOrganizations.Alpha;
 
@@ -86,47 +88,49 @@ public sealed partial class SalesReplyTests
             "--role",
             "process-sales-replies"
         );
+        if (configured && organization == DemoOrganizations.Alpha)
+        {
+            await database.WaitForConnectionAsync(token);
+            return;
+        }
+
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-        Assert.Contains(
-            configured
-                ? "Sales reply processing requires an Organization from AdmittedOrganizations."
-                : "Configure AdmittedOrganizations.",
-            worker.Output,
-            StringComparison.Ordinal
-        );
+        Assert.False(database.Reached);
     }
 
+    // Each fault leaves a retained reply that a started host would process; the "none" row is
+    // the paired control on the same storage, which processes it.
     [Theory(Timeout = 60_000)]
-    [InlineData("admin-login", LibraryVerifier)]
-    [InlineData("bypassrls", LibraryVerifier)]
-    [InlineData("membership", LoginVerifier)]
-    [InlineData("revoked-owner", LoginVerifier)]
-    [InlineData("inbox-envelope-update", LoginVerifier)]
-    [InlineData("outbox-payload-read", LoginVerifier)]
-    [InlineData("outbox-delivery-update", LoginVerifier)]
-    [InlineData("other-table-column", LoginVerifier)]
-    [InlineData("disabled-rls", LibraryVerifier)]
-    [InlineData("no-force", LibraryVerifier)]
-    [InlineData("extra-policy", LibraryVerifier)]
-    [InlineData("restrictive-policy", "Sales tables have unreviewed restrictive policies:")]
-    [InlineData("implicit-with-check", LibraryVerifier)]
-    [InlineData("missing-update", LoginVerifier)]
-    [InlineData("tenant-baseline", LibraryVerifier)]
-    [InlineData("outbox-policy", OutboxVerifier)]
-    [InlineData("missing-outbox-key-read", LoginVerifier)]
-    [InlineData("global-outbox-read", OutboxVerifier)]
-    public async Task RuntimeRejectsUnsafeRolesPoliciesAndEffectiveColumnGrants(
-        string fault,
-        string verifier
-    )
+    [InlineData("none")]
+    [InlineData("admin-login")]
+    [InlineData("bypassrls")]
+    [InlineData("membership")]
+    [InlineData("revoked-owner")]
+    [InlineData("inbox-envelope-update")]
+    [InlineData("outbox-payload-read")]
+    [InlineData("outbox-delivery-update")]
+    [InlineData("other-table-column")]
+    [InlineData("disabled-rls")]
+    [InlineData("no-force")]
+    [InlineData("extra-policy")]
+    [InlineData("restrictive-policy")]
+    [InlineData("implicit-with-check")]
+    [InlineData("missing-update")]
+    [InlineData("tenant-baseline")]
+    [InlineData("outbox-policy")]
+    [InlineData("missing-outbox-key-read")]
+    [InlineData("global-outbox-read")]
+    public async Task RuntimeRejectsUnsafeRolesPoliciesAndEffectiveColumnGrants(string fault)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesReplyProof.CreateAsync(postgres, rabbit, token);
+        var order = await proof.Reservations.StartAsync(SalesReplyProof.Request(), token);
+        await proof.IntakeAsync(await proof.ReplyAsync(order.OrderId, token), token);
         using var identifiers = new NpgsqlCommandBuilder();
         string role = identifiers.QuoteIdentifier(
             new NpgsqlConnectionStringBuilder(proof.Runtime).Username!
         );
-        if (fault != "admin-login")
+        if (fault is not ("none" or "admin-login"))
             await proof.SqlAsync(
                 fault switch
                 {
@@ -171,11 +175,27 @@ public sealed partial class SalesReplyTests
             environment["ConnectionStrings__SalesReplies"] = proof.Workflow.SalesConnection;
 
         await using var worker = proof.StartWorker(environment: environment);
-        Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-        Assert.Contains(verifier, worker.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("Application started", worker.Output, StringComparison.Ordinal);
+        const string processed =
+            "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NOT NULL";
+        Task<int> exit = worker.WaitForExitAsync(token);
+        while (!exit.IsCompleted && await proof.CountAsync(processed, token) == 0)
+            await Task.WhenAny(exit, Task.Delay(100, token));
+
+        if (fault == "none")
+        {
+            Assert.False(exit.IsCompleted, worker.Output);
+            await worker.StopAsync(token);
+            Assert.Equal(1, await proof.CountAsync(processed, token));
+            return;
+        }
+
+        Assert.True(exit.IsCompleted, "The host started and processed the retained reply.");
+        Assert.NotEqual(0, await exit);
+        Assert.Equal(0, await proof.CountAsync(processed, token));
     }
 
+    // Setup on storage without the Sales tables creates nothing; after module setup the same
+    // command succeeds, so the refusal comes from the missing tables.
     [Fact(Timeout = 60_000)]
     public async Task SetupRefusesEmptyStorageWithoutCreatingSchemaOrTheRuntimeLogin()
     {
@@ -186,25 +206,46 @@ public sealed partial class SalesReplyTests
             Username = "absent_" + Guid.NewGuid().ToString("N"),
             Password = "not-created",
         };
-        await using var process = new ChildHost(
+        var environment = new Dictionary<string, string>
+        {
+            ["ConnectionStrings__SalesRepliesSetup"] = setup,
+            ["ConnectionStrings__SalesReplies"] = runtime.ConnectionString,
+        };
+        await using (
+            var refused = new ChildHost(
+                typeof(WorkflowComposition).Assembly,
+                environment,
+                "--role",
+                "setup-sales-replies"
+            )
+        )
+        {
+            Assert.NotEqual(0, await refused.WaitForExitAsync(token));
+        }
+
+        Assert.Equal((false, false), await StateAsync());
+        await SalesStorage.MigrateAsync(setup, token);
+        await using var provisioned = new ChildHost(
             typeof(WorkflowComposition).Assembly,
-            new()
-            {
-                ["ConnectionStrings__SalesRepliesSetup"] = setup,
-                ["ConnectionStrings__SalesReplies"] = runtime.ConnectionString,
-            },
+            environment,
             "--role",
             "setup-sales-replies"
         );
-        Assert.NotEqual(0, await process.WaitForExitAsync(token));
-        Assert.Contains("after explicit module setup", process.Output, StringComparison.Ordinal);
-        await using var connection = new NpgsqlConnection(setup);
-        await connection.OpenAsync(token);
-        await using var command = new NpgsqlCommand(
-            "SELECT NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'sales') AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = @runtime)",
-            connection
-        );
-        command.Parameters.AddWithValue("runtime", runtime.Username!);
-        Assert.Equal(true, await command.ExecuteScalarAsync(token));
+        Assert.True(await provisioned.WaitForExitAsync(token) == 0, provisioned.Output);
+        Assert.Equal((true, true), await StateAsync());
+
+        async Task<(bool Schema, bool Login)> StateAsync()
+        {
+            await using var connection = new NpgsqlConnection(setup);
+            await connection.OpenAsync(token);
+            await using var command = new NpgsqlCommand(
+                "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'sales'), EXISTS (SELECT 1 FROM pg_roles WHERE rolname = @runtime)",
+                connection
+            );
+            command.Parameters.AddWithValue("runtime", runtime.Username!);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            Assert.True(await reader.ReadAsync(token));
+            return (reader.GetBoolean(0), reader.GetBoolean(1));
+        }
     }
 }

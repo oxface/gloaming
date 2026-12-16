@@ -40,5 +40,7 @@ alone. `Scenarios` holds test-owned journeys that call the module Contracts. `Te
 runs the command-receipt crash cuts as child processes through `--scenario`:
 `receipt-before-commit` and `receipt-after-commit`. They use the database in
 `WHOLESALE_SCENARIO_CONNECTION` and have a 60-second deadline. Other process tests launch the
-real Api and Worker. The [Inventory event literals](Fixtures/Inventory/README.md) are
+real Api and Worker. Their startup refusal tests point the host at a `ConnectionListener` that
+never answers, which shows whether startup reached that database or broker; a paired control row
+with valid input reaches it. The [Inventory event literals](Fixtures/Inventory/README.md) are
 Wholesale-owned payload fixtures.

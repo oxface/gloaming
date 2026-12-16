@@ -10,7 +10,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 // Protects: the dispatch host's credential rules.
 public sealed partial class SalesDispatchTests
 {
+    // The runtime database is a listener, so each refusal shows that startup stopped before a
+    // connection; the "none" row is the paired control that reaches it.
     [Theory(Timeout = 60_000)]
+    [InlineData("none")]
     [InlineData("ConnectionStrings__SalesDispatchSetup")]
     [InlineData("ConnectionStrings__SalesReplies")]
     [InlineData("ConnectionStrings__SalesRepliesSetup")]
@@ -24,33 +27,39 @@ public sealed partial class SalesDispatchTests
     )
     {
         CancellationToken token = TestContext.Current.CancellationToken;
+        using var database = new ConnectionListener();
         var environment = new Dictionary<string, string>
         {
-            ["ConnectionStrings__SalesDispatch"] =
-                "Host=127.0.0.1;Port=1;Database=unused;Username=unused",
-            [key] = "deliberately-forbidden-value",
+            ["ConnectionStrings__SalesDispatch"] = database.Postgres,
         };
+        if (key != "none")
+            environment[key] = "deliberately-forbidden-value";
+
         await using var worker = new ChildHost(
             typeof(WorkflowComposition).Assembly,
             environment,
             "--role",
             "dispatch-sales"
         );
+        if (key == "none")
+        {
+            await database.WaitForConnectionAsync(token);
+            return;
+        }
+
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-        Assert.Contains(
-            "Keep credentials other than ConnectionStrings:SalesDispatch, ConnectionStrings:RabbitMq out of the Sales dispatch host.",
-            worker.Output,
-            StringComparison.Ordinal
-        );
+        Assert.False(database.Reached);
         Assert.DoesNotContain(
             "deliberately-forbidden-value",
             worker.Output,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain("Application started", worker.Output, StringComparison.Ordinal);
     }
 
+    // The broker is a listener: each fault fails the database checks before transport startup,
+    // and the "none" row is the paired control on the same storage that goes on to the broker.
     [Theory(Timeout = 60_000)]
+    [InlineData("none")]
     [InlineData("admin-login")]
     [InlineData("table-update")]
     [InlineData("envelope-column")]
@@ -75,7 +84,7 @@ public sealed partial class SalesDispatchTests
         var runtime = new NpgsqlConnectionStringBuilder(proof.Runtime);
         string role = identifiers.QuoteIdentifier(runtime.Username!);
         string database = identifiers.QuoteIdentifier(runtime.Database!);
-        if (fault != "admin-login")
+        if (fault is not ("none" or "admin-login"))
             await proof.SqlAsync(
                 fault switch
                 {
@@ -113,20 +122,21 @@ public sealed partial class SalesDispatchTests
         if (fault == "admin-login")
             environment["ConnectionStrings__SalesDispatch"] = proof.Workflow.SalesConnection;
 
-        // A bogus broker endpoint demonstrates that the database guard runs before transport startup.
-        environment["ConnectionStrings__RabbitMq"] = "amqp://unused:unused@127.0.0.1:1";
+        using var broker = new ConnectionListener();
+        environment["ConnectionStrings__RabbitMq"] = broker.Amqp;
         await using var worker = proof.StartWorker(environment);
+        if (fault == "none")
+        {
+            await broker.WaitForConnectionAsync(token);
+            return;
+        }
+
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-        Assert.Contains(
-            fault == "outbox-rls"
-                ? "The Sales outbox policies are unsafe."
-                : "login is not restricted to its declared privileges",
-            worker.Output,
-            StringComparison.Ordinal
-        );
-        Assert.DoesNotContain("Application started", worker.Output, StringComparison.Ordinal);
+        Assert.False(broker.Reached);
     }
 
+    // Setup on storage without the Sales tables creates nothing; after module setup the same
+    // command succeeds, so the refusal comes from the missing table.
     [Fact(Timeout = 60_000)]
     public async Task EmptyStorageIsRejectedWithoutCreatingSchemaOrTheDispatchRole()
     {
@@ -137,33 +147,47 @@ public sealed partial class SalesDispatchTests
             Username = "absent_" + Guid.NewGuid().ToString("N"),
             Password = "not-created",
         };
-        foreach (string operation in new[] { "dispatch-sales", "setup-sales-dispatch" })
+        var environment = new Dictionary<string, string>
         {
-            var environment = new Dictionary<string, string>
-            {
-                ["ConnectionStrings__SalesDispatch"] = runtime.ConnectionString,
-                ["Parameters__postgres-password"] = "",
-            };
-            if (operation == "setup-sales-dispatch")
-                environment["ConnectionStrings__SalesDispatchSetup"] = setupConnection;
-
-            await using var process = new ChildHost(
+            ["ConnectionStrings__SalesDispatchSetup"] = setupConnection,
+            ["ConnectionStrings__SalesDispatch"] = runtime.ConnectionString,
+        };
+        await using (
+            var refused = new ChildHost(
                 typeof(WorkflowComposition).Assembly,
                 environment,
                 "--role",
-                operation
-            );
-            Assert.NotEqual(0, await process.WaitForExitAsync(token));
+                "setup-sales-dispatch"
+            )
+        )
+        {
+            Assert.NotEqual(0, await refused.WaitForExitAsync(token));
         }
 
-        await using var connection = new NpgsqlConnection(setupConnection);
-        await connection.OpenAsync(token);
-        await using var check = new NpgsqlCommand(
-            "SELECT NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'sales') AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = @runtime)",
-            connection
+        Assert.Equal((false, false), await StateAsync());
+        await SalesStorage.MigrateAsync(setupConnection, token);
+        await using var provisioned = new ChildHost(
+            typeof(WorkflowComposition).Assembly,
+            environment,
+            "--role",
+            "setup-sales-dispatch"
         );
-        check.Parameters.AddWithValue("runtime", runtime.Username!);
-        Assert.Equal(true, await check.ExecuteScalarAsync(token));
+        Assert.True(await provisioned.WaitForExitAsync(token) == 0, provisioned.Output);
+        Assert.Equal((true, true), await StateAsync());
+
+        async Task<(bool Schema, bool Login)> StateAsync()
+        {
+            await using var connection = new NpgsqlConnection(setupConnection);
+            await connection.OpenAsync(token);
+            await using var check = new NpgsqlCommand(
+                "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'sales'), EXISTS (SELECT 1 FROM pg_roles WHERE rolname = @runtime)",
+                connection
+            );
+            check.Parameters.AddWithValue("runtime", runtime.Username!);
+            await using var reader = await check.ExecuteReaderAsync(token);
+            Assert.True(await reader.ReadAsync(token));
+            return (reader.GetBoolean(0), reader.GetBoolean(1));
+        }
     }
 
     [Fact(Timeout = 60_000)]

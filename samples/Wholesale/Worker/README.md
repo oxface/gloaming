@@ -34,7 +34,8 @@ grants are verified before any business work. `dispatch-sales` and `process-sale
 their own logins and setup roles.
 
 The workflow operator roles (`seed`, `start`, `read`, `retry-compensation`, and the broker's
-`reserve-order` and `read-order`) serve one Organization. They register Sales with
+`reserve-order` and `read-order`) serve one Organization, which must be admitted; otherwise they
+exit nonzero before opening a database connection. They register Sales with
 `AddSalesOperatorDatabase`, which puts that Organization in `app.tenant_key` for every Sales
 transaction and every connection EF opens for a read outside one, so they also work where the
 API's HTTP policies or the [reply policies](Broker/sales-inbox-rls.md) are applied. The

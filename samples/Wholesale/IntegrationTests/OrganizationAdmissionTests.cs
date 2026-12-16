@@ -192,34 +192,82 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         }
     }
 
+    [Fact]
+    public async Task ReplyProcessingServesAConfiguredOrganizationAndRefusesAnUnadmittedOne()
+    {
+        // The reply host reads the configured set and its Organization as `process-sales-replies`
+        // does; the registration only binds connections, so an unused one is enough.
+        const string runtime = "Host=127.0.0.1;Port=1;Database=unused;Username=unused";
+        var configuration = Configuration(
+            new() { ["AdmittedOrganizations:0"] = Configured, ["Organization"] = Configured }
+        );
+        var admitted = AdmittedOrganizationsConfiguration.Read(configuration);
+        var services = new ServiceCollection();
+        services.AddSalesReservationReplyProcessing(
+            runtime,
+            admitted,
+            configuration[AdmittedOrganizationsConfiguration.OrganizationSetting]!
+        );
+        await using (
+            var provider = services.BuildServiceProvider(
+                new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
+            )
+        )
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            Assert.Equal(
+                new TenantId(Configured),
+                scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current.Tenant
+            );
+        }
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new ServiceCollection().AddSalesReservationReplyProcessing(
+                runtime,
+                admitted,
+                DemoOrganizations.Alpha
+            )
+        );
+    }
+
     [Theory(Timeout = 60_000)]
-    [InlineData("broker", "read-order")]
-    [InlineData("local", "read")]
-    public async Task OperatorRolesRefuseAnUnadmittedOrganization(string transport, string role)
+    [InlineData("broker", "read-order", DemoOrganizations.Alpha)]
+    [InlineData("local", "read", DemoOrganizations.Alpha)]
+    [InlineData("broker", "read-order", Configured)]
+    [InlineData("local", "read", Configured)]
+    public async Task OperatorRolesRefuseAnUnadmittedOrganizationBeforeConnecting(
+        string transport,
+        string role,
+        string organization
+    )
     {
         CancellationToken token = TestContext.Current.CancellationToken;
-        const string unreachable = "Host=127.0.0.1;Port=1;Database=unused;Username=unused";
+        // Both databases point at a listener, so it shows whether startup reached a connection.
+        using var database = new ConnectionListener();
         await using var worker = new ChildHost(
             typeof(WorkflowComposition).Assembly,
             new()
             {
                 ["Transport"] = transport,
-                ["ConnectionStrings__Sales"] = unreachable,
-                ["ConnectionStrings__Inventory"] = unreachable,
+                ["ConnectionStrings__Sales"] = database.Postgres,
+                ["ConnectionStrings__Inventory"] = database.Postgres,
                 ["AdmittedOrganizations__0"] = Configured,
-                ["Organization"] = DemoOrganizations.Alpha,
+                ["Organization"] = organization,
             },
             "--role",
             role,
             "--OrderId",
             Guid.NewGuid().ToString("D")
         );
+        if (organization == Configured)
+        {
+            // The paired control: an admitted Organization goes on to check its login.
+            await database.WaitForConnectionAsync(token);
+            return;
+        }
+
         Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-        Assert.Contains(
-            "Select an Organization from AdmittedOrganizations.",
-            worker.Output,
-            StringComparison.Ordinal
-        );
+        Assert.False(database.Reached);
     }
 
     [Fact]
