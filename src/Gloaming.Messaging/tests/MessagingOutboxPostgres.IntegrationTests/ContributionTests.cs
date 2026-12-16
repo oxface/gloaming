@@ -533,6 +533,38 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await ExpectedAsync(connection, ContributionSetState.Completed, 2, 1, true);
     }
 
+    // A caller transaction that ends without commit, including through process death after
+    // the save, leaves the set open; a fresh timeout then closes it with its original notice.
+    [Fact]
+    public async Task RolledBackTimeoutLeavesTheSetOpenAndAFreshTimeoutClosesIt()
+    {
+        string connection = await SetupAsync();
+        Assert.Equal(ContributionResult.Accepted, await AddAsync(connection, "a", Value(17)));
+        await using (var database = Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            Assert.Equal(
+                ContributionTimeoutResult.TimedOut,
+                await new PostgresContributionSets<ContributionDatabase>(database).TimeoutAsync(
+                    Key,
+                    Due,
+                    Token
+                )
+            );
+            await database.SaveChangesAsync(Token);
+            await transaction.RollbackAsync(Token);
+        }
+
+        await ExpectedAsync(connection, ContributionSetState.Open, 1, 0, true);
+        Assert.Equal(ContributionTimeoutResult.TimedOut, await TimeoutAsync(connection, Due));
+        await ExpectedAsync(connection, ContributionSetState.TimedOut, 1, 1, true);
+        await using var read = Open(connection);
+        Assert.Equal(
+            TimeoutId,
+            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
+        );
+    }
+
     [Fact]
     public async Task LostCompletionCommitResponseRecoversRetainedIdentityWithoutAnotherNotice()
     {

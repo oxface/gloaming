@@ -358,11 +358,13 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             publicationCompletion: true,
             cancellation
         );
+        // The lease leaves the sample's five-second publication timer inside the dispatcher's
+        // three-quarter-lease deadline, so a slow confirm is not charged before the kill.
         var original = await topology.StartWorkerAsync(
             "dispatch",
             "proof-killed",
             cancellation,
-            leaseSeconds: 3
+            leaseSeconds: 10
         );
         await original.WaitForOutputAsync($"Publication {message} confirmed", cancellation);
         await barrier.WaitForBlockedAsync(1, cancellation);
@@ -381,12 +383,12 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             "proof-killed",
             cancellation
         );
+        // Death before the completion commit leaves the committed claim for expiry.
         await using (var database = ExportDbContext.Create(topology.Exports))
         {
             var row = await database.Set<OutboxMessageRecord>().SingleAsync(cancellation);
             Assert.Null(row.DispatchedAt);
             Assert.NotNull(row.LeaseToken);
-            Assert.Equal(1, row.Attempts);
         }
 
         // Wait for the real database clock; never rewrite the lease to force eligibility.
@@ -412,7 +414,7 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             async () =>
                 await WorkerTopology.SqlCountAsync(
                     topology.Exports,
-                    "SELECT count(*) FROM exports.outgoing_work WHERE dispatched_at IS NOT NULL AND attempts = 2",
+                    "SELECT count(*) FROM exports.outgoing_work WHERE dispatched_at IS NOT NULL",
                     cancellation
                 ) == 1,
             cancellation
@@ -422,5 +424,10 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await processor.StopAsync(cancellation);
         await topology.AssertCountsAsync(1, 1, 1, cancellation);
         await topology.AssertQueueEmptyAsync(cancellation);
+        await using var outgoing = ExportDbContext.Create(topology.Exports);
+        // Attempts counts committed claims: the killed one and at least the successor's.
+        Assert.True(
+            (await outgoing.Set<OutboxMessageRecord>().SingleAsync(cancellation)).Attempts >= 2
+        );
     }
 }

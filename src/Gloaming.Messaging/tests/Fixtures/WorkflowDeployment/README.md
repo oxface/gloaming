@@ -1,9 +1,9 @@
 # Workflow deployment continuity
 
-This standalone consumer runs every command in a fresh finite process over the same stored
-workflow rows. The checked-in [fixtures](fixtures) hold literal v1 input and reply JSON, including
-a reply missing a required field. Its definition version 1 and named continuations select the
-stored work; deliberately incompatible modes show bad candidates failing without changing it.
+This standalone consumer runs every command as one finite operation with a fresh provider over
+the same stored workflow rows. The checked-in [fixtures](fixtures) hold literal v1 input and reply
+JSON. Its definition version 1 and named continuations select the stored work; deliberately
+incompatible modes show bad candidates failing without changing it.
 Nothing automatically upgrades stored JSON or definition versions. There is no Wholesale dependency.
 
 From the repository root, with the SDK selected by [global.json](../../../../../global.json)
@@ -29,9 +29,7 @@ must admit producer/tenant and preserve incoming correlation/causation rather th
 them from the process row. The sample does not dispatch `export.prepare` or run a real renderer;
 no external rendering side effect or broker deployment guarantee is claimed.
 
-`drain` reports local active workflow and pending reply counts; exit 12 means local work remains.
-It includes `AwaitingInput`. Exit 0 is **only a local observation**, not global transport drain or
-an admission lock. `read` does not write. A `SNAPSHOT` from a write precedes save/commit; inspect
+`read` does not write. A `SNAPSHOT` from a write precedes save/commit; inspect
 `COMMITTED` or read committed storage before inferring durable success. Signals have no durable
 input receipt: inspect progress after an ambiguous commit before retrying.
 
@@ -40,18 +38,19 @@ renames the saved continuation and `wire-break` changes its reply schema while r
 These deliberately bad releases fail with exit 10; `process` prints `PROCESS FailureRecorded`
 and the recorded failure's type when it records a failure. Unset the mode (or use `compatible`) and rerun
 `process` to recover a valid retained reply after its inbox retry delay. Do not rewrite the process
-version, reply payload or completed ledger to silence the error. Malformed required input is not
-repaired by reinstalling compatible code.
+version, reply payload or completed ledger to silence the error.
 
-Automated process proofs start disposable PostgreSQL 18.6 with Testcontainers:
+The automated proofs call the same commands in-process and start disposable PostgreSQL 18.6 with
+Testcontainers:
 
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
 ```
 
 On the local Podman setup, set `DOCKER_HOST=unix:///run/user/1000/podman/podman.sock` and
-`TESTCONTAINERS_RYUK_DISABLED=true`. The tests additionally kill the process after its real database
-save and before inbox completion/commit, then recover in another process. The controlled cut uses
-`WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE=true`; keep this test setting unset for ordinary commands.
+`TESTCONTAINERS_RYUK_DISABLED=true`. One test launches `process` as a separate process and kills
+it after its real database save and before inbox completion/commit, then recovers with a fresh
+command. The controlled cut uses `WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE=true`; keep this test
+setting unset for ordinary commands.
 
 See [family deployment guidance](../../../docs/workflow-deployments.md) for compatible readers, draining and migration obligations.

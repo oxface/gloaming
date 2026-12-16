@@ -1,5 +1,6 @@
 using System.Text;
 using Gloaming.Messaging.RabbitMQ;
+using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 
 namespace Gloaming.Messaging.RabbitMQ.IntegrationTests;
@@ -83,6 +84,71 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
         Assert.All(new[] { commands, replies, intake }, channel => Assert.False(channel.IsOpen));
     }
 
+    // A memory alarm blocks publication without ending the session. The observer stays silent,
+    // a publication cancelled while blocked leaves its channel open, and the same channel
+    // confirms after the alarm clears. Cancellation does not establish rejection either.
+    [Fact]
+    public async Task ResourceAlarmIsNotTerminalAndTheSameChannelConfirmsAfterItClears()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var token = deadline.Token;
+        await using var session = await RabbitMqSession.OpenAsync(
+            factory =>
+            {
+                factory.Uri = new Uri(rabbit.ConnectionString);
+                factory.AutomaticRecoveryEnabled = false;
+            },
+            new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)),
+            token
+        );
+        var diagnostics = new DiagnosticLevels();
+        int notifications = 0;
+        using var stopping = new CancellationTokenSource();
+        using var observer = session.ObserveTerminalShutdown(
+            stopping.Token,
+            _ => Interlocked.Increment(ref notifications),
+            diagnostics
+        );
+        var publisher = await session.CreateChannelAsync(new(true, true), token);
+        var intake = await session.CreateChannelAsync(cancellationToken: token);
+        string queue = "session-alarm-" + Guid.NewGuid().ToString("N");
+        await intake.QueueDeclareAsync(queue, true, false, false, cancellationToken: token);
+        string held = Guid.NewGuid().ToString("D");
+        try
+        {
+            await rabbit.BlockPublicationAsync(token);
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var publication = PublishAsync(publisher, queue, held, attempt.Token);
+            // The native blocked notification is the session's warning diagnostic.
+            await diagnostics.Blocked.Task.WaitAsync(token);
+            await attempt.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => publication);
+            Assert.True(publisher.IsOpen);
+        }
+        finally
+        {
+            using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await rabbit.UnblockPublicationAsync(restore.Token);
+        }
+
+        await diagnostics.Unblocked.Task.WaitAsync(token);
+        string confirmed = Guid.NewGuid().ToString("D");
+        await PublishAsync(publisher, queue, confirmed, token);
+        List<string?> delivered = [];
+        while (await intake.BasicGetAsync(queue, false, token) is { } delivery)
+        {
+            delivered.Add(delivery.BasicProperties.MessageId);
+            await intake.BasicAckAsync(delivery.DeliveryTag, false, token);
+        }
+
+        // The held publication may still have been accepted after the alarm cleared.
+        Assert.Contains(confirmed, delivered);
+        Assert.All(delivered, id => Assert.Contains(id, new[] { held, confirmed }));
+        await intake.QueueDeleteAsync(queue, cancellationToken: token);
+        await session.DisposeAsync();
+        Assert.Equal(0, Volatile.Read(ref notifications));
+    }
+
     private static async Task PublishAsync(
         IChannel channel,
         string queue,
@@ -97,4 +163,34 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
             Encoding.UTF8.GetBytes("original"),
             token
         );
+
+    // The session logs blocked as a warning and unblocked as information; terminal loss is an
+    // error. Levels identify the diagnostics without depending on their wording.
+    private sealed class DiagnosticLevels : ILogger
+    {
+        internal TaskCompletionSource Blocked { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource Unblocked { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        )
+        {
+            if (logLevel == LogLevel.Warning)
+                Blocked.TrySetResult();
+            else if (logLevel == LogLevel.Information && Blocked.Task.IsCompleted)
+                Unblocked.TrySetResult();
+        }
+    }
 }
