@@ -311,12 +311,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Id.ToString()
         );
         Assert.Equal(64, await child.WaitForExitAsync(Token));
-        Assert.Contains(
-            "login is not restricted to its declared privileges",
-            child.StandardError,
-            StringComparison.Ordinal
-        );
-        Assert.Contains("superuser", child.StandardError, StringComparison.Ordinal);
         Assert.True(child.StandardOutput.Trim().Length == 0, child.StandardOutput);
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(

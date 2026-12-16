@@ -172,6 +172,7 @@ public sealed partial class SalesDispatchTests
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
         await proof.Workflow.StartAsync(Request(), token);
+        string role = await RoleSnapshotAsync();
         await using (
             var setup = new ChildHost(
                 typeof(WorkflowComposition).Assembly,
@@ -186,14 +187,14 @@ public sealed partial class SalesDispatchTests
         )
         {
             Assert.NotEqual(0, await setup.WaitForExitAsync(token));
-            Assert.Contains("already exists", setup.Output, StringComparison.Ordinal);
         }
 
+        // An existing role fails provisioning and keeps its attributes, password and grants.
+        Assert.Equal(role, await RoleSnapshotAsync());
         await proof.Workflow.Broker.DeleteQueuesAsync(token);
         await using (var worker = proof.StartWorker())
         {
             Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-            Assert.Contains("NOT_FOUND", worker.Output, StringComparison.Ordinal);
         }
 
         await using var connection = await new ConnectionFactory
@@ -218,5 +219,33 @@ public sealed partial class SalesDispatchTests
         );
         // Restore only this proof's disposable topology so the existing fixture can clean it up.
         await proof.Workflow.Broker.SetupAsync(token);
+
+        // The owner is the container's superuser, so it reads pg_authid and every grant.
+        async Task<string> RoleSnapshotAsync()
+        {
+            await using var connection = new NpgsqlConnection(proof.Workflow.SalesConnection);
+            await connection.OpenAsync(token);
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT jsonb_build_object(
+                    'role', to_jsonb(a) - 'oid',
+                    'tables', (SELECT jsonb_agg(g ORDER BY g::text) FROM (
+                        SELECT table_schema, table_name, privilege_type, is_grantable
+                        FROM information_schema.role_table_grants WHERE grantee = a.rolname) g),
+                    'columns', (SELECT jsonb_agg(g ORDER BY g::text) FROM (
+                        SELECT table_schema, table_name, column_name, privilege_type, is_grantable
+                        FROM information_schema.column_privileges WHERE grantee = a.rolname) g),
+                    'members', (SELECT jsonb_agg(m.roleid::regrole::text ORDER BY m.roleid::regrole::text)
+                        FROM pg_auth_members m WHERE m.member = a.oid))::text
+                FROM pg_authid a WHERE a.rolname = @role
+                """,
+                connection
+            );
+            command.Parameters.AddWithValue(
+                "role",
+                new NpgsqlConnectionStringBuilder(proof.Runtime).Username!
+            );
+            return Assert.IsType<string>(await command.ExecuteScalarAsync(token));
+        }
     }
 }

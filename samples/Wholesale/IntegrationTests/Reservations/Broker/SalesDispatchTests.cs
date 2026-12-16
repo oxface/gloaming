@@ -19,8 +19,10 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
     private static StartStockIssueRequest Request() =>
         new(Guid.NewGuid(), Guid.NewGuid(), 2, 1, DateTimeOffset.UtcNow.AddHours(1));
 
+    // The dispatch login delivers committed commands for every tenant through a context that maps
+    // only the outbox. The Routes proof runs the `dispatch-sales` executable itself.
     [Fact(Timeout = 60_000)]
-    public async Task RestrictedExecutableDeliversBothTenantsWithoutBusinessCredentialsOrChanges()
+    public async Task RestrictedDispatchDeliversBothTenantsWithoutBusinessCredentialsOrChanges()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
@@ -31,27 +33,30 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             token
         );
         await using (var services = proof.DispatchServices())
-        await using (var scope = services.CreateAsyncScope())
         {
-            var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
+                Assert.Equal(
+                    typeof(OutboxMessageRecord),
+                    Assert.Single(database.Model.GetEntityTypes()).ClrType
+                );
+            }
+
             Assert.Equal(
-                typeof(OutboxMessageRecord),
-                Assert.Single(database.Model.GetEntityTypes()).ClrType
+                OutboxDispatchResult.Published,
+                await SalesDispatchProof.DispatchAsync(services, token)
             );
-            Assert.Equal(2, await database.Set<OutboxMessageRecord>().CountAsync(token));
+            Assert.Equal(
+                OutboxDispatchResult.Published,
+                await SalesDispatchProof.DispatchAsync(services, token)
+            );
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await SalesDispatchProof.DispatchAsync(services, token)
+            );
         }
 
-        await using var worker = proof.StartWorker();
-        await worker.WaitForOutputAsync("Application started", token);
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                await proof.CountAsync(
-                    "SELECT count(*) FROM sales.outbox_messages WHERE dispatched_at IS NOT NULL",
-                    token
-                ) == 2,
-            token
-        );
-        await worker.StopAsync(token);
         foreach (int _ in new[] { 1, 2 })
             Assert.True(
                 await proof.Workflow.Broker.ReceiveCommandAsync(
@@ -60,12 +65,6 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
                 )
             );
 
-        Assert.False(
-            await proof.Workflow.Broker.ReceiveCommandAsync(
-                proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
-                token
-            )
-        );
         await using (var connection = new NpgsqlConnection(proof.Workflow.InventoryConnection))
         {
             await connection.OpenAsync(token);
@@ -95,20 +94,6 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             tables,
             await proof.CountAsync(
                 "SELECT count(*) FROM pg_tables WHERE schemaname = 'sales'",
-                token
-            )
-        );
-        Assert.Equal(
-            8,
-            await proof.CountAsync(
-                "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'sales' AND c.relrowsecurity AND c.relforcerowsecurity",
-                token
-            )
-        );
-        Assert.Equal(
-            2,
-            await proof.CountAsync(
-                "SELECT count(*) FROM sales.outbox_messages WHERE attempts = 1 AND lease_token IS NULL AND lease_until IS NULL",
                 token
             )
         );

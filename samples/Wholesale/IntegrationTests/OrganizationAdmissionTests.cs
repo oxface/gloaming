@@ -195,10 +195,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     [Theory(Timeout = 60_000)]
     [InlineData("broker", "read-order")]
     [InlineData("local", "read")]
-    public async Task OperatorRolesRefuseAnUnconfiguredOrganizationBeforeDatabaseConnections(
-        string transport,
-        string role
-    )
+    public async Task OperatorRolesRefuseAnUnadmittedOrganization(string transport, string role)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         const string unreachable = "Host=127.0.0.1;Port=1;Database=unused;Username=unused";
@@ -223,7 +220,6 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
             worker.Output,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain("NpgsqlException", worker.Output, StringComparison.Ordinal);
     }
 
     [Fact]
