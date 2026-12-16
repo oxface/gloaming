@@ -34,7 +34,8 @@ describes the supported setup and limits.
 - Commit or full rollback ends the setting. Savepoints are created after setup and keep it.
 - The package accepts an adopted transaction (`TransactionUsed`) only under
   [same-tenant adoption](#same-setting-same-tenant-adoption).
-  It rejects ambient transactions, `Multiplexing` and `NoResetOnClose`.
+  It rejects ambient transactions, including System.Transactions transactions enlisted with
+  `Database.EnlistTransaction`, `Multiplexing` and `NoResetOnClose`.
 - Policies are deployed from the model by
   [`ApplyAsync`](#policy-deployment-from-the-model), not by migrations. They enable and force
   RLS and create one `gloaming_tenant` `FOR ALL TO PUBLIC` policy:
@@ -227,7 +228,7 @@ A policy-only table uses the context's declared setting. It also selects the con
 runtime setup, like `WithRls`, so a context that has only policy-only tables fails closed on
 reads without setup instead of returning no rows.
 
-`TenantRowSecurityInventory.VerifyAsync<TContext>(context, runtimeConnection, cancellationToken)`
+`TenantRowSecurityInventory.VerifyAsync(context, runtimeConnection, cancellationToken)`
 checks the deployment with the restricted runtime login. In a read-only transaction, for every
 table selected or declared policy-only it checks:
 
@@ -289,7 +290,7 @@ Rejected alternative: hard-coding one reference expression per column type. That
 
 ### Policy deployment from the model
 
-`TenantRowSecurityInventory.ApplyAsync<TContext>(context, cancellationToken)` deploys the
+`TenantRowSecurityInventory.ApplyAsync(context, cancellationToken)` deploys the
 policies of every table the context's model selects. For each table it drops `gloaming_tenant`
 and `gloaming_tenant_exempt` if they exist, enables and forces RLS, and creates the policies
 again for the model's policy column, setting, column type and exempt roles. It runs on the
@@ -434,7 +435,8 @@ The package contract states connection scope, adoption, policy-only selection an
 optional modes over the unchanged transaction-local default, and deployment as one apply-and-verify
 step. The new runtime state is
 the per-open-connection record of connection scope, the per-owner transaction lifetime record of
-adoption and the lane's per-connection verification record. Tenancy and base Persistence keep
+adoption with its adopter bindings, the remembered pool-mode verdict and the lane's
+per-connection verification record, all per operation scope. Tenancy and base Persistence keep
 their interfaces. A consumer can adopt RLS without wrapping every read in a transaction, while
 keeping atomic cross-module writes and model-derived policies. Deliberate cross-tenant work gets
 a lane whose authority is visible in deployed policies and checked by the verifier.

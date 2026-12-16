@@ -76,8 +76,9 @@ idempotent. The registration's optional `scope` defaults to `RlsScope.Transactio
 to every context of that type, and a repeated registration keeps the first value. A selected
 context may also join another selected context's transaction through
 [same-tenant adoption](#same-tenant-adoption). There is no general
-native-interceptor registry or connection-lease state machine. The operation scope records only
-the open transactions its selected contexts began, for adoption; no state outlives it.
+native-interceptor registry or connection-lease state machine. Runtime state is per operation
+scope: connection-scope sessions, the open transactions selected contexts began, adopter
+bindings and the last connection string that passed the pool-mode check. None is process-wide.
 
 Registration protects nothing in the database by itself: deploy the selected tables' policies
 with [apply, then verify](#deploy-policies-apply-then-verify).
@@ -157,7 +158,8 @@ scope, the session value set at open remains. Each new
 transaction establishes it again. Ordinary savepoints are created after setup, so rolling back
 to them retains the tenant. Retry the whole failed attempt from fresh database state; do not
 change tenancy or the setting behind EF. Apart from connection scope's per-open-connection
-record, there is no in-memory readiness flag or tenant rebinding.
+record, there is no in-memory readiness flag or tenant rebinding; the remembered pool-mode
+verdict covers only the connection string, not the session.
 
 Gloaming ships no manual setup call. A consumer that sets the tenant itself runs one
 parameterized `pg_catalog.set_config(setting, tenant, true)` on its own transaction, without
@@ -205,7 +207,9 @@ only the local value, so the session keeps the same tenant until the connection 
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
 - Ambient transactions, `Multiplexing` and `NoResetOnClose` stay rejected; an ambient
-  transaction or an unsafe pool mode fails at the open. Adopted transactions follow
+  transaction or an unsafe pool mode fails at the open. A System.Transactions transaction
+  enlisted with `Database.EnlistTransaction` counts as ambient: once it is enlisted, commands
+  on the initialized connection are rejected. Adopted transactions follow
   [same-tenant adoption](#same-tenant-adoption).
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
@@ -638,7 +642,8 @@ Permission/grant checks within a tenant remain consumer-owned.
 Use scoped, unpooled DbContext options and ordinary reset-enabled, non-multiplexed Npgsql.
 An already-open connection is supported when this context begins the transaction, or when it
 adopts an open owner transaction from its operation scope with same-tenant adoption. Other
-adopted transactions and ambient transactions are rejected;
+adopted transactions and ambient transactions, including ones enlisted with
+`Database.EnlistTransaction`, are rejected;
 DbContext pooling, singleton/cross-operation options, other transaction interceptors
 replacing/altering setup, and provider failover/execution-strategy recovery have no support
 guarantee. External transaction poolers need a separate real

@@ -471,6 +471,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [InlineData("adopted")]
     [InlineData("ambient")]
     [InlineData("ambient after open")]
+    [InlineData("enlisted after open")]
     [InlineData("reset")]
     [InlineData("multiplex")]
     public async Task AdoptedAndAmbientTransactionsAndUnsafePoolModesStayRejected(string mode)
@@ -503,7 +504,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 return;
             }
 
-            if (mode == "ambient after open")
+            if (mode is "ambient after open" or "enlisted after open")
             {
                 // The initialized session reads until an ambient transaction is current.
                 await database.Database.OpenConnectionAsync(Token);
@@ -513,6 +514,15 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             using var ambient = mode.StartsWith("ambient", StringComparison.Ordinal)
                 ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
                 : null;
+
+            // An explicitly enlisted transaction is not Transaction.Current, but it is the same
+            // System.Transactions transaction on the connection, so it is rejected the same way.
+            // EF enlists only an open connection, so the session is already initialized.
+            using var enlisted =
+                mode == "enlisted after open" ? new CommittableTransaction() : null;
+            if (enlisted is not null)
+                database.Database.EnlistTransaction(enlisted);
+
             var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 database.Notes.IgnoreQueryFilters().CountAsync(Token)
             );
@@ -521,7 +531,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 {
                     "ambient" =>
                         "RLS connection scope needs a native PostgreSQL connection that EF opened; ambient transactions are unsupported.",
-                    "ambient after open" =>
+                    "ambient after open" or "enlisted after open" =>
                         "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
                     _ => "Use reset-enabled, non-multiplexed Npgsql connections.",
                 },

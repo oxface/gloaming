@@ -36,6 +36,9 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // lifetime it joined. Replaced only by a later successful adoption.
     private readonly ConditionalWeakTable<DbContext, Adoption> _adopted = new();
 
+    // The last connection string that passed RequireResetOnClose in this operation scope.
+    private string? _resetOnClose;
+
     private sealed record Adoption(Guid TransactionId, RlsTransactionLifetime Lifetime);
 
     public void Dispose()
@@ -53,7 +56,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
         try
         {
-            using var command = SessionSetup(connection, setting);
+            using var command = SessionSetup(eventData.Context, connection, setting);
             Record(connection, command.ExecuteScalar());
         }
         catch
@@ -76,7 +79,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
 
         try
         {
-            await using var command = SessionSetup(connection, setting);
+            await using var command = SessionSetup(eventData.Context, connection, setting);
             Record(connection, await command.ExecuteScalarAsync(cancellationToken));
         }
         catch
@@ -98,7 +101,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             if (setting is null)
                 return result;
 
-            using var command = Setup(connection, result, setting);
+            using var command = Setup(eventData.Context, connection, result, setting);
             Verify(command.ExecuteScalar());
             Began(eventData, result, setting);
             return result;
@@ -125,7 +128,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             if (setting is null)
                 return result;
 
-            await using var command = Setup(connection, result, setting);
+            await using var command = Setup(eventData.Context, connection, result, setting);
             Verify(await command.ExecuteScalarAsync(cancellationToken));
             Began(eventData, result, setting);
             return result;
@@ -148,7 +151,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         if (Setting(eventData.Context) is not { } setting)
             return result;
 
-        var lifetime = Adoptable(connection, result, setting);
+        var lifetime = Adoptable(eventData.Context, connection, result, setting);
         using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
         VerifyAdoption(command.ExecuteScalar());
         _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
@@ -165,7 +168,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         if (Setting(eventData.Context) is not { } setting)
             return result;
 
-        var lifetime = Adoptable(connection, result, setting);
+        var lifetime = Adoptable(eventData.Context, connection, result, setting);
         await using var command = AdoptionCheck(connection, result, setting, lifetime.Tenant);
         VerifyAdoption(await command.ExecuteScalarAsync(cancellationToken));
         _adopted.AddOrUpdate(eventData.Context!, new(eventData.TransactionId, lifetime));
@@ -365,8 +368,8 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         provider.GetRequiredService<ITenantContextAccessor>().Current.RequireTenant().Value;
 
     // True only for the open lifetime of a connection this interceptor initialized for the tenant.
-    private bool IsSession(DbConnection connection, string tenant) =>
-        Transaction.Current is null
+    private bool IsSession(DbContext? context, DbConnection connection, string tenant) =>
+        !InSystemTransaction(context)
         && connection.State == ConnectionState.Open
         && _sessions.TryGetValue(connection, out string? owner)
         && owner == tenant;
@@ -387,14 +390,14 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             && current is null
             && command.Transaction is null
             && ReferenceEquals(command.Connection, connection)
-            && IsSession(connection, tenant)
+            && IsSession(context, connection, tenant)
         )
             return;
 
         if (wrapper is not null)
             RequireJoined(context, wrapper.TransactionId, current!, setting);
 
-        RequireTransaction(connection, current);
+        RequireTransaction(context, connection, current);
         if (
             command is not null
             && (
@@ -407,9 +410,14 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
     }
 
-    private NpgsqlCommand Setup(DbConnection connection, DbTransaction transaction, string setting)
+    private NpgsqlCommand Setup(
+        DbContext? context,
+        DbConnection connection,
+        DbTransaction transaction,
+        string setting
+    )
     {
-        RequireTransaction(connection, transaction);
+        RequireTransaction(context, connection, transaction);
         RequireResetOnClose(connection);
         string tenant = Tenant;
 
@@ -428,14 +436,17 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         );
         command.Parameters.AddWithValue("setting", setting);
         command.Parameters.AddWithValue("tenant", tenant);
-        command.Parameters.AddWithValue("session", IsSession(connection, tenant) ? tenant : "");
+        command.Parameters.AddWithValue(
+            "session",
+            IsSession(context, connection, tenant) ? tenant : ""
+        );
         return command;
     }
 
-    private NpgsqlCommand SessionSetup(DbConnection connection, string setting)
+    private NpgsqlCommand SessionSetup(DbContext? context, DbConnection connection, string setting)
     {
         if (
-            Transaction.Current is not null
+            InSystemTransaction(context)
             || connection is not NpgsqlConnection npgsql
             || connection.State != ConnectionState.Open
         )
@@ -476,6 +487,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // initialized for this setting and tenant. A native transaction that no such owner began,
     // including one begun on an initialized session, has no lifetime and is rejected.
     private RlsTransactionLifetime Adoptable(
+        DbContext? context,
         DbConnection connection,
         DbTransaction transaction,
         string setting
@@ -486,7 +498,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
                 "Adopt only an open RLS transaction that a selected context in this operation scope began for this context's setting and the operation tenant."
             );
 
-        RequireTransaction(connection, transaction);
+        RequireTransaction(context, connection, transaction);
         RequireResetOnClose(connection);
         return lifetime;
     }
@@ -606,19 +618,37 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
     }
 
-    private static void RequireResetOnClose(DbConnection connection)
+    // This runs on every begin and, in connection scope, on every EF open, so the last
+    // connection string that passed is remembered for the operation scope instead of being
+    // parsed each time; any other string is parsed and checked again.
+    private void RequireResetOnClose(DbConnection connection)
     {
-        var options = new NpgsqlConnectionStringBuilder(connection.ConnectionString);
+        string connectionString = connection.ConnectionString;
+        if (string.Equals(connectionString, _resetOnClose, StringComparison.Ordinal))
+            return;
+
+        var options = new NpgsqlConnectionStringBuilder(connectionString);
         if (options.NoResetOnClose || options.Multiplexing)
             throw new InvalidOperationException(
                 "Use reset-enabled, non-multiplexed Npgsql connections."
             );
+
+        _resetOnClose = connectionString;
     }
 
-    private static void RequireTransaction(DbConnection connection, DbTransaction? transaction)
+    // An explicitly enlisted System.Transactions transaction is not Transaction.Current, but it
+    // is one on the connection all the same, so both are rejected alike.
+    private static bool InSystemTransaction(DbContext? context) =>
+        Transaction.Current is not null || context?.Database.GetEnlistedTransaction() is not null;
+
+    private static void RequireTransaction(
+        DbContext? context,
+        DbConnection connection,
+        DbTransaction? transaction
+    )
     {
         if (
-            Transaction.Current is not null
+            InSystemTransaction(context)
             || connection is not NpgsqlConnection
             || connection.State != ConnectionState.Open
             || transaction is not NpgsqlTransaction
