@@ -11,8 +11,8 @@ in-flight transaction; subsequent inserts are captured without application feed 
 Terminating or cancelling those sessions proves head/capture rollback, committed recovery and
 cancellation of a genuinely blocked writer.
 
-`EventFeed.Proof` pauses its public projection operation at staged, saved and committed phases;
-killing that owned child and running a fresh turn verifies output and checkpoint recovery together.
+`EventFeed.Proof` pauses its public projection operation before or after its save, inside the turn it owns;
+killing that child and running a fresh turn verifies output and checkpoint recovery together.
 This host requires an explicitly supplied disposable `FEED_CONNECTION` and executes no startup DDL.
 
 The in-process owning tests are [FeedTests](../../EventSourcingPostgres.Tests/FeedTests.cs) and

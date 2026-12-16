@@ -11,16 +11,11 @@ Test-owned consumers of the public finite occurrence operations
   dates and accepts a due occurrence by recording a preparation indication.
 
 Each module owns its context, business tables, due-intent table and outbox in a separate schema,
-and Personnel its receipt table. Their relevance and notification rules are fixture policy. The
-executable host
-([Application](Application.cs)) runs one release or receive step per process and can pause after
-staging, save or commit so the parent test can kill it; exit 12 means the receiver found the
-occurrence not yet due.
+and Personnel its receipt table. Their relevance and notification rules are fixture policy.
 
 The [due-intent suite](../../MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj)
 owns the tests: [provider and composition](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.cs),
-[races](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.Races.cs),
-[process recovery and opaque payloads](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.Deployments.cs)
+[races](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.Races.cs)
 and the [library contract](../../MessagingDueIntentsPostgres.IntegrationTests/DueIntentContractTests.cs).
 The [due-intent contract](../../../docs/due-intents.md) states the setup, transaction, clock,
 failure, lifetime and deployment obligations.

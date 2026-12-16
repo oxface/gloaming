@@ -1,9 +1,9 @@
 # Recurrence native fixture
 
-Test-owned executable host for PostgreSQL recurrence process recovery.
-[RecurrenceTests](../../MessagingRecurrencePostgres.IntegrationTests/RecurrenceTests.cs) launch only
-their own child and kill it after staging, native save or commit; fresh planning then observes the
-durable result. The maintenance and zoned indication payload adapters are consumer choices.
+Test-owned PostgreSQL recurrence consumer context for
+[RecurrenceTests](../../MessagingRecurrencePostgres.IntegrationTests/RecurrenceTests.cs). Rollback
+after staging or native save, and a lost commit response, leave durable progress that fresh
+planning observes. The maintenance and zoned indication payload adapters are consumer choices.
 
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj

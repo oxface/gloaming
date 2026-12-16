@@ -60,17 +60,15 @@ not install roles, change policies, bypass RLS or reconcile grants.
 
 ## Consumer adoption and schema
 
-[OutboxHost](../tests/Fixtures/OutboxHost/README.md#completed-outbox-cleanup) provides a separate
-`--cleanup` role. Required maintenance connection, UTC-Z cutoff and batch-size environment
-settings produce one batch and one JSON result. The command verifies its actual maintenance
-login/effective privileges, rejects owner/overprivileged credentials, requests a thirty-second
-cancellation deadline and starts no workers, telemetry sampler, receiver, HTTP host or migrations.
-The check is bounded sample role policy, not a general database-security certification.
+The library supplies the batch operation, not a command. A consumer invokes it from its own
+finite command or scheduled job with a separately credentialed maintenance connection and an
+explicit UTC cutoff and batch size. Any check of that login's effective privileges is
+consumer policy: the library checks no grants.
 
 `ConfigurePostgresOutbox` maps a partial `(destination, dispatched_at, message_id)` index on
 dispatched rows, which serves the batch's route, cutoff and completion order. Every dispatch
 completion therefore also writes this index. Exports' single migration creates it with the
-outbox table. Apply consumer migrations explicitly with `--setup` before cleanup. An
+outbox table. Apply consumer migrations explicitly before cleanup. An
 EF-generated migration that adds the index to an existing table uses an ordinary transactional
 index build, which is not an online/concurrent-index rollout guarantee. The index lets a batch
 stop at its row limit when the planner uses it, but dead entries left by earlier batches still

@@ -186,8 +186,10 @@ startup only checks its required tables/queue. Dispatch, broker intake and local
 are separate roles. Processing needs only its receiving module's connection. The host owns
 native connection/channel lifetime and each operation keeps the library's fresh DI scope.
 
-Child-process tests cover producer exit, retained intake before processing, competing
-transactions, shutdown/restart, processing rollback and publication death/lease expiry/redelivery.
+Child-process tests cover producer exit, retained intake before processing, a processor killed
+inside its transaction and its replacement, broker loss and fresh roles, a faulted worker's exit
+status, and publication death/lease expiry/redelivery. Competing processing transactions and
+cancellation of in-flight processing are inbox provider proofs, in-process.
 They exercise the selected composition, not external exactly-once effects, throughput or an
 external deployment supervisor. Transport intake remains consumer code.
 

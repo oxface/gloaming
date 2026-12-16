@@ -170,7 +170,6 @@ is supplied. This is one provided format. Before 1.0, a release may change its s
 without reading contribution rows stored by an earlier Gloaming version. Existing finite/outbox
 consumers remain independent.
 
-The [native import consumer](../tests/Fixtures/Contributions/README.md) demonstrates all-chunk
-readiness and recovery after its own process dies. Its business state and readers remain
-application-owned. Provider tests cover consumer-selected counts, native races, rollback, response
-loss, participant suppression and retained JSON.
+Contribution business state and its readers remain application-owned. Provider tests cover
+consumer-selected counts, native races, rollback, response loss, participant suppression and
+retained JSON.

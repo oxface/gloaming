@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Producer;
 using Gloaming.Samples.Messaging.Rendering;
@@ -21,7 +20,6 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
 
     internal string Exports => exports;
     internal string Rendering => rendering;
-    internal string Queue => queue;
 
     internal static async Task<WorkerTopology> CreateAsync(
         PostgreSqlFixture postgres,
@@ -185,35 +183,6 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
             cancellationToken: cancellation
         );
         Assert.Null(await channel.BasicGetAsync(queue, autoAck: false, cancellation));
-    }
-
-    // The fixture is a trusted operator. HTTP credential proofs are in Rendering/FailureRecoveryTests.
-    internal async Task RetryRenderingAsync(CancellationToken cancellation)
-    {
-        await using var read = RenderDbContext.Create(rendering);
-        var stopped = await read.Set<InboxMessageRecord>()
-            .AsNoTracking()
-            .SingleAsync(row => row.DeadLetteredAt != null, cancellation);
-        var services = new ServiceCollection();
-        services.AddDbContext<RenderDbContext>(options =>
-            RenderDbContext.Configure(options, rendering)
-        );
-        services.AddPostgresInboxDeadLetters<RenderDbContext>();
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        Assert.Equal(
-            InboxRetryResult.Retried,
-            await scope
-                .ServiceProvider.GetRequiredService<IInboxDeadLetters<RenderDbContext>>()
-                .RetryAsync(
-                    stopped.SubscriptionKey,
-                    stopped.ProducerKey,
-                    stopped.MessageId,
-                    stopped.ReceiptId,
-                    stopped.Revision,
-                    cancellation
-                )
-        );
     }
 
     internal static async Task EventuallyAsync(

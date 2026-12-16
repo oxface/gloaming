@@ -26,16 +26,9 @@ INBOX_DEMO_OPERATOR_TOKEN='<private token of at least 32 characters>' \
 `--setup` applies the migrations; nothing else migrates. Without `--worker` the host only takes
 intake, and callers run `IInboxProcessor<RenderDbContext>` themselves. `INBOX_DEMO_URL` sets the
 address (default `http://localhost:5087`). The tests are in
-[Rendering](../../MessagingDelivery.IntegrationTests/Rendering) and
-[Processes](../../MessagingDelivery.IntegrationTests/Processes).
+[Rendering](../../MessagingDelivery.IntegrationTests/Rendering); the
+[inbox recovery process test](../../MessagingDelivery.IntegrationTests/Processes/InboxRecoveryProcessTests.cs)
+registers the host's services in-process to retain deliveries for the workers it launches.
 
-## Processed-inbox cleanup
-
-`--cleanup` runs one finite batch on a separate maintenance login, set through
-`INBOX_DEMO_MAINTENANCE_CONNECTION_STRING`, `INBOX_DEMO_PROCESSED_BEFORE` (UTC, ending in `Z`) and
-`INBOX_DEMO_CLEANUP_BATCH_SIZE` (1–1000). It refuses a login with more than the maintenance
-grants.
-
-Contracts: [inbox](../../../docs/inbox.md), [recovery](../../../docs/inbox-recovery.md),
-[retention](../../../docs/inbox-retention.md) and
+Contracts: [inbox](../../../docs/inbox.md), [recovery](../../../docs/inbox-recovery.md) and
 [schema compatibility](../../../docs/schema-compatibility.md).

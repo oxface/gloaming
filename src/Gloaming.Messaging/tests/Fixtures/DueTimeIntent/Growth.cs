@@ -76,7 +76,7 @@ internal static class Growth
             person,
             row.OccurrenceId,
             preparation,
-            Payloads.Create(scope, Route, person, row.OccurrenceId, 1)
+            Payloads.Create(scope, Route, person, row.OccurrenceId)
         );
         return row.OccurrenceId;
     }
