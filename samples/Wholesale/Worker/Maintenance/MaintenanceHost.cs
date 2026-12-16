@@ -50,10 +50,12 @@ internal static class MaintenanceHost
                 try
                 {
                     HostCredentials.RequireOnly(configuration, "stock regeneration", "Inventory");
-                    await WorkerLogins.VerifyInventoryAsync(
-                        maintenanceConnection,
-                        cancellation.Token
-                    );
+                    // Npgsql does not observe cancellation while a connection is authenticating,
+                    // so the host stops waiting itself. This ends the wait, not the provider's
+                    // open; process exit closes the abandoned connection.
+                    await WorkerLogins
+                        .VerifyInventoryAsync(maintenanceConnection, cancellation.Token)
+                        .WaitAsync(cancellation.Token);
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                 {
