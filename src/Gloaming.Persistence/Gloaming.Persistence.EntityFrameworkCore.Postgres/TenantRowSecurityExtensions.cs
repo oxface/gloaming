@@ -124,7 +124,9 @@ public static class TenantRowSecurityExtensions
     // same catalog state.
     internal static string ApplySql(PolicyTarget target)
     {
-        string table = RlsCommands.Table(target.Table, target.Schema);
+        string table =
+            (target.Schema is null ? "" : RlsCommands.Quote(target.Schema) + ".")
+            + RlsCommands.Quote(target.Table);
         string predicate = Predicate(target.Column, target.Setting, target.ColumnType);
         return $"{DropPolicySql(table)}\n{EnableSql(table, predicate, target.ExemptRoles)}";
     }

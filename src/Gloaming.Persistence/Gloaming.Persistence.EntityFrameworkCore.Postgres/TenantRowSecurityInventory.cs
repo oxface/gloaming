@@ -34,7 +34,7 @@ public static class TenantRowSecurityInventory
     /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
     /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
     /// <exception cref="InvalidOperationException">The context's connection is not an Npgsql
-    /// connection.</exception>
+    /// connection, or the transaction it runs in is not an Npgsql transaction.</exception>
     public static async Task ApplyAsync<TContext>(
         TContext context,
         CancellationToken cancellationToken

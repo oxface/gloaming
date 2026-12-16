@@ -21,9 +21,6 @@ internal static class RlsCommands
         return identifiers.QuoteIdentifier(identifier);
     }
 
-    internal static string Table(string table, string? schema) =>
-        (schema is null ? "" : Quote(schema) + ".") + Quote(table);
-
     // How PostgreSQL names an identifier in a message: bare when it needs no quotes, otherwise
     // quoted as above.
     internal static string Name(string identifier) =>
