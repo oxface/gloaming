@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
@@ -25,6 +26,56 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
         Assert.Equal(0, snapshot.DeadLetters);
         Assert.Null(snapshot.OldestEligibleAge);
         Assert.NotEqual(default, snapshot.ObservedAt);
+    }
+
+    // A missing table or an unreachable server is unknown, not an empty backlog.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingStorageThrowsInsteadOfReportingAnEmptyBacklog(bool unreachable)
+    {
+        string connection = unreachable
+            ? "Host=127.0.0.1;Port=1;Database=unused;Username=unused;Timeout=1"
+            : await postgres.CreateDatabaseAsync(Token);
+        await using var database = Context(connection);
+        var error = await Assert.ThrowsAnyAsync<Exception>(() =>
+            database.ReadPostgresOutboxBacklogAsync("exports", Token)
+        );
+        if (unreachable)
+            // EF's execution strategy wraps the failed open as a likely transient failure.
+            Assert.IsType<NpgsqlException>(
+                Assert.IsType<InvalidOperationException>(error).InnerException
+            );
+        else
+            Assert.Equal(
+                PostgresErrorCodes.UndefinedTable,
+                Assert.IsType<PostgresException>(error).SqlState
+            );
+    }
+
+    [Fact]
+    public async Task SnapshotCarriesOnlyAggregateCountsAndAge()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await EnqueueAsync(
+            connection,
+            new(Guid.NewGuid(), "exports", "render", 1, Message().Payload, "tenant-alpha")
+        );
+        await using var database = Context(connection);
+        var snapshot = await database.ReadPostgresOutboxBacklogAsync("exports", Token);
+        using var json = JsonSerializer.SerializeToDocument(snapshot);
+        Assert.Equal(
+            [
+                "DeadLetters",
+                "Delayed",
+                "Eligible",
+                "Leased",
+                "ObservedAt",
+                "OldestEligibleAge",
+                "Pending",
+            ],
+            json.RootElement.EnumerateObject().Select(property => property.Name).Order()
+        );
     }
 
     [Fact]

@@ -74,8 +74,8 @@ public sealed class ExportOutboxHealthCheck(IServiceScopeFactory scopes) : IHeal
 
 A gauge should report one cached snapshot per sampling interval, not query from its callback,
 and should expose how old that snapshot is. Separate instruments read from one snapshot share
-its partition; separate reads do not. Replicas that each sample the same route observe the same
-backlog, so summing their gauges double-counts that work. Read failures throw; report them as
+its partition; separate reads do not. Replicas that each sample the same route can observe
+overlapping work, so summing their gauges double-counts it. Read failures throw; report them as
 unknown rather than as an empty backlog. Pending delayed work alone need not indicate an outage.
 Neither a health check nor a sampler restarts workers or retries messages.
 
