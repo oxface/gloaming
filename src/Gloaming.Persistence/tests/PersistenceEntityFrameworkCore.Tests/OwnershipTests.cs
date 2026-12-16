@@ -251,6 +251,36 @@ public sealed class OwnershipTests
         Assert.Equal("context", failure.ParamName);
     }
 
+    // EF writes the context member annotation into the consumer's snapshots and designers. A
+    // member declared on a generic base context names the type arguments by their full names,
+    // without an assembly name or version, and still tells instantiations apart.
+    [Fact]
+    public void AContextMemberOnAGenericBaseIsNamedWithoutAssemblyVersions()
+    {
+        const string declaringType =
+            "Gloaming.Persistence.EntityFrameworkCore.Tests.OwnershipTests+ModuleContext`1";
+        const string marker =
+            "Gloaming.Persistence.EntityFrameworkCore.Tests.OwnershipTests+Marker";
+        using var plain = new MarkerModuleContext(Options(), Alpha);
+        using var nested = new NestedModuleContext(Options(), Alpha);
+
+        Assert.Equal($"{declaringType}[{marker}]|Partition", ContextMember(plain));
+        Assert.Equal(
+            $"{declaringType}[System.Collections.Generic.Dictionary`2[System.String,"
+                + $"System.Collections.Generic.List`1[{marker}][,]]]|Partition",
+            ContextMember(nested)
+        );
+
+        nested.Accounts.Add(Row(Alpha));
+        nested.ValidateDetectedTenantChanges(() => Alpha);
+    }
+
+    private static string? ContextMember(DbContext context) =>
+        context
+            .Model.FindEntityType(typeof(AccountReference))!
+            .FindAnnotation("Gloaming:TenantContextMember")
+            ?.Value as string;
+
     private static void AssertRejectedKey(
         CustomizedContext context,
         Expression<Func<CustomizedContext, Guid>> requiredTenant
@@ -329,6 +359,30 @@ public sealed class OwnershipTests
             );
         }
     }
+
+    private sealed class Marker;
+
+    private abstract class ModuleContext<TMarker>(DbContextOptions options, Guid partition)
+        : DbContext(options)
+    {
+        public DbSet<AccountReference> Accounts => Set<AccountReference>();
+        public Guid Partition => partition;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var account = modelBuilder.Entity<AccountReference>();
+            account.ToTable("accounts", "custom_workspace");
+            account.HasKey(row => row.Id);
+            account.Property(row => row.Id).ValueGeneratedNever();
+            account.HasTenantOwnership(row => row.WorkspaceKey, () => Partition, "Partition");
+        }
+    }
+
+    private sealed class MarkerModuleContext(DbContextOptions options, Guid partition)
+        : ModuleContext<Marker>(options, partition);
+
+    private sealed class NestedModuleContext(DbContextOptions options, Guid partition)
+        : ModuleContext<Dictionary<string, List<Marker>[,]>>(options, partition);
 
     private sealed class DisabledTokenContext(DbContextOptions options, Guid workspace)
         : GuidConsumerContext(options, workspace)

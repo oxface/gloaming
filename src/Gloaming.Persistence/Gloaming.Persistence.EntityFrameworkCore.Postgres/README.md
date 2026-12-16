@@ -1,8 +1,8 @@
 # Gloaming.Persistence.EntityFrameworkCore.Postgres
 
 Optional PostgreSQL RLS context for tenant-owned tables: transaction-local by default, with
-opt-in connection scope for commands outside a transaction and opt-in same-tenant adoption of
-another selected context's transaction. It reads the already established Gloaming Tenancy
+opt-in connection scope for commands outside a transaction and same-tenant adoption of another
+selected context's transaction. It reads the already established Gloaming Tenancy
 scope. Core Tenancy and ownership remain independent of this package, PostgreSQL and consumer
 Access/FGA policy.
 
@@ -11,22 +11,26 @@ behind this contract.
 
 ## Setup once
 
-Keep ordinary ownership filtering/validation and select the protected tables:
+Keep ordinary ownership filtering/validation, declare the context's tenant setting once and
+select the protected tables:
 
 ```csharp
+modelBuilder.HasRlsSetting("consumer.partition_key");
 notes.HasTenantOwnership(
         row => row.Partition,
         () => RequiredPartition,
         "PartitionScope")
-    .WithRls(settingName: "consumer.partition_key");
+    .WithRls();
 ```
 
 `RequiredPartition` reads the same operation's
-`ITenantContextAccessor.Current.RequireTenant().Value`. One context uses one explicit,
-qualified lowercase setting name. Supported mappings are ordinary unshared single tables
-with unconverted `string` ownership on PostgreSQL `text` or `character varying` (`varchar`),
-or unconverted `Guid` ownership on `uuid`. Blank-padded `character` remains unsupported;
-exact trailing spaces distinguish keys. Named EF filters, ownership concurrency and
+`ITenantContextAccessor.Current.RequireTenant().Value`. `HasRlsSetting` declares the context's
+one qualified lowercase setting name, which every selected table uses; a later call replaces it,
+and a model that selects a table without it fails at its first save, transaction, command or,
+in connection scope, EF open, before any SQL runs. Supported mappings are ordinary unshared
+single tables with unconverted `string` ownership on PostgreSQL `text` or `character varying`
+(`varchar`), or unconverted `Guid` ownership on `uuid`. Blank-padded `character` remains
+unsupported; exact trailing spaces distinguish keys. Named EF filters, ownership concurrency and
 tracked-write validation stay in place. Static model validation is cached per completed
 model; tenant values and services are resolved from the runtime scope.
 
@@ -35,8 +39,9 @@ For `Guid` ownership, parse the operation tenant in the key expression:
 ```csharp
 internal Guid RequiredTenant => Guid.Parse(tenancy.Current.RequireTenant().Value);
 
+modelBuilder.HasRlsSetting("consumer.tenant_id");
 ledger.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
-    .WithRls(settingName: "consumer.tenant_id");
+    .WithRls();
 ```
 
 An ordinary selected entity may contain native EF scalar/nested/optional complex values in
@@ -66,14 +71,14 @@ services.AddDbContext<NotesContext>((provider, options) =>
 `UseRls` installs one scoped interceptor implementing EF's transaction, connection and command
 interfaces. It also installs the save coordinator, so a separate
 `ConfigureGloamingCapabilities` call is unnecessary here. Registration and installation are
-idempotent. Its optional `scope` defaults to `RlsScope.Transaction`; see
-[connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. Its
-optional `adoption` defaults to `RlsAdoption.Reject`; see
-[same-tenant adoption](#opt-in-same-tenant-adoption) for `RlsAdoption.SameSettingAndTenant`.
-Every context of one type within an operation scope uses the same values. There is no general
-native-interceptor registry or connection-lease state machine. The operation scope records only
-the open transactions its selected contexts began, for adoption, and the process records each
-such transaction's owner, so that no other context carrying the interceptor ends it.
+idempotent. The registration's optional `scope` defaults to `RlsScope.Transaction`; see
+[connection scope](#opt-in-connection-scope) for `RlsScope.TransactionOrConnection`. It applies
+to every context of that type, and a repeated registration keeps the first value. A selected
+context may also join another selected context's transaction through
+[same-tenant adoption](#same-tenant-adoption). There is no general
+native-interceptor registry or connection-lease state machine. Runtime state is per operation
+scope: connection-scope sessions, the open transactions selected contexts began, adopter
+bindings and the last connection string that passed the pool-mode check. None is process-wide.
 
 Registration protects nothing in the database by itself: deploy the selected tables' policies
 with [apply, then verify](#deploy-policies-apply-then-verify).
@@ -87,12 +92,12 @@ policy column on the builder they return:
 
 ```csharp
 modelBuilder.ConfigureAudit("workspace", "history")
-    .WithRlsPolicy(nameof(AuditRecord.TenantKey), settingName: "consumer.tenant_id");
+    .WithRlsPolicy(nameof(AuditRecord.TenantKey));
 modelBuilder.ConfigureAgentHistory("workspace")
-    .WithRlsPolicy(nameof(AgentHistorySnapshot.PartitionKey), "consumer.tenant_id");
+    .WithRlsPolicy(nameof(AgentHistorySnapshot.PartitionKey));
 ```
 
-`WithRlsPolicy(propertyName, settingName)` works on any `EntityTypeBuilder`. The property is an
+`WithRlsPolicy(propertyName)` works on any `EntityTypeBuilder`. The property is an
 unconverted `string` on `text` or `character varying`, or a `Guid` on `uuid`, and may be
 nullable. The entity must be an ordinary, unshared single-table mapping, the shape the public
 `SupportsTenantOwnership()` accepts for ownership. It adds no EF filter or save validation. The
@@ -132,7 +137,7 @@ publishes `CurrentTransaction`. It executes a separate parameterized
 refuses a nonempty authorizing baseline and verifies the returned tenant. If setup
 fails/cancels, it disposes the unpublished native transaction, rolling it back before the
 failed attempt returns.
-Setup and the [adoption check](#opt-in-same-tenant-adoption) call `pg_catalog.current_setting`
+Setup and the [adoption check](#same-tenant-adoption) call `pg_catalog.current_setting`
 and `pg_catalog.set_config` by schema-qualified name, and the check compares under
 `pg_catalog."C"`, so a function or collation of the same name earlier on the search path can't
 take their place; the [search-path proofs](../tests/PersistencePostgres.Tests/SearchPathTests.cs) shadow
@@ -153,7 +158,8 @@ scope, the session value set at open remains. Each new
 transaction establishes it again. Ordinary savepoints are created after setup, so rolling back
 to them retains the tenant. Retry the whole failed attempt from fresh database state; do not
 change tenancy or the setting behind EF. Apart from connection scope's per-open-connection
-record, there is no in-memory readiness flag or tenant rebinding.
+record, there is no in-memory readiness flag or tenant rebinding; the remembered pool-mode
+verdict covers only the connection string, not the session.
 
 Gloaming ships no manual setup call. A consumer that sets the tenant itself runs one
 parameterized `pg_catalog.set_config(setting, tenant, true)` on its own transaction, without
@@ -161,12 +167,12 @@ this interceptor's baseline refusal, pool-mode checks or command guard.
 
 ## Opt-in connection scope
 
-A context whose reads run outside a transaction can opt in per context type:
+A context type whose reads run outside a transaction can opt in at registration:
 
 ```csharp
+services.AddPostgresTenantRowSecurity<NotesContext>(RlsScope.TransactionOrConnection);
 services.AddDbContext<NotesContext>((provider, options) =>
-    options.UseNpgsql(runtimeConnection)
-        .UseRls<NotesContext>(provider, RlsScope.TransactionOrConnection));
+    options.UseNpgsql(runtimeConnection).UseRls<NotesContext>(provider));
 
 // No transaction: EF opens the connection, the tenant is set for that open lifetime.
 var notes = await database.Notes.ToArrayAsync(cancellationToken);
@@ -200,9 +206,11 @@ only the local value, so the session keeps the same tenant until the connection 
   still closed is opened by EF and qualifies.
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
-- Ambient transactions and `NoResetOnClose` stay rejected; an ambient
-  transaction or an unsafe pool mode fails at the open. Adopted transactions need
-  [same-tenant adoption](#opt-in-same-tenant-adoption).
+- Ambient transactions and `NoResetOnClose` stay rejected; an ambient transaction or an unsafe
+  pool mode fails at the open. A System.Transactions transaction enlisted with
+  `Database.EnlistTransaction` counts as ambient: once it is enlisted, commands on the
+  initialized connection are rejected. Adopted transactions follow
+  [same-tenant adoption](#same-tenant-adoption).
 
 Pool isolation relies on Npgsql's reset-on-close. When a pooled connection closes, Npgsql queues
 `DISCARD ALL`, or its prepared-statement-preserving reset when automatic preparation is on, and
@@ -215,11 +223,11 @@ interleave tenants, tenantless and unselected contexts on one pooled backend and
 `pg_backend_pid` reuse and the setting after each close, including after cancelled commands and
 cancelled setup.
 
-## Opt-in same-tenant adoption
+## Same-tenant adoption
 
 Two selected contexts that share one setting and one connection can write atomically. The
-owning context begins the transaction as usual; the adopting context opts in and joins that
-open transaction with EF's `UseTransaction`. Adoption is bound to the owner's transaction
+owning context begins the transaction as usual; the adopting context joins that open
+transaction with EF's `UseTransaction`. Adoption is bound to the owner's transaction
 lifetime, which Gloaming observes from begin to commit, rollback or dispose.
 
 A typical case is a module writer that records its own rows in the same atomic write as the
@@ -243,7 +251,7 @@ await notes.SaveChangesAsync(cancellationToken);
 // same operation's scoped provider.
 var options = new DbContextOptionsBuilder<JournalContext>()
     .UseNpgsql(notes.Database.GetDbConnection());
-options.UseRls<JournalContext>(provider, adoption: RlsAdoption.SameSettingAndTenant);
+options.UseRls<JournalContext>(provider);
 await using var journal = new JournalContext(options.Options, tenancy);
 await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
 
@@ -254,9 +262,8 @@ await transaction.CommitAsync(cancellationToken); // Both writes commit or roll 
 
 Build the adopting context's options with `UseRls` and the owner's operation provider, like any
 other selected context. Options built with `UseNpgsql(connection)` alone skip the interceptor,
-so they have neither the adoption check nor the command guard; that setup is unsupported. A
-context type registered elsewhere in the same operation scope must pass the same `adoption`
-value.
+so they have neither the adoption check nor the command guard; that setup is unsupported.
+There is no opt-in: the checks below decide every `UseTransaction` on a selected context.
 
 Each transaction a selected context begins and initializes is recorded in the operation scope
 as one owner lifetime. `TransactionUsed`/async accepts a transaction only when it is such a
@@ -275,13 +282,10 @@ Rejected, with the transaction left untouched:
 - ambient transactions and `NoResetOnClose`.
 
 The adopting context stays bound to the one lifetime it joined, and only the owner ends it: the
-adopting context's commit and rollback are always rejected. While the owner's lifetime is open,
-commit and rollback through any other context that carries the interceptor are rejected too,
-before any SQL and without ending the lifetime. That includes a context with `UseRls` but no
-selected entity, which performs no setup, so EF lets it adopt the transaction unchecked, and a
-context built with another operation scope's provider. The owner is matched by its EF
-connection, not by transaction id alone, which `UseTransaction` lets a caller choose. Such a
-context still commits and rolls back the transactions it begins itself.
+adopting context's commit and rollback are always rejected, before any SQL and without ending
+the lifetime, also when it passed `UseTransaction` the owner's transaction id. The owner is
+matched by its EF connection, not by transaction id alone, which `UseTransaction` lets a caller
+choose.
 Disposing an adopted EF transaction never ends the native transaction, because EF doesn't own
 it. The adopting context's commands, saves and savepoints are accepted only while that lifetime
 is open on the same native object. Npgsql reuses the native transaction object for the next
@@ -295,12 +299,16 @@ cancelled statement, so the owner can only roll it back.
 
 Limits:
 
-- Gloaming observes the lifetime through EF. Commit, roll back and dispose the transaction
-  only through the owner, never directly on the native transaction, with transaction-control
-  SQL, or through a context built without `UseRls`; Gloaming can't reject those.
-- A context without a selected entity has no command or savepoint guard. Once it adopts an
-  owner's transaction, only its commit and rollback are refused; its SQL and savepoints run in
-  the owner's transaction unchecked.
+- Only the owner ends the transaction; ending it any other way is unsupported. Gloaming
+  observes the lifetime through EF and refuses only the bound adopting context's commit and
+  rollback. Commit, roll back and dispose the transaction only through the owner, never
+  directly on the native transaction, with transaction-control SQL, through a context built
+  without `UseRls` or through a context without a selected entity; Gloaming doesn't reject
+  those. A selected context built with another operation scope's provider can't adopt the
+  transaction at all.
+- A context without a selected entity has no adoption check, command or savepoint guard. Once
+  it adopts an owner's transaction, its SQL, savepoints, commit and rollback run in the owner's
+  transaction unchecked.
 - The owner and the adopting contexts share one operation scope and its tenant. This is the
   owner's lifetime only; there is no join count or coordinated commit across participants.
 - The adopting context receives the connection already open, so connection scope doesn't
@@ -310,16 +318,13 @@ Limits:
 - Adoption across databases or connections is unsupported.
 
 The [adoption proofs](../tests/PersistencePostgres.Tests/AdoptionTests.cs) commit and roll back both
-contexts' writes together under their policies, reject the adopting context's commit and
-rollback, also under the owner's transaction id, and reject both for a context without a
-selected entity, also when another operation scope's provider built it, after which the owner
-still commits or rolls back atomically; that context still ends its own transactions, including
-on a reused native object. They exercise sync and async adoption and every rejection above, roll
-back a savepoint in the adopting context, and cancel adoption before and during the check. They
-end the owner's transaction by commit, rollback and dispose, reuse the native object for a new
-owner or caller transaction, and show
-that the retained adopting context's saves, queries, savepoints, commit and rollback are
-rejected while the replacement stays usable.
+contexts' writes together under their policies and reject the adopting context's commit and
+rollback, also under the owner's transaction id. They exercise sync and async adoption and every
+rejection above, roll back a savepoint in the adopting context, and cancel adoption before and
+during the check. They end the owner's transaction by commit, rollback and dispose, reuse the
+native object for a new owner or caller transaction, and show that the retained adopting
+context's saves, queries, savepoints, commit and rollback are rejected while the replacement
+stays usable.
 
 ## Deploy policies: apply, then verify
 
@@ -517,8 +522,9 @@ database authority is a deployed policy that names an exempt role. It doesn't re
 policies:
 
 ```csharp
+modelBuilder.HasRlsSetting("consumer.tenant_id");
 accounts.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
-    .WithRls("consumer.tenant_id", exemptRoles: ["accounts_lane"]);
+    .WithRls(exemptRoles: ["accounts_lane"]);
 ```
 
 `WithRlsPolicy` takes the same optional `exemptRoles`. Exempt roles are unquoted lowercase
@@ -549,13 +555,15 @@ internal sealed class AccountsLane(DbContextOptions<AccountsLane> options) : DbC
             .ToTable("accounts", "workspace", table => table.ExcludeFromMigrations());
 }
 
-services.AddPostgresRowSecurityLane<AccountsLane>();
+services.AddPostgresRowSecurityLane<AccountsLane>(exemptRole: "accounts_lane");
 services.AddDbContext<AccountsLane>((provider, options) =>
-    options.UseNpgsql(laneConnection).UseRlsLane<AccountsLane>(provider, "accounts_lane"));
+    options.UseNpgsql(laneConnection).UseRlsLane<AccountsLane>(provider));
 ```
 
-The consumer binds `laneConnection`; Gloaming takes no connection name and owns no connection
-string. Every lane operation establishes `TenantContext.Tenantless()`:
+The registration's exempt role applies to every lane context of that type; a repeated
+registration keeps the first role. The consumer binds `laneConnection`; Gloaming takes no
+connection name and owns no connection string. Every lane operation establishes
+`TenantContext.Tenantless()`:
 
 ```csharp
 tenancy.Initialize(TenantContext.Tenantless());
@@ -582,8 +590,7 @@ The lane also refuses, at the first open, transaction or command:
   before any connection opens;
 - a selected tenant, or an uninitialized tenancy context, so a tenant request scope can't use
   a lane by accident;
-- `UseRls` on the same context type, in either installation order;
-- a different exempt role for the same context type within one operation scope.
+- `UseRls` on the same context type, in either installation order.
 
 Tenant contexts are unchanged. Their filters and validators still require a tenant and fail on
 a tenantless context, so lanes don't loosen ordinary ownership.
@@ -635,7 +642,8 @@ Permission/grant checks within a tenant remain consumer-owned.
 Use scoped, unpooled DbContext options and ordinary reset-enabled Npgsql.
 An already-open connection is supported when this context begins the transaction, or when it
 adopts an open owner transaction from its operation scope with same-tenant adoption. Other
-adopted transactions and ambient transactions are rejected;
+adopted transactions and ambient transactions, including ones enlisted with
+`Database.EnlistTransaction`, are rejected;
 DbContext pooling, singleton/cross-operation options, other transaction interceptors
 replacing/altering setup, and provider failover/execution-strategy recovery have no support
 guarantee. External transaction poolers need a separate real

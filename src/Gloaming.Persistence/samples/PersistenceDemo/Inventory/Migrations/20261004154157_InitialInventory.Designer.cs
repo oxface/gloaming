@@ -60,7 +60,7 @@ namespace Gloaming.Samples.PersistenceDemo.Inventory.Migrations
 
                 b.HasAnnotation(
                         "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.PersistenceDemo.Inventory.InventoryDbContext, PersistenceDemo, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                        "Gloaming.Samples.PersistenceDemo.Inventory.InventoryDbContext|RequiredOrganizationKey"
                     )
                     .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");

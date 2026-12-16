@@ -18,12 +18,12 @@ public sealed class DeclarationTests
         var entity = model.Entity<Note>();
         entity.ToTable("notes");
         entity.Property(row => row.Partition);
-        Assert.Throws<InvalidOperationException>(() => entity.WithRls(ProofDatabase.Setting));
+        Assert.Throws<InvalidOperationException>(() => entity.WithRls());
         probe.Own(entity);
-        entity.WithRls(ProofDatabase.Setting);
+        entity.WithRls();
         Assert.Equal(nameof(Note.Partition), entity.Metadata.FindTenantOwnershipProperty()!.Name);
         Assert.Single(entity.Metadata.GetDeclaredQueryFilters());
-        Assert.Throws<InvalidOperationException>(() => entity.WithRls(ProofDatabase.Setting));
+        Assert.Throws<InvalidOperationException>(() => entity.WithRls());
     }
 
     [Theory]
@@ -55,9 +55,9 @@ public sealed class DeclarationTests
             entity.Property(row => row.Owner).HasConversion<string>();
 
         if (shape == "guid")
-            Assert.Same(entity, entity.WithRls(ProofDatabase.Setting));
+            Assert.Same(entity, entity.WithRls());
         else
-            Assert.Throws<InvalidOperationException>(() => entity.WithRls(ProofDatabase.Setting));
+            Assert.Throws<InvalidOperationException>(() => entity.WithRls());
     }
 
     [Theory]
@@ -149,42 +149,37 @@ public sealed class DeclarationTests
     [InlineData("role")]
     [InlineData("app.Bad")]
     [InlineData("app.x'; SELECT 1")]
-    public void DeclarationsRejectUnsupportedSettingNames(string setting)
+    public void TheSettingDeclarationRejectsUnsupportedNames(string setting)
     {
-        using var probe = new Probe();
         var model = new ModelBuilder();
-        var entity = model.Entity<Note>();
-        entity.ToTable("notes");
-        entity.Property(row => row.Partition);
-        probe.Own(entity);
         Assert.Equal(
             "settingName",
-            Assert.Throws<ArgumentException>(() => entity.WithRls(setting)).ParamName
+            Assert.Throws<ArgumentException>(() => model.HasRlsSetting(setting)).ParamName
         );
-        Assert.Equal(
-            "settingName",
-            Assert
-                .Throws<ArgumentException>(() =>
-                    entity.WithRlsPolicy(nameof(Note.Partition), setting)
-                )
-                .ParamName
-        );
+        Assert.Null(model.Model.FindAnnotation("Gloaming:PostgresTenantRlsSetting"));
     }
 
+    // The context declares its one setting once, so every selected table shares it; selecting a
+    // table without declaring it fails before a connection opens.
     [Fact]
-    public async Task ConflictingTableSettingsFailBeforeOpeningOrResolvingTenancy()
+    public async Task ASelectionWithoutTheSettingFailsBeforeOpeningAConnection()
     {
         var services = new ServiceCollection();
-        services.AddPostgresTenantRowSecurity<ConflictingDatabase>();
+        services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
+        services.AddTenantOwnershipValidation<UndeclaredDatabase, string>(_ => "fixed");
         using var provider = services.BuildServiceProvider();
         using var connection = new NpgsqlConnection("Host=127.0.0.1;Port=1;Database=unused");
-        var options = new DbContextOptionsBuilder<ConflictingDatabase>().UseNpgsql(connection);
-        options.UseRls<ConflictingDatabase>(provider);
-        await using var database = new ConflictingDatabase(options.Options);
+        var options = new DbContextOptionsBuilder<UndeclaredDatabase>().UseNpgsql(connection);
+        options.UseRls<UndeclaredDatabase>(provider);
+        await using var database = new UndeclaredDatabase(options.Options);
+        database.Add(new Note { Partition = "fixed" });
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            database.Set<Note>().CountAsync(TestContext.Current.CancellationToken)
+            database.SaveChangesAsync(TestContext.Current.CancellationToken)
         );
-        Assert.Contains("one authoritative RLS setting", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            "Declare the context's RLS setting with modelBuilder.HasRlsSetting.",
+            failure.Message
+        );
         Assert.Equal(System.Data.ConnectionState.Closed, connection.State);
     }
 
@@ -212,18 +207,16 @@ public sealed class DeclarationTests
         entity.Property(row => row.Converted).HasConversion<string>();
         if (accepted)
         {
-            Assert.Same(entity, entity.WithRlsPolicy(property, ProofDatabase.Setting));
+            Assert.Same(entity, entity.WithRlsPolicy(property));
             Assert.Null(entity.Metadata.FindTenantOwnershipProperty());
             Assert.Empty(entity.Metadata.GetDeclaredQueryFilters());
         }
         else
-            Assert.Throws<InvalidOperationException>(() =>
-                entity.WithRlsPolicy(property, ProofDatabase.Setting)
-            );
+            Assert.Throws<InvalidOperationException>(() => entity.WithRlsPolicy(property));
     }
 
     [Fact]
-    public void PolicyOnlySelectionSharesTheContextSettingAndIsDeclaredOncePerEntity()
+    public void PolicyOnlySelectionIsDeclaredOncePerEntity()
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -232,22 +225,16 @@ public sealed class DeclarationTests
         notes.Property(row => row.Partition);
         notes.Property(row => row.Body);
         probe.Own(notes);
-        notes.WithRls(ProofDatabase.Setting);
-        Assert.Throws<InvalidOperationException>(() =>
-            notes.WithRlsPolicy(nameof(Note.Body), ProofDatabase.Setting)
-        );
+        notes.WithRls();
+        Assert.Throws<InvalidOperationException>(() => notes.WithRlsPolicy(nameof(Note.Body)));
 
         var rows = model.Entity<PolicyRow>();
         rows.ToTable("policy_rows");
         rows.Property(row => row.Text);
         rows.Property(row => row.MaybeText);
-        Assert.Throws<ArgumentException>(() => rows.WithRlsPolicy(nameof(PolicyRow.Text), "Bad"));
+        rows.WithRlsPolicy(nameof(PolicyRow.Text));
         Assert.Throws<InvalidOperationException>(() =>
-            rows.WithRlsPolicy(nameof(PolicyRow.Text), "consumer.other")
-        );
-        rows.WithRlsPolicy(nameof(PolicyRow.Text), ProofDatabase.Setting);
-        Assert.Throws<InvalidOperationException>(() =>
-            rows.WithRlsPolicy(nameof(PolicyRow.MaybeText), ProofDatabase.Setting)
+            rows.WithRlsPolicy(nameof(PolicyRow.MaybeText))
         );
     }
 
@@ -269,7 +256,7 @@ public sealed class DeclarationTests
 
         Assert.False(entity.Metadata.SupportsTenantOwnership());
         var failure = Assert.Throws<InvalidOperationException>(() =>
-            entity.WithRlsPolicy(nameof(PolicyRow.Text), ProofDatabase.Setting)
+            entity.WithRlsPolicy(nameof(PolicyRow.Text))
         );
         Assert.Contains(
             "on an ordinary, unshared table",
@@ -326,33 +313,21 @@ public sealed class DeclarationTests
         public string Text { get; set; } = "";
     }
 
-    private sealed class ConflictingDatabase(DbContextOptions<ConflictingDatabase> options)
+    // Selects a table but declares no setting.
+    private sealed class UndeclaredDatabase(DbContextOptions<UndeclaredDatabase> options)
         : DbContext(options)
     {
         private string Partition { get; } = "fixed";
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            var first = modelBuilder.Entity<Note>();
-            first.ToTable("first");
-            first.HasKey(row => row.Id);
-            first.Property(row => row.Partition);
-            first
-                .HasTenantOwnership(row => row.Partition, () => Partition, "Scope")
-                .WithRls("first.tenant");
-            var second = modelBuilder.Entity<OtherNote>();
-            second.ToTable("second");
-            second.HasKey(row => row.Id);
-            second.Property(row => row.Partition);
-            second
-                .HasTenantOwnership(row => row.Partition, () => Partition, "Scope")
-                .WithRls("second.tenant");
+            var notes = modelBuilder.Entity<Note>();
+            notes.ToTable("notes");
+            notes.HasKey(row => row.Id);
+            notes.Property(row => row.Partition);
+            notes.Ignore(row => row.Detail);
+            notes.Ignore(row => row.Review);
+            notes.HasTenantOwnership(row => row.Partition, () => Partition, "Scope").WithRls();
         }
-    }
-
-    private sealed class OtherNote
-    {
-        public Guid Id { get; set; }
-        public string Partition { get; set; } = "";
     }
 }

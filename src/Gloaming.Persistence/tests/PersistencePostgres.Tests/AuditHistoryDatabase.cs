@@ -23,7 +23,8 @@ internal sealed class AuditHistoryDatabase(DbContextOptions<AuditHistoryDatabase
     {
         var history = modelBuilder.ConfigureAudit("workspace", "history");
         history.Property(row => row.TenantKey).HasMaxLength(200);
-        history.WithRlsPolicy(nameof(AuditRecord.TenantKey), Setting);
+        history.WithRlsPolicy(nameof(AuditRecord.TenantKey));
+        modelBuilder.HasRlsSetting(Setting);
     }
 
     internal static AuditHistoryDatabase ForAdmin(string connection) =>

@@ -11,40 +11,44 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 public static class PostgresRowSecurityLaneRegistration
 {
     /// <summary>Registers the scoped lane interceptor for <typeparamref name="TLane"/>.</summary>
+    /// <param name="services">The application's services.</param>
+    /// <param name="exemptRole">The exempt role the deployed policies name: an unquoted
+    /// lowercase PostgreSQL role name. It applies to every lane context of that type; a repeated
+    /// registration for the same type keeps the first role.</param>
     public static IServiceCollection AddPostgresRowSecurityLane<TLane>(
-        this IServiceCollection services
+        this IServiceCollection services,
+        string exemptRole
     )
         where TLane : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+        TenantRowSecurityExtensions.ValidateRole(exemptRole, nameof(exemptRole));
 
-        services.TryAddScoped<PostgresRowSecurityLaneInterceptor<TLane>>();
+        services.TryAddScoped(provider => new PostgresRowSecurityLaneInterceptor<TLane>(
+            provider,
+            exemptRole
+        ));
         return services;
     }
 
     /// <summary>Installs the lane interceptor. On each connection EF opens and each transaction
-    /// the lane begins, it verifies that the login holds the privileges of
-    /// <paramref name="exemptRole"/> and is neither a superuser nor <c>BYPASSRLS</c>, and it
-    /// rejects commands on any connection it hasn't verified. Every operation needs an
-    /// established <c>TenantContext.Tenantless()</c>. The lane model must declare no
+    /// the lane begins, it verifies that the login holds the privileges of the registered exempt
+    /// role and is neither a superuser nor <c>BYPASSRLS</c>, and it rejects commands on any
+    /// connection it hasn't verified. Every operation needs an established
+    /// <c>TenantContext.Tenantless()</c>. The lane model must declare no
     /// <c>HasTenantOwnership</c>, <c>WithRls</c> or <c>WithRlsPolicy</c>, and the same context
     /// type must not install <c>UseRls</c>. Use scoped, unpooled DbContext options with the
     /// operation's provider.</summary>
     /// <param name="options">The lane context's scoped options.</param>
     /// <param name="provider">The operation's scoped service provider.</param>
-    /// <param name="exemptRole">The exempt role the deployed policies name: an unquoted
-    /// lowercase PostgreSQL role name. Every lane context of one type within an operation scope
-    /// uses the same role.</param>
     public static DbContextOptionsBuilder UseRlsLane<TLane>(
         this DbContextOptionsBuilder options,
-        IServiceProvider provider,
-        string exemptRole
+        IServiceProvider provider
     )
         where TLane : DbContext
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(provider);
-        TenantRowSecurityExtensions.ValidateRole(exemptRole, nameof(exemptRole));
 
         var installed = options.Options.FindExtension<CoreOptionsExtension>()?.Interceptors;
         if (installed?.Any(interceptor => interceptor is PostgresTenantInterceptor<TLane>) == true)
@@ -53,7 +57,6 @@ public static class PostgresRowSecurityLaneRegistration
             );
 
         var lane = provider.GetRequiredService<PostgresRowSecurityLaneInterceptor<TLane>>();
-        lane.Use(exemptRole);
         if (
             installed?.Any(interceptor => interceptor is PostgresRowSecurityLaneInterceptor<TLane>)
             != true

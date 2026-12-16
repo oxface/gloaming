@@ -462,6 +462,34 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         }
     }
 
+    // Setup remembers the reset-on-close verdict only for the connection string that passed, so
+    // a context of the same type and operation scope on an unsafe connection is still refused.
+    [Fact]
+    public async Task AnUnsafePoolModeIsRejectedAfterASafeTransactionInTheSameScope()
+    {
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime) { NoResetOnClose = true };
+        try
+        {
+            await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
+            await using (var safe = await operation.Notes.Database.BeginTransactionAsync(Token))
+                await safe.CommitAsync(Token);
+
+            await using var connection = new NpgsqlConnection(settings.ConnectionString);
+            await using var notes = operation.Adopting<ConsumerDatabase>(connection);
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                notes.Database.BeginTransactionAsync(Token)
+            );
+            Assert.Equal("Use reset-enabled Npgsql connections.", failure.Message);
+            Assert.Null(notes.Database.CurrentTransaction);
+        }
+        finally
+        {
+            using var pool = new NpgsqlConnection(settings.ConnectionString);
+            NpgsqlConnection.ClearPool(pool);
+        }
+    }
+
     [Fact]
     public async Task DirectNativeCommandsOnTheOwningTransactionReceiveReadAndWritePolicies()
     {

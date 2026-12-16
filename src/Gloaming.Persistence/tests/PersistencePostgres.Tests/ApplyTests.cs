@@ -433,19 +433,19 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
         if (Version == 2)
             notes
                 .HasTenantOwnership(row => row.OwnerKey, () => RequiredTenant, "TenantScope")
-                .WithRls(Setting);
+                .WithRls();
         else
             notes
                 .HasTenantOwnership(row => row.TenantKey, () => RequiredTenant, "TenantScope")
-                .WithRls(Setting);
+                .WithRls();
 
+        modelBuilder.HasRlsSetting(Setting);
         var accounts = modelBuilder.Entity<DeployedAccount>();
         accounts.ToTable("accounts", "workspace");
         accounts.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         accounts.Property(row => row.TenantId).HasColumnName("tenant_id");
         accounts.WithRlsPolicy(
             nameof(DeployedAccount.TenantId),
-            Setting,
             Version switch
             {
                 1 => [LaneRole],
@@ -459,13 +459,13 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
         history.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         history.Property(row => row.TenantKey).HasColumnName("tenant_key").HasMaxLength(200);
         if (Version != 2)
-            history.WithRlsPolicy(nameof(DeployedHistory.TenantKey), Setting);
+            history.WithRlsPolicy(nameof(DeployedHistory.TenantKey));
 
         var plain = modelBuilder.Entity<DeployedPlainNote>();
         plain.ToTable("plain_notes");
         plain.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         plain.Property(row => row.TenantKey).HasColumnName("tenant_key");
-        plain.WithRlsPolicy(nameof(DeployedPlainNote.TenantKey), Setting);
+        plain.WithRlsPolicy(nameof(DeployedPlainNote.TenantKey));
 
         var settings = modelBuilder.Entity<DeployedSetting>();
         settings.ToTable("settings", "workspace");
