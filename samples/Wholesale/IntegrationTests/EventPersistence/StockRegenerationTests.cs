@@ -309,7 +309,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             new()
             {
                 ["ConnectionStrings__Inventory"] =
-                    $"Host=127.0.0.1;Port={port};Database=inventory;Username=stalled;Timeout=60;SSL Mode=Disable",
+                    $"Host=127.0.0.1;Port={port};Database=inventory;Username=stalled;Timeout=60;SSL Mode=Disable;GSS Encryption Mode=Disable",
             },
             "--regenerate-stock",
             Owner,
