@@ -88,25 +88,23 @@ public sealed class AuditRecord
 
     // Admission leaves no repeated property names, so JSONB's reordering of object members is
     // the only difference a stored or reloaded value can show, and DeepEquals ignores member order.
-    internal bool MatchesStored(AuditEntry entry, bool useNpgsqlTimestampPrecision) =>
+    internal bool MatchesStored(AuditEntry entry) =>
         MatchesEnvelope(entry)
-        && MatchesStoredTime(OccurredAt, entry.OccurredAt, useNpgsqlTimestampPrecision)
+        && MatchesStoredTime(OccurredAt, entry.OccurredAt)
         && Details.ValueKind != JsonValueKind.Undefined
         && JsonElement.DeepEquals(Details, entry.Details);
 
-    internal static bool MatchesStoredTime(
-        DateTimeOffset stored,
-        DateTimeOffset expected,
-        bool useNpgsqlTimestampPrecision
-    )
+    // One rule on every provider: the stored time is the tracked time, or the tracked time cut to
+    // whole microseconds counted from 2000-01-01 UTC, which is what Npgsql writes to PostgreSQL.
+    // SQL Server's datetimeoffset and EF's SQLite text keep every tick, so only the first holds there.
+    internal static bool MatchesStoredTime(DateTimeOffset stored, DateTimeOffset expected)
     {
         if (stored == expected)
             return true;
 
-        if (!useNpgsqlTimestampPrecision || expected == DateTimeOffset.MaxValue)
+        if (expected == DateTimeOffset.MaxValue)
             return false;
 
-        // Npgsql encodes signed whole microseconds from PostgreSQL's 2000-01-01 UTC epoch.
         var epoch = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var ticks = (expected - epoch).Ticks;
         return stored == expected.AddTicks(-(ticks % TimeSpan.TicksPerMicrosecond));
