@@ -3,13 +3,15 @@ using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
-namespace Gloaming.Auditing.Postgres.Tests;
+namespace Gloaming.Auditing.TestSupport;
 
-public sealed class TransactionTests(PostgreSqlFixture postgres)
+// Audit storage and its transaction on each database; each database suite derives it once.
+public abstract class TransactionTests(TestDatabase provider)
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    protected static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    protected TestDatabase Provider => provider;
 
     [Fact]
     public async Task NullableSubjectIsRetainedAndItemTimelineExcludesOtherItemsAndGlobalEntries()
@@ -17,7 +19,7 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         Guid earlier = Guid.Parse("00000000-0000-0000-0000-000000000001");
         Guid later = Guid.Parse("00000000-0000-0000-0000-000000000002");
-        await using (var database = AuditDatabase.Open(connection))
+        await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var audit = new EfAudit<AuditDatabase>(database);
@@ -34,27 +36,34 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var read = AuditDatabase.Open(connection);
-        var index = await read
-            .Database.SqlQueryRaw<string>(
-                """
-                SELECT indexdef AS "Value" FROM pg_indexes
-                WHERE schemaname = 'operations' AND tablename = 'accepted_log'
-                  AND indexname = 'ix_audit_subject_timeline'
-                """
-            )
-            .SingleAsync(Token);
-        Assert.Contains("(tenant_key, subject_type, subject_key, occurred_at, audit_id)", index);
-        var timeline = await read.Set<AuditRecord>()
+        await using var read = AuditDatabase.Open(provider, connection);
+        var item = read.Set<AuditRecord>()
             .Where(row =>
                 row.TenantKey == null
                 && row.SubjectType == "document"
                 && row.SubjectKey == "document:9"
-            )
-            .OrderBy(row => row.OccurredAt)
-            .ThenBy(row => row.Id)
-            .Select(row => row.Id)
-            .ToArrayAsync(Token);
+            );
+        Guid[] timeline;
+        if (provider.TranslatesDateTimeOffsetOrdering)
+            timeline = await item.OrderBy(row => row.OccurredAt)
+                .ThenBy(row => row.Id)
+                .Select(row => row.Id)
+                .ToArrayAsync(Token);
+        else
+        {
+            // EF's SQLite provider cannot order by the occurrence time; the reader orders in memory.
+            await Assert.ThrowsAsync<NotSupportedException>(() =>
+                item.OrderBy(row => row.OccurredAt).ToArrayAsync(Token)
+            );
+            timeline =
+            [
+                .. (await item.ToArrayAsync(Token))
+                    .OrderBy(row => row.OccurredAt)
+                    .ThenBy(row => row.Id)
+                    .Select(row => row.Id),
+            ];
+        }
+
         Assert.Equal([earlier, later], timeline);
         var global = await read.Set<AuditRecord>()
             .SingleAsync(row => row.SubjectKey == null, Token);
@@ -69,7 +78,7 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
     public async Task StageDoesNotSaveAndOnlyExplicitCommitPersistsBusinessAndAudit(string ending)
     {
         string connection = await SetupAsync();
-        await using (var database = AuditDatabase.Open(connection))
+        await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             new EfAudit<AuditDatabase>(database).Stage(
@@ -91,7 +100,7 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
         Assert.Equal(ending == "commit" ? (1, 1) : (0, 0), await CountsAsync(connection));
         if (ending == "commit")
         {
-            await using var read = AuditDatabase.Open(connection);
+            await using var read = AuditDatabase.Open(provider, connection);
             Assert.Equal("After", (await read.Set<BusinessRow>().SingleAsync(Token)).Name);
             var audit = await read.Set<AuditRecord>().SingleAsync(Token);
             Assert.Equal(ActorKind.Human, audit.ActorKind);
@@ -108,7 +117,7 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
     public async Task EqualActorKeysKeepKindsDistinctAndRetainOptionalInitiator()
     {
         string connection = await SetupAsync();
-        await using (var database = AuditDatabase.Open(connection))
+        await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var audit = new EfAudit<AuditDatabase>(database);
@@ -131,7 +140,7 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         var rows = await read.Set<AuditRecord>().ToArrayAsync(Token);
         Assert.Equal(3, rows.Length);
         Assert.Null(Assert.Single(rows, row => row.ActorKind == ActorKind.Human).InitiatorKind);
@@ -154,14 +163,14 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         if (fault == "audit")
         {
-            await using var setup = AuditDatabase.Open(connection);
+            await using var setup = AuditDatabase.Open(provider, connection);
             await setup.Database.ExecuteSqlRawAsync(
-                "ALTER TABLE operations.accepted_log ADD CONSTRAINT fault CHECK (schema_version > 2)",
+                provider.RejectInsertsSql("operations", "accepted_log", "fault"),
                 Token
             );
         }
 
-        await using (var database = AuditDatabase.Open(connection))
+        await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "First save" });
@@ -186,10 +195,10 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
         }
 
         Assert.Equal((0, 0), await CountsAsync(connection));
-        await using var recovered = AuditDatabase.Open(connection);
+        await using var recovered = AuditDatabase.Open(provider, connection);
         if (fault == "audit")
             await recovered.Database.ExecuteSqlRawAsync(
-                "ALTER TABLE operations.accepted_log DROP CONSTRAINT fault",
+                provider.AllowInsertsSql("operations", "accepted_log", "fault"),
                 Token
             );
 
@@ -204,14 +213,14 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("depth")]
     [InlineData("size")]
-    public async Task DetailsAtTheAdmissionLimitsRoundTripThroughJsonb(string limit)
+    public async Task DetailsAtTheAdmissionLimitsRoundTrip(string limit)
     {
         string connection = await SetupAsync();
         var details =
             limit == "depth"
                 ? AuditConsumer.NestedArrays(64)
                 : AuditConsumer.CanonicalBytes(1024 * 1024);
-        await using (var database = AuditDatabase.Open(connection))
+        await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry(details: details));
@@ -221,31 +230,18 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         var stored = await read.Set<AuditRecord>().SingleAsync(Token);
         Assert.True(JsonElement.DeepEquals(details, stored.Details));
-        var rendered = await read
-            .Database.SqlQueryRaw<int>(
-                "SELECT octet_length(details::text) AS \"Value\" FROM operations.accepted_log"
-            )
-            .SingleAsync(Token);
-        Assert.Equal(limit == "depth" ? 128 : 1024 * 1024, rendered);
     }
 
-    // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, fits
-    // the subject-timeline index, which holds three of them: 2,304 bytes of the 2,704-byte
-    // B-tree entry limit.
+    // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, is
+    // stored unchanged and fits the subject-timeline index.
     [Fact]
     public async Task TextAtTheLengthBoundRoundTripsThroughTheSubjectTimelineIndex()
     {
         string connection = await SetupAsync();
-        // Distinct CJK ideographs, so the indexed values do not compress below the limit.
-        string widest = string.Create(256, 0, (characters, _) =>
-        {
-            for (int index = 0; index < characters.Length; index++)
-                characters[index] = (char)(0x4E00 + (index * 7919 % 20000));
-        });
-        await using (var database = AuditDatabase.Open(connection))
+        await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             new EfAudit<AuditDatabase>(database).Stage(
@@ -253,22 +249,22 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
                     Guid.NewGuid(),
                     DateTimeOffset.UtcNow,
                     new ActorContext(Actor.Anonymous),
-                    widest,
-                    widest,
-                    widest,
-                    widest,
-                    widest,
+                    Widest,
+                    Widest,
+                    Widest,
+                    Widest,
+                    Widest,
                     1,
                     JsonSerializer.SerializeToElement(new { version = 1 }),
-                    widest,
-                    widest
+                    Widest,
+                    Widest
                 )
             );
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
 
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         var stored = await read.Set<AuditRecord>().SingleAsync(Token);
         Assert.All(
             new[]
@@ -281,19 +277,7 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
                 stored.ReasonCode,
                 stored.TenantKey,
             },
-            value => Assert.Equal(widest, value)
-        );
-        Assert.Equal(
-            2304,
-            await read
-                .Database.SqlQueryRaw<int>(
-                    """
-                    SELECT octet_length(tenant_key) + octet_length(subject_type)
-                        + octet_length(subject_key) AS "Value"
-                    FROM operations.accepted_log
-                    """
-                )
-                .SingleAsync(Token)
+            value => Assert.Equal(Widest, value)
         );
     }
 
@@ -302,7 +286,7 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
-        await using (var first = AuditDatabase.Open(connection))
+        await using (var first = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await first.Database.BeginTransactionAsync(Token);
             new EfAudit<AuditDatabase>(first).Stage(AuditConsumer.Entry(id));
@@ -310,33 +294,41 @@ public sealed class TransactionTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using (var second = AuditDatabase.Open(connection))
+        await using (var second = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await second.Database.BeginTransactionAsync(Token);
             new EfAudit<AuditDatabase>(second).Stage(AuditConsumer.Entry(id));
             var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
                 second.SaveChangesAsync(Token)
             );
-            Assert.Equal(
-                PostgresErrorCodes.UniqueViolation,
-                Assert.IsType<PostgresException>(failure.InnerException).SqlState
+            Assert.True(
+                provider.IsUniqueViolation(
+                    Assert.IsAssignableFrom<System.Data.Common.DbException>(failure.InnerException)
+                )
             );
         }
 
         Assert.Equal((0, 1), await CountsAsync(connection));
     }
 
-    private async Task<string> SetupAsync()
+    // Distinct CJK ideographs, so indexed values do not compress below a database's entry limit.
+    protected static string Widest { get; } = string.Create(256, 0, (characters, _) =>
+        {
+            for (int index = 0; index < characters.Length; index++)
+                characters[index] = (char)(0x4E00 + (index * 7919 % 20000));
+        });
+
+    protected async Task<string> SetupAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var database = AuditDatabase.Open(connection);
+        string connection = await provider.CreateDatabaseAsync(Token);
+        await using var database = AuditDatabase.Open(provider, connection);
         await database.Database.EnsureCreatedAsync(Token);
         return connection;
     }
 
-    private static async Task<(int Business, int Audit)> CountsAsync(string connection)
+    private async Task<(int Business, int Audit)> CountsAsync(string connection)
     {
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         return (
             await read.Set<BusinessRow>().CountAsync(Token),
             await read.Set<AuditRecord>().CountAsync(Token)

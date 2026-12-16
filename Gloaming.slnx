@@ -45,6 +45,9 @@
   </Folder>
   <Folder Name="/Libraries/Auditing/Tests/">
     <Project Path="src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/TestSupport/Auditing.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/">
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
@@ -154,9 +157,11 @@
   </Folder>
   <Folder Name="/Tests/Support/">
     <Project Path="tests/Support/Benchmarks/TestSupport.Benchmarks.csproj" />
+    <Project Path="tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <Project Path="tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
     <Project Path="tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
+    <Project Path="tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
   </Folder>
   <Folder Name="/Samples/Messaging/">
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />

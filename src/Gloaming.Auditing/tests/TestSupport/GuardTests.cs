@@ -5,9 +5,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Auditing.Postgres.Tests;
+namespace Gloaming.Auditing.TestSupport;
 
-public sealed class GuardTests(PostgreSqlFixture postgres)
+// The audit guard's behaviour on each database; each database suite derives it once.
+public abstract class GuardTests(TestDatabase provider)
 {
     private const string StoredMismatch =
         "An unchanged audit participant must already match stored values in the original transaction.";
@@ -22,7 +23,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var entry = AuditConsumer.Entry();
         new EfAudit<AuditDatabase>(database).Stage(entry);
@@ -45,7 +46,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
 
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         Assert.Equal(
             4,
             (await read.Set<AuditRecord>().SingleAsync(Token))
@@ -57,12 +58,12 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     [Fact]
     public void MissingModelAndMissingTransactionFailWithoutDatabaseIo()
     {
-        const string unreachable = "Host=localhost;Port=1;Database=unused;Username=unused";
+        string unreachable = provider.UnreachableConnection;
         using var bare = new BareDatabase(
-            new DbContextOptionsBuilder<BareDatabase>().UseNpgsql(unreachable).Options
+            provider.Use(new DbContextOptionsBuilder<BareDatabase>(), unreachable).Options
         );
         Assert.Throws<InvalidOperationException>(() => new EfAudit<BareDatabase>(bare));
-        using var mapped = AuditDatabase.Open(unreachable);
+        using var mapped = AuditDatabase.Open(provider, unreachable);
         Assert.Throws<InvalidOperationException>(() =>
             new EfAudit<AuditDatabase>(mapped).Stage(AuditConsumer.Entry())
         );
@@ -75,7 +76,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task ChangedEnvelopeFailsBothNativeSaveOverrides(bool synchronous)
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
         var row = database.ChangeTracker.Entries<AuditRecord>().Single();
@@ -98,7 +99,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task PrematureAcceptanceDoesNotCountAsStoringAnAudit(bool synchronous)
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
         database.ChangeTracker.AcceptAllChanges();
@@ -120,7 +121,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task AuditUndoneBySavepointDoesNotCountAsStored(bool synchronous)
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await transaction.CreateSavepointAsync("before_audit", Token);
         new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
@@ -142,12 +143,13 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RepeatedSavesAcceptStoredJsonbAndTimestampsAtPostgresPrecision(bool reload)
+    public async Task RepeatedSavesAcceptStoredJsonAndTimestampsAtTheDatabasePrecision(bool reload)
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        // JSONB stores the shorter "a" first and renders its own whitespace.
+        // JSONB stores the shorter "a" first and renders its own whitespace; PostgreSQL keeps whole
+        // microseconds. SQL Server's datetimeoffset and SQLite's text keep all seven digits.
         using var details = JsonDocument.Parse("""{ "longerName": 4, "a": [{"item": 2}, 1] }""");
         var audit = new EfAudit<AuditDatabase>(database);
         var epoch = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -170,12 +172,12 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await database.SaveChangesAsync(Token));
         await transaction.CommitAsync(Token);
 
-        await using var read = AuditDatabase.Open(connection);
-        var retained = await read.Set<AuditRecord>()
+        await using var read = AuditDatabase.Open(provider, connection);
+        var retained = (await read.Set<AuditRecord>().ToArrayAsync(Token))
             .OrderBy(row => row.OccurredAt)
-            .ToArrayAsync(Token);
+            .ToArray();
         Assert.Equal(
-            [epoch.AddTicks(-10), epoch.AddTicks(10)],
+            [provider.Stored(epoch.AddTicks(-19)), provider.Stored(epoch.AddTicks(19))],
             retained.Select(row => row.OccurredAt)
         );
         Assert.All(retained, row =>
@@ -188,19 +190,18 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task AnUnchangedStagedAuditWithDifferentStoredDetailsRejectsTheNextSave()
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var staged = AuditConsumer.Entry();
         new EfAudit<AuditDatabase>(database).Stage(staged);
         await database.SaveChangesAsync(Token);
         Assert.Equal(
             1,
-            await database.Database.ExecuteSqlAsync(
-                $"""
-                UPDATE operations.accepted_log
-                SET details = jsonb_build_object('Version', 5)
-                WHERE audit_id = {staged.Id}
-                """,
+            await AuditConsumer.ReplaceStoredDetailsAsync(
+                database,
+                provider,
+                "accepted_log",
+                staged.Id,
                 Token
             )
         );
@@ -230,7 +231,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         var staged = AuditConsumer.Entry();
         await using (var original = await database.Database.BeginTransactionAsync(Token))
         {
@@ -240,15 +241,14 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         }
 
         // A stored read of the released audit would now reject the save.
-        await using (var other = AuditDatabase.Open(connection))
+        await using (var other = AuditDatabase.Open(provider, connection))
             Assert.Equal(
                 1,
-                await other.Database.ExecuteSqlAsync(
-                    $"""
-                    UPDATE operations.accepted_log
-                    SET details = jsonb_build_object('Version', 5)
-                    WHERE audit_id = {staged.Id}
-                    """,
+                await AuditConsumer.ReplaceStoredDetailsAsync(
+                    other,
+                    provider,
+                    "accepted_log",
+                    staged.Id,
                     Token
                 )
             );
@@ -269,7 +269,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
             await next.CommitAsync(Token);
         }
 
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         Assert.Equal(expected, await read.Set<AuditRecord>().CountAsync(Token));
         Assert.Equal(next is null ? 1 : 2, await read.Set<BusinessRow>().CountAsync(Token));
     }
@@ -292,7 +292,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task ASavedAuditARollbackRemovedIsNotRestoredByALaterTransaction(string ending)
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using (var original = await database.Database.BeginTransactionAsync(Token))
         {
             new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
@@ -320,7 +320,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task ReadoptingTheSameNativeTransactionReleasesASavedAudit()
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var original = await database.Database.BeginTransactionAsync(Token);
         var native = original.GetDbTransaction();
         var staged = AuditConsumer.Entry();
@@ -328,12 +328,11 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         await database.SaveChangesAsync(Token);
         Assert.Equal(
             1,
-            await database.Database.ExecuteSqlAsync(
-                $"""
-                UPDATE operations.accepted_log
-                SET details = jsonb_build_object('Version', 5)
-                WHERE audit_id = {staged.Id}
-                """,
+            await AuditConsumer.ReplaceStoredDetailsAsync(
+                database,
+                provider,
+                "accepted_log",
+                staged.Id,
                 Token
             )
         );
@@ -345,7 +344,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await database.SaveChangesAsync(Token));
         await database.Database.CommitTransactionAsync(Token);
 
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         Assert.Equal(
             5,
             (await read.Set<AuditRecord>().SingleAsync(Token))
@@ -362,7 +361,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task AnUnsavedAuditAfterRollbackStillRequiresAFreshContext(string later)
     {
         string connection = await SetupAsync();
-        await using (var database = AuditDatabase.Open(connection))
+        await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using (var original = await database.Database.BeginTransactionAsync(Token))
             {
@@ -383,7 +382,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
             );
         }
 
-        await using var fresh = AuditDatabase.Open(connection);
+        await using var fresh = AuditDatabase.Open(provider, connection);
         await using (var retry = await fresh.Database.BeginTransactionAsync(Token))
         {
             new EfAudit<AuditDatabase>(fresh).Stage(AuditConsumer.Entry());
@@ -392,7 +391,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
             await retry.CommitAsync(Token);
         }
 
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         Assert.Equal(1, await read.Set<AuditRecord>().CountAsync(Token));
         Assert.Equal("Recovered", (await read.Set<BusinessRow>().SingleAsync(Token)).Name);
     }
@@ -405,7 +404,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task AuditCannotBeSavedOrStagedInAnEndedOrReplacedTransaction(string ending)
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         var transaction = await database.Database.BeginTransactionAsync(Token);
         new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
         if (ending == "commit")
@@ -429,7 +428,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     public async Task CompletedTransactionIsRejectedEvenBeforeNativeWrapperDisposal()
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var audit = new EfAudit<AuditDatabase>(database);
         audit.Stage(AuditConsumer.Entry());
@@ -448,7 +447,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SetupAsync();
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var audit = new EfAudit<AuditDatabase>(database);
         if (step != "stage")
@@ -499,7 +498,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
             );
 
         // Only the native commit keeps the audit saved before it; no business row follows it.
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         Assert.Equal(
             ending == "commit" && step.StartsWith("saved-", StringComparison.Ordinal) ? 1 : 0,
             await read.Set<AuditRecord>().CountAsync(Token)
@@ -527,14 +526,18 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SetupAsync();
-        await using var first = AuditDatabase.Open(connection);
+        await using var first = AuditDatabase.Open(provider, connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
         new EfAudit<AuditDatabase>(first).Stage(AuditConsumer.Entry());
         var row = first.ChangeTracker.Entries<AuditRecord>().Single().Entity;
         first.Entry(row).State = EntityState.Detached;
+        // A single-writer database admits the second transaction only once the first has ended;
+        // the detached row keeps the first context's staging evidence either way.
+        if (provider.SingleWriter)
+            await firstTransaction.RollbackAsync(Token);
         await using DbContext second = differentContextType
-            ? AlternateAuditDatabase.Open(connection)
-            : AuditDatabase.Open(connection);
+            ? AlternateAuditDatabase.Open(provider, connection)
+            : AuditDatabase.Open(provider, connection);
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         second.Add(row);
         await Assert.ThrowsAsync<InvalidOperationException>(() => second.SaveChangesAsync(Token));
@@ -549,7 +552,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
-        await using (var seed = AuditDatabase.Open(connection))
+        await using (var seed = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await seed.Database.BeginTransactionAsync(Token);
             new EfAudit<AuditDatabase>(seed).Stage(AuditConsumer.Entry(id));
@@ -557,7 +560,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
             await transaction.CommitAsync(Token);
         }
 
-        await using var database = AuditDatabase.Open(connection);
+        await using var database = AuditDatabase.Open(provider, connection);
         await using var attempt = await database.Database.BeginTransactionAsync(Token);
         var row = await database.Set<AuditRecord>().SingleAsync(Token);
         if (mutation == "add")
@@ -572,7 +575,7 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
         await attempt.RollbackAsync(Token);
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         Assert.Equal("accepted", (await read.Set<AuditRecord>().SingleAsync(Token)).Outcome);
     }
 
@@ -586,32 +589,32 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
         bool changeStoredNote
     )
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var database = ExtendedAuditDatabase.Open(connection);
+        string connection = await provider.CreateDatabaseAsync(Token);
+        await using var database = ExtendedAuditDatabase.Open(provider, connection);
         await database.Database.EnsureCreatedAsync(Token);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var staged = AuditConsumer.Entry();
         new EfAudit<ExtendedAuditDatabase>(database).Stage(staged);
         var row = database.ChangeTracker.Entries<AuditRecord>().Single();
         row.Property(ExtendedAuditDatabase.Note).CurrentValue = "kept";
-        // PostgreSQL keeps whole microseconds, as for the envelope's OccurredAt.
+        // PostgreSQL keeps whole microseconds, as for the envelope's OccurredAt; the others keep
+        // every tick.
         row.Property(ExtendedAuditDatabase.ObservedAt).CurrentValue =
             DateTimeOffset.UnixEpoch.AddTicks(19);
         await database.SaveChangesAsync(Token);
+        string changeNote =
+            $"UPDATE {provider.Table("operations", "extended_log")} SET note = 'changed' WHERE id = {{0}}";
         if (changeStoredNote)
             Assert.Equal(
                 1,
-                await database.Database.ExecuteSqlAsync(
-                    $"UPDATE operations.extended_log SET note = 'changed' WHERE id = {staged.Id}",
-                    Token
-                )
+                await database.Database.ExecuteSqlRawAsync(changeNote, [staged.Id], Token)
             );
 
         database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Pending" });
         if (!changeStoredNote)
         {
             // Each mapped column reads back as tracked: the database-filled one exactly and the
-            // assigned timestamp at PostgreSQL's precision.
+            // assigned timestamp at the database's precision.
             Assert.Equal(1, synchronous ? database.SaveChanges() : await SaveAsync(database));
             return;
         }
@@ -625,15 +628,15 @@ public sealed class GuardTests(PostgreSqlFixture postgres)
 
     private async Task<string> SetupAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var database = AuditDatabase.Open(connection);
+        string connection = await provider.CreateDatabaseAsync(Token);
+        await using var database = AuditDatabase.Open(provider, connection);
         await database.Database.EnsureCreatedAsync(Token);
         return connection;
     }
 
-    private static async Task AssertEmptyAsync(string connection)
+    private async Task AssertEmptyAsync(string connection)
     {
-        await using var read = AuditDatabase.Open(connection);
+        await using var read = AuditDatabase.Open(provider, connection);
         Assert.Empty(await read.Set<AuditRecord>().ToArrayAsync(Token));
     }
 

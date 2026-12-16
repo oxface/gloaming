@@ -4,11 +4,8 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
+    <ProjectReference Include="../TestSupport/Auditing.TestSupport.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
-    <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
