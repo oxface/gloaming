@@ -60,7 +60,7 @@ not install roles, change policies, bypass RLS or reconcile grants.
 
 ## Consumer adoption and schema
 
-[OutboxDemo](../tests/Fixtures/OutboxHost/README.md#completed-outbox-cleanup) provides a separate
+[OutboxHost](../tests/Fixtures/OutboxHost/README.md#completed-outbox-cleanup) provides a separate
 `--cleanup` role. Required maintenance connection, UTC-Z cutoff and batch-size environment
 settings produce one batch and one JSON result. The command verifies its actual maintenance
 login/effective privileges, rejects owner/overprivileged credentials, requests a thirty-second
@@ -78,6 +78,6 @@ add scan cost until vacuum. Batch row limits do not bound lock time, WAL, disk r
 vacuum behavior; this capability supplies no capacity benchmark or automatic maintenance
 service.
 
-[Dead-letter retry](outbox-recovery.md), [backlog/health](outbox-observability.md) and
+[Dead-letter retry](outbox-recovery.md), [backlog snapshots](outbox-observability.md) and
 [inbox expiry](inbox-retention.md) retain separate contracts. Payload editing, completed-message
 replay, lease renewal and durable cleanup scheduling/accounting remain outside this capability.

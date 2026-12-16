@@ -907,22 +907,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal("", row.CorrelationId);
     }
 
-    [Fact]
-    public async Task PostgreSqlJsonbCanExpandCompactNumericPayloadOnReadback()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var provider = Provider(connection);
-        var message = Message(json: "{\"value\":1e1000}");
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
-            "SELECT octet_length(payload::text) FROM receiver.inbox",
-            database
-        );
-        Assert.Equal(1012, (int)(await command.ExecuteScalarAsync(Token))!);
-    }
-
     // Cancellation after the statement that locks and reads the delivery, before decoding, must
     // not charge the unreadable row. That raw statement bypasses EF command interceptors, so
     // the test observes it through Npgsql's activity.

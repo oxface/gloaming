@@ -250,9 +250,9 @@ operator endpoints and HTTP policy. Provider/process tests cover native completi
 supervision, cancellation, backend loss and fresh-process recovery. Payload editing,
 completed-message replay, lease renewal and a generic administration framework remain unsupported.
 
-Read-only [backlog snapshots and consumer worker health](outbox-observability.md) are separately
-available without acquiring claims or retry authority. Counts are observations; their age and
-native worker task state do not resolve transport/completion uncertainty.
+Read-only [backlog snapshots](outbox-observability.md) are separately available without
+acquiring claims or retry authority. Counts are observations; their age does not resolve
+transport/completion uncertainty.
 
 [Completed-outbox retention](outbox-retention.md) is a separately authorized maintenance
 operation. It never deletes pending/dead-letter work or gives dispatchers deletion authority.

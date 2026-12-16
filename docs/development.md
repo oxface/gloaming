@@ -85,7 +85,8 @@ can install the version selected by global.json. Keep SDK selection explicit.
 ## Native provider and process tests
 
 PostgreSQL and RabbitMQ tests use Testcontainers and require a reachable Docker-compatible
-runtime. Rootless Podman can use its user socket through `DOCKER_HOST`.
+runtime. Rootless Podman can use its user socket through `DOCKER_HOST`, for example
+`export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock`.
 
 The fixtures dispose their containers during normal test teardown, including when a test
 fails. Keep the Testcontainers [Resource Reaper (Ryuk)](https://dotnet.testcontainers.org/api/resource_reaper/)
