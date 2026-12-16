@@ -15,6 +15,7 @@ using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: the Messaging outbox and RabbitMQ transport, EventSourcing and Tenancy.
 public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture broker)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>

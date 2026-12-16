@@ -118,6 +118,8 @@ See [messaging observability](../src/Gloaming.Messaging/docs/observability.md).
 Sales and Inventory. Each module owns its implementation, Contracts and persistence. Its
 Organization/user/membership lifecycle, draft permissions, stock rules, RLS roles and
 operational commands are sample policy. They do not prescribe every adopter's project graph.
+Wholesale's tests prove families working together in one application or protect that sample
+policy; a guarantee of one family alone is proven in that family's suite.
 See [ADR 0003](adr/0003-access-registry-and-operation-admission.md) and
 [ADR 0004](adr/0004-module-contracts-and-native-composition.md).
 

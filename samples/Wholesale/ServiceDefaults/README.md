@@ -1,33 +1,22 @@
-# Wholesale native ServiceDefaults
+# Wholesale ServiceDefaults
 
-`builder.AddServiceDefaults()` is editable sample host composition, explicitly invoked by
-the Wholesale HTTP startup branch and Worker. The independent Messaging producer/worker
-hosts own their [separate native composition](../../../src/Gloaming.Messaging/samples/Delivery/ServiceDefaults/Extensions.cs),
-with messaging source/meter subscriptions and role resources in their Program files.
-It registers native OpenTelemetry logging (retaining console
-providers), ASP.NET Core/outgoing HTTP/runtime metrics and request/outgoing HTTP/Npgsql
-traces, including Npgsql metrics. Health request traces are filtered to reduce probe noise;
-health logs/metrics and database instrumentation are not globally disabled.
+`builder.AddServiceDefaults()` is the sample's native OpenTelemetry and health-check wiring.
+The [API](../Api/README.md) calls it when it starts HTTP; its finite setup modes return before
+it. The [Worker](../Worker/README.md)'s long-running broker roles call it and add the
+`Gloaming.Messaging` trace source and meter. No Gloaming library references this project.
 
-OTLP export is enabled only when `OTEL_EXPORTER_OTLP_ENDPOINT` is configured. Aspire supplies
-it locally; standalone hosts may configure their own collector. The package carries no
-sample module or shared application runtime dependency. No technical library references it. Consumers
-choose sampling, log levels, exporter credentials, retention and production endpoints through
-native configuration/source. Native SQL instrumentation can include statement text; this
-sample does not enable EF sensitive-data logging or record query parameter values deliberately.
+| Registration | Detail |
+| --- | --- |
+| Logging | OpenTelemetry logging with formatted messages and scopes. |
+| Tracing | The application's own source, ASP.NET Core requests except `/health` paths, outgoing HTTP and Npgsql. |
+| Metrics | ASP.NET Core, outgoing HTTP, runtime and Npgsql. |
+| Export | OTLP, only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The [AppHost](../AppHost/README.md) sets it. |
+| Health | A `self` check tagged `live`. |
 
-This project registers the native `self` liveness check. The HTTP host explicitly maps
-anonymous/tenantless health endpoints and adds its own database/schema readiness check.
-Keeping that policy in the host avoids making ServiceDefaults depend on tenancy or database
-business rules. Finite setup returns before ServiceDefaults is registered. The worker hosts
-register these checks without creating an HTTP health endpoint of their own.
+The API maps the health endpoints and adds its own database readiness check. Sampling, log
+levels and exporter settings use native OpenTelemetry configuration. This follows the
+[native ServiceDefaults pattern](https://aspire.dev/get-started/csharp-service-defaults/) and
+needs no AppHost at run time.
 
-There is no global HTTP resilience/retry handler, automatic transaction/save/dispatch,
-custom telemetry framework or mandatory Aspire runtime dependency. Standalone HTTP startup
-uses the same registration without an AppHost. This consumer-owned setup follows
-[native ServiceDefaults](https://aspire.dev/get-started/csharp-service-defaults/); Gloaming
-does not require this project.
-
-The [telemetry tests](../IntegrationTests/Api/TelemetryTests.cs) use native in-memory exporters
-around actual HTTP/PostgreSQL operations. [Runtime tests](../SystemTests)
-exercise AppHost composition; they have separate infrastructure requirements.
+The [telemetry tests](../IntegrationTests/Api/TelemetryTests.cs) exercise it with in-memory
+exporters around a catalog request and its PostgreSQL commands.

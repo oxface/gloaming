@@ -10,6 +10,8 @@ using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: the Messaging outbox and RabbitMQ under the restricted Sales dispatch login, which
+// the installed Sales HTTP row-security policies grant nothing.
 public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>
@@ -337,82 +339,6 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             await WorkflowProof.CountAsync(
                 proof.Workflow.InventoryConnection,
                 "SELECT count(*) FROM inventory.inbox_messages",
-                token
-            )
-        );
-    }
-
-    [Fact(Timeout = 60_000)]
-    public async Task DeathAfterConfirmedPublicationRetainsLeaseThenRedeliveryIsDeduplicated()
-    {
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        var started = await proof.Workflow.StartAsync(Request(), token);
-        await using var barrier = await WorkflowBarrier.HoldAsync(
-            proof.Workflow.SalesConnection,
-            insert: false,
-            token,
-            table: "sales.outbox_messages",
-            condition: "NEW.dispatched_at IS NOT NULL"
-        );
-        await using (var worker = proof.StartWorker())
-        {
-            await barrier.WaitForAdvisoryAsync(1, token);
-            Assert.True(
-                await proof.Workflow.Broker.ReceiveCommandAsync(
-                    proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
-                    token
-                )
-            );
-            await worker.KillAsync(token);
-        }
-
-        Assert.Equal(
-            1,
-            await proof.CountAsync(
-                "SELECT count(*) FROM sales.outbox_messages WHERE dispatched_at IS NULL AND lease_token IS NOT NULL AND attempts = 1",
-                token
-            )
-        );
-        await using (var services = proof.DispatchServices())
-            Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await SalesDispatchProof.DispatchAsync(services, token)
-            );
-
-        await barrier.ReleaseAsync(token);
-        // Deterministically advance the retained lease to an expired database timestamp.
-        await proof.SqlAsync(
-            "UPDATE sales.outbox_messages SET lease_until = clock_timestamp() - interval '1 second'",
-            token
-        );
-        await using var recovered = proof.StartWorker();
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                await proof.CountAsync(
-                    "SELECT count(*) FROM sales.outbox_messages WHERE dispatched_at IS NOT NULL AND attempts = 2",
-                    token
-                ) == 1,
-            token
-        );
-        await recovered.StopAsync(token);
-        Assert.True(
-            await proof.Workflow.Broker.ReceiveCommandAsync(
-                proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
-                token
-            )
-        );
-        Assert.Equal(
-            1,
-            await WorkflowProof.CountAsync(
-                proof.Workflow.InventoryConnection,
-                $"SELECT count(*) FROM inventory.inbox_messages WHERE message_id = '{started.CommandMessageId}'",
-                token
-            )
-        );
-        Assert.False(
-            await proof.Workflow.Broker.ReceiveCommandAsync(
-                proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
                 token
             )
         );

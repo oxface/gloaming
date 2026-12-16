@@ -1,9 +1,0 @@
-{
-  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
-  "targets": {
-    "performance": {
-      "cache": false,
-      "command": "GLOAMING_PERFORMANCE_RESULTS=\"$PWD/.artifacts/performance/wholesale\" dotnet test --project samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj --configuration Release --explicit only --filter-method Gloaming.Samples.Wholesale.SystemTests.BrowserTests.MeasuresAuthenticatedDraftOrderPages --minimum-expected-tests 1 --results-directory \"$PWD/.artifacts/performance/wholesale\" --report-xunit-trx --report-xunit-markdown"
-    }
-  }
-}

@@ -71,8 +71,8 @@ and runs PackageSmoke on those archives before publishing them. See
 
 [Nightly validation](../.github/workflows/nightly.yml) runs the Wholesale suite on `main`
 every night. To run it on demand, open that workflow in **Actions** and select
-**Run workflow**. Its `performance` option also runs all performance suites or just Messaging
-or Wholesale, and uploads their reports without a pass/fail threshold.
+**Run workflow**. Its `performance` option also runs the performance suites (currently only
+Messaging) and uploads their reports without a pass/fail threshold.
 
 PostgreSQL-backed Fast projects and the Library suite need a container engine; Wholesale
 also needs the browser prerequisites below. The package smoke has its own prerequisites; see
@@ -126,7 +126,7 @@ npm run test:wholesale -- --excludeTaskDependencies
 Run local runtime graphs sequentially: container-network teardown can disturb another graph.
 The Wholesale test host waits for Aspire cleanup during normal shutdown. On Linux with Podman
 selected through `ASPIRE_CONTAINER_RUNTIME=podman` or `DOCKER_HOST` pointing to its Unix socket,
-the next Wholesale runtime, browser or performance test recovers abandoned containers and
+the next Wholesale runtime or browser test recovers abandoned containers and
 anonymous volumes from marked test graphs whose owners have exited. Developer AppHost data
 stays in its named volume.
 

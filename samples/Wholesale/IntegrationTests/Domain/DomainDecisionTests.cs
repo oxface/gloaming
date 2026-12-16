@@ -4,6 +4,7 @@ using Gloaming.Samples.Wholesale.Sales.Contracts;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Domain;
 
+// Protects: Sales profile value and version rules.
 public sealed class DomainDecisionTests
 {
     [Fact]

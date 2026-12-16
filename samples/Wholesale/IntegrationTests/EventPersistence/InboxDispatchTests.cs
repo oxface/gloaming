@@ -17,6 +17,8 @@ using OpenTelemetry.Trace;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: the Messaging inbox and outbox, EventSourcing, Auditing, Tenancy and
+// ActorIdentity in one transaction.
 [Collection("Native telemetry")]
 public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,

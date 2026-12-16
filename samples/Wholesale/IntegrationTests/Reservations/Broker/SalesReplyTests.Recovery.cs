@@ -9,6 +9,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Messaging workflows, inbox, outbox and RabbitMQ under Persistence RLS across
+// processes.
 public sealed partial class SalesReplyTests
 {
     [Fact(Timeout = 90_000)]
@@ -183,12 +185,18 @@ public sealed partial class SalesReplyTests
         await using var proof = await SalesReplyProof.CreateAsync(postgres, rabbit, token);
         var started = await proof.Reservations.StartAsync(SalesReplyProof.Request(), token);
         await proof.IntakeAsync(await proof.ReplyAsync(started.OrderId, token), token);
+        // Death is held at completion, the last write of the attempt. A requested shutdown is held
+        // in the handler's save instead: once that save has returned, the inbox processor finishes
+        // completion and its commit despite cancellation (Messaging docs/inbox-recovery.md), so a
+        // stop held at completion waits for the barrier until the command timeout.
         await using var barrier = await WorkflowBarrier.HoldAsync(
             proof.Workflow.SalesConnection,
             insert: false,
             token,
-            table: "sales.inbox_messages",
-            condition: "NEW.processed_at IS NOT NULL"
+            table: hardDeath ? "sales.inbox_messages" : "sales.workflow_instances",
+            condition: hardDeath
+                ? "NEW.processed_at IS NOT NULL"
+                : $"NEW.\"Id\" = '{started.OrderId}'"
         );
         await using (var worker = proof.StartWorker())
         {

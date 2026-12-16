@@ -8,7 +8,7 @@ on:
       performance:
         description: Performance suites to run and upload after the Wholesale system tests
         type: choice
-        options: ['off', all, messaging, wholesale]
+        options: ['off', all, messaging]
         default: 'off'
 
 permissions:

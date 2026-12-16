@@ -1,13 +1,10 @@
-# Sales profile proof setup
+# Sales profile setup
 
-[DddComposition](DddComposition.cs) establishes explicit tenant/actor scopes and native Sales
-services for the [domain decisions](../../Domain/DomainDecisionTests.cs) and
-[persistence failures](../../Domain/ConsumerTests.cs). Immutable profile details and accepted
-candidates remain Sales policy. The module service owns its native save/commit and accepted-change
-audit; attribution alone grants no authority.
+[`DddComposition`](DddComposition.cs) registers `TimeProvider.System`, scoped tenant and actor
+accessors, `AddSalesDatabase` and `AddCustomerProfiles`. `CreateScope` uses the
+`wholesale-alpha` Organization and the human actor `ddd-demo-human`. These identities grant no
+permissions.
 
-Inventory exercises the event-sourced
-candidate/append path in [EventPersistence](../EventPersistence/README.md); the API's
-[profile tests](../../Api/ProfileTests.cs) exercise actual Sales consumer behavior.
-
-Run through the [Wholesale integration project](../../README.md).
+[`ConsumerTests`](../../Domain/ConsumerTests.cs) uses it to protect Sales profile decisions and
+their persistence. The HTTP [profile tests](../../Api/ProfileTests.cs) cover profile edits
+through the Api.

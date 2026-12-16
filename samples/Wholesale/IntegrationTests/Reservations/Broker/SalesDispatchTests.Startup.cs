@@ -6,6 +6,8 @@ using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
+// Composes: Persistence RLS verification and Messaging outbox grants.
+// Protects: the dispatch host's credential rules.
 public sealed partial class SalesDispatchTests
 {
     [Theory(Timeout = 60_000)]

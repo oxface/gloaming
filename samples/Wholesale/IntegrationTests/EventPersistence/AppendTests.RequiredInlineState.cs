@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: EventSourcing with the EntityFrameworkCore save coordinator, Tenancy, Auditing
+// and Messaging validators.
 public sealed partial class AppendTests
 {
     [Theory]

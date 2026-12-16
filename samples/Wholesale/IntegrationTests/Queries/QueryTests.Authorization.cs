@@ -10,6 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
 
+// Composes: ActorIdentity and Tenancy.
+// Protects: draft-order grants.
 public sealed partial class QueryTests
 {
     [Fact]

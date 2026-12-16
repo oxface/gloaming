@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
+// Composes: EventReactions with Tenancy ownership validation.
+// Protects: the limits of reaction coverage and allowance ownership.
 public sealed partial class ReactionTests
 {
     [Theory]

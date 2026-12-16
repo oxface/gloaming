@@ -1,88 +1,52 @@
-# Wholesale consumer modules
+# Wholesale modules
 
-The API and reservation workers compose Access, Sales and Inventory through separate Contracts
-and module-owned persistence. These are consumer-owned modules; Gloaming does not prescribe
-their project layout, business policy or Contracts.
+Access, Sales and Inventory are the sample's application modules. Each module has an
+implementation project, a Contracts project, its own PostgreSQL schema and its own migration
+history. The modules, their Contracts and their business rules belong to the sample; Gloaming
+does not prescribe them.
 
-| Module | Ownership | Persistence |
+| Module | Owns | Schema |
 | --- | --- | --- |
-| [Access](Access/README.md) | Application users, exact external identities, canonical Organizations, current membership admission and authorized membership suspension/reactivation. | Global `access` schema, separate migration history; admission runs before tenancy. Administration owns its native transaction and accepted-change audit. |
-| [Sales](Sales/README.md) | Customer profiles, permitted draft orders/lines, submission allowances, stock-issue requests and compensating reservations. | Tenant-owned `sales` schema, separate migrations, inbox/outbox, audit and process state. |
-| Inventory | Catalog availability, event-sourced stock positions, receipts, issues and reservations. | Tenant-owned `inventory` schema, separate migrations, inline state, inbox/outbox and audit. The availability catalog is separate state-stored data. |
+| [Access](Access/README.md) | Users, external identity links, Organizations, memberships and membership administration. | Global `access`, read before a tenant is selected. |
+| [Sales](Sales/README.md) | Customer profiles, private draft orders, order allowances, stock-issue requests and compensating reservations. | Tenant-owned `sales`. |
+| Inventory | The stock availability catalog and event-sourced stock positions with receipts, issues and reservations. | Tenant-owned `inventory`. |
 
-Each implementation references its own Contracts and communicates with peers through Contracts.
-It never references a peer implementation or host. Contracts expose plain business values and
-results, without EF, HTTP or Gloaming execution contexts. Sales.Contracts explicitly references
-Inventory.Contracts for Inventory-owned outcomes. Sales and Inventory reference Access.Contracts
-for the host-configured [admitted Organizations](Access/README.md#admitted-organizations). These
-boundaries are checked by
-[architecture tests](../../../tests/Architecture.Tests/SampleModuleBoundaryTests.cs).
+## Boundaries
 
-The [API composition](../Api/DemoComposition.cs) selects native contexts/providers, module
-services and HTTP resolvers explicitly. [Endpoints](../Api/Endpoints/OrganizationEndpoints.cs)
-call Contracts; identity mapping and Organization admission live in the host. Public native
-contexts and finite seed helpers serve composition, migrations and setup. Seeds only stage
-rows; the caller establishes tenancy and saves/commits. Runtime never migrates or seeds.
+An implementation references its own Contracts and peer Contracts, never a peer implementation
+or a host. Contracts carry plain business values without EF, HTTP or Gloaming context types.
+Sales.Contracts references Inventory.Contracts. Sales and Inventory reference Access.Contracts
+for the deployment's [admitted Organizations](Access/README.md#admitted-organizations).
+[Architecture tests](../../../tests/Architecture.Tests/SampleModuleBoundaryTests.cs) check
+these rules.
 
-## DDD sample patterns
+The [API composition](../Api/DemoComposition.cs) registers module services explicitly, and
+[endpoints](../Api/Endpoints/OrganizationEndpoints.cs) call Contracts. Hosts apply migrations
+and seed demo data only in their explicit setup modes.
 
-Sales owns immutable profile details and complete replacement candidates. Invalid edits,
-stale versions and persistence failure leave accepted data intact; profile rows and selected
-audit commit together in the owning transaction. Inventory uses the optional
-[aggregate base](../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md) for
-immutable accepted state and pending facts. Quantity/stock rules remain Inventory policy.
+## Inventory
 
-## Required local submission reactions
+Inventory shows the event-sourcing libraries:
 
-Sales submission requires an allowance reservation in the same native transaction.
-[The Sales guide](Sales/README.md) records its local handlers, save/commit obligations and
-bounded policy. This is not durable intermodule delivery or automatic domain-event publication.
-[Reaction proofs](../IntegrationTests/Reactions/ReactionTests.cs) retain fault/rollback coverage.
+- `StockPositionAggregate` derives from the
+  [aggregate base](../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md).
+  Quantity and stock rules stay in Inventory.
+- Opening, receipts and issues go through the
+  [EF event store](../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
+  with required inline stock-position state. The caller owns the transaction, save and commit.
+  Run them through the [Inventory operator commands](../Worker/README.md#module-operations).
+- History reads return current, at-version and as-of stock positions. See the
+  [event persistence proofs](../IntegrationTests/Scenarios/EventPersistence/README.md).
+- Ordinary commands do not repair inline state. The
+  [regeneration command](../Worker/Maintenance/stock-regeneration.md) repairs one stock position.
+- The stock-issue inbox handler admits known producers and admitted Organizations, then calls
+  the issue command. It enqueues a recorded-issue message for an accepted issue and a decline
+  for a business refusal. See the
+  [intake proofs](../IntegrationTests/Scenarios/EventPersistence/README.md#durable-stock-issue-command-intake)
+  and the [inbox contract](../../../src/Gloaming.Messaging/docs/inbox.md).
 
-## Rich state-stored Sales draft
+## Cross-module work
 
-Sales owns relational draft children, complete-batch edits, root version concurrency and positive
-resource permissions. The [API](../Api/README.md) selects authenticated/admitted routes, antiforgery
-and a late resource check for detail reads, and runs every draft operation under its restricted
-Sales login and row security. Tenant context grants no draft authority.
-
-## Durable stock-issue progress
-
-[Broker workers](../Worker/Broker/README.md) and [local workers](../Worker/Local/README.md) run the
-same Sales/Inventory reservation policy through public Contracts and independent native commits.
-Local intake establishes a fresh receiving scope and acknowledges committed receipt. Broker
-intake composes the existing inbox/outbox protocol. Compensation attempts, deadlines and operator
-retry are consumer policy; no distributed transaction or general workflow engine is supplied.
-
-## Event-history reads
-
-[Inventory persistence proofs](../IntegrationTests/Scenarios/EventPersistence/README.md) retain
-literal histories, tenant-isolated current/version/as-of reads, captured-head consistency and
-invalid history. History reconstruction remains
-separate from command loading through required inline state.
-
-## Explicit event commands
-
-Inventory opening, receipts and issues use the provided event store. The caller owns its native
-transaction and save/commit; `Changed` is a proposal until commit. Complete-batch validation,
-expected version and tenant ownership precede staging. Provider/concurrency failure requires
-rollback, disposal and a fresh decision; an ambiguous commit is not proof of rollback.
-Use the real [Inventory operator commands](../Worker/README.md#module-operations) for consumer usage.
-
-## Inline decision state and committed queries
-
-One required stock-position state must agree with its captured stream head. Missing/behind/
-corrupt state is rejected, not silently repaired during command loading. The optional
-[explicit regeneration command](../Worker/Maintenance/stock-regeneration.md) owns existing-target
-repair, progress, cancellation and restart. [Gloaming's contract](../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
-records append/rebuild validation and limitations; migrations do not populate existing states.
-
-## Inventory durable incoming stock commands
-
-Inventory explicitly admits its configured producer and an Organization from the deployment's
-[admitted Organizations](Access/README.md#admitted-organizations), establishes fresh context
-and invokes the existing business command. Accepted facts/state, audit, reply and inbox completion
-share the processor's selected native transaction. Business refusal completes with a decline;
-technical/admission failure follows the caller-selected retry policy. Deduplication grants no
-authority. See [intake proofs](../IntegrationTests/Scenarios/EventPersistence/README.md#durable-stock-issue-command-intake)
-and the [messaging contract](../../../src/Gloaming.Messaging/docs/inbox.md).
+[Broker workers](../Worker/Broker/README.md) and [local workers](../Worker/Local/README.md) run
+the same Sales and Inventory reservation policy through Contracts, with a separate native commit
+in each module. Compensation, deadlines and operator retry are Sales policy.

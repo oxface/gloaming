@@ -15,6 +15,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
+// Composes: EventSourcing regeneration, Events serialization and Tenancy.
+// Protects: the stock-regeneration command's outcomes.
 public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {
@@ -146,44 +148,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal((3L, 5m), await ReadAsync(connection));
     }
 
-    [Fact]
-    public async Task CancellationAfterSqlRollsBackAndFreshInvocationRestarts()
-    {
-        string connection = await SeedAsync();
-        await SqlAsync(
-            connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
-        );
-        string stamp = await ScalarAsync(
-            connection,
-            "SELECT concurrency_stamp::text FROM inventory.event_streams"
-        );
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var barrier = new SaveBarrier { AfterSave = cancellation.CancelAsync };
-        await using var provider = Maintenance(connection, barrier);
-        using var output = new StringWriter();
-        Assert.Equal(130, await RunAsync(provider, output, cancellation.Token));
-        Assert.Equal("cancelled", Outcome(output));
-        Assert.Equal(
-            "[]",
-            await ScalarAsync(
-                connection,
-                "SELECT state::text FROM inventory.stock_position_current"
-            )
-        );
-        Assert.Equal(
-            stamp,
-            await ScalarAsync(
-                connection,
-                "SELECT concurrency_stamp::text FROM inventory.event_streams"
-            )
-        );
-        await using var restarted = Maintenance(connection);
-        Assert.Equal(0, await RunAsync(restarted, new StringWriter()));
-        Assert.Equal((3L, 5m), await ReadAsync(connection));
-        AssertDisposed(barrier);
-    }
-
+    // The command's own budget: three fresh attempts, then exit 1 with `writer-conflict`.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -209,39 +174,18 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal(exhaust ? 3 : 2, Report(output).GetProperty("attempts").GetInt32());
         if (exhaust)
             Assert.Equal("writer-conflict", Report(output).GetProperty("reason").GetString());
+
         Assert.Equal(exhaust ? 3 : 2, barrier.Contexts.Distinct().Count());
         Assert.Equal((3L + writes, 5m + writes), await ReadAsync(connection));
-        AssertDisposed(barrier);
+        foreach (var context in barrier.Contexts)
+            Assert.Throws<ObjectDisposedException>(() => context.ChangeTracker.Entries().ToArray());
+
         if (exhaust)
         {
             await using var restarted = Maintenance(connection);
             Assert.Equal(0, await RunAsync(restarted, new StringWriter()));
+            Assert.Equal((3L + writes, 5m + writes), await ReadAsync(connection));
         }
-    }
-
-    [Fact]
-    public async Task CompletedRepairInvalidatesAWriterThatAlreadyDecided()
-    {
-        string connection = await SeedAsync();
-        await using var writer = Consumer(connection);
-        await using var scope = Scope(writer);
-        var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Assert.IsType<StockPositionChangeResult.Changed>(
-            await scope
-                .ServiceProvider.GetRequiredService<IStockPositionCommands>()
-                .ReceiveAsync(new ReceiveStock(Id, 3, [new StockReceipt(1)]), Token)
-        );
-        await using var repair = Maintenance(connection);
-        Assert.Equal(0, await RunAsync(repair, new StringWriter()));
-        var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            database.SaveChangesAsync(Token)
-        );
-        Assert.True(EventStreamConflicts.IsStreamConflict(failure));
-        await transaction.RollbackAsync(Token);
-        Assert.Equal((3L, 5m), await ReadAsync(connection));
-        await ReceiveAsync(connection);
-        Assert.Equal((4L, 6m), await ReadAsync(connection));
     }
 
     [Theory]
@@ -708,12 +652,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         }
     }
 
-    private static void AssertDisposed(SaveBarrier barrier)
-    {
-        foreach (var context in barrier.Contexts)
-            Assert.Throws<ObjectDisposedException>(() => context.ChangeTracker.Entries().ToArray());
-    }
-
     private sealed class FailedTenantInitializer(bool cleanupFails)
         : ITenantContextInitializer,
             IDisposable
@@ -737,8 +675,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
 
     private sealed class SaveBarrier : SaveChangesInterceptor
     {
-        internal Func<Task>? BeforeSave { get; init; }
-        internal Func<Task>? AfterSave { get; init; }
+        internal required Func<Task> BeforeSave { get; init; }
         internal List<DbContext> Contexts { get; } = [];
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -748,21 +685,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         )
         {
             Contexts.Add(eventData.Context!);
-            if (BeforeSave is not null)
-                await BeforeSave();
-
-            return result;
-        }
-
-        public override async ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData,
-            int result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (AfterSave is not null)
-                await AfterSave();
-
+            await BeforeSave();
             return result;
         }
     }

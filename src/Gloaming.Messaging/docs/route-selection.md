@@ -39,5 +39,6 @@ which rows and operations are authorized. Arbitrary publisher code is trusted in
 Wholesale's restricted broker publisher and local reservation publisher each select their own
 routes from the Sales outbox; a worker runs one of them. Provider PostgreSQL proofs cover
 unchanged excluded rows, concurrent disjoint selection, quoted literal parameterization, copied
-mutable input and invalid options; product proofs on both entrypoints leave a synthetic
-unselected route untouched.
+mutable input and invalid options. Wholesale's local and broker route tests run each worker's
+real registration with an older unselected row and check that it stays unclaimed while the
+selected work is published.

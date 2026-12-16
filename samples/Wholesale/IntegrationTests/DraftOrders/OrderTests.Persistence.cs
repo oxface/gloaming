@@ -7,6 +7,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 
+// Composes: Tenancy and the EntityFrameworkCore save coordinator.
+// Protects: draft-order root concurrency and tenant keys.
 public sealed partial class OrderTests
 {
     [Fact]
