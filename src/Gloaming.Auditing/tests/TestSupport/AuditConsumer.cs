@@ -156,4 +156,19 @@ public static class AuditConsumer
             $"UPDATE {provider.Table("operations", table)} SET details = {provider.JsonObjectSql("Version", 5)} WHERE audit_id = {{0}}";
         return database.Database.ExecuteSqlRawAsync(sql, [id], cancellationToken);
     }
+
+    // Replaces only a staged row's stored time, inside the caller's transaction.
+    public static Task<int> ReplaceStoredTimeAsync(
+        DbContext database,
+        TestDatabase provider,
+        string table,
+        Guid id,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken
+    )
+    {
+        string sql =
+            $"UPDATE {provider.Table("operations", table)} SET occurred_at = {{0}} WHERE audit_id = {{1}}";
+        return database.Database.ExecuteSqlRawAsync(sql, [occurredAt, id], cancellationToken);
+    }
 }

@@ -13,6 +13,8 @@ public abstract class GuardTests(TestDatabase provider)
     private const string StoredMismatch =
         "An unchanged audit participant must already match stored values in the original transaction.";
 
+    private const string EnvelopeChanged = "Do not change a staged audit envelope.";
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -184,6 +186,69 @@ public abstract class GuardTests(TestDatabase provider)
             Assert.True(JsonElement.DeepEquals(details.RootElement, row.Details))
         );
         Assert.Equal(2, await read.Set<BusinessRow>().CountAsync(Token));
+    }
+
+    // The next save accepts a stored time only if it is what the database stores for the staged
+    // time: within the same whole microsecond on PostgreSQL, the exact tick on SQL Server and
+    // SQLite, which keep every tick. A stored time differing by less than a microsecond is a
+    // changed row there. Reloaded, the changed time is the tracked one, which no longer matches
+    // the staged entry.
+    [Theory]
+    [InlineData(10, false)]
+    [InlineData(10, true)]
+    [InlineData(11, false)]
+    [InlineData(11, true)]
+    [InlineData(19, false)]
+    [InlineData(19, true)]
+    [InlineData(20, false)]
+    [InlineData(20, true)]
+    public async Task AStoredTimeOtherThanTheDatabasesFormOfTheStagedTimeRejectsTheNextSave(
+        int storedTicks,
+        bool reload
+    )
+    {
+        string connection = await SetupAsync();
+        await using var database = AuditDatabase.Open(provider, connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var epoch = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var staged = AuditConsumer.Entry(occurredAt: epoch.AddTicks(19));
+        new EfAudit<AuditDatabase>(database).Stage(staged);
+        await database.SaveChangesAsync(Token);
+        var stored = epoch.AddTicks(storedTicks);
+        Assert.Equal(
+            1,
+            await AuditConsumer.ReplaceStoredTimeAsync(
+                database,
+                provider,
+                "accepted_log",
+                staged.Id,
+                stored,
+                Token
+            )
+        );
+        Assert.Equal(
+            provider.Stored(stored),
+            (await database.Set<AuditRecord>().AsNoTracking().SingleAsync(Token)).OccurredAt
+        );
+        if (reload)
+            await database.ChangeTracker.Entries<AuditRecord>().Single().ReloadAsync(Token);
+
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Second save" });
+        if (provider.Stored(stored) == provider.Stored(staged.OccurredAt))
+        {
+            Assert.Equal(1, await database.SaveChangesAsync(Token));
+            return;
+        }
+
+        Assert.Equal(
+            reload ? EnvelopeChanged : StoredMismatch,
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    database.SaveChangesAsync(Token)
+                )
+            ).Message
+        );
+        Assert.Empty(await database.Set<BusinessRow>().AsNoTracking().ToArrayAsync(Token));
     }
 
     [Fact]

@@ -212,11 +212,13 @@ the shared stored reads of
 [`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
 and compares every mapped property with its tracked value, through the property's value comparer
 unless a rule below applies. JSON compares structurally, ignoring the member order JSONB stores.
-`DateTimeOffset` values compare by instant, on every provider either exactly or as the tracked
-value cut to whole microseconds from 2000-01-01 UTC, which is what Npgsql writes to PostgreSQL's
-timestamps; SQL Server's `datetimeoffset` and EF's SQLite text keep every tick. A timestamp column
-of lower precision, such as `datetimeoffset(3)`, rejects the next save. Admitted details repeat no
-property name, so JSONB keeps every member. Columns a
+`DateTimeOffset` values compare by instant. Under Npgsql they also accept the tracked value cut to
+whole microseconds from 2000-01-01 UTC, which is what Npgsql writes to PostgreSQL's timestamps.
+Every other provider compares them exactly: SQL Server's `datetimeoffset` and EF's SQLite text
+keep every tick, so a stored time that differs by even one tick rejects the next save. On a
+column of lower precision, such as `datetimeoffset(3)`, a time the column cannot hold exactly
+reads back changed and rejects the next save. Admitted details repeat no property name, so JSONB
+keeps every member. Columns a
 consumer maps onto `AuditRecord` beyond the envelope, such as shadow properties added through the
 `ConfigureAudit` builder, are compared too: a value the database generates at insert reads back
 as tracked, and any other value must round-trip within these rules. A value the database stores
