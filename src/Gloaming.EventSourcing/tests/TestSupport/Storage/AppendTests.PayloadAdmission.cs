@@ -54,6 +54,7 @@ public abstract partial class AppendTests
                 "The event payload repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
                 failure.Message
             );
+
         Assert.Empty(database.ChangeTracker.Entries());
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);

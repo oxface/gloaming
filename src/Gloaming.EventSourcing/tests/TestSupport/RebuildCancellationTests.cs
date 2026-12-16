@@ -30,6 +30,7 @@ public abstract class RebuildCancellationTests(TestDatabase provider)
                 hold.CommandText = SetStateVersionSql(provider, 2);
                 await hold.ExecuteNonQueryAsync(Token);
             }
+
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
             var saving = new LedgerRebuilder(database).RebuildAsync(id, cancellation.Token);
             await provider.WaitForBlockedSessionAsync(connection, Token);
@@ -39,6 +40,7 @@ public abstract class RebuildCancellationTests(TestDatabase provider)
             await holding.RollbackAsync(Token);
             await transaction.RollbackAsync(Token);
         }
+
         await using (var read = Open(provider, connection))
         {
             Assert.Equal(
@@ -48,12 +50,14 @@ public abstract class RebuildCancellationTests(TestDatabase provider)
                     .Amount
             );
         }
+
         await using (var fresh = Open(provider, connection))
         {
             await using var transaction = await fresh.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(fresh).RebuildAsync(id, Token);
             await transaction.CommitAsync(Token);
         }
+
         await AssertCommittedAsync(provider, connection, id);
     }
 }

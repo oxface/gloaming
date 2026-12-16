@@ -39,6 +39,7 @@ public class ValueShapesContext(DbContextOptions options, string tenant) : DbCon
         // there. The other providers already store primitive collections as JSON text.
         if (Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL")
             row.Property(x => x.JsonArray).HasColumnType("jsonb");
+
         if (ProtectWrites && !RegisterOwnershipFirst)
             row.HasTenantOwnership(x => x.Tenant, () => RequiredTenant, "Scope");
         else if (!ProtectWrites)

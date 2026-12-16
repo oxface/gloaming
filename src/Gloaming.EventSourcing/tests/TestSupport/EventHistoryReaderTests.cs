@@ -171,6 +171,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
                         $$"""UPDATE {{events}} SET payload = '{"Amount":"invalid"}' WHERE stream_version = 2""",
                 }
             );
+
         await using var database = Open(provider, connection);
         var reader = new ObservedDecoder(database, returnNull: damage == "null");
         var stream = await ObserveAsync(database, id);
@@ -283,6 +284,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
                 .IgnoreQueryFilters()
                 .Where(row => row.Owner == "alpha" && row.StreamVersion == 2)
                 .ExecuteUpdateAsync(row => row.SetProperty(item => item.Visible, false), Token);
+
         await using var database = OwnedOpen(connection, "alpha");
         var stream = await database
             .Set<OwnedStream>()
@@ -360,6 +362,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
         var options = provider.Use(new DbContextOptionsBuilder<OwnedDatabase>(), connection);
         if (commands is not null)
             options.AddInterceptors(commands);
+
         return new(options.Options, owner, provider);
     }
 

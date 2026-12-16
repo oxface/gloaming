@@ -13,9 +13,9 @@ namespace Gloaming.Tests.Infrastructure;
 /// <summary>The databases a provider-neutral behaviour suite runs on.</summary>
 public enum DatabaseProvider
 {
-    PostgreSql,
-    SqlServer,
-    Sqlite,
+    PostgreSql = 1,
+    SqlServer = 2,
+    Sqlite = 3,
 }
 
 // A provider harness for a provider-neutral EF behaviour suite: it creates a fresh database per
@@ -165,6 +165,7 @@ public abstract class TestDatabase
                 ) > 0
             )
                 return;
+
             await Task.Delay(20, timeout.Token);
         }
     }

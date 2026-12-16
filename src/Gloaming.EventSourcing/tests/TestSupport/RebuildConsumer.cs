@@ -370,18 +370,21 @@ public static class RebuildConsumer
     public static string Chain(Exception failure)
     {
         ArgumentNullException.ThrowIfNull(failure);
+
         var lines = new List<string>();
         if (failure is DbUpdateException save)
             lines.Add(
                 "Entries: "
                     + string.Join(", ", save.Entries.Select(entry => entry.Metadata.ClrType.Name))
             );
+
         for (Exception? item = failure; item is not null; item = item.InnerException)
             lines.Add(
                 item is DbException native
                     ? $"{item.GetType().FullName} SqlState={native.SqlState ?? "null"}: {item.Message}"
                     : $"{item.GetType().FullName}: {item.Message}"
             );
+
         return string.Join(Environment.NewLine, lines);
     }
 }
@@ -430,6 +433,7 @@ public static class LedgerOptionsExtensions
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(provider);
+
         provider.Use(options, connection);
         ((IDbContextOptionsBuilderInfrastructure)options).AddOrUpdateExtension(
             new LedgerOptions(provider)

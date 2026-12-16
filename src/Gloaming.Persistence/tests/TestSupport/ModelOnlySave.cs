@@ -26,6 +26,7 @@ public static class ModelOnlySave
     public static void ValidateDetectedTenantChanges(this DbContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+
         // A context without the save coordinator would pass vacuously.
         Assert.Contains(
             context

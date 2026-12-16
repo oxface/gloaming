@@ -48,6 +48,7 @@ public sealed class PostgresConcurrencyTests(PostgreSqlFixture postgres)
         };
         if (wrapper == "stateless")
             Assert.Null(Assert.IsType<NpgsqlException>(inner).SqlState);
+
         var failure = new DbUpdateConcurrencyException("injected", inner, entries);
 
         Assert.Same(cause, failure.GetBaseException());

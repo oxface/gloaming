@@ -48,6 +48,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             await new LedgerRebuilder(repair).RebuildAsync(id, Token);
             await transaction.CommitAsync(Token);
         }
+
         var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
             writer.SaveChangesAsync(Token)
         );
@@ -115,6 +116,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             await transaction.CommitAsync(Token);
             await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => repairing);
         }
+
         await repairTransaction.RollbackAsync(Token);
         await AssertCommittedAsync(provider, connection, id, 100, 3);
         await using var fresh = Open(provider, connection);
@@ -134,6 +136,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
         bool rebuilding = writes != "append";
         if (writes == "missing")
             await ExecuteAsync(provider, connection, DeleteStateSql(provider));
+
         await using var first = Open(provider, connection);
         await using var second = Open(provider, connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
@@ -174,6 +177,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
                 second.SaveChangesAsync(Token)
             );
         }
+
         // A lost race to insert missing state is a unique violation, which IsStreamConflict
         // recognizes only through DbException.SqlState; SqlClient leaves it null, so on SQL
         // Server the caller classifies that loser with the driver's error number.
@@ -322,6 +326,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
         DateTimeOffset last;
         await using (var read = Open(provider, connection))
             last = (await read.Set<LedgerStream>().AsNoTracking().SingleAsync(Token)).UpdatedAt;
+
         DateTimeOffset expected = skewSeconds < 0 ? last : last.AddSeconds(skewSeconds);
 
         await using (var writer = Open(provider, connection))
@@ -390,6 +395,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             Assert.Equal(0, await repair.SaveChangesAsync(Token));
             await transaction.RollbackAsync(Token);
         }
+
         await using (var read = Open(provider, connection))
         {
             Assert.Equal(
@@ -406,6 +412,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
                         .Amount
                 );
         }
+
         await using var fresh = Open(provider, connection);
         await using var freshTransaction = await fresh.Database.BeginTransactionAsync(Token);
         await new LedgerRebuilder(fresh).RebuildAsync(id, Token);

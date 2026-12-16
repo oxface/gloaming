@@ -37,6 +37,7 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
     )
     {
         ArgumentNullException.ThrowIfNull(useDatabase);
+
         var options = new DbContextOptionsBuilder<DemoContext>();
         useDatabase(options);
         return options

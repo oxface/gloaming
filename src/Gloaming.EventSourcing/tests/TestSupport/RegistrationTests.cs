@@ -60,6 +60,7 @@ public abstract class RegistrationTests(TestDatabase provider)
         Assert.Equal(count, services.Count);
         if (overrideAfter)
             services.AddSingleton<TimeProvider>(clock);
+
         using var container = services.BuildServiceProvider(validateScopes: true);
         using var scope = container.CreateScope();
         Assert.Same(
@@ -80,6 +81,7 @@ public abstract class RegistrationTests(TestDatabase provider)
             services.AddAggregateRebuilder<Ledger, LedgerRegistrationRebuilder>();
         else
             services.AddEventStore<Ledger, LedgerRegistrationStore>();
+
         using var container = services.BuildServiceProvider(validateScopes: true);
         using var scope = container.CreateScope();
         Assert.Equal(

@@ -600,6 +600,7 @@ public abstract class GuardTests(TestDatabase provider)
         // the detached row keeps the first context's staging evidence either way.
         if (provider.SingleWriter)
             await firstTransaction.RollbackAsync(Token);
+
         await using DbContext second = differentContextType
             ? AlternateAuditDatabase.Open(provider, connection)
             : AuditDatabase.Open(provider, connection);

@@ -16,6 +16,7 @@ public abstract partial class AppendTests
         string connection = await provider.CreateDatabaseAsync(Token);
         await using (var setup = Database(connection))
             await setup.Database.EnsureCreatedAsync(Token);
+
         var options = provider
             .Use(new DbContextOptionsBuilder<DefaultEnvelopeContext>(), connection)
             .Options;
@@ -33,6 +34,7 @@ public abstract partial class AppendTests
             await write.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
+
         // The consumer mapping and its tables can read the same rows written by the library envelope.
         await using var read = Database(connection);
         var header = await read.Streams.AsNoTracking().SingleAsync(row => row.Id == id, Token);

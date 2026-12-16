@@ -71,6 +71,7 @@ public abstract class RebuildTests(TestDatabase provider)
         var (connection, id) = await SeedAsync(provider);
         if (damage == "missing")
             await ExecuteAsync(provider, connection, DeleteStateSql(provider));
+
         if (damage == "behind")
             await ExecuteAsync(
                 provider,
@@ -80,6 +81,7 @@ public abstract class RebuildTests(TestDatabase provider)
             );
         if (damage == "corrupt")
             await ExecuteAsync(provider, connection, SetStateSql(provider, "[]"));
+
         await using (var database = Open(provider, connection))
         {
             var before = await database
@@ -106,6 +108,7 @@ public abstract class RebuildTests(TestDatabase provider)
                 )
             );
         }
+
         await AssertCommittedAsync(provider, connection, id);
         await using (var database = Open(provider, connection))
         {
@@ -119,6 +122,7 @@ public abstract class RebuildTests(TestDatabase provider)
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
+
         await AssertCommittedAsync(provider, connection, id, 1, 3);
     }
 
@@ -186,6 +190,7 @@ public abstract class RebuildTests(TestDatabase provider)
                 connection,
                 $"DELETE FROM {events} WHERE stream_version = 1"
             );
+
         if (fault == "endpoint")
             await ExecuteAsync(
                 provider,
@@ -194,6 +199,7 @@ public abstract class RebuildTests(TestDatabase provider)
             );
         if (fault == "ahead")
             await ExecuteAsync(provider, connection, SetStateVersionSql(provider, 3));
+
         await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         if (fault == "candidate")
@@ -233,6 +239,7 @@ public abstract class RebuildTests(TestDatabase provider)
             );
             await transaction.RollbackAsync(Token);
         }
+
         await using (var read = Open(provider, connection))
         {
             Assert.Equal(
@@ -242,6 +249,7 @@ public abstract class RebuildTests(TestDatabase provider)
                     .Amount
             );
         }
+
         await ExecuteAsync(
             provider,
             connection,
@@ -253,12 +261,14 @@ public abstract class RebuildTests(TestDatabase provider)
             await new LedgerRebuilder(database).RebuildAsync(id, Token);
             await transaction.RollbackAsync(Token);
         }
+
         await using (var database = Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             await new LedgerRebuilder(database).RebuildAsync(id, Token);
             await transaction.CommitAsync(Token);
         }
+
         await AssertCommittedAsync(provider, connection, id);
     }
 }

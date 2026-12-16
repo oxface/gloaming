@@ -215,6 +215,7 @@ public abstract partial class AppendTests(TestDatabase provider)
         Guid id = Guid.NewGuid();
         await using (var setup = new OwnedContext(options, "alpha", provider))
             await setup.Database.EnsureCreatedAsync(Token);
+
         foreach (var owner in new[] { "alpha", "beta" })
         {
             await using var database = new OwnedContext(options, owner, provider);
@@ -231,6 +232,7 @@ public abstract partial class AppendTests(TestDatabase provider)
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
+
         await using var read = new OwnedContext(options, "alpha", provider);
         Assert.Equal(2, await read.Set<OwnedHeader>().IgnoreQueryFilters().CountAsync(Token));
         var rows = await read.Set<OwnedFactRecord>()
