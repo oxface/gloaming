@@ -16,7 +16,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Samples.WorkflowDeploymentDemo;
 
-// Each invocation is a separate finite process, so the proof can kill a turn and continue it later.
+// Each invocation is one finite command over the stored rows. Tests run commands in-process
+// through RunAsync, each with a fresh provider, and launch Main only to kill a turn mid-save.
 public static class Application
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -24,17 +25,36 @@ public static class Application
 
     public static async Task<int> Main(string[] args)
     {
+        var connection = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_CONNECTION");
+        if (connection is null)
+        {
+            Console.Error.WriteLine("Set WORKFLOW_DEPLOYMENT_CONNECTION.");
+            return 10;
+        }
+
+        var mode = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_MODE") ?? "compatible";
+        var pause = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE");
+        return await RunAsync(connection, mode, args, new SaveCut(pause == "true"));
+    }
+
+    public static Task<int> RunAsync(string connection, string mode, string[] args) =>
+        RunAsync(connection, mode, args, new SaveCut(false));
+
+    private static async Task<int> RunAsync(
+        string connection,
+        string mode,
+        string[] args,
+        SaveCut cut
+    )
+    {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = deadline.Token;
         try
         {
-            var connection = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_CONNECTION")
-                ?? throw new InvalidOperationException("Set WORKFLOW_DEPLOYMENT_CONNECTION.");
-            var mode = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_MODE")
-                ?? "compatible";
             var failures = new RecordedFailureTypes();
             var services = new ServiceCollection();
             services.AddLogging(logging => logging.AddProvider(failures));
+            services.AddSingleton(cut);
             services.AddWorkflowValidation<DeploymentDatabase>();
             services.AddDbContext<DeploymentDatabase>(
                 (resolved, options) =>
@@ -62,27 +82,6 @@ public static class Application
             {
                 await database.Database.EnsureCreatedAsync(token);
                 return 0;
-            }
-
-            if (action == "drain")
-            {
-                // Local workflow observation only: callers separately quiesce starts, signals and transport.
-                var active = await database
-                    .Set<WorkflowInstanceRecord>()
-                    .CountAsync(
-                        row =>
-                            row.WorkflowType == "document-export"
-                            && row.Status != WorkflowStatus.Completed,
-                        token
-                    );
-                var pending = await database
-                    .Set<InboxMessageRecord>()
-                    .CountAsync(
-                        row => row.SubscriptionKey == Subscription && row.ProcessedAt == null,
-                        token
-                    );
-                Console.WriteLine($"DRAIN active={active} pending-replies={pending}");
-                return active == 0 && pending == 0 ? 0 : 12;
             }
 
             if (action == "process")
@@ -156,7 +155,7 @@ public static class Application
                     break;
                 default:
                     throw new ArgumentException(
-                        "Use setup, start, receive, process, read, signal or drain."
+                        "Use setup, start, receive, process, read or signal."
                     );
             }
 
@@ -272,7 +271,10 @@ internal sealed class ExportReplies(
     }
 }
 
-internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> options)
+// Only Main sets the cut, from its own environment; in-process commands never pause.
+internal sealed record SaveCut(bool PauseAfterSave);
+
+internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> options, SaveCut cut)
     : DbContext(options)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -288,7 +290,7 @@ internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> op
     )
     {
         var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        if (Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE") == "true")
+        if (cut.PauseAfterSave)
         {
             // Test cut after real database writes, before the inbox processor completes and commits.
             Console.WriteLine("TURN_SAVED_BEFORE_COMMIT");

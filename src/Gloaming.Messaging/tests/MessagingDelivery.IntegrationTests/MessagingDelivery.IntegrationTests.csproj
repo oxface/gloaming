@@ -12,15 +12,9 @@
       Include="../../samples/Delivery/Worker/Messaging.Worker.csproj"
       ChildHost="true"
     />
-    <ProjectReference
-      Include="../Fixtures/OutboxHost/Messaging.OutboxHost.csproj"
-      ChildHost="true"
-    />
-    <ProjectReference Include="../Fixtures/InboxHost/Messaging.InboxHost.csproj" ChildHost="true" />
-    <ProjectReference
-      Include="../Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj"
-      ChildHost="true"
-    />
+    <ProjectReference Include="../Fixtures/OutboxHost/Messaging.OutboxHost.csproj" />
+    <ProjectReference Include="../Fixtures/InboxHost/Messaging.InboxHost.csproj" />
+    <ProjectReference Include="../Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />

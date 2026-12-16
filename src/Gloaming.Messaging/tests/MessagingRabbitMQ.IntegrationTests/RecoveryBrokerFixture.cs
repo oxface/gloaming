@@ -12,13 +12,20 @@ public sealed class RecoveryBrokerFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync() => await broker.StartAsync();
 
-    internal Task StopAsync(CancellationToken token) => ControlAsync("stop_app", token);
+    internal Task StopAsync(CancellationToken token) => ControlAsync(["stop_app"], token);
 
-    internal Task StartAsync(CancellationToken token) => ControlAsync("start_app", token);
+    internal Task StartAsync(CancellationToken token) => ControlAsync(["start_app"], token);
 
-    private async Task ControlAsync(string command, CancellationToken token)
+    // A memory alarm blocks publishing connections until the watermark is restored.
+    internal Task BlockPublicationAsync(CancellationToken token) =>
+        ControlAsync(["set_vm_memory_high_watermark", "absolute", "1"], token);
+
+    internal Task UnblockPublicationAsync(CancellationToken token) =>
+        ControlAsync(["set_vm_memory_high_watermark", "0.4"], token);
+
+    private async Task ControlAsync(string[] command, CancellationToken token)
     {
-        var result = await broker.ExecAsync(["rabbitmqctl", command], token);
+        var result = await broker.ExecAsync(["rabbitmqctl", .. command], token);
         Assert.True(result.ExitCode == 0, result.Stdout + result.Stderr);
     }
 

@@ -185,6 +185,67 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
 
+    // A graceful host stop cancels the token while the processor's own save is blocked in
+    // PostgreSQL. The statement is cancelled and its transaction rolls back without a failure.
+    [Fact]
+    public async Task CancellationDuringTheProcessorsBlockedSaveRollsBackWithoutAFailure()
+    {
+        string connection = await DatabaseAsync(fixture);
+        await SqlAsync(
+            connection,
+            """
+            CREATE FUNCTION receiver.hold_handled() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM pg_advisory_xact_lock(310044);
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER hold_handled BEFORE INSERT ON receiver.handled FOR EACH ROW
+                EXECUTE FUNCTION receiver.hold_handled();
+            """
+        );
+        await using var holder = new NpgsqlConnection(connection);
+        await holder.OpenAsync(Token);
+        await using (var hold = new NpgsqlCommand("SELECT pg_advisory_lock(310044)", holder))
+            await hold.ExecuteNonQueryAsync(Token);
+        await using var provider = Provider(connection);
+        await ReceiveAsync(provider, Message());
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var processing = ProcessAsync(provider, cancel.Token);
+        await WaitAsync(async () =>
+        {
+            await using var observer = new NpgsqlConnection(connection);
+            await observer.OpenAsync(Token);
+            await using var blocked = new NpgsqlCommand(
+                """
+                SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE a.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted
+                """,
+                observer
+            );
+            return (long)(await blocked.ExecuteScalarAsync(Token))! == 1;
+        });
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processing);
+        await using (var unlock = new NpgsqlCommand("SELECT pg_advisory_unlock(310044)", holder))
+            await unlock.ExecuteNonQueryAsync(Token);
+        await using (var observer = Context(connection))
+        {
+            var pending = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+            Assert.Null(pending.ProcessedAt);
+            Assert.Equal(0, pending.Revision);
+            Assert.Equal(0, pending.FailureCount);
+            Assert.Empty(await observer.Set<HandledItem>().ToArrayAsync(Token));
+        }
+
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        await using var recovered = Context(connection);
+        Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));
+        Assert.Equal(
+            0,
+            (await recovered.Set<InboxMessageRecord>().SingleAsync(Token)).FailureCount
+        );
+    }
+
     [Fact]
     public async Task HandlerReturningNormallyAfterCancellationRollsBackBeforeTheHandlerSaves()
     {

@@ -69,9 +69,10 @@ public static class ParticipationTransactions
 
     // The isolation level of a native transaction that still has its connection, or null for one
     // the provider reports as unusable. EF's wrapper stays current when the native transaction ends
-    // underneath it. Npgsql refuses the isolation level of a completed or closed transaction, and
-    // both members of a disposed one, with InvalidOperationException; the ObjectDisposedException it
-    // throws derives from that. The null connection covers providers that return one instead.
+    // underneath it. Npgsql refuses the isolation level of a completed transaction, and both
+    // members of a disposed one, with InvalidOperationException; the ObjectDisposedException it
+    // throws derives from that. Npgsql after a close, SqlClient and Microsoft.Data.Sqlite return
+    // no connection.
     private static System.Data.IsolationLevel? Active(DbTransaction native)
     {
         try

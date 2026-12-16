@@ -32,6 +32,10 @@ audit.Property(row => row.Details).HasColumnType("jsonb"); // PostgreSQL consume
 audit.Property(row => row.Id).HasColumnName("audit_id"); // Optional native customization.
 ```
 
+EF's SQL Server and SQLite providers have no `JsonElement` mapping: map `Details` as text with a
+value converter, as the [database support](../../../docs/compatibility.md#database-support)
+section shows.
+
 ConfigureAudit includes the relational
 index ix_audit_subject_timeline on TenantKey, SubjectType, SubjectKey, OccurredAt and Id.
 No additional setup call is required. Consumers can rename or replace the index through
@@ -209,8 +213,13 @@ the shared stored reads of
 [`Gloaming.EntityFrameworkCore`](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)
 and compares every mapped property with its tracked value, through the property's value comparer
 unless a rule below applies. JSON compares structurally, ignoring the member order JSONB stores.
-`DateTimeOffset` values compare by instant and accept Npgsql's default microsecond timestamp
-representation. Admitted details repeat no property name, so JSONB keeps every member. Columns a
+`DateTimeOffset` values compare by instant. Under Npgsql they also accept the tracked value cut to
+whole microseconds from 2000-01-01 UTC, which is what Npgsql writes to PostgreSQL's timestamps.
+Every other provider compares them exactly: SQL Server's `datetimeoffset` and EF's SQLite text
+keep every tick, so a stored time that differs by even one tick rejects the next save. On a
+column of lower precision, such as `datetimeoffset(3)`, a time the column cannot hold exactly
+reads back changed and rejects the next save. Admitted details repeat no property name, so JSONB
+keeps every member. Columns a
 consumer maps onto `AuditRecord` beyond the envelope, such as shadow properties added through the
 `ConfigureAudit` builder, are compared too: a value the database generates at insert reads back
 as tracked, and any other value must round-trip within these rules. A value the database stores
@@ -251,11 +260,13 @@ commit-response loss can be ambiguous. The guard doesn't detect that a rollback 
 audit: an unchanged already-saved tracked record is not evidence that it persisted or that a
 rolled-back operation can safely reuse its context.
 
-PostgreSQL proofs cover no implicit save, cross-connection visibility, explicit commit,
-rollback, participant faults, cancellation, fresh recovery, context/transaction association,
-duplicate IDs, guarded tracked writes, stored consumer-mapped columns, details at the
-admission limits and text at the length bound in the subject-timeline index. See the
-[family contract](../docs/transactional-audit.md).
+The PostgreSQL, SQL Server and SQLite proofs cover no implicit save, cross-connection
+visibility, explicit commit, rollback, participant faults, cancellation, fresh recovery,
+context/transaction association, duplicate IDs, guarded tracked writes, stored consumer-mapped
+columns, details at the admission limits and text at the length bound in the subject-timeline
+index. EF's SQLite provider cannot order the timeline by `OccurredAt` in a query. See the
+[family contract](../docs/transactional-audit.md) and the
+[database support table](../../../docs/compatibility.md#database-support).
 
 The guard cannot detect a business change that omitted Stage, prove detail truth, prevent
 privileged SQL, grant permission or make records tamper-evident. Consumer-specific commit

@@ -2,7 +2,8 @@
 
 Preparation for shared [Gloaming EF capability integration](../../Gloaming.EntityFrameworkCore/README.md).
 Dependencies are Gloaming.EventReactions, Gloaming.EntityFrameworkCore, EF Relational and DI
-Abstractions. PostgreSQL is the verified provider.
+Abstractions. PostgreSQL, SQL Server and SQLite are the verified providers
+([database support](../../../docs/compatibility.md#database-support)).
 
 ## Registration and sources
 
@@ -73,6 +74,6 @@ Suppression, SQL/bulk writes, arbitrary tracker changes, options omitting shared
 automatic same-context retry are outside this contract. No tracker mirror, repository, durable queue,
 event log, serializer, integration-message mapping or aggregate base is provided.
 
-See [compiled registration](../tests/EventReactions.Tests/EntityFrameworkCore/DirectOrders.cs),
-[scoped source tests](../tests/EventReactions.Tests/EntityFrameworkCore/AdHocSourceTests.cs) and the
+See [compiled registration](../tests/TestSupport/DirectOrders.cs),
+[scoped source tests](../tests/TestSupport/AdHocSourceTests.cs) and the
 [execution contract](../docs/local-dispatch.md).

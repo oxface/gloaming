@@ -7,8 +7,12 @@ queued-payload upgrade or required serializer dependency.
 
 ## Executable adoption
 
-The [Exports/Rendering composition](../tests/Fixtures/BrokerJourney/README.md#schema-compatibility-journey)
-demonstrates one shape-only evolution, using two independent PostgreSQL databases and RabbitMQ:
+The Exports and Rendering sample modules demonstrate one shape-only evolution, using two
+independent PostgreSQL databases. The
+[Exports](../tests/MessagingDelivery.IntegrationTests/Exports/SchemaCompatibilityTests.cs),
+[Rendering](../tests/MessagingDelivery.IntegrationTests/Rendering/SchemaCompatibilityTests.cs)
+and RabbitMQ [broker](../tests/MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs)
+proofs exercise them:
 
 | Contract | Original JSON fields | Local business requirement |
 | --- | --- | --- |
@@ -104,10 +108,11 @@ receiver deduplication remains necessary. See [outbox recovery](outbox-recovery.
 
 ## Proof scope and remaining limits
 
-[Schema process tests](../tests/MessagingDelivery.IntegrationTests/Processes/SchemaCompatibilityProcessTests.cs)
-exercise retained V1 work, V2 writes, old-reader rejection, compatible replacement, killed workers
-and completion uncertainty. The finite fixture requires empty disposable module storage and
-rejects reuse; it supplies no completed-message replay or maintenance worker.
+The [Rendering proofs](../tests/MessagingDelivery.IntegrationTests/Rendering/SchemaCompatibilityTests.cs)
+exercise retained V1 work, V2 writes, old-reader rejection and compatible replacement; the
+[broker proofs](../tests/MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs) repeat
+both schemas after sender completion failure. There is no completed-message replay or
+maintenance worker.
 
 This is one consumer contract's compatibility proof using existing libraries. Other payload
 meaning changes, CLR/native-JSON policies, transports, mixed deployment topologies and rollout

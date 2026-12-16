@@ -26,21 +26,13 @@ OUTBOX_DEMO_OPERATOR_TOKEN='<private token of at least 32 characters>' \
 ```
 
 With no arguments the host runs one finite journey: migrate, submit a draft and dispatch at most
-one eligible row. `--setup` only migrates; `--serve`, `--worker` and `--cleanup` never migrate.
+one eligible row. `--setup` only migrates; `--serve` and `--worker` never migrate.
 `--serve` hosts the operator
 routes (only when `OUTBOX_DEMO_OPERATOR_TOKEN` is set) and `/health/live`; `--worker` adds the
 dispatch worker under native StopHost supervision. `OUTBOX_DEMO_LEASE_SECONDS` sets the lease
 duration (default 30). The tests are in
-[Exports](../../MessagingDelivery.IntegrationTests/Exports) and
-[Processes](../../MessagingDelivery.IntegrationTests/Processes).
+[Exports](../../MessagingDelivery.IntegrationTests/Exports).
 
-## Completed-outbox cleanup
-
-`--cleanup` runs one finite batch on a separate maintenance login, set through
-`OUTBOX_DEMO_MAINTENANCE_CONNECTION_STRING`, `OUTBOX_DEMO_COMPLETED_BEFORE` (UTC, ending in `Z`)
-and `OUTBOX_DEMO_CLEANUP_BATCH_SIZE` (1–1000). It refuses a login with more than the
-maintenance grants.
-
-Contracts: [recovery](../../../docs/outbox-recovery.md), [retention](../../../docs/outbox-retention.md),
+Contracts: [recovery](../../../docs/outbox-recovery.md),
 [schema compatibility](../../../docs/schema-compatibility.md) and
 [observability](../../../docs/observability.md).

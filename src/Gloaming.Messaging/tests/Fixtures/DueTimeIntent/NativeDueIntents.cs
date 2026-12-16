@@ -90,8 +90,6 @@ internal static class NativeDueIntents
 
 internal sealed record DuePayload(Guid SourceId, Guid OccurrenceId);
 
-internal sealed record DuePayloadV2(Guid SourceId, Guid OccurrenceId, string Presentation);
-
 internal static class Payloads
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -104,31 +102,17 @@ internal static class Payloads
         string scope,
         string route,
         Guid source,
-        Guid occurrence,
-        int version
+        Guid occurrence
     ) =>
-        version switch
-        {
-            1 => OutgoingMessage.FromPayload(
-                Guid.NewGuid(),
-                route,
-                route,
-                1,
-                new DuePayload(source, occurrence),
-                Json,
-                scope
-            ),
-            2 => OutgoingMessage.FromPayload(
-                Guid.NewGuid(),
-                route,
-                route,
-                2,
-                new DuePayloadV2(source, occurrence, "compact"),
-                Json,
-                scope
-            ),
-            _ => throw new InvalidDataException("Unsupported producer payload."),
-        };
+        OutgoingMessage.FromPayload(
+            Guid.NewGuid(),
+            route,
+            route,
+            1,
+            new DuePayload(source, occurrence),
+            Json,
+            scope
+        );
 
     internal static DuePayload Read(OutgoingMessage message, string scope, string route)
     {
@@ -143,7 +127,6 @@ internal static class Payloads
         result = message.SchemaVersion switch
         {
             1 => message.Payload.Deserialize<DuePayload>(Json)!,
-            2 => ReadV2(message),
             _ => throw new InvalidDataException("Deploy a compatible payload reader."),
         };
         if (result is null || result.SourceId == Guid.Empty || result.OccurrenceId == Guid.Empty)
@@ -152,12 +135,5 @@ internal static class Payloads
             );
 
         return result;
-    }
-
-    private static DuePayload ReadV2(OutgoingMessage message)
-    {
-        var value = message.Payload.Deserialize<DuePayloadV2>(Json)
-            ?? throw new InvalidDataException("A due occurrence requires a payload.");
-        return new(value.SourceId, value.OccurrenceId);
     }
 }

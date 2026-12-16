@@ -13,15 +13,20 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// the context lease. EF's wrapper stays current when the native transaction is committed, rolled
 /// back or disposed underneath it, or its connection closes. The check rejects such a transaction
 /// when the provider refuses either member with <see cref="InvalidOperationException"/> or
-/// <see cref="ObjectDisposedException"/>, or returns no connection. Npgsql refuses the isolation
-/// level of a committed, rolled-back or closed transaction, and both members of a disposed one.
+/// <see cref="ObjectDisposedException"/>, or returns no connection. Each driver the provider suites
+/// run does one of these in every case: Npgsql refuses the isolation level of a committed or
+/// rolled-back transaction and both members of a disposed one, and returns no connection once the
+/// connection closes; Microsoft.Data.SqlClient and Microsoft.Data.Sqlite return no connection.
 /// </para>
 /// <para>
 /// A provider that keeps returning both members after the transaction ends passes the check, and its
 /// first command fails instead. Npgsql derives a native transaction's completion from its
 /// connection's transaction status, and reuses the object, even a disposed one, for the next
 /// transaction begun natively on that connection; once the connection is in a transaction again,
-/// the object passes as the original.
+/// the object passes as the original. Microsoft.Data.Sqlite reports a transaction begun at
+/// <see cref="System.Data.IsolationLevel.ReadCommitted"/> as
+/// <see cref="System.Data.IsolationLevel.Serializable"/>, so <see cref="NativeReadCommitted"/>
+/// rejects every SQLite transaction.
 /// </para>
 /// </remarks>
 public enum ParticipationTransaction

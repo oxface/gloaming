@@ -201,7 +201,7 @@ internal sealed class PostgresRowSecurityLaneInterceptor<TLane>(
 
         // Every name is qualified, including the operator, so the login's search path can't
         // substitute its own objects.
-        var command = new NpgsqlCommand(
+        var command = RlsCommands.Command(
             """
             SELECT r.rolname::pg_catalog.text, r.rolsuper, r.rolbypassrls,
                 pg_catalog.to_regrole(@role) IS NOT NULL,

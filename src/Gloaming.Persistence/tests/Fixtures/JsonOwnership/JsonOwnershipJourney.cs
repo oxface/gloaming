@@ -6,7 +6,7 @@ namespace JsonOwnershipConsumer;
 // Independent executable consumer: no test-framework or application dependency.
 public static class JsonOwnershipJourney
 {
-    public static async Task RunAsync(string connection, CancellationToken token = default)
+    public static async Task RunAsync(DbContextOptions options, CancellationToken token = default)
     {
         var alphaId = Guid.NewGuid();
         var betaId = Guid.NewGuid();
@@ -131,8 +131,7 @@ public static class JsonOwnershipJourney
             );
         }
 
-        JsonDocumentsContext Open(string tenant) =>
-            new(new DbContextOptionsBuilder().UseNpgsql(connection).Options, tenant);
+        JsonDocumentsContext Open(string tenant) => new(options, tenant);
         Task<int> Save(JsonDocumentsContext context, bool asynchronous) =>
             asynchronous ? context.SaveChangesAsync(token) : Task.FromResult(context.SaveChanges());
     }

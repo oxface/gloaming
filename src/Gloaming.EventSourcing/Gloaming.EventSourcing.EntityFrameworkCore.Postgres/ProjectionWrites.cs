@@ -117,7 +117,6 @@ internal sealed class ProjectionWrites
         CancellationToken token
     )
     {
-        var sql = database.GetService<ISqlGenerationHelper>();
         await using var command = FeedStorage.Command(database, "");
         var text = new StringBuilder();
         foreach (
@@ -136,7 +135,7 @@ internal sealed class ProjectionWrites
             for (int column = 0; column < properties.Length; column++)
             {
                 var property = properties[column];
-                string stored = "t." + sql.DelimitIdentifier(property.GetColumnName(table)!);
+                string stored = "t." + FeedStorage.Quote(property.GetColumnName(table)!);
                 string selected =
                     $"CAST(v.c{column.ToString(CultureInfo.InvariantCulture)} AS {property.GetColumnType(table)})";
                 if (property.IsPrimaryKey())
@@ -182,7 +181,7 @@ internal sealed class ProjectionWrites
             // The key lookup follows the column's own equality; the comparison is exact.
             text.Append(
                 CultureInfo.InvariantCulture,
-                $") CROSS JOIN LATERAL (SELECT count(*) AS found, bool_and({(deleted ? "true" : string.Join(" AND ", values))}) AS matched FROM {sql.DelimitIdentifier(table.Name, table.Schema)} t WHERE {string.Join(" AND ", keys)}) AS s"
+                $") CROSS JOIN LATERAL (SELECT count(*) AS found, bool_and({(deleted ? "true" : string.Join(" AND ", values))}) AS matched FROM {FeedStorage.Table(table.Name, table.Schema)} t WHERE {string.Join(" AND ", keys)}) AS s"
             );
         }
 

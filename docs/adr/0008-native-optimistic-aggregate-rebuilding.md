@@ -31,8 +31,11 @@ reusable permit framework is introduced, and the guard reads no stored values: t
 staged proposal to verify, lease to pin or failure latch.
 
 The shared EF package references Relational and DI abstractions without a provider dependency.
-PostgreSQL is the tested runtime. ADR 0028 subsequently adds a separately selected committed
-feed/projection protocol with its own native write-lock cost; it changes neither this adapter's
+Rebuilding and its save are proven on PostgreSQL, SQL Server and SQLite. A competing writer
+that wins the stream is proven only on PostgreSQL and SQL Server, because SQLite admits one
+writer at a time ([database support](../compatibility.md#database-support)). ADR 0028
+subsequently adds a separately selected committed feed/projection protocol with its own native
+write-lock cost; it changes neither this adapter's
 dependencies nor optimistic rebuilding. Scheduling, scaling, retry/window policy, upcasting and
 secondary projection workers remain separate selections with their own contracts. State-stored
 adopters need no event-sourcing dependency.

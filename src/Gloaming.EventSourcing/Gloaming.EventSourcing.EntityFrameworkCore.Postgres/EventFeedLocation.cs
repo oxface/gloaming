@@ -21,10 +21,7 @@ public sealed class EventFeedLocation
     /// <summary>Immutable identity retained in the installed head and every cursor.</summary>
     public Guid FeedId { get; }
 
-    internal string Table(string name) => $"{Quote(Schema)}.{Quote(name)}";
-
-    internal static string Quote(string identifier) =>
-        "\"" + identifier.Replace("\"", "\"\"") + "\"";
+    internal string Table(string name) => FeedStorage.Table(name, Schema);
 
     internal static void Identifier(string value, string paramName)
     {

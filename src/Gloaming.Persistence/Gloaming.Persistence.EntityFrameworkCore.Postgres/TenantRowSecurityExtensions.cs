@@ -124,7 +124,9 @@ public static class TenantRowSecurityExtensions
     // same catalog state.
     internal static string ApplySql(PolicyTarget target)
     {
-        string table = Table(target.Table, target.Schema);
+        string table =
+            (target.Schema is null ? "" : RlsCommands.Quote(target.Schema) + ".")
+            + RlsCommands.Quote(target.Table);
         string predicate = Predicate(target.Column, target.Setting, target.ColumnType);
         return $"{DropPolicySql(table)}\n{EnableSql(table, predicate, target.ExemptRoles)}";
     }
@@ -194,18 +196,14 @@ public static class TenantRowSecurityExtensions
         return [.. distinct];
     }
 
-    private static string Roles(IEnumerable<string> roles)
-    {
-        using var identifiers = new NpgsqlCommandBuilder();
-        return string.Join(", ", roles.Select(identifiers.QuoteIdentifier));
-    }
+    private static string Roles(IEnumerable<string> roles) =>
+        string.Join(", ", roles.Select(RlsCommands.Quote));
 
     // Both policy clauses use this predicate. The setting name is validated and the column is
     // quoted, so the text is safe to embed in DDL.
     internal static string Predicate(string tenantColumn, string settingName, TenantColumnType type)
     {
-        using var identifiers = new NpgsqlCommandBuilder();
-        string column = identifiers.QuoteIdentifier(tenantColumn);
+        string column = RlsCommands.Quote(tenantColumn);
         string current = $"NULLIF(current_setting('{settingName}', true), '')";
         return type switch
         {
@@ -343,13 +341,6 @@ public static class TenantRowSecurityExtensions
             );
 
         return type;
-    }
-
-    internal static string Table(string table, string? schema)
-    {
-        using var identifiers = new NpgsqlCommandBuilder();
-        return (schema is null ? "" : identifiers.QuoteIdentifier(schema) + ".")
-            + identifiers.QuoteIdentifier(table);
     }
 
     internal static void ValidateSetting(string setting, string parameterName)

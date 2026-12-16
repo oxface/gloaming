@@ -23,19 +23,4 @@ Use disposable databases: the journey dispatches and processes at most one eligi
 [broker tests](../../MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs) run it against a
 real broker.
 
-## Schema compatibility journey
-
-```bash
-dotnet run --project src/Gloaming.Messaging/tests/Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj -- --schema-compatibility
-```
-
-On fresh databases, this mode submits and takes in a v1 command, then submits v2, processes both
-and checks that each database still holds the original schemas and payloads. It prints
-`retained schemas=1,2; local jobs=2; original envelopes unchanged`. The
-[schema-compatibility contract](../../../docs/schema-compatibility.md) gives the rollout and
-rollback rules; the
-[schema process tests](../../MessagingDelivery.IntegrationTests/Processes/SchemaCompatibilityProcessTests.cs)
-run this mode and also kill and restart the delivery worker's roles while both versions are
-retained.
-
 Contracts: [inbox](../../../docs/inbox.md) and [observability](../../../docs/observability.md).

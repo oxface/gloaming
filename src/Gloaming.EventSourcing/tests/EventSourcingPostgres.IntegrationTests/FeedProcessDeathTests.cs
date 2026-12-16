@@ -6,7 +6,8 @@ using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.IntegrationTests;
 
-// The only feed proof that needs a process boundary; the in-process feed proofs live in
+// The only feed proof that needs a process boundary: death inside the library-owned turn,
+// before its commit. The in-process feed proofs, including a lost commit response, live in
 // EventSourcingPostgres.Tests.
 public sealed class FeedProcessDeathTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
@@ -14,13 +15,9 @@ public sealed class FeedProcessDeathTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("staged", false)]
-    [InlineData("saved", false)]
-    [InlineData("committed", true)]
-    public async Task ProcessDeathRecoversProjectionRowsAndRetainedProgressTogether(
-        string phase,
-        bool committed
-    )
+    [InlineData("staged")]
+    [InlineData("saved")]
+    public async Task ProcessDeathRecoversProjectionRowsAndRetainedProgressTogether(string phase)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await SchemaAsync(connection, Token);
@@ -35,7 +32,7 @@ public sealed class FeedProcessDeathTests(PostgreSqlFixture postgres)
         await child.KillAsync(Token);
         await using var services = Services(connection);
         var result = await Feed(services).ProjectNextAsync(Ledger(), new(32, 1024 * 1024), Token);
-        Assert.Equal(committed ? ProjectionStatus.NoWork : ProjectionStatus.Applied, result.Status);
+        Assert.Equal(ProjectionStatus.Applied, result.Status);
         await using var scope = services.CreateAsyncScope();
         Assert.Equal(
             10,

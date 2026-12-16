@@ -3,7 +3,10 @@
 The package references the package-free EventSourcing core, Events.History integrity checks,
 Gloaming.Json payload admission, Gloaming.EntityFrameworkCore, EF Core Relational and DI
 abstractions. It does not reference a database provider, tenancy, business Contracts or an
-event codec. PostgreSQL is the verified runtime; other relational providers are not certified.
+event codec. PostgreSQL, SQL Server and SQLite are the verified runtimes; the
+[database support table](../../../docs/compatibility.md#database-support) states each database's
+limits, among them that `EventStreamConflicts.IsStreamConflict` recognizes a lost insert only
+through `DbException.SqlState`, which SqlClient leaves null.
 
 Required-inline-state configuration declares the event-streams requirement for the
 [save coordinator](../../Gloaming.EntityFrameworkCore/README.md). Register
@@ -90,8 +93,10 @@ recorded time is the later of the writer's clock and the stream's previous appen
 the writer's clock reading. A clock returning a non-UTC offset throws InvalidOperationException.
 
 Event ids are version 7 GUIDs (`Guid.CreateVersion7`) that carry the recorded time's Unix
-millisecond, so new ids land near each other in the primary key index instead of at random
-positions. They are not an order: a batch shares one millisecond and writers of different
+millisecond, so on PostgreSQL and SQLite new ids land near each other in the primary key index
+instead of at random positions. SQL Server orders a `uniqueidentifier` by its last six bytes
+first, which are random in a version 7 id, so there they don't. They are not an order: a batch
+shares one millisecond and writers of different
 streams can have different clocks, so order a stream's events by StreamVersion. A version 7 id
 can't carry a time before 1970-01-01 UTC. Only the recorded time counts: creating a stream with
 a clock before the epoch throws ArgumentOutOfRangeException before anything is tracked, while an
@@ -206,8 +211,8 @@ their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/
   delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)
   registers maintenance independently and executes replay and its save, the commit and a
   subsequent command.
-- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/EventSourcingPostgres.Tests/RebuildConsumer.cs)
-  and [executable rebuild tests](../tests/EventSourcingPostgres.Tests/RebuildTests.cs).
+- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/TestSupport/RebuildConsumer.cs)
+  and [executable rebuild tests](../tests/TestSupport/RebuildTests.cs).
 
 Run the canonical [Wholesale product](../../../samples/Wholesale/README.md) through its API and
 [Worker module operations](../../../samples/Wholesale/Worker/README.md#module-operations). The retained
@@ -256,8 +261,12 @@ rebuild that has read the stream but not yet saved; that rebuild then throws the
 DbUpdateConcurrencyException, which
 [EventStreamConflicts](#classifying-a-lost-race) classifies. Two repairs compete through the same
 token. This is optimistic online
-maintenance: operations can overlap and fail at save; they do not block before loading. Repair
-cannot undo a bad command already committed before capture. Consumers may add operational
+maintenance: Gloaming adds no gate before the read. On PostgreSQL and on SQL Server with
+`READ_COMMITTED_SNAPSHOT` on, the setups the suites prove, overlapping operations load and the
+loser fails at save. SQLite allows one writer at a time: the `BEGIN` above waits for an open
+writer and can fail with `SQLITE_BUSY` before anything loads, and the transaction runs
+serializable (a read-committed request is reported as Serializable). Repair cannot undo a bad
+command already committed before capture. Consumers may add operational
 exclusion, retries from fresh loads or maintenance windows as their policy requires.
 
 ## Complete regeneration operations
@@ -271,7 +280,8 @@ There is no new package, provider dependency, scheduler or hosted service.
 Register the native typed context and existing `AddAggregateRebuilder<TAggregate,TRebuilder>()`.
 The executor can be constructed directly or registered using native DI; its only constructor
 dependency is `IServiceScopeFactory`. Each attempt creates a new scope, resolves the selected
-`TContext` and rebuilder, begins a native read-committed transaction, rebuilds and commits. The
+`TContext` and rebuilder, begins a native transaction that requests read committed (SQLite runs
+it serializable and reports so), rebuilds and commits. The
 rebuilder must use that scope's `TContext`; the executor commits only that context's transaction.
 
 ```csharp
@@ -286,7 +296,7 @@ var result = await executor.RegenerateAsync(
     token);
 ```
 
-The [independent direct-JSON ledger proofs](../tests/EventSourcingPostgres.Tests/RegenerationTests.cs)
+The [independent direct-JSON ledger proofs](../tests/TestSupport/RegenerationTests.cs)
 exercise this public executor without Wholesale, tenancy or serialization packages. The
 [stock-position adoption](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs)
 supplies a consumer-owned native scope-factory decorator that publishes its already-authorized
@@ -328,7 +338,8 @@ raises no conflict of its own. An InvalidDataException, such as state ahead of i
 concurrency entry from another context, a serialization failure or deadlock, or an unrelated
 SQL constraint is not contention. Two
 repairs inserting the same missing state lose with a unique violation on the state row, which
-is contention too. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
+is contention too where the classifier recognizes it: on SQL Server it doesn't, so that attempt
+fails without a retry. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
 
 Replay must be deterministic and free of external effects. Explicit restart replays the full
@@ -393,7 +404,9 @@ every row of the failed command batch, so a lost race in a save that also writes
 returns false as well (observed for both a lost creation and a lost event position). Any
 unique violation among stream rows counts, including a duplicate event id, which only a writer
 that bypasses the store can cause.
-Providers that leave `SqlState` empty report unique violations as not a conflict.
+SqlClient leaves `SqlState` null, so on SQL Server a lost insert of missing inline state is not
+a conflict and `AggregateRegenerator` fails that attempt instead of retrying it; SQLite's single
+writer prevents the race. A lost concurrency-token update is a conflict whatever the provider.
 
 Dispose the whole transaction/context and aggregate after faults or rollback; reload and decide
 again. Direct store/rebuilder calls have no automatic retry or completion; the optional executor

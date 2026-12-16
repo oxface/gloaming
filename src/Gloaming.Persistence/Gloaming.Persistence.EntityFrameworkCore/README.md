@@ -1,7 +1,9 @@
 # Explicit EF tenant ownership
 
 An opt-in EF Core Relational utility with no actor-identity, tenancy, Access, provider,
-web or hosting dependency. PostgreSQL is the first proven provider; the consumer supplies
+web or hosting dependency. Its suites run on PostgreSQL, SQL Server and SQLite; the
+[database support table](../../../docs/compatibility.md#database-support) states what each proves
+and each database's limits. The consumer supplies
 native storage keys, entities, schema, mappings, registration and saves.
 
 ## Save coordinator
@@ -88,7 +90,10 @@ key-resolution failures propagate. Membership, authorization and HTTP presentati
 
 A detached object can claim the current owner while targeting a foreign row ID. The native
 ownership concurrency token supplies the stored-row predicate; zero affected rows remains
-`DbUpdateConcurrencyException`. In-memory checks alone cannot protect that target. Stable
+`DbUpdateConcurrencyException`. In-memory checks alone cannot protect that target. The database
+evaluates that predicate with its own equality, so it refuses a foreign row only when owner
+values the database treats as equal are one owner to the consumer; the proofs refuse detached
+targets whose owners differ outright (see the collation limits below). Stable
 ownership does not detect same-tenant competing edits; configure and advance a separate
 version when the consumer needs it.
 
@@ -133,8 +138,8 @@ are excluded on the protected owner as well as on an explicitly selected owned e
 
 The [positive value-shape journey](../tests/Fixtures/RelationalOwnership/ValueShapeJourney.cs)
 compares native and ownership-enabled DDL and exercises replacement, in-place collections,
-optional transitions and foreign-write/concurrency refusal on PostgreSQL. The
-[graph boundary regressions](../tests/PersistenceEntityFrameworkCore.Tests/MappingBoundaryTests.cs)
+optional transitions and foreign-write/concurrency refusal on PostgreSQL, SQL Server and SQLite.
+The [graph boundary regressions](../tests/TestSupport/MappingBoundaryTests.cs)
 distinguish native-valid excluded mappings from supported payload shapes. Native model
 validity alone does not establish a tenant predicate for every separately tracked row.
 
@@ -232,7 +237,17 @@ not inferred from names; consumer model tests classify all expected tables.
 
 Raw SQL, bulk writes, `IgnoreQueryFilters`, foreign tracked entities/identity-map lookups,
 privileged maintenance and arbitrary same-process code remain consumer responsibilities.
-The proofs use native PostgreSQL text/UUID comparison. Custom collations, key comparers
+The proofs compare owners under each database's default collation. PostgreSQL and SQLite compare
+text exactly. SQL Server's default collation ignores case and its `=` ignores trailing spaces, so
+there a text owner's read filter, which the database evaluates, matches owners that differ only
+in case or trailing spaces. The SQL Server suite proves that an edit to a row loaded through
+that filter is refused, because save validation compares the tracked owners exactly; the
+PostgreSQL and SQLite suites prove the filter hides that row
+([database support](../../../docs/compatibility.md#database-support)). The detached stored-row
+predicate also uses the database's equality, and no proof covers a detached write whose owner
+differs from the stored one only in case or trailing spaces. Use a case-sensitive
+collation on text owner columns and reject or normalize trailing spaces on SQL Server.
+Custom collations, key comparers
 and storage strategies need their own proofs of consistent identity semantics. The library
 neither opens transactions, saves, commits nor retries. Registration is explicit: register the guard
 with the save coordinator as above. Native
