@@ -15,6 +15,9 @@ public sealed class SqliteJsonOwnershipTests(SqliteFixture sqlite)
 public sealed class SqliteRelationalOwnershipTests(SqliteFixture sqlite)
     : RelationalOwnershipTests(new SqliteDatabase(sqlite));
 
+public sealed class SqliteTextOwnerCollationTests(SqliteFixture sqlite)
+    : TextOwnerCollationTests(new SqliteDatabase(sqlite));
+
 public sealed class SqliteOwnershipTests(SqliteFixture sqlite)
     : OwnershipTests(new SqliteDatabase(sqlite));
 

@@ -15,6 +15,9 @@ public sealed class SqlServerJsonOwnershipTests(SqlServerFixture sqlServer)
 public sealed class SqlServerRelationalOwnershipTests(SqlServerFixture sqlServer)
     : RelationalOwnershipTests(new SqlServerDatabase(sqlServer));
 
+public sealed class SqlServerTextOwnerCollationTests(SqlServerFixture sqlServer)
+    : TextOwnerCollationTests(new SqlServerDatabase(sqlServer));
+
 public sealed class SqlServerOwnershipTests(SqlServerFixture sqlServer)
     : OwnershipTests(new SqlServerDatabase(sqlServer));
 

@@ -15,6 +15,9 @@ public sealed class PostgresJsonOwnershipTests(PostgreSqlFixture postgres)
 public sealed class PostgresRelationalOwnershipTests(PostgreSqlFixture postgres)
     : RelationalOwnershipTests(new PostgreSqlDatabase(postgres));
 
+public sealed class PostgresTextOwnerCollationTests(PostgreSqlFixture postgres)
+    : TextOwnerCollationTests(new PostgreSqlDatabase(postgres));
+
 // PostgreSQL's column types for the relational consumer: lengths, nullability and jsonb.
 public sealed class PostgresRelationalColumnTests(PostgreSqlFixture postgres)
 {
