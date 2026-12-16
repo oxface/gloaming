@@ -35,6 +35,7 @@ public static class EfMessaging
     )
     {
         ArgumentNullException.ThrowIfNull(database);
+
         var connection = database.Database.GetDbConnection();
         if (
             connection.State != ConnectionState.Closed
@@ -62,6 +63,7 @@ public static class EfMessaging
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
+
         return services
             .GetRequiredService<TContext>()
             .OpenDispatchConnectionAsync(cancellationToken);
@@ -70,7 +72,7 @@ public static class EfMessaging
     /// <summary>The inbox worker's transaction body for a scoped context.</summary>
     /// <remarks>Begins a ReadCommitted transaction through the context, runs the step and commits when it
     /// returns. An exception from the step disposes the transaction, which rolls it back. The commit ignores
-    /// the token, because the step's outcome is already known.</remarks>
+    /// the token and its exception propagates unchanged; a lost response does not establish rollback.</remarks>
     /// <typeparam name="TContext">The scoped context the step and its handler use.</typeparam>
     /// <param name="services">The attempt scope's services.</param>
     /// <param name="step">The processing step.</param>
@@ -86,6 +88,7 @@ public static class EfMessaging
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(step);
+
         var database = services.GetRequiredService<TContext>();
         if (database.Database.CurrentTransaction is not null)
             throw new InvalidOperationException(

@@ -55,7 +55,9 @@ acceptance and permits later delivery. An exception means no durable outcome is 
 first resolves the attempt scope's context and opens its connection as above. The second begins a
 ReadCommitted transaction through the scope's context, runs the processing step with it and
 commits when the step returns; an exception from the step disposes the transaction, which rolls
-it back. It throws `InvalidOperationException` when the context already has a transaction.
+it back. The commit ignores the attempt's token, and a commit failure is not wrapped in
+`InboxFailureAccountingException`. A lost commit response does not establish rollback. The body
+throws `InvalidOperationException` when the context already has a transaction.
 
 ```csharp
 services.AddOutboxWorker<ExportDbContext>(

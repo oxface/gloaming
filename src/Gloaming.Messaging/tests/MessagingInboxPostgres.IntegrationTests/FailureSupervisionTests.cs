@@ -3,12 +3,14 @@ using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 
@@ -167,6 +169,95 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         Assert.True(JsonElement.DeepEquals(original.Payload, row.Payload));
     }
 
+    // The step records the failure in the delegate's transaction; the delegate's commit then
+    // fails. The worker must stop rather than run the handler again uncharged.
+    [Theory]
+    [InlineData("rejected")]
+    [InlineData("lost")]
+    public async Task RecordedFailureWhoseCommitFailsEndsWorkerWithoutRunningTheHandlerAgain(
+        string commit
+    )
+    {
+        string connection = await DatabaseAsync(postgres);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var handler = new HandlerScenario
+        {
+            OnHandle = async (database, message, token) =>
+            {
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                await database.SaveChangesAsync(token);
+                if (Interlocked.Increment(ref calls) == 2)
+                    second.TrySetResult();
+                throw new IOException("handler failed after saving");
+            },
+        };
+        var lostCommit = new LoseCommitResponse();
+        var logs = new RecordingLogs();
+        var services = Services(connection, handler);
+        logs.Install(services);
+        services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(lostCommit));
+        services.AddInboxWorker<InboxConsumer>(
+            "render",
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
+            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+        );
+        await using var provider = services.BuildServiceProvider();
+        var original = Message();
+        await ReceiveAsync(provider, original);
+        if (commit == "rejected")
+            await SqlAsync(
+                connection,
+                """
+                CREATE FUNCTION receiver.reject_accounting_commit() RETURNS trigger
+                    LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'accounting commit rejected'; END; $$;
+                CREATE CONSTRAINT TRIGGER reject_accounting_commit AFTER UPDATE ON receiver.inbox
+                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                    EXECUTE FUNCTION receiver.reject_accounting_commit();
+                """
+            );
+        else
+            lostCommit.Armed = true;
+
+        var worker = Assert.IsAssignableFrom<BackgroundService>(
+            Assert.Single(provider.GetServices<IHostedService>())
+        );
+        await worker.StartAsync(Token);
+        try
+        {
+            var ended = await Task.WhenAny(second.Task, worker.ExecuteTask!)
+                .WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.Same(worker.ExecuteTask, ended);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+
+        var fault = worker.ExecuteTask!.Exception!.InnerException;
+        if (commit == "rejected")
+            Assert.Equal(
+                PostgresErrorCodes.RaiseException,
+                Assert.IsType<PostgresException>(fault).SqlState
+            );
+        else
+            Assert.Same(lostCommit.Failure, fault);
+        var critical = Assert.Single(logs.Alerts(), entry => entry.Level == LogLevel.Critical);
+        Assert.Same(fault, critical.Exception);
+        Assert.Equal("render", critical.Values["SubscriptionKey"]);
+        Assert.Single(handler.Contexts);
+
+        // A rejected commit wrote nothing; a lost response wrote the failure and nothing else.
+        await using var read = Context(connection);
+        Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
+        var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+        int durable = commit == "rejected" ? 0 : 1;
+        Assert.Equal(durable, row.FailureCount);
+        Assert.Equal(durable, row.Revision);
+        Assert.Null(row.ProcessedAt);
+        Assert.Null(row.DeadLetteredAt);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -317,6 +408,21 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Disconnected = (bool)(await disconnect.ExecuteScalarAsync(cancellationToken))!;
             return result;
         }
+    }
+
+    // Lets the commit reach the server, then fails as if its response were lost.
+    private sealed class LoseCommitResponse : DbTransactionInterceptor
+    {
+        // Intake commits its own transaction through the same context type.
+        internal bool Armed { get; set; }
+
+        internal Exception Failure { get; } = new IOException("commit response lost");
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction,
+            TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default
+        ) => Armed ? Task.FromException(Failure) : Task.CompletedTask;
     }
 
     // Holds the first accounting step: savepoint rollback after a handler failure, or the commit

@@ -56,6 +56,7 @@ public static class InboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
+
         if (
             services.Any(item =>
                 item.ServiceType == typeof(IInboxHandler<TStore>)
@@ -66,6 +67,7 @@ public static class InboxServiceCollectionExtensions
             throw new InvalidOperationException(
                 "An inbox handler is already registered for this store/subscription."
             );
+
         return services.AddKeyedScoped<IInboxHandler<TStore>, THandler>(subscriptionKey);
     }
 
@@ -74,8 +76,11 @@ public static class InboxServiceCollectionExtensions
     /// Each attempt resolves <see cref="IInboxProcessor{TStore}"/> and the subscription's keyed
     /// <see cref="IInboxHandler{TStore}"/> in a fresh scope, then calls <paramref name="inTransaction"/>
     /// with that scope's services and the processing step. The delegate begins a ReadCommitted transaction,
-    /// invokes the step with it, commits when the step returns and lets an exception roll the transaction
-    /// back. A context-backed store can pass the EF adapter's body for its context. Does not create schemas
+    /// awaits the step exactly once, then commits and returns the result. If the step throws, the delegate
+    /// propagates the exception and rolls back or disposes the transaction. A delegate failure after
+    /// <see cref="InboxProcessingResult.FailureRecorded"/> stops the worker without a retry; a failed
+    /// commit may have persisted the accounting. A context-backed store can pass the EF adapter's body.
+    /// Does not create schemas
     /// or establish trusted tenants.
     /// </remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
@@ -100,6 +105,7 @@ public static class InboxServiceCollectionExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(inTransaction);
+
         var delays = PollingDelays.Create(options.IdleDelay, options.FailureDelay, nameof(options));
 
         services.AddSingleton<IHostedService>(provider => new InboxWorker<TStore>(

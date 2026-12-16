@@ -30,16 +30,18 @@ outcome into an uncertain one. Counts mean committed failure observations, not a
 Commit response loss is ambiguous; do not issue compensating failure writes after attempting
 completion/accounting commit. Fresh retained state governs the next operation. A recorded
 failure is a result: processing returns FailureRecorded after recording the failure, for the
-caller to commit, and logs the
-failure once (an envelope that cannot be rebuilt by message ID only), and the optional worker
-polls again at once while the recorded retry delay holds
-back that delivery; a zero delay makes it eligible again at once. An exception from processing
+caller to commit, and logs the failure once (an envelope that cannot be rebuilt by message ID
+only). After a confirmed commit the optional worker polls again at once while the recorded
+retry delay holds back that delivery; a zero delay makes it eligible again at once. An exception from processing
 means no outcome is known, and the caller rolls back.
 
-InboxFailureAccountingException distinguishes unconfirmed failure accounting. It derives
+InboxFailureAccountingException distinguishes an accounting failure within the step. It derives
 from AggregateException and retains delivery identity and both original errors. The optional
-inbox worker faults without polling again for that exception. Native host supervision applies
-the consumer's configured response; the library installs no host-wide setting. Consumer alerting,
+inbox worker faults without polling again for that exception or for a transaction delegate
+exception after the step returns FailureRecorded. A rejected commit leaves accounting unwritten;
+a lost response is ambiguous. The worker surfaces the original delegate error. Native host
+supervision applies the consumer's configured response; the library installs no host-wide setting.
+Consumer alerting,
 repair and restart remain required. Stopping does not establish progress for unrelated messages
 or count unrecorded crashes.
 

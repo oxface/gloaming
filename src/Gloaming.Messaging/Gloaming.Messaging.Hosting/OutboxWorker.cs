@@ -11,6 +11,9 @@ internal sealed partial class OutboxWorker<TStore>(
     Func<IServiceProvider, CancellationToken, Task<DbConnection>> openConnection
 ) : SequentialWorker<IOutboxDispatcher<TStore>>(scopes, delays)
 {
+    protected override IOutboxDispatcher<TStore> Resolve(IServiceProvider services) =>
+        services.GetRequiredService<IOutboxDispatcher<TStore>>();
+
     protected override async Task<bool> AttemptAsync(
         IServiceProvider services,
         IOutboxDispatcher<TStore> operation,

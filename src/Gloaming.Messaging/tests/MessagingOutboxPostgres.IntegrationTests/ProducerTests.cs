@@ -222,7 +222,15 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         );
         await winner.SaveChangesAsync(Token);
         await first.CommitAsync(Token);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => loser.SaveChangesAsync(Token));
+        var conflict = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            loser.SaveChangesAsync(Token)
+        );
+        if (isolation == IsolationLevel.Serializable)
+            Assert.Equal(
+                PostgresErrorCodes.SerializationFailure,
+                Assert.IsType<PostgresException>(conflict.InnerException).SqlState
+            );
+
         await second.RollbackAsync(Token);
         await using var fresh = Context(connection);
         Assert.Equal(1, (await fresh.Set<BusinessState>().SingleAsync(Token)).Amount);

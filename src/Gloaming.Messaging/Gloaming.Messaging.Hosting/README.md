@@ -36,8 +36,9 @@ scoped EF context or a scoped connection.
 `AddInboxWorker<TStore>(subscriptionKey, options, inTransaction)` takes a
 `Func<IServiceProvider, Func<DbTransaction, Task<InboxProcessingResult>>, CancellationToken, Task<InboxProcessingResult>>`.
 It is called with the attempt scope's services and the processing step. It begins a ReadCommitted
-transaction, invokes the step with it, commits when the step returns and lets an exception roll
-the transaction back.
+transaction, awaits the step exactly once with that transaction, and returns the step's result
+only after committing. If the step throws, roll back or dispose the transaction and let the
+exception propagate. Do not catch and retry a commit failure inside the delegate.
 
 `AddInboxHandler<TStore,THandler>(subscriptionKey)`,
 `AddInboxFailurePolicy<TStore,TPolicy>(subscriptionKey)` and
@@ -91,13 +92,14 @@ callable operation, and the transaction with the consumer's delegate; the pollin
 the durable retry schedule.
 
 Unconfirmed outbox failure accounting or completion faults the outbox worker without another
-poll. Unconfirmed inbox failure accounting similarly faults the inbox worker. The worker
-logs its supervision diagnostic and lets the native host apply the selected fault policy.
-Requested shutdown ends the worker normally, after any completion or failure accounting already
-under way. A recorded failure is a result that the operation has already logged, so the worker
-polls again at once. An exception from an attempt means no durable outcome is known: the worker
-logs it and retries in a new scope after `FailureDelay`; it never establishes that an external
-publisher rejected the message. See
+poll. The inbox worker likewise stops on `InboxFailureAccountingException` from the step, or
+if the transaction delegate throws after the step returns `FailureRecorded`. It logs a critical
+supervision diagnostic and surfaces the original exception to the native host in either case.
+A failed commit may already have persisted accounting: inspect fresh storage and do not write
+compensating failure metadata. Other attempt exceptions (including a connection or transaction
+failure before selection) are logged and retried in a fresh scope after `FailureDelay`; they
+never establish that an external publisher rejected the message. Requested shutdown ends the
+worker normally, after any completion or failure accounting already under way. See
 [outbox recovery](../docs/outbox-recovery.md) and
 [inbox recovery](../docs/inbox-recovery.md) for the callable guarantees.
 

@@ -1,7 +1,8 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Processing failed and its durable failure accounting was not confirmed.</summary>
-/// <remarks>An accounting commit may have succeeded despite a lost response. Inspect fresh storage.</remarks>
+/// <summary>Processing failed and the step could not finish recording the failure.</summary>
+/// <remarks>Roll back or dispose the caller's transaction. The step never commits it; a failure
+/// of the caller's commit is a separate error, and a lost response does not establish rollback.</remarks>
 public sealed class InboxFailureAccountingException : AggregateException
 {
     /// <summary>Retains delivery identity and both original errors without including its envelope.</summary>
@@ -37,6 +38,6 @@ public sealed class InboxFailureAccountingException : AggregateException
     /// <summary>The original handler, save or completion error.</summary>
     public Exception ProcessingFailure { get; }
 
-    /// <summary>The rollback, policy, metadata-write or accounting-commit error.</summary>
+    /// <summary>The rollback, policy or metadata-write error.</summary>
     public Exception AccountingFailure { get; }
 }

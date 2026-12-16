@@ -95,8 +95,10 @@ compensating failure write; fresh storage determines completion/dead-letter stat
 ## Supervision when accounting is unconfirmed
 
 The optional AddInboxWorker stops polling, logs a distinct critical diagnostic, and faults
-its BackgroundService execution task on InboxFailureAccountingException. It does not apply
-FailureDelay or start another handler attempt for that fault. Repeated handler execution cannot
+its BackgroundService execution task if the step throws InboxFailureAccountingException or the
+transaction delegate throws after the step returns `FailureRecorded`. The latter includes a
+rejected commit and a lost commit response. The worker surfaces the original exception and does
+not apply FailureDelay or start another handler attempt for either fault. Repeated handler execution cannot
 repair a persistently broken accounting path or reliably consume its durable failure budget.
 Requested worker shutdown during accounting waits for the accounting to finish, then ends the
 worker without another poll.
