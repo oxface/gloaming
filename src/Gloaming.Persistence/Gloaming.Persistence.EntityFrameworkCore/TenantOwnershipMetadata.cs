@@ -20,8 +20,11 @@ internal static class TenantOwnershipMetadata
         string detail
     ) => new(TenantOwnershipFailure.InvalidConfiguration, entity.Name, property, detail);
 
+    // The declaring type's namespace-qualified name and the member name, without the assembly
+    // name or version, so the annotation EF writes into the consumer's snapshots and designers
+    // stays the same across assembly versions. It is compared only within one model.
     internal static string MemberIdentity(MemberInfo member) =>
-        $"{member.DeclaringType?.AssemblyQualifiedName}|{member.MemberType}|{member.Name}";
+        $"{member.DeclaringType?.FullName}|{member.Name}";
 
     internal static bool IsContextMember(Expression expression) =>
         expression is MemberExpression { Expression: ConstantExpression { Value: DbContext } };

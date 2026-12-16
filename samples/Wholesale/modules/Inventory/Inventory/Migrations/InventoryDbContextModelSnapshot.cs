@@ -95,7 +95,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                 b.HasAnnotation("Gloaming:Audit", true)
                     .HasAnnotation(
                         "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                     )
                     .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
@@ -252,7 +252,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                     .HasAnnotation("Gloaming:InboxProvider", "Postgres")
                     .HasAnnotation(
                         "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                     )
                     .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
@@ -410,7 +410,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                     .HasAnnotation("Gloaming:OutboxProvider", "Postgres")
                     .HasAnnotation(
                         "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                     )
                     .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
@@ -451,7 +451,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 
                     b.HasAnnotation(
                             "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                         )
                         .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                         .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
@@ -503,7 +503,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 
                     b.HasAnnotation(
                             "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                         )
                         .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                         .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
@@ -554,7 +554,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
                         )
                         .HasAnnotation(
                             "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                         )
                         .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                         .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
@@ -610,7 +610,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 
                     b.HasAnnotation(
                             "Gloaming:TenantContextMember",
-                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                            "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                         )
                         .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                         .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
@@ -646,7 +646,7 @@ namespace Gloaming.Samples.Wholesale.Inventory.Migrations
 
                 b.HasAnnotation(
                         "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext, Inventory, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null|Property|RequiredOrganizationKey"
+                        "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                     )
                     .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
