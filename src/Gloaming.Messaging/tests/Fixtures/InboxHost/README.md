@@ -26,7 +26,9 @@ INBOX_DEMO_OPERATOR_TOKEN='<private token of at least 32 characters>' \
 `--setup` applies the migrations; nothing else migrates. Without `--worker` the host only takes
 intake, and callers run `IInboxProcessor<RenderDbContext>` themselves. `INBOX_DEMO_URL` sets the
 address (default `http://localhost:5087`). The tests are in
-[Rendering](../../MessagingDelivery.IntegrationTests/Rendering).
+[Rendering](../../MessagingDelivery.IntegrationTests/Rendering); the
+[inbox recovery process test](../../MessagingDelivery.IntegrationTests/Processes/InboxRecoveryProcessTests.cs)
+registers the host's services in-process to retain deliveries for the workers it launches.
 
 Contracts: [inbox](../../../docs/inbox.md), [recovery](../../../docs/inbox-recovery.md) and
 [schema compatibility](../../../docs/schema-compatibility.md).

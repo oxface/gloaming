@@ -97,10 +97,13 @@ eventual force termination; forced death can lose diagnostics and leave acceptan
 
 ## Evidence boundary
 
-Process tests exercise PostgreSQL/RabbitMQ outage, retained queues, producer commits
-during outage and fresh-session progress. Native resource blocking establishes stalled publication
-before shutdown. These are bounded tests of the selected composition, not certification of
-every network blackhole, cluster failover or arbitrary cancellation implementation.
+Process tests exercise RabbitMQ loss while intake waits on PostgreSQL, retained queues, producer
+commits during the outage and fresh-session progress. An in-process session test raises a resource
+alarm: it is not terminal, cancelling a publication it blocks leaves the channel open, and the same
+channel confirms after the alarm clears. Host shutdown during an in-flight publication is proved
+in-process by the outbox worker tests; no test stops a process during a blocked publication. These
+are bounded tests of the selected composition, not certification of every network blackhole,
+cluster failover or arbitrary cancellation implementation.
 The [session package](../Gloaming.Messaging.RabbitMQ/README.md) defines its own public lifecycle contract.
 
 Export is host configuration, so no test runs a collector: none covers an unreachable collector,

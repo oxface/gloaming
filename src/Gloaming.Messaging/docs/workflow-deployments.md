@@ -6,11 +6,13 @@ keep version 1 while changing logging, optional state or implementation details 
 the meaning of retained progress. A version change rejects old instances; it does not migrate,
 route between definitions or replay Start.
 
-The [independent executable consumer](../tests/Fixtures/WorkflowDeployment/README.md) runs each
-command in a fresh process over the same stored rows: a waiting instance whose delayed reply is
-then admitted, an `AwaitingInput` instance resuming its stored signal, deliberately incompatible
-candidates and a turn killed before commit. The current library writes those rows; before 1.0,
-Gloaming does not certify reading workflow rows written by earlier Gloaming versions (see
+The [independent executable consumer](../tests/Fixtures/WorkflowDeployment/README.md) is a finite
+command line: run by hand, each command is a fresh process over the same stored rows. Its tests
+call the same commands in-process, each with a fresh provider, and launch one child process only to
+kill a turn before commit. They cover a waiting instance whose delayed reply is then admitted, an
+`AwaitingInput` instance resuming its stored signal, deliberately incompatible candidates and the
+killed turn. The current library writes those rows; before 1.0, Gloaming does not certify reading
+workflow rows written by earlier Gloaming versions (see
 [package compatibility](../../../docs/compatibility.md)). It uses ordinary native transactions and
 existing inbox/outbox composition.
 
