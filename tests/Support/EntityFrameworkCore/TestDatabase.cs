@@ -89,7 +89,8 @@ public abstract class TestDatabase
     public virtual string AllowInsertsSql(string schema, string table, string name) =>
         $"ALTER TABLE {Table(schema, table)} DROP CONSTRAINT {Quote(name)}";
 
-    // Whether EF's provider translates ORDER BY and comparisons on DateTimeOffset.
+    // Whether EF's provider translates ORDER BY and range comparisons on DateTimeOffset; every
+    // provider translates equality.
     public virtual bool TranslatesDateTimeOffsetOrdering => true;
 
     // Whether one open transaction excludes every other writer from beginning one. EF's SQLite

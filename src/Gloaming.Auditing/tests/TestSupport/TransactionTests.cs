@@ -51,7 +51,15 @@ public abstract class TransactionTests(TestDatabase provider)
                 .ToArrayAsync(Token);
         else
         {
-            // EF's SQLite provider cannot order by the occurrence time; the reader orders in memory.
+            // EF's SQLite provider stores the occurrence time as text: it translates equality
+            // but neither a range comparison nor an ordering, so the reader orders in memory.
+            var occurredAt = (await item.FirstAsync(Token)).OccurredAt;
+            Assert.NotEmpty(
+                await item.Where(row => row.OccurredAt == occurredAt).ToArrayAsync(Token)
+            );
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                item.Where(row => row.OccurredAt > occurredAt).ToArrayAsync(Token)
+            );
             await Assert.ThrowsAsync<NotSupportedException>(() =>
                 item.OrderBy(row => row.OccurredAt).ToArrayAsync(Token)
             );
