@@ -168,8 +168,9 @@ context's commit and rollback are rejected before any SQL, leaving the lifetime 
 native transaction behind the owner would leave the owner's EF transaction pointing at a native
 object that a later transaction can reuse. The refusal reads only the operation scope's
 adoption record, so ending the transaction through any other context is not refused: a `UseRls`
-context without a setting, which performs no setup and no adoption check, so EF lets it adopt
-any transaction. That ending is unsupported, like ending the transaction on the native object.
+context whose model selects no table, which performs no setup and no adoption check even when it
+declares a setting with `HasRlsSetting`, so EF lets it adopt any transaction. That ending is
+unsupported, like ending the transaction on the native object.
 A selected context from another operation scope can't reach it: its adoption check finds no
 open lifetime in its own scope and rejects the transaction.
 Disposing an adopted EF transaction doesn't end the native transaction, because EF doesn't own

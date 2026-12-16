@@ -43,6 +43,7 @@ public static class TenantRowSecurityExtensions
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         ValidateSetting(settingName, nameof(settingName));
+
         modelBuilder.HasAnnotation(SettingAnnotation, settingName);
         return modelBuilder;
     }

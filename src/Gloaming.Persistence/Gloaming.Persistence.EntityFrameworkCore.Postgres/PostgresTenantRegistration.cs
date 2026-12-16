@@ -41,14 +41,17 @@ public static class PostgresTenantRegistration
     /// <see cref="AddPostgresTenantRowSecurity{TContext}(IServiceCollection, RlsScope)"/>
     /// registered. Use scoped, unpooled DbContext options with the operation's provider,
     /// including for a context built on another context's connection.
-    /// <para>Such a context may adopt, through <c>UseTransaction</c>, the open transaction that
-    /// another selected context in the same operation scope began and initialized for this
-    /// context's setting and the operation tenant, while the transaction's setting still equals
-    /// that tenant. The adopting context is bound to that one owner lifetime: it can't commit or
-    /// roll back the transaction, and after the owner commits, rolls back or disposes it, the
-    /// adopting context's commands and savepoints are rejected, even if the native transaction
-    /// object is reused. Transactions no participating owner began, including ones begun on a
-    /// connection-scope session, and ambient transactions are rejected.</para></summary>
+    /// <para>A context whose model selects tables with <c>WithRls</c> or <c>WithRlsPolicy</c>
+    /// may adopt, through <c>UseTransaction</c>, the open transaction that another selected
+    /// context in the same operation scope began and initialized for this context's setting and
+    /// the operation tenant, while the transaction's setting still equals that tenant. The
+    /// adopting context is bound to that one owner lifetime: it can't commit or roll back the
+    /// transaction, and after the owner commits, rolls back or disposes it, the adopting
+    /// context's commands and savepoints are rejected, even if the native transaction object is
+    /// reused. Transactions no participating owner began, including ones begun on a
+    /// connection-scope session, and ambient transactions are rejected. A context that selects
+    /// no table performs none of these checks, even when its model declares a setting with
+    /// <c>HasRlsSetting</c>.</para></summary>
     /// <param name="options">The context's scoped options.</param>
     /// <param name="provider">The operation's scoped service provider.</param>
     public static DbContextOptionsBuilder UseRls<TContext>(

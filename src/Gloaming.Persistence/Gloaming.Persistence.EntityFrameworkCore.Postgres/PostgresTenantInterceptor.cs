@@ -178,7 +178,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     // Only the owner ends the transaction: its EF connection then drops it, which the lifetime
     // check observes. An adopting context's commit or rollback would end the native transaction
     // behind the owner's back, so both are rejected before EF touches the native object. Ending
-    // it any other way, including through a context without a setting, is unsupported.
+    // it any other way, including through a context that selects no table, is unsupported.
     public override InterceptionResult TransactionCommitting(
         DbTransaction transaction,
         TransactionEventData eventData,
