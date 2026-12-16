@@ -240,20 +240,13 @@ public abstract partial class PersistenceTests
     )
     {
         await using var first = Open(connection);
-        await using var second = Open(connection);
-        var firstTransaction = await first.Database.BeginTransactionAsync(Token);
-        // EF's SQLite provider begins synchronously, so the blocked writer waits on another thread.
-        var secondBegin = Task.Run(() => second.Database.BeginTransactionAsync(Token), Token);
-        await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
-        Assert.False(secondBegin.IsCompleted, "The second writer must wait for the first.");
+        await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
+        await AssertCannotBeginAsync(connection);
 
         var firstResult = await append(first, "first", Token);
         await firstTransaction.CommitAsync(Token);
-        await firstTransaction.DisposeAsync();
-        await using var secondTransaction = await secondBegin.WaitAsync(
-            TimeSpan.FromSeconds(10),
-            Token
-        );
+        await using var second = Open(connection);
+        await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         var secondResult = await append(second, "second", Token);
         await secondTransaction.CommitAsync(Token);
 
