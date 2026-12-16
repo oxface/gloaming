@@ -101,25 +101,30 @@ needs, such as rejecting a repeated property name.
 
 - Text keys compare under the column collation, and `=` ignores trailing spaces under every
   collation. With SQL Server's default case-insensitive collation, agent, checkpoint and
-  transcript scopes and other text keys that differ only in case or trailing spaces match each
-  other; the suites prove this for transcript keys. A case-sensitive collation on those columns
+  transcript scopes, text tenant owners and other text keys that differ only in case or trailing
+  spaces match each other; the suites prove this for transcript keys and for the ownership read
+  filter, whose matched row save validation, comparing exactly, then refuses to change as
+  foreign. A case-sensitive collation on those columns
   keeps keys that differ in case apart; keys that differ only in trailing spaces stay the
   consumer's to reject or normalize.
 - SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict`
   recognizes a lost concurrency-token update there, but not a lost insert, which arrives as error
   2627 or 2601, so `AggregateRegenerator` fails a lost inline-state insert instead of retrying it.
   Classify a lost insert with the driver's error number.
+- SQL Server orders a `uniqueidentifier` by its last six bytes first, which are random in a
+  version 7 GUID, so event ids don't land near each other in the primary key index there.
 
 **SQLite limits:**
 
-- EF's SQLite provider stores `DateTimeOffset` as text and cannot order or compare it in a
-  translated query. No package query orders or compares one, but a consumer query such as the
-  audit subject timeline ordered by `OccurredAt` throws `NotSupportedException`; order in memory.
+- EF's SQLite provider stores `DateTimeOffset` as text. It translates an equality comparison, but
+  not a range comparison (`InvalidOperationException`) or an ordering (`NotSupportedException`).
+  No package query uses a range or an ordering on one, but a consumer query such as the audit
+  subject timeline ordered by `OccurredAt` throws; order in memory.
 - One writer at a time. Microsoft.Data.Sqlite begins transactions `IMMEDIATE`, which takes the
   database write lock at `BEGIN`, so a second writer waits up to the busy timeout and then fails
-  with `SQLITE_BUSY`. Proofs that need a losing concurrent writer assert that the competitor
-  waits or cannot begin instead, so conflict classification and retries are not exercised on
-  SQLite.
+  with `SQLITE_BUSY`. Proofs that need a losing concurrent writer instead assert that the
+  competitor's `BEGIN` fails with `SQLITE_BUSY` while the first transaction is open, so conflict
+  classification and retries are not exercised on SQLite.
 - Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so the
   `NativeReadCommitted` participation requirement rejects every SQLite transaction.
 - Every string, `Guid` and `DateTimeOffset` column is `TEXT` with no declared length; the key

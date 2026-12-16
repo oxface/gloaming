@@ -530,10 +530,12 @@ consumer, one host. Keep the write-lock mutation proof.
 **Provider-neutral EF suites.** Run `Gloaming.EntityFrameworkCore`, Persistence ownership
 filtering, Auditing, Agents, Conversations, EventReactions, EventSourcing, Messaging.Workflows
 and the Messaging EF adapter on all three databases through the shared-suite pattern, and fix
-what leaks: `AuditRecord.cs:87-102` (Npgsql timestamp precision), the
-natively-ended-transaction probe that relies on Npgsql behaviour (`ParticipationTransaction.cs:16-25`),
-and `DateTimeOffset` ordering on SQLite. PostgreSQL and SQLite suites are Fast; SQL Server
-suites are Library.
+what leaks. Provider knowledge stays only where a database needs it: the audit stored-time
+check accepts Npgsql's microsecond timestamps under Npgsql alone and compares exactly
+elsewhere, the natively-ended-transaction probe (`ParticipationTransaction.cs`) is proven per
+driver, and SQLite's untranslated `DateTimeOffset` ranges and ordering are a documented SQLite
+limit ([database support](../compatibility.md#database-support)). PostgreSQL and SQLite suites
+are Fast; SQL Server suites are Library.
 
 **Command receipts.** Create `Gloaming.CommandReceipts` and its `.Postgres`, `.SqlServer` and
 `.Sqlite` packages with no EF reference, replacing

@@ -93,8 +93,10 @@ recorded time is the later of the writer's clock and the stream's previous appen
 the writer's clock reading. A clock returning a non-UTC offset throws InvalidOperationException.
 
 Event ids are version 7 GUIDs (`Guid.CreateVersion7`) that carry the recorded time's Unix
-millisecond, so new ids land near each other in the primary key index instead of at random
-positions. They are not an order: a batch shares one millisecond and writers of different
+millisecond, so on PostgreSQL and SQLite new ids land near each other in the primary key index
+instead of at random positions. SQL Server orders a `uniqueidentifier` by its last six bytes
+first, which are random in a version 7 id, so there they don't. They are not an order: a batch
+shares one millisecond and writers of different
 streams can have different clocks, so order a stream's events by StreamVersion. A version 7 id
 can't carry a time before 1970-01-01 UTC. Only the recorded time counts: creating a stream with
 a clock before the epoch throws ArgumentOutOfRangeException before anything is tracked, while an
@@ -274,7 +276,8 @@ There is no new package, provider dependency, scheduler or hosted service.
 Register the native typed context and existing `AddAggregateRebuilder<TAggregate,TRebuilder>()`.
 The executor can be constructed directly or registered using native DI; its only constructor
 dependency is `IServiceScopeFactory`. Each attempt creates a new scope, resolves the selected
-`TContext` and rebuilder, begins a native read-committed transaction, rebuilds and commits. The
+`TContext` and rebuilder, begins a native transaction that requests read committed (SQLite runs
+it serializable and reports so), rebuilds and commits. The
 rebuilder must use that scope's `TContext`; the executor commits only that context's transaction.
 
 ```csharp
@@ -331,7 +334,8 @@ raises no conflict of its own. An InvalidDataException, such as state ahead of i
 concurrency entry from another context, a serialization failure or deadlock, or an unrelated
 SQL constraint is not contention. Two
 repairs inserting the same missing state lose with a unique violation on the state row, which
-is contention too. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
+is contention too where the classifier recognizes it: on SQL Server it doesn't, so that attempt
+fails without a retry. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
 
 Replay must be deterministic and free of external effects. Explicit restart replays the full

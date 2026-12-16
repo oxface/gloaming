@@ -158,8 +158,9 @@ public static class AdoptionJourney
             ),
         };
 
-    // sp_getapplock reports a refused lock (timeout, cancellation, deadlock) as a negative return
-    // value rather than an error, so the caller's work would otherwise run unlocked.
+    // sp_getapplock reports a refused lock as a negative return value rather than an error (-1
+    // timeout, -2 cancelled, -3 deadlock victim, -999 call error), so the caller's work would
+    // otherwise run unlocked.
     private static async Task SqlServerLockAsync(
         DemoContext database,
         CancellationToken cancellationToken

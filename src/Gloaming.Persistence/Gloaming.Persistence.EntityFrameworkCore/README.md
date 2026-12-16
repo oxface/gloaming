@@ -234,7 +234,13 @@ not inferred from names; consumer model tests classify all expected tables.
 
 Raw SQL, bulk writes, `IgnoreQueryFilters`, foreign tracked entities/identity-map lookups,
 privileged maintenance and arbitrary same-process code remain consumer responsibilities.
-The proofs use native PostgreSQL text/UUID comparison. Custom collations, key comparers
+The proofs compare owners under each database's default collation. PostgreSQL and SQLite compare
+text exactly. SQL Server's default collation ignores case and its `=` ignores trailing spaces, so
+there a text owner's read filter, which the database evaluates, matches owners that save
+validation, which compares exactly, treats as foreign; the suites prove both on every database
+([database support](../../../docs/compatibility.md#database-support)). Use a case-sensitive
+collation on text owner columns and reject or normalize trailing spaces on SQL Server.
+Custom collations, key comparers
 and storage strategies need their own proofs of consistent identity semantics. The library
 neither opens transactions, saves, commits nor retries. Registration is explicit: register the guard
 with the save coordinator as above. Native

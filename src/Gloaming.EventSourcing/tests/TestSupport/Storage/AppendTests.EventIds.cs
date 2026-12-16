@@ -5,8 +5,9 @@ namespace Gloaming.EventSourcing.TestSupport.Storage;
 
 public abstract partial class AppendTests
 {
-    // Version 7 ids lead with their recorded millisecond, so new ids land near each other in the
-    // primary key index instead of at random positions.
+    // Version 7 ids lead with their recorded millisecond, so on PostgreSQL and SQLite new ids land
+    // near each other in the primary key index; SQL Server sorts a uniqueidentifier by its last
+    // six bytes first, which are random. The proof checks the ids, not their index placement.
     [Fact]
     public async Task AppendedEventIdsAreVersion7AtTheirRecordedTime()
     {

@@ -11,7 +11,7 @@ public static class AgentHistoryModelExtensions
     internal const string CapabilityKey = "agent-history";
 
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
-    /// <remarks>Key and parent-reference columns hold at most 200 characters.</remarks>
+    /// <remarks>Maps key and parent-reference columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<AgentHistorySnapshot> ConfigureAgentHistory(
         this ModelBuilder model,
         string schema,

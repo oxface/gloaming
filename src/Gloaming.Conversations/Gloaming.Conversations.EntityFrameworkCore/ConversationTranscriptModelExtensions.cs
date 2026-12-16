@@ -11,7 +11,7 @@ public static class ConversationTranscriptModelExtensions
     internal const string CapabilityKey = "conversation-transcript";
 
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
-    /// <remarks>Partition and conversation key columns hold at most 200 characters.</remarks>
+    /// <remarks>Maps partition and conversation key columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<ConversationEntry> ConfigureConversationTranscript(
         this ModelBuilder model,
         string schema,
