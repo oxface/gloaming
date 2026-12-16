@@ -301,7 +301,7 @@ Its proofs:
 - the existing PostgreSQL contracts in the due-intent, contribution and recurrence suites
   (premature acceptance, savepoint rollback, repeated saves, native async reads), passing
   without edits to their assertions;
-- new contracts in those suites for each of the three capabilities: a pooled context reused in
+- one contract that each of those suites runs for its own capability: a pooled context reused in
   another lease, a save in the same lease under a replaced transaction with no earlier
   failure, and a failed operation followed by a save in the same transaction;
 - mutations in the module that remove the lease reset, the pin, the latch or the stored read.

@@ -13,6 +13,7 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
+    <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
   <Import Project="../../../../tests/Support/Processes/ChildHost.targets" />
