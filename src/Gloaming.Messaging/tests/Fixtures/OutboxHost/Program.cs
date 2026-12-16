@@ -2,6 +2,14 @@ using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Tests.Fixtures.Outbox;
 using Microsoft.EntityFrameworkCore;
 
+// Reject any other switch (such as the retired --cleanup) before selecting a default path.
+string[] unsupported = args.Except(["--setup", "--serve", "--worker"], StringComparer.Ordinal)
+    .ToArray();
+if (unsupported.Length > 0)
+    throw new ArgumentException(
+        $"Unsupported arguments: {string.Join(' ', unsupported)}. Use --setup, --serve or --worker."
+    );
+
 string connection = Environment.GetEnvironmentVariable("OUTBOX_DEMO_CONNECTION_STRING")
     ?? throw new InvalidOperationException(
         "Set OUTBOX_DEMO_CONNECTION_STRING to a disposable PostgreSQL database."

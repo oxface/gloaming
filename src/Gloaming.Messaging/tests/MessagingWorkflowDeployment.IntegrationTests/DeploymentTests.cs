@@ -102,9 +102,11 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
         var connection = await Setup(token);
         await Receive(connection);
         var original = await Capture(connection, token);
+        // Pin every toggle Main reads, so the child never inherits the developer's settings.
         var environment = new Dictionary<string, string>
         {
             ["WORKFLOW_DEPLOYMENT_CONNECTION"] = connection,
+            ["WORKFLOW_DEPLOYMENT_MODE"] = "compatible",
             ["WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE"] = "true",
         };
         await using (var killed = new ChildHost(Host, environment, "process"))

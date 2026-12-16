@@ -26,8 +26,9 @@ workflow, outbox or envelope (only `incompatible` also fails `read`). Unset it a
 to recover a valid retained reply after its inbox retry delay.
 The [deployment tests](../../MessagingWorkflowDeployment.IntegrationTests/DeploymentTests.cs) call
 the same commands in-process. One launches `process` as a separate process and kills it after its
-database save, using the test-only pause `WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE=true`. Container
-setup for the tests is in
+database save, using the test-only pause `WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE=true`. Only the
+executable's entry point reads the mode and pause variables, so in-process commands ignore them.
+Container setup for the tests is in
 [development](../../../../../docs/development.md#native-provider-and-process-tests).
 
 The [deployment guidance](../../../docs/workflow-deployments.md) covers compatible readers,

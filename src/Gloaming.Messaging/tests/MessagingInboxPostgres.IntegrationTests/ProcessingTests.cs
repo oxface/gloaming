@@ -236,6 +236,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             Assert.Equal(0, pending.FailureCount);
             Assert.Empty(await observer.Set<HandledItem>().ToArrayAsync(Token));
         }
+
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var recovered = Context(connection);
         Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));

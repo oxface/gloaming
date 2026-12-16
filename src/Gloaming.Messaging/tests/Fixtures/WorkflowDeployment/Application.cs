@@ -29,10 +29,19 @@ public static class Application
         }
 
         var mode = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_MODE") ?? "compatible";
-        return await RunAsync(connection, mode, args);
+        var pause = Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE");
+        return await RunAsync(connection, mode, args, new SaveCut(pause == "true"));
     }
 
-    public static async Task<int> RunAsync(string connection, string mode, string[] args)
+    public static Task<int> RunAsync(string connection, string mode, string[] args) =>
+        RunAsync(connection, mode, args, new SaveCut(false));
+
+    private static async Task<int> RunAsync(
+        string connection,
+        string mode,
+        string[] args,
+        SaveCut cut
+    )
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = deadline.Token;
@@ -41,6 +50,7 @@ public static class Application
             var failures = new RecordedFailureTypes();
             var services = new ServiceCollection();
             services.AddLogging(logging => logging.AddProvider(failures));
+            services.AddSingleton(cut);
             services.AddWorkflowValidation<DeploymentDatabase>();
             services.AddOutboxValidation<DeploymentDatabase>();
             services.AddInboxValidation<DeploymentDatabase>();
@@ -247,7 +257,10 @@ internal sealed class ExportReplies(IWorkflow<ExportInput, ExportState> workflow
     }
 }
 
-internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> options)
+// Only Main sets the cut, from its own environment; in-process commands never pause.
+internal sealed record SaveCut(bool PauseAfterSave);
+
+internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> options, SaveCut cut)
     : DbContext(options)
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -263,7 +276,7 @@ internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> op
     )
     {
         var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        if (Environment.GetEnvironmentVariable("WORKFLOW_DEPLOYMENT_PAUSE_AFTER_SAVE") == "true")
+        if (cut.PauseAfterSave)
         {
             // Test cut after real database writes, before the inbox processor completes and commits.
             Console.WriteLine("TURN_SAVED_BEFORE_COMMIT");
