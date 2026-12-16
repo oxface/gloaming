@@ -25,10 +25,10 @@ public enum DatabaseProvider
 public abstract class TestDatabase
 {
     // The consumer's JSON text mapping on a provider without a native JsonElement mapping, as
-    // the package READMEs show it. The comparer keeps the exact text, as a tracked value would.
+    // docs/compatibility.md shows it. The comparer keeps the exact text, as a tracked value would.
     private static readonly ValueConverter<JsonElement, string> JsonText = new(
         value => value.GetRawText(),
-        text => ParseJson(text)
+        text => JsonElement.Parse(text, default)
     );
 
     private static readonly ValueComparer<JsonElement> JsonTextComparer = new(
@@ -102,17 +102,16 @@ public abstract class TestDatabase
     // Whether a native exception reports a unique or primary-key violation.
     public abstract bool IsUniqueViolation(DbException exception);
 
+    // Whether keys that differ only in case or trailing spaces compare equal under the database's
+    // default collation, as on SQL Server (case-insensitive SQL_Latin1_General_CP1_CI_AS, and =
+    // pads trailing spaces under every collation); PostgreSQL and SQLite compare text exactly.
+    public virtual bool DefaultCollationIgnoresCase => false;
+
     // Whether the driver reports SQLSTATE codes through DbException.SqlState. Only Npgsql does;
     // SqlClient and Microsoft.Data.Sqlite leave it null and report their own error numbers.
     public virtual bool ReportsSqlState => false;
 
     public override string ToString() => Provider.ToString();
-
-    private static JsonElement ParseJson(string text)
-    {
-        using var document = JsonDocument.Parse(text);
-        return document.RootElement.Clone();
-    }
 
     // Registers this database's EF provider services, for a proof that gives EF its own internal
     // service provider and so its own query cache.

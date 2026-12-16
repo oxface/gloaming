@@ -111,6 +111,8 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer) : TestDatabase
     public override bool IsUniqueViolation(DbException exception) =>
         exception is SqlException { Number: 2627 or 2601 };
 
+    public override bool DefaultCollationIgnoresCase => true;
+
     public override IServiceCollection AddEntityFramework(IServiceCollection services) =>
         services.AddEntityFrameworkSqlServer();
 
