@@ -2,6 +2,8 @@ using System.Data;
 using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -26,10 +28,13 @@ public static class TenantRowSecurityInventory
     /// supplies the transaction commits it before <see cref="VerifyAsync"/>, which connects
     /// separately, and rolls it back or disposes it on failure or cancellation; a transaction of
     /// its own is committed before the method returns. Each
-    /// statement locks its table exclusively until that transaction ends. The tables, policy
+    /// statement locks its table exclusively until that transaction ends. The statements take the
+    /// connection string's <c>Command Timeout</c>, not EF's command timeout. The tables, policy
     /// columns and exempt roles must exist.</para></summary>
     /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
     /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
+    /// <exception cref="InvalidOperationException">The context's connection is not an Npgsql
+    /// connection.</exception>
     public static async Task ApplyAsync<TContext>(
         TContext context,
         CancellationToken cancellationToken
@@ -42,15 +47,11 @@ public static class TenantRowSecurityInventory
         if (targets.Count == 0)
             return;
 
-        // EF formats raw SQL as a composite format string, and quoted identifiers may contain
-        // braces.
-        string sql = string.Join("\n", targets.Select(TenantRowSecurityExtensions.ApplySql))
-            .Replace("{", "{{", StringComparison.Ordinal)
-            .Replace("}", "}}", StringComparison.Ordinal);
+        string sql = string.Join("\n", targets.Select(TenantRowSecurityExtensions.ApplySql));
         var database = context.Database;
-        if (database.CurrentTransaction is not null)
+        if (database.CurrentTransaction is { } current)
         {
-            await database.ExecuteSqlRawAsync(sql, cancellationToken);
+            await ApplyAsync(database, current, sql, cancellationToken);
             return;
         }
 
@@ -61,11 +62,30 @@ public static class TenantRowSecurityInventory
                 static async (state, token) =>
                 {
                     await using var transaction = await state.database.BeginTransactionAsync(token);
-                    await state.database.ExecuteSqlRawAsync(state.sql, token);
+                    await ApplyAsync(state.database, transaction, state.sql, token);
                     await transaction.CommitAsync(token);
                 },
                 cancellationToken
             );
+    }
+
+    private static async Task ApplyAsync(
+        DatabaseFacade database,
+        IDbContextTransaction transaction,
+        string sql,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            database.GetDbConnection() is not NpgsqlConnection connection
+            || transaction.GetDbTransaction() is not NpgsqlTransaction native
+        )
+            throw new InvalidOperationException(
+                "Applying tenant row security needs a native PostgreSQL connection."
+            );
+
+        await using var command = RlsCommands.Command(sql, connection, native);
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <summary>Connects with the restricted runtime login and certifies every table the context
@@ -129,7 +149,7 @@ public static class TenantRowSecurityInventory
         {
             string[] searchPath;
             await using (
-                var command = new NpgsqlCommand(
+                var command = RlsCommands.Command(
                     """
                     SET TRANSACTION READ ONLY;
                     SELECT pg_catalog.current_schemas(true)::pg_catalog.text[];
@@ -218,7 +238,6 @@ public static class TenantRowSecurityInventory
         CancellationToken cancellationToken
     )
     {
-        using var identifiers = new NpgsqlCommandBuilder();
         var sql = new StringBuilder(
             """
             SET TRANSACTION READ WRITE;
@@ -241,7 +260,7 @@ public static class TenantRowSecurityInventory
             string collation = probe.Collation is null ? "" : " COLLATE " + probe.Collation;
             sql.Append(
                     CultureInfo.InvariantCulture,
-                    $"CREATE TEMPORARY TABLE {table} ({identifiers.QuoteIdentifier(probe.Column)} {probe.Type}{collation});"
+                    $"CREATE TEMPORARY TABLE {table} ({RlsCommands.Quote(probe.Column)} {probe.Type}{collation});"
                 )
                 .AppendLine()
                 .AppendLine(TenantRowSecurityExtensions.CreatePolicy(table, probe.Predicate));
@@ -262,7 +281,7 @@ public static class TenantRowSecurityInventory
         var expectedExempt = new string?[probes.Count];
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
-            await using (var command = new NpgsqlCommand(sql.ToString(), connection, transaction))
+            await using (var command = RlsCommands.Command(sql.ToString(), connection, transaction))
             {
                 command.Parameters.AddWithValue("probes", names);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -333,7 +352,7 @@ public static class TenantRowSecurityInventory
         // Superusers appear to be members of every role; report their own attributes instead.
         // A member of an exempt role could reach the lane's policy, with SET ROLE or by
         // inheriting its privileges, so membership fails whatever INHERIT and SET it grants.
-        await using var command = new NpgsqlCommand(
+        await using var command = RlsCommands.Command(
             """
             SELECT current_user::text, session_user::text,
                 NULLIF(current_setting(@setting, true), '') IS NOT NULL,
@@ -381,8 +400,8 @@ public static class TenantRowSecurityInventory
                 "PostgreSQL tenant row security verification failed: runtime role or database owner not found."
             );
 
-        string role = Identifier(reader.GetString(0));
-        string database = Identifier(reader.GetString(3));
+        string role = RlsCommands.Name(reader.GetString(0));
+        string database = RlsCommands.Name(reader.GetString(3));
         // A prerequisite of verification rather than a violation: without temporary probe tables
         // PostgreSQL can't render the expected policies to compare with the deployed ones.
         if (!reader.GetBoolean(8))
@@ -392,7 +411,7 @@ public static class TenantRowSecurityInventory
 
         if (reader.GetString(1) != reader.GetString(0))
             violations.Add(
-                $"role {role}: the session user {Identifier(reader.GetString(1))} switched to it; connect as the runtime login."
+                $"role {role}: the session user {RlsCommands.Name(reader.GetString(1))} switched to it; connect as the runtime login."
             );
 
         foreach (string reason in reader.GetFieldValue<string[]>(7))
@@ -407,7 +426,7 @@ public static class TenantRowSecurityInventory
             violations.Add($"role {role}: owns database {database}.");
         else if (reader.GetBoolean(6))
             violations.Add(
-                $"role {role}: is a member of the owner role {Identifier(reader.GetString(4))} of database {database}."
+                $"role {role}: is a member of the owner role {RlsCommands.Name(reader.GetString(4))} of database {database}."
             );
 
         if (reader.GetBoolean(2))
@@ -426,13 +445,13 @@ public static class TenantRowSecurityInventory
     )
     {
         string table =
-            (target.Schema is null ? "" : Identifier(target.Schema) + ".")
-            + Identifier(target.Table);
+            (target.Schema is null ? "" : RlsCommands.Name(target.Schema) + ".")
+            + RlsCommands.Name(target.Table);
         string[] schemas = target.Schema is { } schema ? [schema] : searchPath;
         uint relation;
         (string Type, string? Collation)? column = null;
         await using (
-            var command = new NpgsqlCommand(
+            var command = RlsCommands.Command(
                 """
                 SELECT c.oid, c.relrowsecurity, c.relforcerowsecurity,
                     pg_has_role(current_user, c.relowner, 'MEMBER'),
@@ -485,8 +504,8 @@ public static class TenantRowSecurityInventory
                 return (null, null);
             }
 
-            string deployedSchema = Identifier(reader.GetString(5));
-            table = deployedSchema + "." + Identifier(target.Table);
+            string deployedSchema = RlsCommands.Name(reader.GetString(5));
+            table = deployedSchema + "." + RlsCommands.Name(target.Table);
             if (!reader.GetBoolean(6))
             {
                 violations.Add($"{table}: the resolved relation is not a table.");
@@ -531,29 +550,30 @@ public static class TenantRowSecurityInventory
                 violations.Add($"role {role}: owns schema {deployedSchema}.");
             else if (reader.GetBoolean(11))
                 violations.Add(
-                    $"role {role}: is a member of the owner role {Identifier(reader.GetString(9))} of schema {deployedSchema}."
+                    $"role {role}: is a member of the owner role {RlsCommands.Name(reader.GetString(9))} of schema {deployedSchema}."
                 );
 
             if (reader.GetBoolean(4))
                 violations.Add($"role {role}: has CREATE on schema {deployedSchema}.");
 
             if (reader.IsDBNull(8))
-                violations.Add($"{table}: policy column {Identifier(target.Column)} is missing.");
+                violations.Add(
+                    $"{table}: policy column {RlsCommands.Name(target.Column)} is missing."
+                );
             else if (!reader.GetBoolean(8) || !IsProbeType(reader.GetString(12)))
                 violations.Add(
-                    $"{table}: policy column {Identifier(target.Column)} has unexpected type {reader.GetString(7)}; expected {ColumnTypes(target.ColumnType)}."
+                    $"{table}: policy column {RlsCommands.Name(target.Column)} has unexpected type {reader.GetString(7)}; expected {ColumnTypes(target.ColumnType)}."
                 );
             else
             {
                 // Only the allow-listed type and quoted catalog names reach the probe's DDL.
-                using var identifiers = new NpgsqlCommandBuilder();
                 column = (
                     reader.GetString(12),
                     reader.IsDBNull(14)
                         ? null
-                        : identifiers.QuoteIdentifier(reader.GetString(13))
+                        : RlsCommands.Quote(reader.GetString(13))
                             + "."
-                            + identifiers.QuoteIdentifier(reader.GetString(14))
+                            + RlsCommands.Quote(reader.GetString(14))
                 );
             }
         }
@@ -564,7 +584,7 @@ public static class TenantRowSecurityInventory
         (string? Using, string? WithCheck)? exempt = null;
         bool found = false;
         await using (
-            var command = new NpgsqlCommand(
+            var command = RlsCommands.Command(
                 """
                 SELECT p.polname::text, p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid],
                     p.polpermissive, pg_get_expr(p.polqual, p.polrelid),
@@ -603,7 +623,7 @@ public static class TenantRowSecurityInventory
                     ];
                     if (!reader.GetBoolean(6) || !exemptRoles.SequenceEqual(target.ExemptRoles))
                         violations.Add(
-                            $"{table}: policy {name} must be permissive FOR ALL TO {string.Join(", ", target.ExemptRoles.Select(Identifier))}; it is for {string.Join(", ", exemptRoles.Select(role => role == "PUBLIC" ? role : Identifier(role)))}."
+                            $"{table}: policy {name} must be permissive FOR ALL TO {string.Join(", ", target.ExemptRoles.Select(RlsCommands.Name))}; it is for {string.Join(", ", exemptRoles.Select(role => role == "PUBLIC" ? role : RlsCommands.Name(role)))}."
                         );
 
                     if (reader.GetBoolean(5))
@@ -622,7 +642,7 @@ public static class TenantRowSecurityInventory
                 {
                     if (reader.GetBoolean(2))
                         violations.Add(
-                            $"{table}: extra permissive policy {Identifier(name)} widens access."
+                            $"{table}: extra permissive policy {RlsCommands.Name(name)} widens access."
                         );
                     else
                         restrictive.Add(name);
@@ -650,7 +670,7 @@ public static class TenantRowSecurityInventory
                             target.Setting,
                             target.ColumnType
                         ),
-                        $"the {target.ColumnType.ToString().ToLowerInvariant()} predicate on column {Identifier(target.Column)} for setting '{target.Setting}'",
+                        $"the {target.ColumnType.ToString().ToLowerInvariant()} predicate on column {RlsCommands.Name(target.Column)} for setting '{target.Setting}'",
                         reader.IsDBNull(3) ? null : reader.GetString(3),
                         reader.IsDBNull(4) ? null : reader.GetString(4)
                     );
@@ -688,14 +708,4 @@ public static class TenantRowSecurityInventory
 
     private static string ColumnTypes(TenantColumnType type) =>
         type == TenantColumnType.Uuid ? "uuid" : "text or character varying";
-
-    // PostgreSQL's quoting for messages: bare when the name needs no quotes.
-    private static string Identifier(string name) =>
-        name.Length > 0
-        && (char.IsAsciiLetterLower(name[0]) || name[0] == '_')
-        && name.All(character =>
-            char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_'
-        )
-            ? name
-            : "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 }
