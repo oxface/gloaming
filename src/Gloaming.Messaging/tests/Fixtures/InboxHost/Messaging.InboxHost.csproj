@@ -2,5 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="../../../samples/Delivery/Rendering/Messaging.Rendering.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
+    <ProjectReference Include="../../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
   </ItemGroup>
 </Project>

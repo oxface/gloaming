@@ -81,6 +81,10 @@ changing tracked rows, then advances the header and adds envelopes with the upda
 One append per observation/context is supported. Empty/rejected decisions need no append.
 Final SaveChanges, commit/rollback and retry are consumer-owned;
 [EventStreamConflicts](#classifying-a-lost-race) tells a lost race from other save failures.
+When an append also produces a message, a PostgreSQL caller can enqueue through
+[Gloaming.Messaging.Postgres](../../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#with-ef)
+on `transaction.GetDbTransaction()`. The outbox inserts immediately into a table the module
+creates outside its EF model. Commit only after the append's save and the enqueue both succeed.
 
 ### Append time
 

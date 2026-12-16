@@ -1,4 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -106,9 +106,9 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             cancellation
         );
         // Death before the completion commit leaves the committed claim for expiry.
-        await using (var database = ExportDbContext.Create(topology.Exports))
+        await using (var rows = DeliveryRows.Create(topology.Exports))
         {
-            var row = await database.Set<OutboxMessageRecord>().SingleAsync(cancellation);
+            var row = await rows.Set<OutboxRow>().SingleAsync(cancellation);
             Assert.Null(row.DispatchedAt);
             Assert.NotNull(row.LeaseToken);
         }
@@ -146,10 +146,8 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await processor.StopAsync(cancellation);
         await topology.AssertCountsAsync(1, 1, 1, cancellation);
         await topology.AssertQueueEmptyAsync(cancellation);
-        await using var outgoing = ExportDbContext.Create(topology.Exports);
+        await using var outgoing = DeliveryRows.Create(topology.Exports);
         // Attempts counts committed claims: the killed one and at least the successor's.
-        Assert.True(
-            (await outgoing.Set<OutboxMessageRecord>().SingleAsync(cancellation)).Attempts >= 2
-        );
+        Assert.True((await outgoing.Set<OutboxRow>().SingleAsync(cancellation)).Attempts >= 2);
     }
 }

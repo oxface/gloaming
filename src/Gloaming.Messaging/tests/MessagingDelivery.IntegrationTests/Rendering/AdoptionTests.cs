@@ -1,8 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
@@ -43,29 +42,36 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         await publisher.PublishAsync(message, Token);
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
         await using var read = RenderDbContext.Create(connection);
-        var original = await read.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(Token);
+        await using var rows = DeliveryRows.Create(connection);
+        var original = await rows.Set<InboxRow>().AsNoTracking().SingleAsync(Token);
         await SqlAsync(
             connection,
             "UPDATE rendering.incoming_work SET processed_at = '2020-01-01Z'"
         );
         Assert.Equal(
             1,
-            await read.DeleteProcessedPostgresInboxBatchAsync(
-                RenderExportHandler.Subscription,
-                "exports",
-                new DateTimeOffset(2020, 1, 2, 0, 0, 0, TimeSpan.Zero),
-                1,
+            await read.InTransactionAsync(
+                transaction =>
+                    PostgresInboxRetention.DeleteProcessedBatchAsync(
+                        transaction,
+                        RenderDbContext.Inbox,
+                        RenderExportHandler.Subscription,
+                        "exports",
+                        new DateTimeOffset(2020, 1, 2, 0, 0, 0, TimeSpan.Zero),
+                        1,
+                        Token
+                    ),
                 Token
             )
         );
         await publisher.PublishAsync(message, Token);
-        var recreated = await read.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(Token);
+        var recreated = await rows.Set<InboxRow>().AsNoTracking().SingleAsync(Token);
         Assert.Null(recreated.ProcessedAt);
         Assert.NotEqual(original.ReceiptId, recreated.ReceiptId);
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
         Assert.Equal(export, (await read.Set<RenderJob>().SingleAsync(Token)).ExportRequestId);
         Assert.Equal(3, (await read.Set<RenderJob>().SingleAsync(Token)).Pages);
-        Assert.Equal(1, await read.Set<InboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await rows.Set<InboxRow>().CountAsync(Token));
         await app.StopAsync(Token);
     }
 
@@ -92,13 +98,14 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         await publisher.PublishAsync(message, Token);
         await using (var fresh = RenderDbContext.Create(connection))
         {
+            await using var stored = DeliveryRows.Create(connection);
             Assert.Empty(await fresh.Set<RenderJob>().ToArrayAsync(Token));
-            var row = Assert.Single(await fresh.Set<InboxMessageRecord>().ToArrayAsync(Token));
+            var row = Assert.Single(await stored.Set<InboxRow>().ToArrayAsync(Token));
             Assert.Null(row.ProcessedAt);
             Assert.Equal("conversation", row.CorrelationId);
             Assert.Equal("upstream", row.CausationId);
             Assert.Null(row.TenantKey);
-            Assert.Null(fresh.Model.FindEntityType(typeof(OutboxMessageRecord)));
+            Assert.Equal(0, await DeliveryRows.OutboxTableCountAsync(connection, Token));
             Assert.False(fresh.Database.HasPendingModelChanges());
         }
         var conflict = new OutgoingMessage(
@@ -131,10 +138,11 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
         await using var read = RenderDbContext.Create(connection);
+        await using var rows = DeliveryRows.Create(connection);
         Assert.Equal(export, (await read.Set<RenderJob>().SingleAsync(Token)).ExportRequestId);
         Assert.Equal(
             2,
-            await read.Set<InboxMessageRecord>().CountAsync(row => row.ProcessedAt != null, Token)
+            await rows.Set<InboxRow>().CountAsync(row => row.ProcessedAt != null, Token)
         );
         Assert.Null(app.Services.GetService<IMessagePublisher>());
         await using var scope = app.Services.CreateAsyncScope();
@@ -166,8 +174,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             publisher.PublishAsync(message, Token)
         );
         Assert.Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
-        await using (var observer = RenderDbContext.Create(connection))
-            Assert.Empty(await observer.Set<InboxMessageRecord>().ToArrayAsync(Token));
+        await using (var observer = DeliveryRows.Create(connection))
+            Assert.Empty(await observer.Set<InboxRow>().ToArrayAsync(Token));
         await SqlAsync(
             connection,
             "ALTER TABLE rendering.incoming_work DROP CONSTRAINT proof_intake"
@@ -202,10 +210,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         while (true)
         {
             await using var read = RenderDbContext.Create(connection);
-            if (
-                await read.Set<InboxMessageRecord>()
-                    .AnyAsync(row => row.ProcessedAt != null, timeout.Token)
-            )
+            await using var rows = DeliveryRows.Create(connection);
+            if (await rows.Set<InboxRow>().AnyAsync(row => row.ProcessedAt != null, timeout.Token))
             {
                 Assert.Equal(
                     id,
@@ -246,8 +252,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             )
         );
         Assert.Equal(HttpStatusCode.BadRequest, failure.StatusCode);
-        await using var read = RenderDbContext.Create(connection);
-        Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
+        await using var read = DeliveryRows.Create(connection);
+        Assert.Empty(await read.Set<InboxRow>().ToArrayAsync(Token));
         await app.StopAsync(Token);
     }
 

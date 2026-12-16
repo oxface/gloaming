@@ -10,7 +10,7 @@ acceptance or cancel an obsolete publisher still running after lease expiry.
 
 ```csharp
 services.AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
-    new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)));
+    ExportDbContext.Outbox, new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)));
 services.AddOutboxFailurePolicy<ExportDbContext, ExportOutboxFailurePolicy>();
 ```
 
@@ -31,7 +31,8 @@ with code `publication-failed` (`MessagingFailureCodes.PublicationFailed`) and d
 observations. There is no default publisher-failure threshold.
 [Exports' policy](../tests/Fixtures/OutboxHost/ExportOutboxFailurePolicy.cs) illustrates consumer
 HTTP classification and a three-observation cycle budget; it does not govern RabbitMQ.
-The registered dispatcher resolves the policy from DI; the dispatcher type is internal.
+The registered dispatcher resolves the policy from DI; a directly constructed
+`PostgresOutboxDispatcher<TStore>` takes it as a constructor argument.
 
 ## Counts, leases and uncertain outcomes
 
@@ -100,7 +101,7 @@ OutboxFailureAccountingException, derived from AggregateException. MessageId ide
 retained work; PublicationFailure preserves the original publisher or rebuild error, and
 AccountingFailure preserves the accounting error, also in that order in InnerExceptions.
 Accounting is unconfirmed, not necessarily uncommitted.
-The operation disposes its transaction/context without a second accounting attempt or
+The operation disposes its transaction without a second accounting attempt or
 unconditional lease release.
 
 After the publisher returns normally, failure starting, executing, committing or disposing
@@ -154,7 +155,7 @@ consumer responsibilities.
 ## Authorized inspection and retry
 
 ```csharp
-services.AddPostgresOutboxDeadLetters<ExportDbContext>();
+services.AddPostgresOutboxDeadLetters<ExportDbContext>(ExportDbContext.Outbox);
 
 // Authenticate/authorize first; select the permitted route in consumer code.
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
@@ -167,17 +168,18 @@ var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(),
 await transaction.CommitAsync(cancellationToken);
 ```
 
-IOutboxDeadLetters requires no producer, publisher or worker. Each scoped operation runs on the
-caller's open transaction, without an ambient transaction, and the caller commits. List and Get
-read through the context, so pass the transaction begun through the context that resolved the
-store; another transaction throws `InvalidOperationException`. Dispatch instead takes an open
-connection without a transaction. Resolving a store grants no application or database authority.
+IOutboxDeadLetters requires no producer, publisher or worker. Each operation runs SQL on the
+caller's open transaction, without an ambient transaction, and the caller commits. Any
+transaction on the outbox's database works: a Dapper caller passes its own, and an EF caller
+passes the one it began through its context. The registered store is a singleton. Dispatch
+instead takes an open connection without a transaction. Resolving a store grants no application
+or database authority.
 
-List/Get project detached metadata for undispatched dead letters in one exact route. Results
+List/Get read detached metadata for undispatched dead letters in one exact route. Results
 exclude payload, tenant, correlation/causation, tracing, exception text and lease tokens.
 Get returns null for missing, invisible, wrong-route, pending, retried or completed work.
 Inspection takes no processing claim or row lock; its revision may become stale immediately.
-Typed AsNoTracking queries respect configured EF filters and native grants/RLS.
+The reads see the rows the login can see under native grants/RLS; EF query filters don't apply.
 
 OutboxDeadLetterQuery supports PageSize 1–100 (default 50), an optional exact nonblank
 FailureCode of at most 128 characters, and an opaque After continuation. Ordering uses
@@ -188,7 +190,7 @@ unsupported or mismatched tokens reject before database work. Page size may chan
 Paging observes live state, without a total count or multi-page snapshot. Retried rows
 disappear; re-dead-lettered messages may move forward and appear again. A continuation may
 return an empty page after concurrent changes. Cursors are positions, not authorization;
-the consumer maintains the same admitted filter/RLS/credential context across calls.
+the consumer maintains the same admitted RLS/credential context across calls.
 Inbox and outbox dead letters share one private keyset pager. Their public stores, DTOs,
 retry conditions and transaction protocols remain distinct.
 
@@ -210,14 +212,14 @@ call and establish appropriate credentials/RLS context before invocation.
 
 ## Schema, grants and deployment
 
-ConfigurePostgresOutbox adds zero-default bigint revision/failure_count/failures_since_redrive/
-redrive_count, nullable last_failed_at/dead_lettered_at/last_redriven_at timestamps, and
-varchar(128) last_failure_code. Constraints enforce nonnegative counts, cycle <= lifetime <=
+The package's [outbox DDL](../Gloaming.Messaging.Postgres/README.md#tables) creates zero-default
+bigint `revision`, `failure_count`, `failures_since_redrive` and `redrive_count` columns,
+nullable `last_failed_at`, `dead_lettered_at` and `last_redriven_at` timestamps, and
+varchar(128) `last_failure_code`. Constraints enforce nonnegative counts, cycle <= lifetime <=
 Attempts, consistent failure/redrive metadata, completion/dead-letter exclusion, and no lease
 on either stopped or completed work. The candidate index excludes dead letters; a partial
-`(destination, dead_lettered_at, message_id)` index supports inspection. Enqueue, dispatch and
-recovery write rows with SQL; tracked writes of the record are not supported and no save guard
-checks them. Native/bulk writes are privileged.
+`(destination, dead_lettered_at, message_id)` index supports inspection. No EF model maps the
+table; enqueue, dispatch and recovery write rows with SQL. Native/bulk writes are privileged.
 
 New recovery fields start at zero/null. Apply migrations and reviewed restricted grants before
 deploying. Every dispatcher and operator of one outbox runs the same Gloaming release; mixed

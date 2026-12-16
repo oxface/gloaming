@@ -1,6 +1,5 @@
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Broker;
@@ -81,6 +80,7 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(runtime));
         services.AddSingleton(workflow.Broker);
         services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, SalesCommandPublisher>(
+            SalesDbContext.Outbox,
             new(TimeSpan.FromSeconds(10), TimeSpan.Zero)
         );
         return services.BuildServiceProvider(

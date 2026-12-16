@@ -7,6 +7,7 @@
     <ProjectReference Include="../../../samples/Delivery/Rendering/Messaging.Rendering.csproj" />
     <ProjectReference Include="../../../samples/Delivery/Worker/Messaging.Worker.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
+    <ProjectReference Include="../../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <PackageReference Include="RabbitMQ.Client" />
     <ProjectReference Include="../../TestSupport/Messaging.TestSupport.csproj" />
   </ItemGroup>

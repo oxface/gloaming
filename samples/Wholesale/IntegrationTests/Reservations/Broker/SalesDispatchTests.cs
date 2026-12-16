@@ -1,5 +1,4 @@
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
@@ -35,11 +34,8 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         await using (var scope = services.CreateAsyncScope())
         {
             var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
-            Assert.Equal(
-                typeof(OutboxMessageRecord),
-                Assert.Single(database.Model.GetEntityTypes()).ClrType
-            );
-            Assert.Equal(2, await database.Set<OutboxMessageRecord>().CountAsync(token));
+            Assert.Empty(database.Model.GetEntityTypes());
+            Assert.Equal(2, await database.OutboxRows().CountAsync(token));
         }
 
         await using var worker = proof.StartWorker();
@@ -126,12 +122,10 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         {
             var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
             var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database
-                    .Set<OutboxMessageRecord>()
-                    .ExecuteUpdateAsync(
-                        setters => setters.SetProperty(row => row.TenantKey, WorkflowProof.Beta),
-                        token
-                    )
+                database.Database.ExecuteSqlAsync(
+                    $"UPDATE sales.outbox_messages SET tenant_key = {WorkflowProof.Beta}",
+                    token
+                )
             );
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
         }

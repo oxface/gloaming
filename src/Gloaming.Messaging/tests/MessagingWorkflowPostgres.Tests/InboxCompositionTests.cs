@@ -1,4 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -21,11 +21,11 @@ public sealed class InboxCompositionTests(PostgreSqlFixture fixture)
         await using var db = Context(connection);
         var row = await db.Set<WorkflowInstanceRecord>().SingleAsync(Token);
         Assert.Equal(2, row.Version);
-        var outgoing = await db.Set<OutboxMessageRecord>()
+        var outgoing = await db.Set<OutboxRow>()
             .SingleAsync(item => item.MessageId == row.PendingCommandId, Token);
         Assert.Equal("resource.activate", outgoing.MessageName);
         Assert.Equal(reply.MessageId.ToString("D"), outgoing.CausationId);
-        Assert.NotNull((await db.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.NotNull((await db.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
     }
 
     [Fact]
@@ -46,8 +46,8 @@ public sealed class InboxCompositionTests(PostgreSqlFixture fixture)
         await using (var observer = Context(connection))
         {
             Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-            Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
-            Assert.Null((await observer.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+            Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
+            Assert.Null((await observer.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
             await observer.Database.ExecuteSqlRawAsync(
                 "ALTER TABLE operations.outgoing DROP CONSTRAINT reject_activation",
                 Token
@@ -57,8 +57,8 @@ public sealed class InboxCompositionTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await Process(provider));
         await using var recovered = Context(connection);
         Assert.Equal(2, (await recovered.Set<WorkflowInstanceRecord>().SingleAsync(Token)).Version);
-        Assert.Equal(2, await recovered.Set<OutboxMessageRecord>().CountAsync(Token));
-        Assert.NotNull((await recovered.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.Equal(2, await recovered.Set<OutboxRow>().CountAsync(Token));
+        Assert.NotNull((await recovered.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
     }
 
     [Fact]
@@ -76,11 +76,9 @@ public sealed class InboxCompositionTests(PostgreSqlFixture fixture)
         await using var observer = Context(connection);
         Assert.Equal(
             2,
-            await observer
-                .Set<InboxMessageRecord>()
-                .CountAsync(row => row.ProcessedAt != null, Token)
+            await observer.Set<InboxRow>().CountAsync(row => row.ProcessedAt != null, Token)
         );
-        Assert.Equal(2, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await observer.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(2, (await observer.Set<WorkflowInstanceRecord>().SingleAsync(Token)).Version);
     }
 }

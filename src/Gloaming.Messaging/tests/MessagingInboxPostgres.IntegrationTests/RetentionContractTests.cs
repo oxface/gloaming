@@ -1,8 +1,11 @@
+using System.Data.Common;
 using System.Transactions;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
@@ -48,7 +51,7 @@ public sealed partial class RetentionTests
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, original));
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var read = Context(connection);
-        var retained = await read.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(Token);
+        var retained = await read.Set<InboxRow>().AsNoTracking().SingleAsync(Token);
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(provider, original));
         await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
             ReceiveAsync(provider, changed)
@@ -60,27 +63,15 @@ public sealed partial class RetentionTests
         );
         Assert.Equal(
             0,
-            await read.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff.AddDays(-2),
-                1,
-                Token
-            )
+            await read.DeleteProcessedAsync("render", "exports", Cutoff.AddDays(-2), 1, Token)
         );
-        Assert.Equal(
-            1,
-            await read.DeleteProcessedPostgresInboxBatchAsync("render", "exports", Cutoff, 1, Token)
-        );
-        Assert.Equal(
-            0,
-            await read.DeleteProcessedPostgresInboxBatchAsync("render", "exports", Cutoff, 1, Token)
-        );
+        Assert.Equal(1, await read.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token));
+        Assert.Equal(0, await read.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token));
         Assert.Equal(
             InboxReceiveResult.Queued,
             await ReceiveAsync(provider, changedEnvelope ? changed : original)
         );
-        var recreated = await read.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(Token);
+        var recreated = await read.Set<InboxRow>().AsNoTracking().SingleAsync(Token);
         Assert.NotEqual(retained.ReceiptId, recreated.ReceiptId);
         Assert.True(recreated.ReceivedAt >= retained.ReceivedAt);
         Assert.Equal(0, recreated.Revision);
@@ -109,7 +100,7 @@ public sealed partial class RetentionTests
         await using var database = Context(connection);
         Assert.Equal(
             2,
-            await database.DeleteProcessedPostgresInboxBatchAsync(
+            await database.DeleteProcessedAsync(
                 "render",
                 "exports",
                 Cutoff.ToOffset(TimeSpan.FromHours(3)),
@@ -119,41 +110,21 @@ public sealed partial class RetentionTests
         );
         Assert.Equal(
             ids[2],
-            (await database.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(Token)).MessageId
+            (await database.Set<InboxRow>().AsNoTracking().SingleAsync(Token)).MessageId
         );
-        Assert.Equal(
-            1,
-            await database.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                2,
-                Token
-            )
-        );
-        Assert.Equal(
-            0,
-            await database.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                2,
-                Token
-            )
-        );
+        Assert.Equal(1, await database.DeleteProcessedAsync("render", "exports", Cutoff, 2, Token));
+        Assert.Equal(0, await database.DeleteProcessedAsync("render", "exports", Cutoff, 2, Token));
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(1001)]
-    public async Task InvalidBatchRejectsWithoutOpeningStorage(int batch)
-    {
-        await using var database = Context(
-            "Host=127.0.0.1;Port=1;Database=absent;Username=unused;Timeout=1"
-        );
+    public async Task InvalidBatchRejectsWithoutOpeningStorage(int batch) =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            database.DeleteProcessedPostgresInboxBatchAsync(
+            PostgresInboxRetention.DeleteProcessedBatchAsync(
+                new UntouchableTransaction(),
+                Inbox,
                 "render",
                 "exports",
                 Cutoff,
@@ -161,65 +132,66 @@ public sealed partial class RetentionTests
                 Token
             )
         );
-    }
 
     [Fact]
-    public async Task CleanupRejectsFutureCutoffDirtyOrOwnedTransactionsAndCancellation()
+    public async Task CleanupRejectsFutureCutoffBlankLanesNonReadCommittedOrAmbientTransactionsAndCancellation()
     {
         string connection = await DatabaseAsync(postgres);
-        await using var database = Context(connection);
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            database.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                DateTimeOffset.MaxValue,
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+
+        async Task<int> CleanupAsync(
+            DbTransaction transaction,
+            string subscription = "render",
+            string producer = "exports",
+            DateTimeOffset? cutoff = null,
+            CancellationToken? token = null
+        ) =>
+            await PostgresInboxRetention.DeleteProcessedBatchAsync(
+                transaction,
+                Inbox,
+                subscription,
+                producer,
+                cutoff ?? Cutoff,
                 1,
+                token ?? Token
+            );
+
+        await using (
+            var transaction = await database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
                 Token
             )
-        );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            database.DeleteProcessedPostgresInboxBatchAsync(" ", "exports", Cutoff, 1, Token)
-        );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            database.DeleteProcessedPostgresInboxBatchAsync("render", "", Cutoff, 1, Token)
-        );
-        database.Add(new HandledItem { Id = Guid.NewGuid() });
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            database.DeleteProcessedPostgresInboxBatchAsync("render", "exports", Cutoff, 1, Token)
-        );
-        database.ChangeTracker.Clear();
-        await using (var owned = await database.Database.BeginTransactionAsync(Token))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.DeleteProcessedPostgresInboxBatchAsync(
-                    "render",
-                    "exports",
-                    Cutoff,
-                    1,
-                    Token
-                )
+        )
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                CleanupAsync(transaction, cutoff: DateTimeOffset.MaxValue)
+            );
+            await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+                CleanupAsync(transaction, subscription: " ")
+            );
+            await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+                CleanupAsync(transaction, producer: "")
             );
 
-        using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.DeleteProcessedPostgresInboxBatchAsync(
-                    "render",
-                    "exports",
-                    Cutoff,
-                    1,
-                    Token
-                )
-            );
+            using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    CleanupAsync(transaction)
+                );
 
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            database.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                1,
-                cancelled.Token
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                CleanupAsync(transaction, token: cancelled.Token)
+            );
+        }
+
+        await using (
+            var repeatable = await database.BeginTransactionAsync(
+                IsolationLevel.RepeatableRead,
+                Token
             )
-        );
+        )
+            await Assert.ThrowsAsync<InvalidOperationException>(() => CleanupAsync(repeatable));
     }
 }

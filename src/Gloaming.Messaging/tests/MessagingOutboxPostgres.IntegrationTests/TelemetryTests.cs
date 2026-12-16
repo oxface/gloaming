@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -52,7 +52,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
 
         await using (var read = OutboxProof.Context(connection))
         {
-            var row = await read.Set<OutboxMessageRecord>().SingleAsync(OutboxProof.Token);
+            var row = await read.Set<OutboxRow>().SingleAsync(OutboxProof.Token);
             Assert.Equal(Parent, row.TraceParent);
             Assert.Equal("proof=retained", row.TraceState);
             Assert.Null(row.DispatchedAt);
@@ -136,9 +136,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             );
 
         Assert.Equal(outcome, Assert.Single(probe.Spans).GetTagItem("gloaming.messaging.result"));
-        Assert.Null(
-            (await database.Set<OutboxMessageRecord>().SingleAsync(OutboxProof.Token)).DispatchedAt
-        );
+        Assert.Null((await database.Set<OutboxRow>().SingleAsync(OutboxProof.Token)).DispatchedAt);
         Assert.All(probe.Metrics, metric => Assert.Equal(outcome, metric.Result));
     }
 

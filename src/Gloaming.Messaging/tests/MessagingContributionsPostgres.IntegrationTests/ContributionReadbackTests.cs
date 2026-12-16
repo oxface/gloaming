@@ -2,6 +2,8 @@ using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,7 +96,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var sets = new PostgresContributionSets<ReadbackDatabase>(database);
+            var sets = new PostgresContributionSets<ReadbackDatabase>(database, Outbox);
             Refused(
                 await Assert.ThrowsAsync<InvalidDataException>(() =>
                     sets.AddAsync(Key, "b", Value("b"), Token)
@@ -113,7 +115,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Refused(
                 await Assert.ThrowsAsync<InvalidDataException>(() =>
-                    new PostgresContributionSets<ReadbackDatabase>(database).TimeoutAsync(
+                    new PostgresContributionSets<ReadbackDatabase>(database, Outbox).TimeoutAsync(
                         Key,
                         Due,
                         Token
@@ -134,7 +136,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         Assert.Equal(
             DueIntentSuppression.Suppressed,
             await WriteAsync(connection, database =>
-                new PostgresDueIntents<ReadbackDatabase>(database).SuppressAsync(
+                new PostgresDueIntents<ReadbackDatabase>(database, Outbox).SuppressAsync(
                     new(Key.ScopeKey, Key.WorkId, Key.GenerationId),
                     Token
                 )
@@ -170,7 +172,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var refused = await Assert.ThrowsAsync<InvalidDataException>(() =>
-                new PostgresContributionSets<ReadbackDatabase>(database).AddAsync(
+                new PostgresContributionSets<ReadbackDatabase>(database, Outbox).AddAsync(
                     Key,
                     "b",
                     Value("b"),
@@ -196,7 +198,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         Assert.Equal(
             ContributionTimeoutResult.TimedOut,
             await WriteAsync(connection, database =>
-                new PostgresContributionSets<ReadbackDatabase>(database).TimeoutAsync(
+                new PostgresContributionSets<ReadbackDatabase>(database, Outbox).TimeoutAsync(
                     Key,
                     Due,
                     Token
@@ -211,7 +213,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             "consumer.timed-out",
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageName
+            (await read.Set<OutboxRow>().SingleAsync(Token)).MessageName
         );
         Assert.Equal(
             DueIntentState.Cancelled,
@@ -236,7 +238,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var refused = await Assert.ThrowsAsync<InvalidDataException>(() =>
-                new PostgresContributionSets<ReadbackDatabase>(database).AddAsync(
+                new PostgresContributionSets<ReadbackDatabase>(database, Outbox).AddAsync(
                     Key,
                     "b",
                     Value("b"),
@@ -246,7 +248,9 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
             Assert.Equal(InvalidDefinition, refused.Message);
             Assert.IsAssignableFrom<TInner>(refused.InnerException);
 
-            Assert.Empty(database.ChangeTracker.Entries<OutboxMessageRecord>());
+            // The outbox inserts on the caller's transaction at once, so a staged notice would
+            // already be visible to this transaction.
+            Assert.Equal(0, await database.Set<OutboxRow>().CountAsync(Token));
             Assert.Empty(database.ChangeTracker.Entries<ContributionRecord>());
             await transaction.RollbackAsync(Token);
         }
@@ -280,7 +284,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
                 .Select(content => content.ContributorId)
                 .SingleAsync(Token)
         );
-        Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
         Assert.Equal(timer, (await read.Set<DueIntentRecord>().SingleAsync(Token)).State);
         Assert.Equal(retained, await RetainedAsync(connection));
     }
@@ -289,11 +293,14 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var database = Open(connection))
+        {
             await database.Database.EnsureCreatedAsync(Token);
+            await database.CreateOutboxAsync(OutboxTable, Token);
+        }
 
         await WriteAsync(connection, database =>
         {
-            new PostgresContributionSets<ReadbackDatabase>(database).Register(
+            new PostgresContributionSets<ReadbackDatabase>(database, Outbox).Register(
                 Key,
                 new(
                     ["a", "b"],
@@ -318,7 +325,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
 
     private static Task<ContributionResult> AddAsync(string connection, string contributor) =>
         WriteAsync(connection, database =>
-            new PostgresContributionSets<ReadbackDatabase>(database).AddAsync(
+            new PostgresContributionSets<ReadbackDatabase>(database, Outbox).AddAsync(
                 Key,
                 contributor,
                 Value(contributor),
@@ -367,6 +374,10 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         .AddPostgresContributions<ReadbackDatabase>()
         .BuildServiceProvider();
 
+    // The module's outbox, created from the storage DDL beside the EF schema.
+    private static readonly StorageTable OutboxTable = new("readback", "outbox");
+    private static readonly PostgresOutbox<ReadbackDatabase> Outbox = new(OutboxTable);
+
     // Each context gets its own options, and so its own save coordinator.
     private static ReadbackDatabase Open(string connection) =>
         new(
@@ -381,7 +392,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("readback", "outbox");
+            model.MapOutboxRows("readback", "outbox");
             model.ConfigurePostgresDueIntents("readback");
             model.ConfigurePostgresContributions("readback");
         }

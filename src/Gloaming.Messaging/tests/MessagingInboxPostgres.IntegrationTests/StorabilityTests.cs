@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,7 +73,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         await using (var read = Context(connection))
             Assert.Equal(
                 later.MessageId,
-                (await read.Set<InboxMessageRecord>().SingleAsync(Token)).MessageId
+                (await read.Set<InboxRow>().SingleAsync(Token)).MessageId
             );
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
@@ -167,7 +167,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         await using (var read = Context(connection))
             Assert.Equal(
                 later.MessageId,
-                (await read.Set<InboxMessageRecord>().SingleAsync(Token)).MessageId
+                (await read.Set<InboxRow>().SingleAsync(Token)).MessageId
             );
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
@@ -202,7 +202,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
         await using (var read = Context(connection))
         {
-            var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+            var row = await read.Set<InboxRow>().SingleAsync(Token);
             Assert.Equal(paired, row.ProducerKey);
             Assert.Equal(paired, row.TenantKey);
             Assert.Equal(paired, row.CorrelationId);
@@ -252,7 +252,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         await using (var read = Context(connection))
             Assert.Equal(
                 later.MessageId,
-                (await read.Set<InboxMessageRecord>().SingleAsync(Token)).MessageId
+                (await read.Set<InboxRow>().SingleAsync(Token)).MessageId
             );
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
@@ -332,7 +332,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
         await using (var read = Context(connection))
         {
-            var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+            var row = await read.Set<InboxRow>().SingleAsync(Token);
             Assert.Equal(message.MessageId, row.MessageId);
             Assert.Equal(parent == Parent ? Parent : null, row.TraceParent);
             Assert.Null(row.TraceState);
@@ -368,7 +368,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         );
         await using (var read = Context(connection))
         {
-            var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+            var row = await read.Set<InboxRow>().SingleAsync(Token);
             Assert.Equal(Parent, row.TraceParent);
             Assert.Equal(state, row.TraceState);
         }
@@ -394,7 +394,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         );
         Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
         await using (var read = Context(connection))
-            Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await read.Set<InboxRow>().ToArrayAsync(Token));
 
         Assert.Equal(
             InboxReceiveResult.Queued,

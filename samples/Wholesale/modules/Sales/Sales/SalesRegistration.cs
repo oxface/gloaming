@@ -2,8 +2,8 @@ using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -108,12 +108,15 @@ public static class SalesRegistration
         services.TryAddScoped<IActorContextInitializer>(provider =>
             provider.GetRequiredService<ActorContextAccessor>()
         );
-        services.AddPostgresOutbox<SalesDbContext>();
-        services.AddPostgresInbox<SalesDbContext>();
+        services.AddPostgresOutbox<SalesDbContext>(SalesDbContext.Outbox);
+        services.AddPostgresInbox<SalesDbContext>(SalesDbContext.Inbox);
         // Reservation and stock-issue features share the module's one processor; a second
         // registration would throw.
         if (!services.Any(item => item.ServiceType == typeof(IInboxProcessor<SalesDbContext>)))
-            services.AddPostgresInboxProcessor<SalesDbContext>(new(TimeSpan.FromSeconds(1)));
+            services.AddPostgresInboxProcessor<SalesDbContext>(
+                SalesDbContext.Inbox,
+                new(TimeSpan.FromSeconds(1))
+            );
     }
 
     public static IServiceCollection AddCustomerProfiles(this IServiceCollection services)

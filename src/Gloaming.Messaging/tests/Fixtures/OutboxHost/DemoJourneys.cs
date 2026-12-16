@@ -1,6 +1,6 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +31,7 @@ public static class DemoJourneys
             );
             var requests = new ExportRequestCommands(
                 writer,
-                new PostgresOutbox<ExportDbContext>(writer)
+                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox)
             );
             if (
                 await requests.SubmitAsync(id, 1, cancellationToken)
@@ -48,6 +48,7 @@ public static class DemoJourneys
             .AddSingleton(new HttpCommandPublisher(client, receiver))
             .AddSingleton<IOutboxFailurePolicy<ExportDbContext>>(new ExportOutboxFailurePolicy())
             .AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
+                ExportDbContext.Outbox,
                 new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5))
             )
             .BuildServiceProvider();

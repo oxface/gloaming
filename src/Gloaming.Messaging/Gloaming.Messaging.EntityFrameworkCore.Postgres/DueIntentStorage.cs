@@ -11,7 +11,6 @@ internal sealed class DueIntentStorage
 
     internal DueIntentStorage(DbContext database)
     {
-        PostgresOutboxStorage.ValidateModel(database);
         var entity = database.Model.FindEntityType(typeof(DueIntentRecord));
         if (
             entity?.FindAnnotation(PostgresDueIntentConfiguration.Capability)?.Value is not true
@@ -37,7 +36,7 @@ internal sealed class DueIntentStorage
                 "Remove the query filters declared on DueIntentRecord: release locks a bounded batch before EF filters apply. Select work by scope key and restrict rows with PostgreSQL row-level security."
             );
 
-        Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);
+        Table = PostgresIdentifiers.Quote(schema, table);
     }
 
     internal static void RequireInstant(DateTimeOffset instant)

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -46,6 +45,7 @@ public static class OutboxJourney
         services.AddStockIssueInbox();
         services.AddScoped(_ => new InventoryRabbitMqPublisher(channel));
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryRabbitMqPublisher>(
+            InventoryDbContext.Outbox,
             new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5))
         );
         await using var provider = services.BuildServiceProvider(

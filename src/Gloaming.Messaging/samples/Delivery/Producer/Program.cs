@@ -1,5 +1,5 @@
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.ServiceDefaults;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +25,7 @@ string connection = builder.Configuration.GetConnectionString("Exports")
 builder.Services.AddDbContext<ExportDbContext>(options =>
     ExportDbContext.Configure(options, connection)
 );
-builder.Services.AddPostgresOutbox<ExportDbContext>();
+builder.Services.AddPostgresOutbox<ExportDbContext>(ExportDbContext.Outbox);
 builder.Services.AddScoped<ExportRequestCommands>();
 
 var app = builder.Build();

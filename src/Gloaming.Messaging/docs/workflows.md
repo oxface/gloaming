@@ -46,7 +46,7 @@ and must not capture scoped services:
 ```csharp
 using Gloaming.Messaging.Workflows;
 using Gloaming.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
 services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
@@ -60,9 +60,10 @@ services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
 modelBuilder.ConfigureWorkflows("orders", "workflow_instances", "jsonb");
 
 // The save coordinator runs each guard the model declares; ConfigureWorkflows declares the
-// workflow guard. The runner enqueues through the module's registered outbox.
+// workflow guard. The runner enqueues through the module's registered outbox, whose table the
+// module's migration creates from the PostgreSQL storage package's DDL.
 services.AddWorkflowValidation<OrdersDbContext>();
-services.AddPostgresOutbox<OrdersDbContext>();
+services.AddPostgresOutbox<OrdersDbContext>(OrdersDbContext.Outbox);
 services.AddDbContext<OrdersDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersDbContext>(provider));
 ```

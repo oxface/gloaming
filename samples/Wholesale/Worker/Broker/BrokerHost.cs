@@ -1,8 +1,8 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -85,9 +86,9 @@ internal static class BrokerHost
             await SalesDispatchDatabase.VerifyAsync(runtime, startup.Token);
             if (role == "inspect-sales-outbox")
             {
-                await using var database = new SalesOutboxDbContext(
-                    new DbContextOptionsBuilder<SalesOutboxDbContext>().UseNpgsql(runtime).Options
-                );
+                await using var connection = new NpgsqlConnection(runtime);
+                await connection.OpenAsync(startup.Token);
+                await using var transaction = await connection.BeginTransactionAsync(startup.Token);
                 foreach (
                     string route in new[]
                     {
@@ -97,7 +98,9 @@ internal static class BrokerHost
                     }
                 )
                 {
-                    var backlog = await database.ReadPostgresOutboxBacklogAsync(
+                    var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+                        transaction,
+                        SalesDbContext.Outbox,
                         route,
                         startup.Token
                     );
@@ -124,7 +127,7 @@ internal static class BrokerHost
             builder.Services.AddPostgresOutboxDispatcher<
                 SalesOutboxDbContext,
                 SalesCommandPublisher
-            >(SalesDispatchOptions());
+            >(SalesDbContext.Outbox, SalesDispatchOptions());
             builder.Services.AddOutboxWorker<SalesOutboxDbContext>(
                 new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
                 EfMessaging.OpenDispatchConnectionAsync<SalesOutboxDbContext>
@@ -339,9 +342,11 @@ internal static class BrokerHost
             )
             .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
         builder.Services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
+            SalesDbContext.Outbox,
             SalesDispatchOptions()
         );
         builder.Services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryReplyPublisher>(
+            InventoryDbContext.Outbox,
             new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1))
         );
         builder.Services.AddOutboxWorker<SalesDbContext>(

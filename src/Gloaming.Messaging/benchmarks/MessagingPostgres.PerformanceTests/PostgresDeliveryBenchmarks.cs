@@ -5,13 +5,14 @@ using BenchmarkDotNet.Engines;
 using DotNet.Testcontainers.Configurations;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.Postgres.PerformanceTests;
 
@@ -21,6 +22,8 @@ public class PostgresDeliveryBenchmarks
 {
     private const string Route = "delivery-benchmark";
     private const int BatchSize = 512;
+    private static readonly StorageTable Outbox = new("delivery", "outbox");
+    private static readonly StorageTable Inbox = new("delivery", "inbox");
     private PostgreSqlContainer? _postgres;
     private NpgsqlDataSource? _source;
     private ServiceProvider? _services;
@@ -81,12 +84,14 @@ public class PostgresDeliveryBenchmarks
             Console.WriteLine($"PostgreSQL {row.GetString(0)}, fsync=on, synchronous_commit=on");
             var registrations = new ServiceCollection();
             registrations.AddDbContext<DeliveryDatabase>(options => options.UseNpgsql(_source));
-            registrations.AddPostgresOutbox<DeliveryDatabase>();
+            registrations.AddPostgresOutbox<DeliveryDatabase>(Outbox);
             registrations.AddPostgresOutboxDispatcher<DeliveryDatabase, LocalPublisher>(
+                Outbox,
                 new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
             );
-            registrations.AddPostgresInbox<DeliveryDatabase>();
+            registrations.AddPostgresInbox<DeliveryDatabase>(Inbox);
             registrations.AddPostgresInboxProcessor<DeliveryDatabase>(
+                Inbox,
                 new(TimeSpan.FromSeconds(10))
             );
             registrations.AddInboxHandler<DeliveryDatabase, EffectHandler>(Route);
@@ -94,6 +99,11 @@ public class PostgresDeliveryBenchmarks
             await using var scope = _services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<DeliveryDatabase>();
             await db.Database.EnsureCreatedAsync(cancellation);
+            // The EF model holds only the handled effects; the storage DDL creates the
+            // outbox and inbox.
+            string connection = _postgres.GetConnectionString();
+            await MessagingTables.CreateOutboxAsync(connection, Outbox, cancellation);
+            await MessagingTables.CreateInboxAsync(connection, Inbox, cancellation);
         }
         catch
         {
@@ -202,11 +212,26 @@ public class PostgresDeliveryBenchmarks
         var cancellation = deadline.Token;
         await using var scope = _services!.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<DeliveryDatabase>();
-        var backlog = await db.ReadPostgresOutboxBacklogAsync(Route, cancellation);
+        OutboxBacklogSnapshot backlog;
+        await using (
+            var transaction = await db.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                cancellation
+            )
+        )
+        {
+            backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+                transaction.GetDbTransaction(),
+                Outbox,
+                Route,
+                cancellation
+            );
+            await transaction.CommitAsync(cancellation);
+        }
+
         var completed = await (
-            from sent in db.Set<OutboxMessageRecord>()
-            join received in db.Set<InboxMessageRecord>()
-                on sent.MessageId equals received.MessageId
+            from sent in db.Set<OutboxRow>()
+            join received in db.Set<InboxRow>() on sent.MessageId equals received.MessageId
             join effect in db.Set<HandledItem>() on sent.MessageId equals effect.Id
             where
                 _submitted.Contains(sent.MessageId)
@@ -238,8 +263,8 @@ public class PostgresDeliveryBenchmarks
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.ConfigurePostgresInbox("delivery", "inbox");
-            modelBuilder.ConfigurePostgresOutbox("delivery", "outbox");
+            modelBuilder.MapInboxRows(Inbox.Schema, Inbox.Name);
+            modelBuilder.MapOutboxRows(Outbox.Schema, Outbox.Name);
             modelBuilder
                 .Entity<HandledItem>()
                 .ToTable("handled", "delivery")

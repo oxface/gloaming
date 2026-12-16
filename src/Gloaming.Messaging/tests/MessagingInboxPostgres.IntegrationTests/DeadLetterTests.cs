@@ -1,13 +1,12 @@
-using System.Data.Common;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Transactions;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -40,8 +39,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var services = new ServiceCollection();
         services.AddDbContext<ArchiveSchemaInbox>(options => options.UseNpgsql(connection));
         services.AddDbContext<ArchiveTableInbox>(options => options.UseNpgsql(connection));
-        services.AddPostgresInboxDeadLetters<ArchiveSchemaInbox>();
-        services.AddPostgresInboxDeadLetters<ArchiveTableInbox>();
+        services.AddPostgresInboxDeadLetters<ArchiveSchemaInbox>(ArchiveSchemaInbox.Table);
+        services.AddPostgresInboxDeadLetters<ArchiveTableInbox>(ArchiveTableInbox.Table);
         await using var archives = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
@@ -196,8 +195,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     public async Task InspectionSelectsDetachedMetadataAndExcludesOtherLifecycleStates()
     {
         string connection = await DatabaseAsync(postgres);
-        var capture = new ReadCapture();
-        await using var provider = DeadLetterProvider(connection, capture);
+        using var capture = new ReadCapture(connection);
+        await using var provider = DeadLetterProvider(connection);
         var original = Message(json: "{\"private-payload\":\"must-not-be-selected\"}");
         await RetainFailureAsync(provider, original);
         var pending = Message();
@@ -229,10 +228,10 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Empty(database.ChangeTracker.Entries());
         Assert.Null(database.Database.CurrentTransaction);
         Assert.NotEmpty(capture.Commands);
-        foreach (string sql in capture.Commands)
+        foreach (string sql in capture.Commands.ToArray())
         {
-            Assert.DoesNotContain("\"payload\"", sql, StringComparison.Ordinal);
-            Assert.DoesNotContain("\"tenant_key\"", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("payload", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("tenant_key", sql, StringComparison.Ordinal);
             Assert.DoesNotContain("FOR UPDATE", sql, StringComparison.Ordinal);
         }
 
@@ -296,25 +295,13 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReadsRejectAForeignOrAmbientTransactionAndObserveCancellation()
+    public async Task ReadsRejectAnAmbientTransactionAndObserveCancellation()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        await using (var foreign = new NpgsqlConnection(connection))
-        {
-            await foreign.OpenAsync(Token);
-            await using var other = await foreign.BeginTransactionAsync(Token);
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.ListAsync(other, "render", "exports", new(), Token)
-            );
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.GetAsync(other, "render", "exports", Guid.NewGuid(), Token)
-            );
-        }
-
         await using var owned = await database.Database.BeginTransactionAsync(Token);
         var transaction = owned.GetDbTransaction();
         using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
@@ -451,10 +438,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Single((await letters.ListAsync("render", "exports", new(), Token)).Items);
     }
 
-    private static ServiceProvider DeadLetterProvider(
-        string connection,
-        DbCommandInterceptor? interceptor = null
-    )
+    private static ServiceProvider DeadLetterProvider(string connection)
     {
         var services = Services(
             connection,
@@ -472,9 +456,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>("render");
         services.AddInboxHandler<InboxConsumer, LocalHandler>("render.other");
         services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>("render.other");
-        services.AddPostgresInboxDeadLetters<InboxConsumer>();
-        if (interceptor is not null)
-            services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(interceptor));
+        services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
 
         return services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -503,33 +485,51 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         return query => letters.ListAsync("render", "exports", query, Token);
     }
 
+    // Empty contexts as store keys: each names its own registration of a copied inbox table.
     public sealed class ArchiveSchemaInbox(DbContextOptions<ArchiveSchemaInbox> options)
         : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.ConfigurePostgresInbox("archive", "inbox");
+        internal static StorageTable Table { get; } = new("archive", "inbox");
     }
 
     public sealed class ArchiveTableInbox(DbContextOptions<ArchiveTableInbox> options)
         : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.ConfigurePostgresInbox("receiver", "inbox_archive");
+        internal static StorageTable Table { get; } = new("receiver", "inbox_archive");
     }
 
-    private sealed class ReadCapture : DbCommandInterceptor
+    // Records the statements Npgsql sends to one proof database. Storage commands run on the
+    // caller's ADO.NET transaction, so EF command interceptors never see them.
+    private sealed class ReadCapture : IDisposable
     {
-        internal List<string> Commands { get; } = [];
+        private readonly ActivityListener listener;
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command,
-            CommandEventData eventData,
-            InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default
-        )
+        internal ReadCapture(string connection)
         {
-            Commands.Add(command.CommandText);
-            return ValueTask.FromResult(result);
+            string database = new NpgsqlConnectionStringBuilder(connection).Database!;
+            listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Npgsql",
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                    ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = activity =>
+                {
+                    if (
+                        activity.GetTagItem("db.namespace") as string == database
+                        && (
+                            activity.GetTagItem("db.query.text")
+                            ?? activity.GetTagItem("db.statement")
+                        )
+                            is string text
+                    )
+                        Commands.Enqueue(text);
+                },
+            };
+            ActivitySource.AddActivityListener(listener);
         }
+
+        internal ConcurrentQueue<string> Commands { get; } = new();
+
+        public void Dispose() => listener.Dispose();
     }
 }

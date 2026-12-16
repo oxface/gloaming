@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -100,16 +100,14 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
         await transaction.CommitAsync(token);
     }
 
-    private static async Task<InboxMessageRecord> ReadAsync(
+    private static async Task<InboxRow> ReadAsync(
         string connection,
         Guid id,
         CancellationToken token
     )
     {
-        await using var database = RenderDbContext.Create(connection);
-        return await database
-            .Set<InboxMessageRecord>()
-            .SingleAsync(row => row.MessageId == id, token);
+        await using var rows = DeliveryRows.Create(connection);
+        return await rows.Set<InboxRow>().SingleAsync(row => row.MessageId == id, token);
     }
 
     private static async Task ExecuteAsync(string connection, string sql, CancellationToken token)

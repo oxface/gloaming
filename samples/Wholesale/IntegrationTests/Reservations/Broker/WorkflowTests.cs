@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -287,7 +286,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         await using var scope = proof.Scope();
         var saved = await scope
             .ServiceProvider.GetRequiredService<SalesDbContext>()
-            .Set<OutboxMessageRecord>()
+            .OutboxRows(WorkflowProof.Alpha)
             .SingleAsync(Token);
         await proof.Broker.PublishCommandAsync(
             new(

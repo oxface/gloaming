@@ -1,7 +1,7 @@
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -20,8 +20,11 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         string connection = await DatabaseAsync(fixture);
         var services = Services(connection);
         services.AddDbContext<InboxOnlyConsumer>(options => options.UseNpgsql(connection));
-        services.AddPostgresInbox<InboxOnlyConsumer>();
-        services.AddPostgresInboxProcessor<InboxOnlyConsumer>(new(TimeSpan.FromSeconds(1)));
+        services.AddPostgresInbox<InboxOnlyConsumer>(InboxOnlyConsumer.Inbox);
+        services.AddPostgresInboxProcessor<InboxOnlyConsumer>(
+            InboxOnlyConsumer.Inbox,
+            new(TimeSpan.FromSeconds(1))
+        );
         services.AddInboxHandler<InboxOnlyConsumer, OtherHandler>("render");
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -30,7 +33,8 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         {
             var other = setup.ServiceProvider.GetRequiredService<InboxOnlyConsumer>();
             await other.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(Token);
-            Assert.Null(other.Model.FindEntityType(typeof(OutboxMessageRecord)));
+            await other.CreateInboxAsync(InboxOnlyConsumer.Inbox, Token);
+            Assert.Null(other.Model.FindEntityType(typeof(OutboxRow)));
             Assert.Null(setup.ServiceProvider.GetService<IOutbox<InboxOnlyConsumer>>());
             Assert.Null(setup.ServiceProvider.GetService<IOutboxDispatcher<InboxOnlyConsumer>>());
             Assert.Null(setup.ServiceProvider.GetService<IMessagePublisher>());
@@ -64,45 +68,20 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         var second = read.ServiceProvider.GetRequiredService<InboxOnlyConsumer>();
         Assert.Equal(7, (await first.Set<HandledItem>().SingleAsync(Token)).Value);
         Assert.Equal(42, (await second.Set<HandledItem>().SingleAsync(Token)).Value);
-        Assert.NotNull((await first.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
-        Assert.NotNull((await second.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.NotNull((await first.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
+        Assert.NotNull((await second.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
     }
 
     [Fact]
     public void ASecondProcessorForOneContextRejectsInsteadOfDroppingItsOptions()
     {
         var services = new ServiceCollection();
-        services.AddPostgresInboxProcessor<InboxConsumer>(new(TimeSpan.FromSeconds(1)));
+        services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(1)));
         var failure = Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresInboxProcessor<InboxConsumer>(new(TimeSpan.FromSeconds(2)))
+            services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(2)))
         );
-        Assert.Equal("An inbox processor is already registered for this context.", failure.Message);
+        Assert.Equal("An inbox processor is already registered for this store.", failure.Message);
         Assert.Single(services, item => item.ServiceType == typeof(IInboxProcessor<InboxConsumer>));
-    }
-
-    [Fact]
-    public void MissingProviderOrAlteredMappingFailsBeforeOpeningAnyDatabaseConnection()
-    {
-        var services = new ServiceCollection();
-        services.AddScoped(_ => new UnsupportedConsumer(
-            new DbContextOptions<UnsupportedConsumer>()
-        ));
-        services.AddPostgresInbox<UnsupportedConsumer>();
-        using (var provider = services.BuildServiceProvider())
-        using (var scope = provider.CreateScope())
-            Assert.Throws<InvalidOperationException>(() =>
-                scope.ServiceProvider.GetRequiredService<IInbox<UnsupportedConsumer>>()
-            );
-        services = new ServiceCollection();
-        services.AddDbContext<AlteredConsumer>(options =>
-            options.UseNpgsql("Host=not-opened;Database=not-used;Username=not-used")
-        );
-        services.AddPostgresInbox<AlteredConsumer>();
-        using var altered = services.BuildServiceProvider();
-        using var operation = altered.CreateScope();
-        Assert.Throws<InvalidOperationException>(() =>
-            operation.ServiceProvider.GetRequiredService<IInbox<AlteredConsumer>>()
-        );
     }
 
     [Fact]
@@ -131,9 +110,11 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     public sealed class InboxOnlyConsumer(DbContextOptions<InboxOnlyConsumer> options)
         : DbContext(options)
     {
+        internal static StorageTable Inbox { get; } = new("second", "inbox");
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.ConfigurePostgresInbox("second", "inbox");
+            modelBuilder.MapInboxRows(Inbox.Schema, Inbox.Name);
             modelBuilder.Entity<HandledItem>().ToTable("handled", "second").HasKey(row => row.Id);
         }
     }
@@ -149,21 +130,6 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         {
             Database.Add(new HandledItem { Id = message.MessageId, Value = 42 });
             return Task.CompletedTask;
-        }
-    }
-
-    public sealed class UnsupportedConsumer(DbContextOptions<UnsupportedConsumer> options)
-        : DbContext(options);
-
-    public sealed class AlteredConsumer(DbContextOptions<AlteredConsumer> options)
-        : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            modelBuilder
-                .ConfigurePostgresInbox("bad", "inbox")
-                .Property(row => row.Payload)
-                .HasColumnType("text");
         }
     }
 }

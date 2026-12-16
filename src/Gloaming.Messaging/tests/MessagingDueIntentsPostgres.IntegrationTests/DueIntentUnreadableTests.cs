@@ -2,6 +2,8 @@ using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,7 +58,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             // Unreleasable rows neither fail the call nor count toward the maximum.
             Assert.Equal(
                 new[] { released.MessageId, later.MessageId },
-                await new PostgresDueIntents<TimerDatabase>(releaser).ReleaseAsync(
+                await new PostgresDueIntents<TimerDatabase>(releaser, Outbox).ReleaseAsync(
                     "global",
                     Due.AddHours(1),
                     2,
@@ -70,7 +72,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             {
                 await using var competing = await competitor.Database.BeginTransactionAsync(Token);
                 Assert.Empty(
-                    await new PostgresDueIntents<TimerDatabase>(competitor).ReleaseAsync(
+                    await new PostgresDueIntents<TimerDatabase>(competitor, Outbox).ReleaseAsync(
                         "global",
                         Due.AddHours(1),
                         100,
@@ -92,9 +94,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 new[] { released.MessageId, later.MessageId }.Order(),
                 (
-                    await read.Set<OutboxMessageRecord>()
-                        .Select(row => row.MessageId)
-                        .ToArrayAsync(Token)
+                    await read.Set<OutboxRow>().Select(row => row.MessageId).ToArrayAsync(Token)
                 ).Order()
             );
 
@@ -103,7 +103,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         {
             await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
             var failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
-                new PostgresDueIntents<TimerDatabase>(releaser).ReleaseAsync(
+                new PostgresDueIntents<TimerDatabase>(releaser, Outbox).ReleaseAsync(
                     "global",
                     Due.AddHours(1),
                     100,
@@ -135,7 +135,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         {
             await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
             Assert.Empty(
-                await new PostgresDueIntents<TimerDatabase>(releaser).ReleaseAsync(
+                await new PostgresDueIntents<TimerDatabase>(releaser, Outbox).ReleaseAsync(
                     "global",
                     Due.AddHours(1),
                     100,
@@ -241,7 +241,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
 
         await using var database = Open(connection, tracking);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var intents = new PostgresDueIntents<TimerDatabase>(database);
+        var intents = new PostgresDueIntents<TimerDatabase>(database, Outbox);
         Assert.Equal(expected, await intents.SuppressAsync(occurrence.Key, Token));
         await database.SaveChangesAsync(Token);
 
@@ -273,7 +273,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
             await transaction.CreateSavepointAsync("before_suppression", Token);
             Assert.Equal(
                 DueIntentSuppression.Suppressed,
-                await new PostgresDueIntents<TimerDatabase>(database).SuppressAsync(
+                await new PostgresDueIntents<TimerDatabase>(database, Outbox).SuppressAsync(
                     occurrence.Key,
                     Token
                 )
@@ -296,6 +296,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var database = Open(connection);
         await database.Database.EnsureCreatedAsync(Token);
+        await database.CreateOutboxAsync(OutboxTable, Token);
         return connection;
     }
 
@@ -314,7 +315,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         );
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        new PostgresDueIntents<TimerDatabase>(database).Stage(
+        new PostgresDueIntents<TimerDatabase>(database, Outbox).Stage(
             key,
             Due.AddMinutes(minutes),
             message
@@ -347,7 +348,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
     {
         await using var database = Open(connection, tracking);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var result = await new PostgresDueIntents<TimerDatabase>(database).SuppressAsync(
+        var result = await new PostgresDueIntents<TimerDatabase>(database, Outbox).SuppressAsync(
             key,
             Token
         );
@@ -398,6 +399,10 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         .AddPostgresDueIntents<TimerDatabase>()
         .BuildServiceProvider();
 
+    // The module's outbox, created from the storage DDL beside the EF schema.
+    private static readonly StorageTable OutboxTable = new("timers", "outbox");
+    private static readonly PostgresOutbox<TimerDatabase> Outbox = new(OutboxTable);
+
     // Each context gets its own options, and so its own save coordinator.
     private static TimerDatabase Open(
         string connection,
@@ -415,7 +420,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("timers", "outbox");
+            model.MapOutboxRows("timers", "outbox");
             model.ConfigurePostgresDueIntents("timers");
         }
     }

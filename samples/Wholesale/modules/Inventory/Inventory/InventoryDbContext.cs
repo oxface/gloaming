@@ -1,7 +1,6 @@
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
@@ -14,6 +13,11 @@ public sealed class InventoryDbContext(
     ITenantContextAccessor tenancy
 ) : DbContext(options)
 {
+    // The inbox and outbox are not in the EF model: the module's migration creates them from the
+    // storage DDL.
+    public static StorageTable Inbox { get; } = new("inventory", "inbox_messages");
+    public static StorageTable Outbox { get; } = new("inventory", "outbox_messages");
+
     internal DbSet<EventStream> EventStreams => Set<EventStream>();
     internal DbSet<StoredEvent> Events => Set<StoredEvent>();
     internal DbSet<StockRow> Stock => Set<StockRow>();
@@ -36,20 +40,6 @@ public sealed class InventoryDbContext(
         );
         HistoryMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
         InlineStateMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
-        modelBuilder
-            .ConfigurePostgresInbox("inventory", "inbox_messages")
-            .HasTenantOwnership(
-                row => row.TenantKey!,
-                () => RequiredOrganizationKey,
-                "OrganizationScope"
-            );
-        modelBuilder
-            .ConfigurePostgresOutbox("inventory", "outbox_messages")
-            .HasTenantOwnership(
-                row => row.TenantKey!,
-                () => RequiredOrganizationKey,
-                "OrganizationScope"
-            );
         var stock = modelBuilder.Entity<StockRow>();
         stock.ToTable("stock_availability");
         stock.HasKey(row => row.Id);

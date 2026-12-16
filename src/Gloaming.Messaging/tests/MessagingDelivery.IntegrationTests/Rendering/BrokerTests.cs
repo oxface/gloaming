@@ -2,8 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Worker.Transport;
@@ -117,11 +116,10 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         var rejected = await DeliveryAsync(channel, queue);
         Assert.Null(await intake.ReceiveAsync(rejected, Token));
         Assert.Throws<InvalidDataException>(() => RabbitMqRenderReceiver.Parse(rejected));
+        await using (var read = DeliveryRows.Create(receiver))
+            Assert.Empty(await read.Set<InboxRow>().ToArrayAsync(Token));
         await using (var read = RenderDbContext.Create(receiver))
-        {
-            Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
             Assert.Empty(await read.Set<RenderJob>().ToArrayAsync(Token));
-        }
 
         // Later work is not blocked behind the rejected delivery.
         var next = await DeliveryAsync(channel, queue);
@@ -236,9 +234,9 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
                 provider.GetRequiredService<IServiceScopeFactory>()
             ).ReceiveAsync(delivery, Token)
         );
-        await using (var retained = RenderDbContext.Create(receiver))
+        await using (var retained = DeliveryRows.Create(receiver))
         {
-            var row = await retained.Set<InboxMessageRecord>().SingleAsync(Token);
+            var row = await retained.Set<InboxRow>().SingleAsync(Token);
             Assert.Equal(headers.Retained, row.TraceParent);
             Assert.Null(row.TraceState);
         }
@@ -266,12 +264,14 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Contains("local job=Processed", output.ToString());
         await using var exports = ExportDbContext.Create(sender);
         await using var rendering = RenderDbContext.Create(receiver);
+        await using var outgoing = DeliveryRows.Create(sender);
+        await using var incoming = DeliveryRows.Create(receiver);
         Assert.True((await exports.Set<ExportRequest>().SingleAsync(Token)).Submitted);
-        Assert.NotNull((await exports.Set<OutboxMessageRecord>().SingleAsync(Token)).DispatchedAt);
-        Assert.NotNull((await rendering.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.NotNull((await outgoing.Set<OutboxRow>().SingleAsync(Token)).DispatchedAt);
+        Assert.NotNull((await incoming.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
         Assert.Equal(3, (await rendering.Set<RenderJob>().SingleAsync(Token)).Pages);
-        Assert.Null(exports.Model.FindEntityType(typeof(InboxMessageRecord)));
-        Assert.Null(rendering.Model.FindEntityType(typeof(OutboxMessageRecord)));
+        Assert.Equal(0, await DeliveryRows.InboxTableCountAsync(sender, Token));
+        Assert.Equal(0, await DeliveryRows.OutboxTableCountAsync(receiver, Token));
     }
 
     [Theory]
@@ -311,10 +311,8 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             );
         await using (var observer = RenderDbContext.Create(receiver))
         {
-            Assert.Equal(
-                committed ? 1 : 0,
-                await observer.Set<InboxMessageRecord>().CountAsync(Token)
-            );
+            await using var rows = DeliveryRows.Create(receiver);
+            Assert.Equal(committed ? 1 : 0, await rows.Set<InboxRow>().CountAsync(Token));
             Assert.Empty(await observer.Set<RenderJob>().ToArrayAsync(Token));
         }
         if (channel.IsOpen)
@@ -336,8 +334,9 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Null(await recovered.BasicGetAsync(queue, autoAck: false, Token));
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(recovery));
         await using var fresh = RenderDbContext.Create(receiver);
+        await using var stored = DeliveryRows.Create(receiver);
         Assert.Single(await fresh.Set<RenderJob>().ToArrayAsync(Token));
-        var row = await fresh.Set<InboxMessageRecord>().SingleAsync(Token);
+        var row = await stored.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal("workflow", row.CorrelationId);
         Assert.Equal("parent", row.CausationId);
     }
@@ -362,7 +361,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
                 ExportSubmissionResult.Accepted,
                 await new ExportRequestCommands(
                     database,
-                    new PostgresOutbox<ExportDbContext>(database),
+                    new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
                     renderSchemaVersion: schema
                 ).SubmitAsync(id, 1, Token)
             );
@@ -415,10 +414,11 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await intake.ReceiveAsync(second, Token));
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
         await using var read = RenderDbContext.Create(receiver);
+        await using var incoming = DeliveryRows.Create(receiver);
         Assert.Single(await read.Set<RenderJob>().ToArrayAsync(Token));
-        Assert.Single(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
-        await using var senderRead = ExportDbContext.Create(sender);
-        var retained = await senderRead.Set<OutboxMessageRecord>().SingleAsync(Token);
+        Assert.Single(await incoming.Set<InboxRow>().ToArrayAsync(Token));
+        await using var senderRead = DeliveryRows.Create(sender);
+        var retained = await senderRead.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal(schema, retained.SchemaVersion);
         Assert.True(JsonElement.DeepEquals(firstEnvelope.Payload, retained.Payload));
     }
@@ -447,7 +447,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         );
         var services = new ServiceCollection();
         InboxTestHost.Register(services, receiver);
-        services.AddPostgresInboxDeadLetters<RenderDbContext>();
+        services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
         await using var provider = services.BuildServiceProvider();
         await new RabbitMqRenderReceiver(
             channel,
@@ -457,14 +457,15 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         await using (var observer = RenderDbContext.Create(receiver))
         {
+            await using var rows = DeliveryRows.Create(receiver);
             Assert.Empty(await observer.Set<RenderJob>().ToArrayAsync(Token));
-            Assert.Null((await observer.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+            Assert.Null((await rows.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
         }
         await SqlAsync(receiver, "ALTER TABLE rendering.jobs DROP CONSTRAINT proof_render");
         await using (var recoveryScope = provider.CreateAsyncScope())
         {
-            await using var observer = RenderDbContext.Create(receiver);
-            var stopped = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+            await using var observer = DeliveryRows.Create(receiver);
+            var stopped = await observer.Set<InboxRow>().SingleAsync(Token);
             Assert.NotNull(stopped.DeadLetteredAt);
             Assert.Equal(1, stopped.FailureCount);
             // This trusted fixture acts as operator; HTTP authorization is exercised separately.
@@ -553,6 +554,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             .AddSingleton(context)
             .AddSingleton(new RabbitMqExportPublisher(channel, queue))
             .AddPostgresOutboxDispatcher<ExportDbContext, RabbitMqExportPublisher>(
+                ExportDbContext.Outbox,
                 new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
             )
             .BuildServiceProvider();

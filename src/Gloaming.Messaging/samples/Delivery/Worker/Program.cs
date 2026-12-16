@@ -1,7 +1,7 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Samples.Messaging.ServiceDefaults;
@@ -56,7 +56,11 @@ switch (role)
     {
         string connection = WorkerSetup.Connection(builder.Configuration, "Exports");
         await using (var database = ExportDbContext.Create(connection))
-            _ = await database.Set<OutboxMessageRecord>().AnyAsync(startup.Token);
+            await WorkerSetup.RequireTableAsync(
+                database,
+                "SELECT 1 FROM exports.outgoing_work LIMIT 0",
+                startup.Token
+            );
 
         builder.Services.AddDbContext<ExportDbContext>(options =>
             ExportDbContext.Configure(options, connection)
@@ -66,6 +70,7 @@ switch (role)
             provider.GetRequiredService<ILogger<WorkerPublisher>>()
         ));
         builder.Services.AddPostgresOutboxDispatcher<ExportDbContext, WorkerPublisher>(
+            ExportDbContext.Outbox,
             new(
                 TimeSpan.FromSeconds(builder.Configuration.GetValue("Worker:LeaseSeconds", 30)),
                 TimeSpan.FromSeconds(1)
@@ -84,7 +89,7 @@ switch (role)
         builder.Services.AddDbContext<RenderDbContext>(options =>
             RenderDbContext.Configure(options, connection)
         );
-        builder.Services.AddPostgresInbox<RenderDbContext>();
+        builder.Services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox);
         builder.Services.AddSingleton(broker!);
         builder.Services.AddHostedService<RabbitMqIntakeWorker>();
         break;

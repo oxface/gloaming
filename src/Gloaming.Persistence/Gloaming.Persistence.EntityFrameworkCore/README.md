@@ -14,7 +14,9 @@ AddTenantOwnershipValidation<TContext,TKey>(context => context.RequiredTenant) a
 ConfigureGloamingCapabilities<TContext>(provider) in native scoped context options to run the
 guard after all preparation. The required-key property must be accessible to the module's
 registration code. The save coordinator is the guard's only save integration. It doesn't change
-filtering, stamping or transaction ownership.
+filtering, stamping or transaction ownership. It does not protect direct ADO.NET operations,
+including [PostgreSQL outbox and inbox storage](../../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
+Restrict access to those tables with database grants and row-level security.
 
 ## Explicit model configuration
 

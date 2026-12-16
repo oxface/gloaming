@@ -9,7 +9,10 @@ Each process serves one admitted Organization; start one or more processes per O
 [SalesReplyProcessing](SalesReplyProcessing.cs) gives every scope that tenant and the
 `sales.reservation-worker` system actor. `AddSalesReservationReplyDatabase` selects RLS on
 `workflow_instances` and `inbox_messages`, and the library's `.UseRls()` interceptor sets
-`app.tenant_key` in each transaction; see
+`app.tenant_key` in each transaction. The [reply model](../../modules/Sales/Sales/SalesReservationReplyDatabase.cs)
+maps the inbox's tenant column read-only, excluded from migrations, so policy deployment can
+identify the table. The processor itself uses SQL on the transaction the worker opened through
+EF. See
 [PostgreSQL row security](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md).
 Failure accounting follows [inbox recovery](../../../../src/Gloaming.Messaging/docs/inbox-recovery.md);
 the host registers no stop policy or operator recovery.

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, native messaging trace and metric instrumentation for transports and providers, and the storage-neutral continuation runner contract.</Description>
+    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, native messaging trace and metric instrumentation for transports and providers, the storage-neutral continuation runner contract, and the table identity and failure and envelope rules that storage packages share.</Description>
     <PackageTags>messaging;message-envelopes;outbox;inbox</PackageTags>
   </PropertyGroup>
   <ItemGroup>

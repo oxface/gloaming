@@ -10,7 +10,7 @@ A dead letter is the original retained row in a stopped state, not a second phys
 
 ```csharp
 services.AddPostgresInboxProcessor<RenderDbContext>(
-    new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
+    RenderDbContext.Inbox, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
 services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>("rendering.jobs");
 ```
 
@@ -123,7 +123,7 @@ Process death and other unrecorded attempts retain the failure-accounting limits
 ## Authorized retry of retained work
 
 ```csharp
-services.AddPostgresInboxDeadLetters<RenderDbContext>();
+services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
 
 // Authenticate/authorize first; select permitted subscription/producer in consumer code.
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
@@ -137,10 +137,10 @@ if (item is not null)
 await transaction.CommitAsync(cancellationToken);
 ```
 
-IInboxDeadLetters runs each operation on the caller's open transaction, without an ambient
-transaction, and the caller commits. List and Get read through the context, so pass the
-transaction begun through the context that resolved the store; another transaction throws
-`InvalidOperationException`. It needs no handler, worker or publisher.
+IInboxDeadLetters runs each operation as SQL on the caller's open transaction, without an
+ambient transaction, and the caller commits. Any transaction on the inbox's database works: a
+Dapper caller passes its own, and an EF caller passes the one it began through its context. The
+registered store is a singleton and needs no handler, worker or publisher.
 Resolving it grants no authority; consumer authorization, database grants and RLS govern the row.
 
 ListAsync returns a detached InboxDeadLetterPage with at most 100 items (default 50) and
@@ -149,9 +149,9 @@ FailureCode matches exactly. Blank/over-128-character codes and page sizes outsi
 Pass NextCursor as InboxDeadLetterQuery.After for the next page; page size may change.
 Cursors bind the inbox schema/table, lane and filter, and malformed/unsupported/mismatched
 tokens reject before database work. They are positions, not authorization credentials or a
-multi-page snapshot. That binding covers the mapped table and the explicit subscription,
-producer and failure-code inputs; consumers preserve the same authorization, query-filter and
-RLS context across pages. Hidden consumer filters are not encoded in the token.
+multi-page snapshot. That binding covers the table's schema and name and the explicit
+subscription, producer and failure-code inputs; consumers preserve the same authorization and
+RLS context across pages.
 
 Ordering is database dead-letter time then database UUID order. In an unchanged result set,
 tied timestamps page without skipping or repeating stable rows. Retried rows disappear, and
@@ -166,13 +166,13 @@ ReceiptId, revision, safe failure code, counts and lifecycle times. They exclude
 correlation/causation, tracing and exception text. Inspection takes no processing claim or
 row lock; its observed revision can become stale immediately.
 
-List/Get use typed AsNoTracking EF projections in the caller's transaction.
-They respect configured query filters and PostgreSQL grants/RLS. Native transaction-start
-RLS setup runs through the consumer's existing EF interceptor when the caller begins the
-transaction through the context. SELECT authority suffices for
-inspection; retry needs its existing UPDATE grants. Retry uses native SQL, so EF query filters
-are not its authorization boundary. Authorize every invocation and establish admitted tenant
-context/appropriate credentials before use.
+List/Get are SQL reads in the caller's transaction. They see the rows the login can see under
+PostgreSQL grants and RLS; EF query filters don't apply. When an EF caller begins the
+transaction through its context, the consumer's existing EF interceptor still sets up
+transaction-start RLS. SELECT authority suffices for
+inspection; retry needs its existing UPDATE grants. Retry uses native SQL as well, so EF query
+filters are not its authorization boundary. Authorize every invocation and establish admitted
+tenant context/appropriate credentials before use.
 
 Retried means a dead-lettered, unprocessed row at the observed ReceiptId and revision became
 eligible at database now. It clears dead-letter state, resets only the cycle count, increments revision/redrive count and
@@ -199,16 +199,16 @@ and one conditional retry. It provides no payload editor, discard or mark-proces
 
 ## Schema and grants
 
-`ConfigurePostgresInbox` maps zero-default nonnegative bigint `revision`, `failure_count`,
+The package's [inbox DDL](../Gloaming.Messaging.Postgres/README.md#tables) creates zero-default
+nonnegative bigint `revision`, `failure_count`,
 `failures_since_redrive` and `redrive_count`; nullable `last_failed_at`, `dead_lettered_at` and
 `last_redriven_at` timestamps; and nullable varchar(128) `last_failure_code`. Native constraints
 enforce counts and consistent metadata. The candidate index excludes dead letters, and a partial
 lookup index on `(subscription_key, producer_key, dead_lettered_at, message_id)` covers rows
 where `processed_at IS NULL AND dead_lettered_at IS NOT NULL`. Processed-receipt retention
 requires the immutable nonnull UUID `receipt_id`, with a native `gen_random_uuid()` default and
-a nonempty constraint. The Rendering, Inventory and Sales migrations create this shape.
-Recovery writes use SQL; tracked edits of the record are not supported and no save guard checks
-them. Native/bulk writes remain privileged.
+a nonempty constraint. The Rendering, Inventory and Sales migrations create this shape from the
+DDL. No EF model maps the table; recovery writes use SQL. Native/bulk writes remain privileged.
 
 Apply consumer-owned migrations before deploying the binary that uses them. Every processor and
 operator of one inbox runs the same Gloaming release; mixed releases and rollback across a schema

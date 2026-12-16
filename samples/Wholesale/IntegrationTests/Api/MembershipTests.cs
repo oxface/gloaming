@@ -128,13 +128,7 @@ public sealed partial class CompositionTests
                     .IgnoreQueryFilters()
                     .CountAsync(row => row.TenantKey == "wholesale-beta", Token)
             );
-            Assert.Empty(
-                await sales
-                    .Set<Gloaming.Messaging.EntityFrameworkCore.OutboxMessageRecord>()
-                    .IgnoreQueryFilters()
-                    .AsNoTracking()
-                    .ToArrayAsync(Token)
-            );
+            Assert.Empty(await sales.OutboxRows().ToArrayAsync(Token));
         }
 
         using (var request = MembershipRequest(administrator, suspend: false, revision: 2))

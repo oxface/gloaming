@@ -1,4 +1,3 @@
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -39,9 +38,21 @@ internal static class WorkerSetup
     )
     {
         await using var database = RenderDbContext.Create(connection);
-        _ = await database.Set<InboxMessageRecord>().AnyAsync(cancellation);
+        await RequireTableAsync(
+            database,
+            "SELECT 1 FROM rendering.incoming_work LIMIT 0",
+            cancellation
+        );
         _ = await database.Set<RenderJob>().AnyAsync(cancellation);
     }
+
+    // Reads none of a migrated table that the EF model doesn't map, so a missing table fails fast
+    // when setup has not run.
+    internal static Task RequireTableAsync(
+        DbContext database,
+        string probe,
+        CancellationToken cancellation
+    ) => database.Database.ExecuteSqlRawAsync(probe, cancellation);
 }
 
 public sealed class WorkerAssemblyMarker;

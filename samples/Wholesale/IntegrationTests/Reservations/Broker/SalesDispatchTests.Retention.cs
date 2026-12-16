@@ -1,4 +1,6 @@
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
+using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -18,10 +20,16 @@ public sealed partial class SalesDispatchTests
         await using var scope = services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
-            database.DeleteCompletedPostgresOutboxBatchAsync(
-                "inventory.issue-stock",
-                new DateTimeOffset(2020, 1, 2, 0, 0, 0, TimeSpan.Zero),
-                1,
+            database.InTransactionAsync(
+                transaction =>
+                    PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                        transaction,
+                        SalesDbContext.Outbox,
+                        "inventory.issue-stock",
+                        new DateTimeOffset(2020, 1, 2, 0, 0, 0, TimeSpan.Zero),
+                        1,
+                        token
+                    ),
                 token
             )
         );

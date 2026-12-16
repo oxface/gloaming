@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>PostgreSQL outbox leases, inbox deduplication, locked local processing, finite due-time handoff and technical contribution sets for EF Core messaging.</Description>
-    <PackageTags>messaging;outbox;inbox;postgresql;efcore</PackageTags>
+    <Description>Finite due-time handoff and technical contribution sets on PostgreSQL for EF Core messaging, enqueuing through a caller-supplied outbox.</Description>
+    <PackageTags>messaging;due-intents;contributions;postgresql;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />

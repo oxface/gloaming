@@ -1,6 +1,6 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.RabbitMQ;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
@@ -34,7 +34,7 @@ public static class MessagingJourney
             );
             var commands = new ExportRequestCommands(
                 sender,
-                new PostgresOutbox<ExportDbContext>(sender)
+                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox)
             );
             if (
                 await commands.SubmitAsync(export, 1, cancellationToken)
@@ -79,6 +79,7 @@ public static class MessagingJourney
             .AddSingleton(dispatchContext)
             .AddSingleton(new RabbitMqExportPublisher(channel, queue))
             .AddPostgresOutboxDispatcher<ExportDbContext, RabbitMqExportPublisher>(
+                ExportDbContext.Outbox,
                 new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
             )
             .BuildServiceProvider();

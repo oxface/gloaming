@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -40,7 +40,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             first = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 database,
-                new PostgresOutbox<WorkflowDatabase>(database),
+                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
                 definition
             ).StartAsync(key, new("workspace"), Token);
             await database.SaveChangesAsync(Token);
@@ -65,7 +65,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var result = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 database,
-                new PostgresOutbox<WorkflowDatabase>(database),
+                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
                 definition
             ).HandleReplyAsync(key, reply, Token);
 
@@ -104,7 +104,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             var frozenRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 db,
-                new PostgresOutbox<WorkflowDatabase>(db),
+                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
                 frozen
             );
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -118,7 +118,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
         var laterRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             fresh,
-            new PostgresOutbox<WorkflowDatabase>(fresh),
+            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
             builder.Build()
         );
         await laterRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
@@ -166,7 +166,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             first = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                 db,
-                new PostgresOutbox<WorkflowDatabase>(db),
+                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
                 definition
             ).StartAsync(key, new("workspace"), Token);
             await db.SaveChangesAsync(Token);
@@ -177,7 +177,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
         var runner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             fresh,
-            new PostgresOutbox<WorkflowDatabase>(fresh),
+            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
             definition
         );
         var reply = new IncomingMessage(
@@ -197,7 +197,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         Assert.Equal(FailedState, await RejectedSave(fresh, asynchronous: true));
         await write.RollbackAsync(Token);
         Assert.Equal(first, await runner.ReadAsync(key, Token));
-        Assert.Equal(1, await fresh.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await fresh.Set<OutboxRow>().CountAsync(Token));
     }
 
     private static OutgoingMessage Command(WorkflowContext context, SetupWorkspace input) =>

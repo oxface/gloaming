@@ -35,7 +35,7 @@ ADO.NET, so EF's transaction interceptors don't run for them
 ([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)).
 
 ```csharp
-await using var scope = services.CreateAsyncScope();
+await using var scope = provider.CreateAsyncScope();
 var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
 var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
 var result = await dispatcher.DispatchNextAsync(
@@ -98,19 +98,29 @@ Begin the step's transaction through the same context, for example with
 `InvalidOperationException`. No adoption with `UseTransaction` is needed, so EF's interceptors
 keep running for the handler's writes.
 
-## Provided mappings
+## Messaging tables are not in the EF model
 
-`ConfigureOutbox(model, schema, table)` and `ConfigureInbox(model, schema, table)` map the
-provided `OutboxMessageRecord` and `InboxMessageRecord`. Provider configuration must specialize
-payload/time storage. Use [ConfigurePostgresOutbox and ConfigurePostgresInbox](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md)
-for the currently supported runtime. No second provider is certified by this base mapping.
+No EF model maps the outbox or inbox tables. The
+[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) binds each operation to a
+`StorageTable(schema, name)` and publishes the tables' DDL, which a consumer copies into its own
+migration, for example with `migrationBuilder.Sql(...)`. Enqueue, intake, processing, dispatch
+and the dead-letter operations write and read the rows with SQL on the caller's connection, so
+EF query filters, tenant ownership and save guards don't apply to them; database grants and
+row-level security do. Expose the table identity where the context's callers can reach it,
+for example as a static property of the context:
 
-The mappings let migrations create the tables and let the PostgreSQL package name them and read
-dead letters through EF. Enqueue, intake, processing and dispatch write rows with SQL; tracked
-writes of either record are not supported, and no save guard checks them. Raw SQL, bulk writes
-and external writers are outside this contract. [ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)
-removes both mappings from EF models; they stay until the PostgreSQL storage reads its table
-identity and dead letters without EF.
+```csharp
+public sealed class ExportDbContext(DbContextOptions<ExportDbContext> options) : DbContext(options)
+{
+    public static StorageTable Outbox { get; } = new("exports", "outgoing_work");
+}
+
+services.AddPostgresOutbox<ExportDbContext>(ExportDbContext.Outbox);
+```
+
+A model that needs a row-security policy on one of these tables maps only the columns the
+policy names, read-only and excluded from migrations, as the Sales
+[reply lane](../../../samples/Wholesale/modules/Sales/Sales/SalesReservationReplyDatabase.cs) does.
 
 ## Failure policies, dead letters and backlog
 
@@ -124,8 +134,9 @@ accounting and unconfirmed completion throw typed faults; see
 and [outbox recovery, authority and deployment](../docs/outbox-recovery.md).
 
 OutboxBacklogSnapshot is detached aggregate metadata: pending/eligible/delayed/leased and
-dead-letter counts, database observation time and nullable oldest eligible age. The PostgreSQL
-package supplies its callable read independently of dispatch/recovery. Health, sampling,
+dead-letter counts, database observation time and nullable oldest eligible age. The
+[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md#dead-letters-retention-and-diagnostics)
+supplies its callable read independently of dispatch/recovery. Health, sampling,
 instrument names and alert thresholds stay consumer wiring; see
 [outbox backlog](../docs/outbox-observability.md).
 
@@ -162,8 +173,9 @@ activity/meter names, failure logs and host-owned exporter configuration.
 ## Provided-table mapping check
 
 `ProvidedTable.RequireMapping<TRecord>` holds a context's mapping of a provided Messaging table
-to what its `Configure*` method maps, whatever the EF provider. The PostgreSQL, recurrence and
-workflow packages call it when they construct an operation; a package that provides its own
+to what its `Configure*` method maps, whatever the EF provider. The due-intent and contribution
+package (`Gloaming.Messaging.EntityFrameworkCore.Postgres`), the recurrence package and the
+workflow package call it when they construct an operation; a package that provides its own
 Messaging table calls it the same way. It applies the `Configure*` method to an empty model built
 with the context's provider conventions and compares the context's design-time model with it,
 once per model and without opening a connection. These must match:

@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -64,7 +64,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         Assert.True(
             (await read.Set<ExportRequest>().SingleAsync(row => row.Id == ready, Token)).Submitted
         );
-        var outgoing = Assert.Single(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        await using var rows = DeliveryRows.Create(connection);
+        var outgoing = Assert.Single(await rows.Set<OutboxRow>().ToArrayAsync(Token));
         Assert.Null(outgoing.TenantKey);
         Assert.Equal(ready, outgoing.Payload.GetProperty("ExportRequestId").GetGuid());
         Assert.Equal(3, outgoing.Payload.GetProperty("Pages").GetInt32());
@@ -94,7 +95,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         await second.RollbackAsync(Token);
         await using var fresh = ExportDbContext.Create(connection);
         Assert.Equal(2, (await fresh.Set<ExportRequest>().SingleAsync(Token)).Version);
-        Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        await using var rows = DeliveryRows.Create(connection);
+        Assert.Single(await rows.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -115,7 +117,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         await using (var fresh = ExportDbContext.Create(connection))
         {
             Assert.False((await fresh.Set<ExportRequest>().SingleAsync(Token)).Submitted);
-            Assert.Empty(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+            await using (var rows = DeliveryRows.Create(connection))
+                Assert.Empty(await rows.Set<OutboxRow>().ToArrayAsync(Token));
             await using var transaction = await fresh.Database.BeginTransactionAsync(Token);
             Assert.Equal(
                 ExportSubmissionResult.Accepted,
@@ -146,7 +149,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     }
 
     private static ExportRequestCommands Commands(ExportDbContext database) =>
-        new(database, new PostgresOutbox<ExportDbContext>(database));
+        new(database, new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox));
 
     private static async Task<Guid> DraftAsync(string connection)
     {

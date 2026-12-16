@@ -1,153 +1,239 @@
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
+using System.Data;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 
 namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
-public sealed class ProvidedTableTests
+// The provided inbox table is identified by a StorageTable and created from the package DDL;
+// no EF model maps it. These proofs cover the identity rules and the DDL's shape.
+public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 {
     [Theory]
-    [InlineData("converter")]
-    [InlineData("shadow-property")]
-    [InlineData("database-time-generation")]
-    [InlineData("receipt-default")]
-    [InlineData("code-length")]
-    [InlineData("view")]
-    [InlineData("dead-letter-index")]
-    [InlineData("retention-index")]
-    [InlineData("check-constraint")]
-    [InlineData("nullable-name")]
-    [InlineData("required-processed-at")]
-    public void InboxMappingDriftFailsBeforeAnyConnection(string fault)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("in\0box")]
+    public void TableIdentityRejectsNullBlankOrNulNames(string? name)
     {
-        using var provider = Provider(fault);
-        using var scope = provider.CreateScope();
-        Assert.Equal(
-            "Keep the InboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresInbox maps; a context may only add indexes, check constraints, annotations and tenant ownership of TenantKey.",
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    scope.ServiceProvider.GetRequiredService<IInbox<FaultyInbox>>()
-                )
-                .Message
-        );
+        Assert.ThrowsAny<ArgumentException>(() => new StorageTable(name!, "inbox"));
+        Assert.ThrowsAny<ArgumentException>(() => new StorageTable("fixed", name!));
     }
 
-    [Theory]
-    [InlineData("none")]
-    [InlineData("added-index")]
-    [InlineData("renamed-retention-index")]
-    [InlineData("required-concurrent-tenant")]
-    [InlineData("query-filter")]
-    public void ContextAdditionsKeepTheProvidedInbox(string addition)
+    // PostgreSQL truncates longer identifiers, which would silently alias two configured
+    // tables. The limit counts UTF-8 bytes, not characters.
+    [Fact]
+    public async Task IdentifiersLongerThan63Utf8BytesFailBeforeAnyConnection()
     {
-        using var provider = Provider(addition);
-        using var scope = provider.CreateScope();
-        _ = scope.ServiceProvider.GetRequiredService<IInbox<FaultyInbox>>();
-    }
+        string longest = new string('é', 31) + "a";
+        var admitted = new StorageTable(longest, longest);
+        _ = new PostgresInbox<InboxConsumer>(admitted);
+        _ = new PostgresInboxDeadLetters<InboxConsumer>(admitted);
+        _ = new PostgresInboxProcessor<InboxConsumer>(admitted, new(TimeSpan.FromSeconds(1)));
+        _ = PostgresMessagingSchema.CreateInboxTableSql(admitted);
 
-    private static ServiceProvider Provider(string fault)
-    {
-        var services = new ServiceCollection();
-        services.AddDbContext<FaultyInbox>(options =>
-            options
-                .UseNpgsql("Host=not-opened;Database=not-used;Username=not-used")
-                .ReplaceService<IModelCacheKeyFactory, FaultyModelKey>()
-        );
-        services.AddSingleton(new Fault(fault));
-        services.AddPostgresInbox<FaultyInbox>();
-        return services.BuildServiceProvider();
-    }
-
-    public sealed record Fault(string Name);
-
-    public sealed class FaultyInbox(DbContextOptions<FaultyInbox> options, Fault fault)
-        : DbContext(options)
-    {
-        internal string Fault => fault.Name;
-
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        string tooLong = new('é', 32);
+        foreach (var table in new[] { new StorageTable(tooLong, "inbox"), new("fixed", tooLong) })
         {
-            var inbox = modelBuilder.ConfigurePostgresInbox("fixed", "inbox");
-            switch (fault.Name)
-            {
-                case "converter":
-                    inbox.Property(row => row.MessageName).HasConversion(v => v, v => v);
-                    break;
-                case "shadow-property":
-                    inbox.Property<string>("Extra");
-                    break;
-                case "database-time-generation":
-                    inbox.Property(row => row.ReceivedAt).ValueGeneratedNever();
-                    break;
-                case "receipt-default":
-                    inbox.Property(row => row.ReceiptId).HasDefaultValueSql("uuidv7()");
-                    break;
-                case "code-length":
-                    inbox.Property(row => row.LastFailureCode).HasMaxLength(64);
-                    break;
-                case "view":
-                    inbox.ToView("inbox_view", "fixed");
-                    break;
-                case "dead-letter-index":
-                    inbox
-                        .HasIndex(row => new
-                        {
-                            row.SubscriptionKey,
-                            row.ProducerKey,
-                            row.DeadLetteredAt,
-                            row.MessageId,
-                        })
-                        .HasFilter(null);
-                    break;
-                case "retention-index":
-                    inbox
-                        .HasIndex(row => new
-                        {
-                            row.SubscriptionKey,
-                            row.ProducerKey,
-                            row.ProcessedAt,
-                            row.MessageId,
-                        })
-                        .HasFilter(null);
-                    break;
-                case "check-constraint":
-                    inbox.Metadata.RemoveCheckConstraint("ck_inbox_recovery_state");
-                    break;
-                case "nullable-name":
-                    inbox.Property(row => row.MessageName).IsRequired(false);
-                    break;
-                case "required-processed-at":
-                    inbox.Property(row => row.ProcessedAt).IsRequired();
-                    break;
-                case "added-index":
-                    inbox.HasIndex(row => new { row.SubscriptionKey, row.ProcessedAt });
-                    break;
-                case "renamed-retention-index":
-                    inbox
-                        .HasIndex(row => new
-                        {
-                            row.SubscriptionKey,
-                            row.ProducerKey,
-                            row.ProcessedAt,
-                            row.MessageId,
-                        })
-                        .HasDatabaseName("ix_inbox_processed_retention");
-                    break;
-                case "required-concurrent-tenant":
-                    inbox.Property(row => row.TenantKey).IsRequired().IsConcurrencyToken();
-                    break;
-                case "query-filter":
-                    inbox.HasQueryFilter(row => row.SubscriptionKey == "hidden");
-                    break;
-            }
+            Assert.Throws<ArgumentException>(() => new PostgresInbox<InboxConsumer>(table));
+            Assert.Throws<ArgumentException>(() =>
+                new PostgresInboxDeadLetters<InboxConsumer>(table)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                new PostgresInboxProcessor<InboxConsumer>(table, new(TimeSpan.FromSeconds(1)))
+            );
+            Assert.Throws<ArgumentException>(() =>
+                PostgresMessagingSchema.CreateInboxTableSql(table)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                new ServiceCollection().AddPostgresInbox<InboxConsumer>(table)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                new ServiceCollection().AddPostgresInboxDeadLetters<InboxConsumer>(table)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(
+                    table,
+                    new(TimeSpan.FromSeconds(1))
+                )
+            );
+            await Assert.ThrowsAsync<ArgumentException>(() =>
+                PostgresInboxRetention.DeleteProcessedBatchAsync(
+                    new UntouchableTransaction(),
+                    table,
+                    "render",
+                    "exports",
+                    DateTimeOffset.UnixEpoch,
+                    1,
+                    Token
+                )
+            );
         }
     }
 
-    private sealed class FaultyModelKey : IModelCacheKeyFactory
+    [Fact]
+    public async Task InboxDdlCreatesTheKeyChecksDefaultsAndPartialIndexesTheOperationsRelyOn()
     {
-        public object Create(DbContext context, bool designTime) =>
-            (context.GetType(), ((FaultyInbox)context).Fault, designTime);
+        string connection = await DatabaseAsync(postgres);
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+
+        Assert.Equal(
+            [
+                "c:ck_inbox_failure_metadata",
+                "c:ck_inbox_receipt",
+                "c:ck_inbox_recovery_counts",
+                "c:ck_inbox_recovery_state",
+                "c:ck_inbox_redrive_metadata",
+                "c:ck_inbox_schema",
+                "p:PRIMARY KEY (subscription_key, producer_key, message_id)",
+            ],
+            await ReadAsync(
+                database,
+                """
+                SELECT contype::text || ':' || CASE contype WHEN 'p' THEN pg_get_constraintdef(oid) ELSE conname::text END
+                FROM pg_constraint WHERE conrelid = 'receiver.inbox'::regclass AND contype IN ('c', 'p') ORDER BY 1
+                """
+            )
+        );
+        // Pending claims, dead-letter reads and retention each have their partial index.
+        Assert.Equal(
+            [
+                "(subscription_key, available_at, received_at) WHERE ((processed_at IS NULL) AND (dead_lettered_at IS NULL))",
+                "(subscription_key, producer_key, dead_lettered_at, message_id) WHERE ((processed_at IS NULL) AND (dead_lettered_at IS NOT NULL))",
+                "(subscription_key, producer_key, processed_at, message_id) WHERE ((processed_at IS NOT NULL) AND (dead_lettered_at IS NULL))",
+            ],
+            await ReadAsync(
+                database,
+                """
+                SELECT substring(pg_get_indexdef(indexrelid) FROM ' USING btree (.*)$')
+                FROM pg_index WHERE indrelid = 'receiver.inbox'::regclass AND NOT indisprimary ORDER BY 1
+                """
+            )
+        );
+        // Database time and receipt generation, a required message name, the bounded failure
+        // code and the nullable completion time.
+        Assert.Equal(
+            [
+                "last_failure_code:null:character varying(128):",
+                "message_name:not null:text:",
+                "processed_at:null:timestamp with time zone:",
+                "receipt_id:not null:uuid:gen_random_uuid()",
+                "received_at:not null:timestamp with time zone:clock_timestamp()",
+            ],
+            await ReadAsync(
+                database,
+                """
+                SELECT a.attname::text || ':' || CASE WHEN a.attnotnull THEN 'not null' ELSE 'null' END || ':'
+                    || format_type(a.atttypid, a.atttypmod) || ':'
+                    || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+                FROM pg_attribute a
+                LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                WHERE a.attrelid = 'receiver.inbox'::regclass
+                    AND a.attname IN ('last_failure_code', 'message_name', 'processed_at', 'receipt_id', 'received_at')
+                ORDER BY 1
+                """
+            )
+        );
+    }
+
+    // Names are quoted, never folded: a schema and table that need quoting work end to end and
+    // stay distinct from the default inbox.
+    [Fact]
+    public async Task QuotedIdentifiersKeepCaseAndPunctuationThroughIntakeProcessingAndRetention()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var table = new StorageTable("Mixed \"Schema\"", "Inbox.Table");
+        await MessagingTables.CreateInboxAsync(connection, table, Token);
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        var message = Message();
+
+        await using (
+            var intake = await database.BeginTransactionAsync(IsolationLevel.ReadCommitted, Token)
+        )
+        {
+            Assert.Equal(
+                InboxReceiveResult.Queued,
+                await new PostgresInbox<InboxConsumer>(table).ReceiveAsync(
+                    intake,
+                    "render",
+                    message,
+                    Token
+                )
+            );
+            await intake.CommitAsync(Token);
+        }
+
+        var handler = new RecordingHandler();
+        await using (
+            var processing = await database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await new PostgresInboxProcessor<InboxConsumer>(
+                    table,
+                    new(TimeSpan.FromSeconds(1))
+                ).ProcessNextAsync(processing, "render", handler, Token)
+            );
+            await processing.CommitAsync(Token);
+        }
+
+        Assert.Equal(message.MessageId, Assert.Single(handler.Handled));
+        Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*)::text FROM receiver.inbox"));
+        await using (
+            var backdate = new NpgsqlCommand(
+                "UPDATE \"Mixed \"\"Schema\"\"\".\"Inbox.Table\" SET processed_at = '2020-01-01Z'",
+                database
+            )
+        )
+            Assert.Equal(1, await backdate.ExecuteNonQueryAsync(Token));
+
+        await using var retention = await database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
+        Assert.Equal(
+            1,
+            await PostgresInboxRetention.DeleteProcessedBatchAsync(
+                retention,
+                table,
+                "render",
+                "exports",
+                new DateTimeOffset(2020, 1, 2, 0, 0, 0, TimeSpan.Zero),
+                10,
+                Token
+            )
+        );
+        await retention.CommitAsync(Token);
+    }
+
+    private static async Task<string[]> ReadAsync(NpgsqlConnection database, string sql)
+    {
+        await using var command = new NpgsqlCommand(sql, database);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var values = new List<string>();
+        while (await reader.ReadAsync(Token))
+            values.Add(reader.GetString(0));
+        values.Sort(StringComparer.Ordinal);
+        return [.. values];
+    }
+
+    private sealed class RecordingHandler : IInboxHandler<InboxConsumer>
+    {
+        internal List<Guid> Handled { get; } = [];
+
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
+        {
+            Handled.Add(delivery.Message.MessageId);
+            return Task.CompletedTask;
+        }
     }
 }

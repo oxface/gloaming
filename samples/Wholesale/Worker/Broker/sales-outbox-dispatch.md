@@ -3,10 +3,12 @@
 The optional `dispatch-sales` role publishes Sales workflow commands to RabbitMQ with a database
 login limited to the Sales outbox. It runs the Gloaming PostgreSQL outbox dispatcher and outbox
 worker for the `inventory.issue-stock`, `inventory.reserve-stock` and
-`inventory.release-reservation` routes. Its [context](SalesOutboxDbContext.cs) maps only
-`sales.outbox_messages`; the role registers no business context, tenant accessor, inbox worker
-or deadline poller. Delivery reads committed messages for every tenant, so this login is not
-tenant-scoped; business operations still establish their own tenant and commit their messages.
+`inventory.release-reservation` routes. Its [context](SalesOutboxDbContext.cs) maps nothing: it
+opens the dispatch login's connection through EF and keys the dispatcher, which reads
+`sales.outbox_messages` by its table identity. The role registers no business context, tenant
+accessor, inbox worker or deadline poller. Delivery reads committed messages for every tenant,
+so this login is not tenant-scoped. Business operations still establish their own tenant and
+commit their messages.
 
 ## Setup and run
 

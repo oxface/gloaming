@@ -4,6 +4,7 @@ using System.Text.Json;
 using Gloaming.Messaging.DueTimeProof;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -136,7 +137,7 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         await using var read = PersonnelContext(connection);
         Assert.Equal(0, await read.Set<ProbationCase>().CountAsync(Token));
         Assert.Equal(0, await read.Set<DueIntent>().CountAsync(Token));
-        Assert.Equal(0, await read.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(0, await read.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -171,7 +172,7 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         Assert.Empty(await ReleaseAsync(connection, Due.AddYears(2), maximum: 2));
         await using var read = PersonnelContext(connection);
         Assert.Equal(3, await read.Set<DueIntent>().CountAsync(Token));
-        Assert.Equal(3, await read.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(3, await read.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(0, await read.Set<ReminderNotice>().CountAsync(Token));
     }
 
@@ -190,7 +191,7 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
 
         await using var read = PersonnelContext(connection);
         Assert.Equal(IntentState.Pending, (await read.Set<DueIntent>().SingleAsync(Token)).State);
-        Assert.Equal(0, await read.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(0, await read.Set<OutboxRow>().CountAsync(Token));
         Assert.Single(await ReleaseAsync(connection, Due));
     }
 
@@ -370,9 +371,11 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var personnel = PersonnelContext(connection);
         await personnel.Database.EnsureCreatedAsync(Token);
+        await personnel.CreateOutboxAsync(NativeDueIntents.OutboxTable("personnel_proof"), Token);
         await personnel.Database.ExecuteSqlRawAsync(Personnel.Receipts.CreateTableSql(), Token);
         await using var growth = GrowthContext(connection);
         await growth.Database.ExecuteSqlRawAsync(growth.Database.GenerateCreateScript(), Token);
+        await growth.CreateOutboxAsync(NativeDueIntents.OutboxTable("growth_proof"), Token);
         return connection;
     }
 
@@ -433,6 +436,7 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         var publisher = new RecordingPublisher();
         var services = new ServiceCollection().AddSingleton(database).AddSingleton(publisher);
         services.AddPostgresOutboxDispatcher<PersonnelDatabase, RecordingPublisher>(
+            NativeDueIntents.OutboxTable("personnel_proof"),
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         await using var provider = services.BuildServiceProvider();

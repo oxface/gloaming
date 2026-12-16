@@ -1,10 +1,9 @@
 # 0050: Messaging storage seam
 
 Date: 2026-12-15. Status: Accepted. Command receipts, the ADO.NET pass over RLS and the feed,
-the contract moves and the provider-neutral EF suites outside Messaging are in effect on `main`.
-The other [downstream cards](#downstream-cards) implement the rest: PostgreSQL storage, which
-also removes the EF mapping of the Messaging tables, and SQL Server and SQLite storage, which also
-run the Messaging EF suites on those databases.
+the contract moves, PostgreSQL storage without EF mappings, and the provider-neutral EF suites
+outside Messaging are implemented. The remaining [downstream cards](#downstream-cards) add SQL
+Server and SQLite storage and run the Messaging EF suites on those databases.
 
 ## Context
 
@@ -234,14 +233,11 @@ Into `Gloaming.Messaging`:
 - the EF-free types they use: `InboxDelivery` (the message and the transaction an inbox handler
   receives), both options types, the failure decisions and failures, the dead-letter records,
   pages and queries, the two accounting exceptions, `OutboxCompletionException`,
-  `OutboxBacklogSnapshot` and `MessagingFailureCodes`. `OutboxMessageRecord` and
-  `InboxMessageRecord` don't move: PostgreSQL storage deletes them;
-- with PostgreSQL storage, a table identity type (`StorageTable` in the prototype: schema and
-  name, validated);
-- with PostgreSQL storage, the shared rules that each database package calls and that never call
-  back: failure-decision normalization with the role's retry-delay rule and the code rule (today
-  the internal `FailureAccounting.cs`), and rebuilding a retained envelope through current
-  admission;
+  `OutboxBacklogSnapshot` and `MessagingFailureCodes`;
+- `StorageTable`, the validated schema and table identity;
+- the shared rules that each database package calls and that never call back:
+  `MessagingFailureRules` normalizes failure decisions and validates retry delays;
+  `RetainedEnvelope` rebuilds retained envelopes through current admission;
 - the continuation contracts `IWorkflow<TStart, TState>`, `WorkflowKey`,
   `WorkflowSnapshot<TState>` and `WorkflowStatus`, which already use only `IncomingMessage` and
   keep their namespace.
@@ -250,13 +246,10 @@ Into `Gloaming.Messaging`:
 deleted with the contract moves: enqueue and intake write with SQL at once, so Gloaming stages no
 row for a later save to check.
 
-The EF mapping of the Messaging tables goes in a later step. Until the PostgreSQL stores read a
-table identity, query dead letters with SQL and publish their DDL, they take the table name and
-the dead-letter reads from the EF mapping, and the mapping creates the tables in migrations. So
-PostgreSQL storage, which replaces each of them, adds the table identity type and the public
-shared rules and deletes `OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`,
-`ConfigureInbox` and their PostgreSQL variants ([downstream cards](#downstream-cards)). From then
-on no EF model maps the Messaging tables.
+The PostgreSQL stores use the table identity, query dead letters with SQL and provide DDL text
+for consumer-owned migrations. The library no longer provides `OutboxMessageRecord`,
+`InboxMessageRecord`, `ConfigureOutbox`, `ConfigureInbox` or their PostgreSQL variants.
+Consumer models may still map their own read views or policy metadata; storage never consults them.
 
 **Hosting becomes EF-free** and is renamed `Gloaming.Messaging.Hosting`. Its workers resolve the
 role in a fresh scope, as today, and take one consumer-supplied delegate with BCL types that
@@ -270,7 +263,7 @@ from DI, also takes the three registration helpers `AddOutboxFailurePolicy`,
 | Package | References | Contents |
 | --- | --- | --- |
 | `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts and rules above. |
-| `Gloaming.Messaging.Postgres` | Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, DDL text, error classifier. |
+| `Gloaming.Messaging.Postgres` | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
 | `Gloaming.Messaging.SqlServer` | Microsoft.Data.SqlClient | The same for SQL Server. |
 | `Gloaming.Messaging.Sqlite` | Microsoft.Data.Sqlite | The same for SQLite. |
 | `Gloaming.Messaging.EntityFrameworkCore` | EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the Hosting delegate bodies. It references no database package. |
@@ -281,10 +274,11 @@ storage packages don't reference it.
 
 `Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps only what stays PostgreSQL- and EF-only
 for now: due intents and contribution sets, which check their mapping with
-`ProvidedTable.RequireMapping` from `Gloaming.Messaging.EntityFrameworkCore`. Its outbox,
-inbox, dead letters, retention and diagnostics move to `Gloaming.Messaging.Postgres`, which it
-then references for the outbox handoff. Recurrence keeps its package and builds on it. Workflows
-stays provider-neutral EF (`Gloaming.Messaging.Workflows.EntityFrameworkCore`), enqueues through
+`ProvidedTable.RequireMapping` from `Gloaming.Messaging.EntityFrameworkCore`. Due intents,
+contribution sets and recurrence take the consumer's `IOutbox<TStore>` and call it on the
+context's transaction; they do not need a direct dependency on `Gloaming.Messaging.Postgres`.
+Workflows stays provider-neutral EF (`Gloaming.Messaging.Workflows.EntityFrameworkCore`),
+enqueues through
 `IOutbox<TStore>` on the context's transaction, and keeps its JSON column type parameter
 (`WorkflowModelBuilderExtensions.cs:9-15`).
 
@@ -538,26 +532,21 @@ of due intents, contributions and workflows among its participants. This step ke
 mapping of the Messaging tables, `OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`
 and `ConfigureInbox`; PostgreSQL storage removes them with their replacements.
 
-**PostgreSQL storage with the non-EF path.** Create `Gloaming.Messaging.Postgres` with no EF
-reference: outbox, dispatcher, inbox, processing step, dead-letter readers and retry, retention,
-diagnostics, DDL text and `PostgresErrors`, following the ADO.NET convention. Dead-letter reads
-become SQL with the same cursor and ordering. Add the table identity type and make the
-failure-decision normalization and envelope rebuild public shared rules in `Gloaming.Messaging`,
-and bind every store to a table identity instead of the EF model. Then delete the EF mapping of
-the Messaging tables: `OutboxMessageRecord`, `InboxMessageRecord`, `ConfigureOutbox`,
-`ConfigureInbox` and `ConfigurePostgresOutbox`/`ConfigurePostgresInbox`, reducing
-`Gloaming.Messaging.EntityFrameworkCore` to the thin adapter. Proof fixtures and the sample
-contexts that mapped the tables create them from the DDL text, and each sample's single migration
-is regenerated. Prove the Dapper path with a caller-owned connection and transaction, and the EF
-path with the context's, in the shared behaviour suite.
-For the dispatcher on an RLS lane context, prove what this record keeps and say what it drops:
-a login without the exempt role fails at the EF adapter's open, before any claim command is
-sent; the adapter refuses a context connection that is already open; a verified lane
-connection publishes. State in the package README that the dispatcher begins its transactions
-with ADO.NET, so EF transaction interceptors, including the lane's per-transaction check, don't
-run for them. Keep `Gloaming.Messaging.EntityFrameworkCore.Postgres` for due intents and
-contribution sets, referencing the new package for its handoff. State the Umbrine mapping
-removal and table identity changes above in the `BREAKING CHANGE` footer.
+**PostgreSQL storage with the non-EF path.** `Gloaming.Messaging.Postgres` implements outbox,
+dispatch, inbox, processing, dead letters, retention, diagnostics and schema DDL without EF.
+It does not classify driver errors to make storage decisions: inbox deduplication uses
+`ON CONFLICT` and reads the retained row. The package follows the ADO.NET convention for SQL it
+issues; due intents, contributions and recurrence still use EF for their mapped state.
+The asynchronous stores take explicit table identities. Dead-letter reads use SQL with the
+same cursor scope and ordering, under the caller's database visibility rather than EF query
+filters. The sample migrations create inboxes and outboxes with consumer-owned DDL. A shared
+behaviour suite runs with caller-owned Npgsql transactions and with EF-begun transactions.
+For dispatch with an RLS lane, the EF adapter opens the closed context connection through EF:
+the lane checks the login before dispatch can claim work, and the adapter refuses an
+already-open context connection. The dispatcher begins its own transactions and executes its
+commands through ADO.NET, so EF transaction and command interceptors do not run for those
+operations. Database grants and RLS policies still apply. See the
+[PostgreSQL package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md).
 
 **SQL Server.** Create `Gloaming.Messaging.SqlServer` on Microsoft.Data.SqlClient with
 `UPDLOCK, READPAST, ROWLOCK` claims, `OUTPUT`, `SYSDATETIMEOFFSET()`, bracket quoting and

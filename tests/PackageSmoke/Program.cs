@@ -2,10 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Gloaming.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
+using Gloaming.Messaging.Postgres;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -37,9 +34,9 @@ try
         Database = databaseName,
         Pooling = false,
     }.ConnectionString;
+    var table = new StorageTable("package_smoke", "outbox");
     var services = new ServiceCollection();
-    services.AddDbContext<SmokeDatabase>(options => options.UseNpgsql(connectionString));
-    services.AddPostgresOutbox<SmokeDatabase>();
+    services.AddPostgresOutbox<SmokeStore>(table);
     await using var provider = services.BuildServiceProvider(
         new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
     );
@@ -49,34 +46,45 @@ try
     using (var document = JsonDocument.Parse("{\"amount\":7}"))
         payload = JsonAdmission.Admit(document.RootElement, "smoke payload");
 
-    await using (var scope = provider.CreateAsyncScope())
+    await using var connection = new NpgsqlConnection(connectionString);
+    await connection.OpenAsync();
+    await using (var schema = new NpgsqlCommand("CREATE SCHEMA package_smoke", connection))
+        await schema.ExecuteNonQueryAsync();
+    await using (
+        var ddl = new NpgsqlCommand(PostgresMessagingSchema.CreateOutboxTableSql(table), connection)
+    )
+        await ddl.ExecuteNonQueryAsync();
+
+    await using (var transaction = await connection.BeginTransactionAsync())
     {
-        var database = scope.ServiceProvider.GetRequiredService<SmokeDatabase>();
-        await database.Database.EnsureCreatedAsync();
-        await using var transaction = await database.Database.BeginTransactionAsync();
-        await scope
-            .ServiceProvider.GetRequiredService<IOutbox<SmokeDatabase>>()
+        await provider
+            .GetRequiredService<IOutbox<SmokeStore>>()
             .EnqueueAsync(
-                transaction.GetDbTransaction(),
+                transaction,
                 new OutgoingMessage(messageId, "smoke", "package.smoked", 1, payload)
             );
         await transaction.CommitAsync();
     }
 
-    await using (var scope = provider.CreateAsyncScope())
+    await using (
+        var read = new NpgsqlCommand(
+            "SELECT message_id, (payload ->> 'amount')::int FROM package_smoke.outbox",
+            connection
+        )
+    )
+    await using (var reader = await read.ExecuteReaderAsync())
     {
-        var stored = await scope
-            .ServiceProvider.GetRequiredService<SmokeDatabase>()
-            .Set<OutboxMessageRecord>()
-            .SingleAsync();
         Check(
-            stored.MessageId == messageId && stored.Payload.GetProperty("amount").GetInt32() == 7,
+            await reader.ReadAsync()
+                && reader.GetGuid(0) == messageId
+                && reader.GetInt32(1) == 7
+                && !await reader.ReadAsync(),
             "The outbox message did not round-trip through PostgreSQL."
         );
     }
 
     Console.WriteLine(
-        $"PASS package smoke: {assemblies.Length} Gloaming assemblies; DI composition; PostgreSQL outbox round trip"
+        $"PASS package smoke: {assemblies.Length} Gloaming assemblies; DI composition; PostgreSQL outbox round trip without EF"
     );
 }
 finally
@@ -94,8 +102,5 @@ static void Check(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
-sealed class SmokeDatabase(DbContextOptions<SmokeDatabase> options) : DbContext(options)
-{
-    protected override void OnModelCreating(ModelBuilder model) =>
-        model.ConfigurePostgresOutbox("package_smoke", "outbox");
-}
+// The outbox registration's store key; the program uses no EF context.
+sealed class SmokeStore;

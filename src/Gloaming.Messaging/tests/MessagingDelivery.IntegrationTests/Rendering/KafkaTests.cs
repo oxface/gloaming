@@ -3,8 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Confluent.Kafka;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Worker.Transport;
@@ -37,7 +36,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
                 ExportSubmissionResult.Accepted,
                 await new ExportRequestCommands(
                     database,
-                    new PostgresOutbox<ExportDbContext>(database)
+                    new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox)
                 ).SubmitAsync(id, 1, Token)
             );
             await database.SaveChangesAsync(Token);
@@ -70,13 +69,10 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         );
         try
         {
-            await using var observer = RenderDbContext.Create(receiver);
+            await using var observer = DeliveryRows.Create(receiver);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            while (
-                !loop.IsCompleted
-                && !await observer.Set<InboxMessageRecord>().AnyAsync(timeout.Token)
-            )
+            while (!loop.IsCompleted && !await observer.Set<InboxRow>().AnyAsync(timeout.Token))
                 await Task.Delay(50, timeout.Token);
         }
         finally
@@ -97,11 +93,12 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         consumer.Close();
 
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-        await using var exports = ExportDbContext.Create(sender);
+        await using var exports = DeliveryRows.Create(sender);
         await using var rendering = RenderDbContext.Create(receiver);
-        var outgoing = await exports.Set<OutboxMessageRecord>().SingleAsync(Token);
+        await using var retained = DeliveryRows.Create(receiver);
+        var outgoing = await exports.Set<OutboxRow>().SingleAsync(Token);
         Assert.NotNull(outgoing.DispatchedAt);
-        var incoming = await rendering.Set<InboxMessageRecord>().SingleAsync(Token);
+        var incoming = await retained.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(outgoing.MessageId, incoming.MessageId);
         Assert.NotNull(incoming.ProcessedAt);
         Assert.Equal(3, (await rendering.Set<RenderJob>().SingleAsync(Token)).Pages);
@@ -150,10 +147,8 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
 
         await using (var observer = RenderDbContext.Create(receiver))
         {
-            Assert.Equal(
-                committed ? 1 : 0,
-                await observer.Set<InboxMessageRecord>().CountAsync(Token)
-            );
+            await using var rows = DeliveryRows.Create(receiver);
+            Assert.Equal(committed ? 1 : 0, await rows.Set<InboxRow>().CountAsync(Token));
             Assert.Empty(await observer.Set<RenderJob>().ToArrayAsync(Token));
         }
 
@@ -176,8 +171,9 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
 
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(recovery));
         await using var fresh = RenderDbContext.Create(receiver);
+        await using var stored = DeliveryRows.Create(receiver);
         Assert.Single(await fresh.Set<RenderJob>().ToArrayAsync(Token));
-        var row = await fresh.Set<InboxMessageRecord>().SingleAsync(Token);
+        var row = await stored.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(outgoing.MessageId, row.MessageId);
         Assert.Equal("workflow", row.CorrelationId);
         Assert.Equal("parent", row.CausationId);
@@ -261,8 +257,8 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             consumer.Close();
         }
 
-        await using (var observer = RenderDbContext.Create(receiver))
-            Assert.Empty(await observer.Set<InboxMessageRecord>().ToArrayAsync(Token));
+        await using (var observer = DeliveryRows.Create(receiver))
+            Assert.Empty(await observer.Set<InboxRow>().ToArrayAsync(Token));
 
         // The later valid record waits behind the inadmissible one until the deployment acts.
         using var restarted = KafkaRenderReceiver.CreateConsumer(kafka.Consumer(group), topic);
@@ -486,6 +482,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             .AddSingleton(context)
             .AddSingleton(publisher)
             .AddPostgresOutboxDispatcher<ExportDbContext, KafkaExportPublisher>(
+                ExportDbContext.Outbox,
                 new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
             )
             .BuildServiceProvider();

@@ -14,15 +14,19 @@ public sealed class PostgresRecurringIntents<TContext>
     private readonly RecurrenceScope scope;
     private readonly PostgresDueIntents<TContext> finite;
 
-    /// <summary>Validates the fixed recurrence/finite/outbox model without opening a connection.</summary>
-    public PostgresRecurringIntents(TContext database)
+    /// <summary>Validates the fixed recurrence and finite model without opening a connection.</summary>
+    /// <param name="database">The context that maps the generations and occurrences.</param>
+    /// <param name="outbox">The module's outbox, which released occurrences enqueue into on the
+    /// context's transaction.</param>
+    public PostgresRecurringIntents(TContext database, IOutbox<TContext> outbox)
     {
         ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(outbox);
 
         this.database = database;
+        finite = new(database, outbox);
         storage = new(database);
         scope = RecurrenceScope.For(database);
-        finite = new(database);
     }
 
     /// <summary>Stages a new retained generation. Performs no I/O, save, commit or initial planning. Identities cannot be reused.</summary>

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -36,7 +36,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         await using var fresh = Context(connection);
         var restored = await Runner(fresh, methods).ReadAsync(key, Token);
         Assert.Equal(final, restored);
-        Assert.Equal(2, await fresh.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await fresh.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         await using var db = Context(connection);
         Assert.Equal(
             existing ? 0 : 1,
-            await db.Set<OutboxMessageRecord>()
+            await db.Set<OutboxRow>()
                 .CountAsync(row => row.MessageName == "resource.release", Token)
         );
     }
@@ -89,7 +89,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
             Start(connection, methods, key, new("different"))
         );
         await using var db = Context(connection);
-        Assert.Equal(2, await db.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await db.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         await tx.CommitAsync(Token);
         Assert.Equal(advanced, result);
         Assert.Equal(1, methods.Invocations.Count(name => name == "created"));
-        Assert.Equal(2, await db.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await db.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         );
         await using var db = Context(connection);
         Assert.Equal(advanced, await Runner(db, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await db.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await db.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -196,7 +196,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             Runner(db, methods).HandleReplyAsync(first.Key, wrong, Token)
         );
-        Assert.Equal(1, await db.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await db.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(
             EntityState.Unchanged,
             db.Entry(await db.Set<WorkflowInstanceRecord>().SingleAsync(Token)).State
@@ -233,7 +233,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
 
         await using var observer = Context(connection);
         Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]

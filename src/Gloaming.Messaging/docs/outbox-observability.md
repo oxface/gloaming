@@ -3,15 +3,17 @@
 Read a route's visible retained work without claiming, publishing or registering recovery:
 
 ```csharp
-await using var scope = services.CreateAsyncScope();
-var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
-OutboxBacklogSnapshot backlog = await database.ReadPostgresOutboxBacklogAsync(
-    "exports.render", cancellationToken);
+await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+OutboxBacklogSnapshot backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+    transaction, ExportDbContext.Outbox, "exports.render", cancellationToken);
+await transaction.CommitAsync(cancellationToken);
 ```
 
-Reference the PostgreSQL package and its namespace. The extension validates the configured
-outbox model and owns a short native ReadCommitted transaction on a fresh context, without
-tracked entities or existing native/enlisted/ambient transactions. It parameterizes one exact
+Reference the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) and its
+namespace. The read runs one statement in the caller's open ReadCommitted transaction, without
+an ambient transaction, and rejects any other with `InvalidOperationException`; an EF caller can
+pass a transaction it began through a context. It parameterizes one exact
 nonblank route selected by admitted consumer code. No producer, publisher, worker, logging,
 health, metrics or recovery registration is required. SQL/permission/cancellation failures
 throw; they do not fabricate an empty result.
@@ -56,15 +58,15 @@ The package registers no health check, meter or sampler. Call the read from the 
 wiring, for example a native health check whose threshold is the consumer's choice:
 
 ```csharp
-public sealed class ExportOutboxHealthCheck(IServiceScopeFactory scopes) : IHealthCheck
+public sealed class ExportOutboxHealthCheck(NpgsqlDataSource dataSource) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
-        var backlog = await database.ReadPostgresOutboxBacklogAsync(
-            "exports.render", cancellationToken);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+            transaction, ExportDbContext.Outbox, "exports.render", cancellationToken);
         return backlog.DeadLetters == 0
             ? HealthCheckResult.Healthy()
             : HealthCheckResult.Degraded();

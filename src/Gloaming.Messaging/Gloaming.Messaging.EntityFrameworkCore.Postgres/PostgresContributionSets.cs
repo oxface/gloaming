@@ -6,24 +6,30 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
 /// <summary>Retains named contributions and one technical completion/timeout notice in caller-owned native PostgreSQL transactions.</summary>
-/// <typeparam name="TContext">The context owning contribution sets, finite signals, outbox and selected consumer changes.</typeparam>
+/// <typeparam name="TContext">The context owning contribution sets, finite signals and selected consumer changes; also the outbox's store key.</typeparam>
 public sealed class PostgresContributionSets<TContext>
     where TContext : DbContext
 {
     private readonly TContext database;
+    private readonly IOutbox<TContext> outbox;
     private readonly ContributionStorage storage;
     private readonly ContributionScope scope;
     private readonly PostgresDueIntents<TContext> finite;
 
-    /// <summary>Validates the provided contribution/finite/outbox model without opening a connection.</summary>
-    public PostgresContributionSets(TContext database)
+    /// <summary>Validates the provided contribution and finite model without opening a connection.</summary>
+    /// <param name="database">The context that maps the contribution sets and occurrences.</param>
+    /// <param name="outbox">The module's outbox, which outcome notices and released timeouts enqueue
+    /// into on the context's transaction.</param>
+    public PostgresContributionSets(TContext database, IOutbox<TContext> outbox)
     {
         ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(outbox);
 
         this.database = database;
+        this.outbox = outbox;
         storage = new(database);
         scope = ContributionScope.For(database);
-        finite = new(database);
+        finite = new(database, outbox);
     }
 
     /// <summary>Stages one immutable expected generation and optional finite timeout. Performs no I/O, save or commit.</summary>
@@ -204,7 +210,7 @@ public sealed class PostgresContributionSets<TContext>
 
     // The outcome is inserted at once on the context's transaction, before the generation's save.
     private Task EnqueueAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
-        new PostgresOutbox<TContext>(database).EnqueueAsync(
+        outbox.EnqueueAsync(
             database.Database.CurrentTransaction!.GetDbTransaction(),
             message,
             cancellationToken

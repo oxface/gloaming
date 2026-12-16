@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
@@ -21,7 +21,7 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
 
         await using (var read = Context(connection))
         {
-            var row = await read.Set<OutboxMessageRecord>().SingleAsync(Token);
+            var row = await read.Set<OutboxRow>().SingleAsync(Token);
             Assert.Equal(message.MessageId, row.MessageId);
             Assert.Equal(retained, row.TraceParent);
             Assert.Null(row.TraceState);
@@ -73,10 +73,7 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
 
         var later = await EnqueueAsync(connection);
         await using var read = Context(connection);
-        Assert.Equal(
-            later.MessageId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
-        );
+        Assert.Equal(later.MessageId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
     // The widest admitted text: 256 code units of three-byte UTF-8, 768 bytes per field.

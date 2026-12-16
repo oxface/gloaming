@@ -1,5 +1,4 @@
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -143,6 +142,6 @@ public sealed partial class AppendTests
     private static async Task AssertOutboxAsync(ServiceProvider provider, int expected)
     {
         await using var scope = Scope(provider, Alpha);
-        Assert.Equal(expected, await Context(scope).Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(expected, await Context(scope).OutboxRows(Alpha).CountAsync(Token));
     }
 }

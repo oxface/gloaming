@@ -1,5 +1,5 @@
 using System.Data;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -22,7 +22,7 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
             await ReceiveAsync(provider, message, commit: false)
         );
         await using (var read = Context(connection))
-            Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await read.Set<InboxRow>().ToArrayAsync(Token));
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(provider, message));
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
@@ -30,7 +30,7 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
         await using var fresh = Context(connection);
         Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.NotNull((await fresh.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.NotNull((await fresh.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
     }
 
     [Theory]
@@ -79,7 +79,7 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
         );
         await competing.CommitAsync(Token);
         await using var fresh = Context(connection);
-        Assert.Single(await fresh.Set<InboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Single(await fresh.Set<InboxRow>().ToArrayAsync(Token));
     }
 
     [Theory]
@@ -111,7 +111,7 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
         Assert.Equal(original.MessageId, conflict.MessageId);
         Assert.Equal("render", conflict.SubscriptionKey);
         await using var fresh = Context(connection);
-        Assert.Equal("alpha", (await fresh.Set<InboxMessageRecord>().SingleAsync(Token)).TenantKey);
+        Assert.Equal("alpha", (await fresh.Set<InboxRow>().SingleAsync(Token)).TenantKey);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
             await ReceiveAsync(provider, Message(id), "another-subscription")
         );
         await using var fresh = Context(connection);
-        Assert.Equal(3, await fresh.Set<InboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(3, await fresh.Set<InboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -159,6 +159,6 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
         );
         await transaction.RollbackAsync(Token);
         await using var fresh = Context(connection);
-        Assert.Empty(await fresh.Set<InboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await fresh.Set<InboxRow>().ToArrayAsync(Token));
     }
 }

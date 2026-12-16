@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -102,8 +101,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
         await using var scope = workflow.Scope();
         var record = await scope
             .ServiceProvider.GetRequiredService<InventoryDbContext>()
-            .Set<OutboxMessageRecord>()
-            .AsNoTracking()
+            .OutboxRows(WorkflowProof.Alpha)
             .SingleAsync(row => row.DispatchedAt == null, token);
         return new(
             record.MessageId,
@@ -145,8 +143,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
         await using var scope = workflow.Scope();
         var record = await scope
             .ServiceProvider.GetRequiredService<SalesDbContext>()
-            .Set<OutboxMessageRecord>()
-            .AsNoTracking()
+            .OutboxRows(WorkflowProof.Alpha)
             .SingleAsync(row => row.DispatchedAt == null, token);
         return record.Payload.Deserialize<ReserveStockV1>(WorkflowProof.Json)!;
     }

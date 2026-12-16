@@ -4,6 +4,7 @@ using Gloaming.CommandReceipts.Postgres;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -16,7 +17,7 @@ internal abstract class NativeDatabase(DbContextOptions options) : DbContext(opt
     protected static void MapDelivery(ModelBuilder model, string schema)
     {
         NativeDueIntents.Map(model, schema);
-        model.ConfigurePostgresOutbox(schema, "outgoing");
+        model.MapOutboxRows(schema, NativeDueIntents.OutboxName);
     }
 
     // The registered guards resolve no scoped service, so one provider serves every context.

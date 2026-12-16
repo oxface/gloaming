@@ -85,7 +85,8 @@ coordinator when automatic detection is on. The save coordinator adds only that 
 guard that calls `DetectChanges()` itself still scans: a staged-participation scope's `Verify`
 (workflows, due intents, contributions and recurrence) does. The
 [workflow composition proof](../Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/ChangeDetectionTests.cs)
-saves a context that maps workflows, outbox and inbox with automatic detection off. Only the
+saves a context with automatic detection off. The workflow stages tracked changes; PostgreSQL
+outbox and inbox storage uses the native transaction and stages nothing in EF. Only the
 workflow capability declares a guard there, so the save scans twice: once in the save
 coordinator and once in the workflow guard. Registration order is preserved within each phase.
 Validators therefore see handler-created work even when registered first, and inspect the

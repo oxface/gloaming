@@ -1,5 +1,5 @@
 using Gloaming.Messaging.DueTimeProof;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
@@ -23,7 +23,7 @@ public sealed partial class DueTimeIntentTests
         await transaction.CommitAsync(Token);
         Assert.Empty(await ReleaseAsync(connection, Due));
         await using var read = PersonnelContext(connection);
-        Assert.Equal(2, await read.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await read.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(
             2,
             await read.Set<DueIntent>().CountAsync(row => row.State == IntentState.Released, Token)
@@ -47,7 +47,7 @@ public sealed partial class DueTimeIntentTests
         await transaction.CommitAsync(Token);
         Assert.Empty(await ReleaseAsync(connection, Due));
         await using var read = PersonnelContext(connection);
-        Assert.Equal(0, await read.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(0, await read.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(IntentState.Cancelled, (await read.Set<DueIntent>().SingleAsync(Token)).State);
     }
 

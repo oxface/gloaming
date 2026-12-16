@@ -1,7 +1,7 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker.Broker;
@@ -27,10 +27,11 @@ public sealed partial class SalesDispatchTests
         var services = new ServiceCollection();
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(proof.Runtime));
         services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, FailingPublisher>(
+            SalesDbContext.Outbox,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxFailurePolicy<SalesOutboxDbContext, StopPolicy>();
-        services.AddPostgresOutboxDeadLetters<SalesOutboxDbContext>();
+        services.AddPostgresOutboxDeadLetters<SalesOutboxDbContext>(SalesDbContext.Outbox);
         await using var provider = services.BuildServiceProvider();
         for (int i = 0; i < 2; i++)
         {
@@ -53,7 +54,7 @@ public sealed partial class SalesDispatchTests
             var letters = scope.ServiceProvider.OutboxDeadLetters<SalesOutboxDbContext>();
             var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
             string route = await database
-                .Set<OutboxMessageRecord>()
+                .OutboxRows()
                 .Select(row => row.RouteKey)
                 .FirstAsync(token);
             var page = await letters.ListAsync(route, new(), token);
@@ -110,6 +111,7 @@ public sealed partial class SalesDispatchTests
             OnPublish = () => Interlocked.Increment(ref publications),
         });
         services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, FailingPublisher>(
+            SalesDbContext.Outbox,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxWorker<SalesOutboxDbContext>(

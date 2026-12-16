@@ -8,23 +8,27 @@ No workflow graph, worker, clock, transaction, schema migration, save or commit 
 
 ## Setup and native ownership
 
-Import `Gloaming.Messaging.EntityFrameworkCore.Postgres`. Configure the three independent
-capabilities in the owning context:
+Import `Gloaming.Messaging.EntityFrameworkCore.Postgres`. Configure the two independent mapped
+capabilities in the owning context and register the module's outbox from
+[Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md); the outbox table is not
+in the EF model, and the module's migration creates it from that package's DDL:
 
 ```csharp
-modelBuilder.ConfigurePostgresOutbox("work", "outbox");
 modelBuilder.ConfigurePostgresDueIntents("work");
 modelBuilder.ConfigurePostgresContributions("work");
 
+services.AddPostgresOutbox<WorkDatabase>(WorkDatabase.Outbox);
 services.AddPostgresContributions<WorkDatabase>();
 options.ConfigureGloamingCapabilities<WorkDatabase>(serviceProvider);
 ```
 
 The save coordinator comes from `Gloaming.EntityFrameworkCore`. The registration also adds the
-finite-intent guard, and the save coordinator runs them on both native save paths. Completion and
-timeout notices are inserted into the outbox at once on the context's transaction, before the
+finite-intent guard, and the save coordinator runs them on both native save paths; the
+registered operations resolve `IOutbox<WorkDatabase>`. Completion and
+timeout notices are inserted through that outbox at once on the context's transaction, before the
 save; commit only after the save succeeds. The constructor inspects the native
-model without opening a connection. Missing/changed mappings fail before operation I/O.
+model without opening a connection. Missing/changed mappings fail before operation I/O; the
+outbox table's existence is not checked.
 
 Consumer migrations deploy `contribution_sets` and `contributions` before writers start. Schema
 and table names are configurable and follow the package's
@@ -45,7 +49,8 @@ guards reject direct edits/deletes; explicit maintenance/removal requires separa
 Use a fresh owning context and original explicit native PostgreSQL ReadCommitted transaction
 for each decision. Use each complete set generation once in that context; business rows and other
 generations may participate. The caller saves and commits all proposals. The model also requires
-finite/outbox tables when a particular definition selects no timeout.
+the finite table, and the database the outbox table, when a particular definition selects no
+timeout.
 
 ## Register and contribute
 
@@ -58,7 +63,7 @@ var definition = new ContributionSetDefinition(
     timeout: null);
 
 await using var transaction = await database.Database.BeginTransactionAsync(token);
-new PostgresContributionSets<WorkDatabase>(database).Register(key, definition);
+new PostgresContributionSets<WorkDatabase>(database, outbox).Register(key, definition);
 await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ```

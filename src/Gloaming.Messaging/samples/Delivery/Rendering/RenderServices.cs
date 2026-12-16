@@ -1,6 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,8 +13,11 @@ public static class RenderServices
         services.AddDbContext<RenderDbContext>(options =>
             RenderDbContext.Configure(options, connection)
         );
-        services.AddPostgresInbox<RenderDbContext>();
-        services.AddPostgresInboxProcessor<RenderDbContext>(new(TimeSpan.FromSeconds(1)));
+        services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox);
+        services.AddPostgresInboxProcessor<RenderDbContext>(
+            RenderDbContext.Inbox,
+            new(TimeSpan.FromSeconds(1))
+        );
         services.AddInboxHandler<RenderDbContext, RenderExportHandler>(
             RenderExportHandler.Subscription
         );

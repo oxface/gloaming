@@ -1,6 +1,5 @@
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -30,7 +29,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
             }
         );
         services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>("render");
-        services.AddPostgresInboxDeadLetters<InboxConsumer>();
+        services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         await using var provider = services.BuildServiceProvider();
         var message = Message();
         await ReceiveAsync(provider, message);
@@ -55,13 +54,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         await using var maintenance = Context(connection);
         Assert.Equal(
             1,
-            await maintenance.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                1,
-                Token
-            )
+            await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
         );
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
         scenario.OnHandle = (_, _, _) =>
@@ -116,7 +109,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
             )
         );
         await using var fresh = Context(connection);
-        var row = await fresh.Set<InboxMessageRecord>().SingleAsync(Token);
+        var row = await fresh.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(recreated.ReceiptId, row.ReceiptId);
         Assert.Equal(1, row.FailureCount);
         Assert.Equal(1, row.RedriveCount);
@@ -155,16 +148,10 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         await using var database = Context(connection);
         Assert.Equal(
             1,
-            await database.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                10,
-                Token
-            )
+            await database.DeleteProcessedAsync("render", "exports", Cutoff, 10, Token)
         );
         var survivors = await database
-            .Set<InboxMessageRecord>()
+            .Set<InboxRow>()
             .AsNoTracking()
             .Select(row => row.MessageId)
             .ToArrayAsync(Token);
@@ -177,7 +164,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
     }
 
     // The batch filters one lane by processing time and takes the oldest receipts first.
-    // ConfigurePostgresInbox maps the partial index that can serve exactly that, so an index
+    // The inbox DDL creates the partial index that can serve exactly that, so an index
     // scan returns those receipts in order and can stop at the batch limit.
     [Fact]
     public async Task BatchStatementIsServedByTheMappedRetentionIndex()
@@ -197,13 +184,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         await using (var database = Context(connection))
             Assert.Equal(
                 1,
-                await database.DeleteProcessedPostgresInboxBatchAsync(
-                    "render",
-                    "exports",
-                    Cutoff,
-                    1,
-                    Token
-                )
+                await database.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
             );
 
         var plan = await PostgresStatements.PlanAsync(
@@ -293,7 +274,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
             await arrival.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         await using var fresh = Context(connection);
-        Assert.Null((await fresh.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.Null((await fresh.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
         Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(Token));
     }
 }

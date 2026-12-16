@@ -1,6 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -46,6 +46,7 @@ public static class OutboxTestHost
                 receiver
             ));
             builder.Services.AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
+                ExportDbContext.Outbox,
                 new(leaseDuration ?? TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5))
             );
             builder.Services.AddOutboxFailurePolicy<ExportDbContext, ExportOutboxFailurePolicy>();
@@ -72,7 +73,7 @@ public static class OutboxTestHost
                         .RequireClaim("permission", ExportOperatorAuthenticationHandler.Permission)
                 )
             );
-            builder.Services.AddPostgresOutboxDeadLetters<ExportDbContext>();
+            builder.Services.AddPostgresOutboxDeadLetters<ExportDbContext>(ExportDbContext.Outbox);
         }
 
         var app = builder.Build();

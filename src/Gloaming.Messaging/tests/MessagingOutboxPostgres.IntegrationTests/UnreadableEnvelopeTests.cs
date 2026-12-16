@@ -2,7 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -313,7 +313,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
     {
         await using var database = Context(connection);
         return await database
-            .Set<OutboxMessageRecord>()
+            .Set<OutboxRow>()
             .AsNoTracking()
             .Where(row => row.MessageId == messageId)
             .Select(row => new Lifecycle(

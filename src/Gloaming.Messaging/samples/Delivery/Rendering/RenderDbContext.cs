@@ -1,5 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -7,6 +6,9 @@ namespace Gloaming.Samples.Messaging.Rendering;
 
 public sealed class RenderDbContext(DbContextOptions<RenderDbContext> options) : DbContext(options)
 {
+    // The inbox is not in the EF model: the initial migration creates it from the storage DDL.
+    public static StorageTable Inbox { get; } = new("rendering", "incoming_work");
+
     public static void Configure(DbContextOptionsBuilder options, string connection) =>
         options.UseNpgsql(connection, postgres =>
             postgres.MigrationsHistoryTable("__EFMigrationsHistory", "rendering")
@@ -21,7 +23,6 @@ public sealed class RenderDbContext(DbContextOptions<RenderDbContext> options) :
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ConfigurePostgresInbox("rendering", "incoming_work");
         var job = modelBuilder.Entity<RenderJob>();
         job.ToTable("jobs", "rendering", table =>
             table.HasCheckConstraint("ck_job_pages", "\"Pages\" > 0")

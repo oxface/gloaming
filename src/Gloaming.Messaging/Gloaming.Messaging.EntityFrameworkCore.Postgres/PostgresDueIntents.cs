@@ -7,20 +7,26 @@ using Microsoft.Extensions.Logging;
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
 /// <summary>Stages finite occurrences, suppression and bounded locked outbox handoff in caller-owned native transactions.</summary>
-/// <typeparam name="TContext">The context owning both occurrences and the outbox, together with selected business changes.</typeparam>
+/// <typeparam name="TContext">The context owning the occurrences, together with selected business changes; also the outbox's store key.</typeparam>
 public sealed partial class PostgresDueIntents<TContext>
     where TContext : DbContext
 {
     private readonly TContext database;
+    private readonly IOutbox<TContext> outbox;
     private readonly DueIntentStorage storage;
     private readonly DueIntentScope scope;
 
-    /// <summary>Validates the fixed PostgreSQL occurrence/outbox model without opening a connection.</summary>
-    public PostgresDueIntents(TContext database)
+    /// <summary>Validates the fixed PostgreSQL occurrence model without opening a connection.</summary>
+    /// <param name="database">The context that maps the occurrences.</param>
+    /// <param name="outbox">The module's outbox, which release enqueues into on the context's
+    /// transaction, such as a <c>PostgresOutbox</c> on the same database.</param>
+    public PostgresDueIntents(TContext database, IOutbox<TContext> outbox)
     {
         ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(outbox);
 
         this.database = database;
+        this.outbox = outbox;
         storage = new(database);
         scope = DueIntentScope.For(database);
     }
@@ -136,7 +142,6 @@ public sealed partial class PostgresDueIntents<TContext>
                     "Release each scope in a fresh context without tracked occurrences for that scope."
                 );
 
-            var outbox = new PostgresOutbox<TContext>(database);
             var transaction = database.Database.CurrentTransaction!.GetDbTransaction();
             List<Guid> released = [];
             DueIntentRecord? cursor = null;

@@ -10,7 +10,7 @@ public static class PostgresContributionConfiguration
 {
     internal const string Capability = "contributions.postgres.v1";
 
-    /// <summary>Maps independent retained generation/contribution tables. ConfigurePostgresDueIntents and ConfigurePostgresOutbox are also required.</summary>
+    /// <summary>Maps independent retained generation/contribution tables. ConfigurePostgresDueIntents and a module outbox are also required.</summary>
     public static void ConfigurePostgresContributions(
         this ModelBuilder model,
         string schema,

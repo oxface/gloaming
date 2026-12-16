@@ -1,6 +1,6 @@
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -27,7 +27,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         await tx.RollbackAsync(Token);
         await using var observer = Context(connection);
         Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
             .Build();
         var runner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             db,
-            new PostgresOutbox<WorkflowDatabase>(db),
+            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
             definition
         );
         // The native transaction exists, so only the ambient rule can reject the operation.
@@ -90,7 +90,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
                         fresh,
-                        new PostgresOutbox<WorkflowDatabase>(fresh),
+                        new PostgresOutbox<WorkflowDatabase>(OutboxTable),
                         definition
                     ).StartAsync(key, new("workspace"), Token)
                 )
@@ -144,7 +144,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
 
         await using var observer = Context(connection);
         Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         await using (var observer = Context(connection))
         {
             Assert.Null(await Runner(observer, methods).ReadAsync(key, Token));
-            Assert.Empty(await observer.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
         }
 
         Assert.Equal(1, (await Start(connection, methods, key)).Version);
@@ -251,7 +251,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         await using (var observer = Context(connection))
         {
             Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-            Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+            Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
         }
 
         Assert.Equal(2, (await Continue(connection, methods, first, true)).Version);
@@ -278,10 +278,10 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         await losingTx.RollbackAsync(Token);
         await using var observer = Context(connection);
         Assert.Equal(committed, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await observer.Set<OutboxRow>().CountAsync(Token));
         Assert.False(
             await observer
-                .Set<OutboxMessageRecord>()
+                .Set<OutboxRow>()
                 .AnyAsync(row => row.MessageId == rejected.PendingCommandId, Token)
         );
     }
@@ -304,7 +304,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         await tx.RollbackAsync(Token);
         await using var observer = Context(connection);
         Assert.Empty(await observer.Set<WorkflowInstanceRecord>().ToArrayAsync(Token));
-        Assert.Empty(await observer.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     [Fact]

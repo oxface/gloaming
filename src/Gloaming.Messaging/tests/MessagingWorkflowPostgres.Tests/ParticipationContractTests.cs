@@ -1,5 +1,5 @@
 using System.Transactions;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -190,6 +190,6 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     {
         await using var observer = Context(connection);
         Assert.Equal(0, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
-        Assert.Equal(0, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(0, await observer.Set<OutboxRow>().CountAsync(Token));
     }
 }

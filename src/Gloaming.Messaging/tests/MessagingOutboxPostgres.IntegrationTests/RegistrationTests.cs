@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -28,18 +28,19 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         Assert.Throws<InvalidOperationException>(() =>
             services.AddOutboxFailurePolicy<OutboxConsumer, RegisteredPolicy>()
         );
-        services.AddPostgresOutboxDeadLetters<OutboxConsumer>();
-        services.AddPostgresOutboxDeadLetters<OutboxConsumer>();
+        services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
+        services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
         await using var first = provider.CreateAsyncScope();
         await using var second = provider.CreateAsyncScope();
+        // The reader holds only its table identity, so one instance serves every scope.
         Assert.Same(
             first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>(),
             first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>()
         );
-        Assert.NotSame(
+        Assert.Same(
             first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>(),
             second.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>()
         );
@@ -57,17 +58,16 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     {
         var services = new ServiceCollection();
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["first"] }
         );
         var failure = Assert.Throws<InvalidOperationException>(() =>
             services.AddPostgresOutboxDispatcher<OutboxConsumer, OtherPublisher>(
+                Table,
                 new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["second"] }
             )
         );
-        Assert.Equal(
-            "An outbox dispatcher is already registered for this context.",
-            failure.Message
-        );
+        Assert.Equal("An outbox dispatcher is already registered for this store.", failure.Message);
         Assert.Single(services, item =>
             item.ServiceType == typeof(IOutboxDispatcher<OutboxConsumer>)
         );
@@ -84,12 +84,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     public async Task TypedModuleRegistrationsAndQuotedTablesRemainIndependent()
     {
         string connection = await DatabaseAsync(postgres);
-        await using (
-            var second = new OtherModule(
-                new DbContextOptionsBuilder<OtherModule>().UseNpgsql(connection).Options
-            )
-        )
-            await second.Database.ExecuteSqlRawAsync(second.Database.GenerateCreateScript(), Token);
+        await MessagingTables.CreateOutboxAsync(connection, OtherModule.Table, Token);
         var services = new ServiceCollection();
         services.AddDbContext<OutboxConsumer>(options => options.UseNpgsql(connection));
         services.AddDbContext<OtherModule>(options => options.UseNpgsql(connection));
@@ -98,12 +93,14 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         var secondPublisher = new OtherPublisher();
         services.AddScoped(_ => firstPublisher);
         services.AddScoped(_ => secondPublisher);
-        services.AddPostgresOutbox<OutboxConsumer>();
-        services.AddPostgresOutbox<OtherModule>();
+        services.AddPostgresOutbox<OutboxConsumer>(Table);
+        services.AddPostgresOutbox<OtherModule>(OtherModule.Table);
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddPostgresOutboxDispatcher<OtherModule, OtherPublisher>(
+            OtherModule.Table,
             new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2))
         );
         services.AddOutboxWorker<OutboxConsumer>(
@@ -187,11 +184,11 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
                 await using var scope = provider.CreateAsyncScope();
                 int first = await scope
                     .ServiceProvider.GetRequiredService<OutboxConsumer>()
-                    .Set<OutboxMessageRecord>()
+                    .Set<OutboxRow>()
                     .CountAsync(row => row.DispatchedAt != null, timeout.Token);
                 int second = await scope
                     .ServiceProvider.GetRequiredService<OtherModule>()
-                    .Set<OutboxMessageRecord>()
+                    .Set<OutboxRow>()
                     .CountAsync(row => row.DispatchedAt != null, timeout.Token);
                 if (first == 2 && second == 2)
                     break;
@@ -225,44 +222,34 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         Assert.Empty(publisher.Messages);
     }
 
+    // A table identity PostgreSQL cannot hold and invalid options fail at registration, before
+    // any database is contacted.
     [Fact]
-    public void MissingOrIncompatibleModelAndInvalidOptionsFailWithoutOpeningTheDatabase()
+    public void InvalidTableAndOptionsFailWithoutOpeningTheDatabase()
     {
-        using var context = new MissingModel(
-            new DbContextOptionsBuilder<MissingModel>()
-                .UseNpgsql("Host=not-opened;Database=not-opened")
-                .Options
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            RegisteredDispatcher.Create(
-                context,
-                new RecordingPublisher(),
-                new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
-            )
-        );
-        using var unmapped = new MissingModel(new DbContextOptionsBuilder<MissingModel>().Options);
-        Assert.Throws<InvalidOperationException>(() =>
-            RegisteredDispatcher.Create(
-                unmapped,
-                new RecordingPublisher(),
-                new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
-            )
-        );
         var services = new ServiceCollection();
+        Assert.Throws<ArgumentException>(() =>
+            services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+                new StorageTable("messages", new string('q', 64)),
+                new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
+            )
+        );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+                Table,
                 new(TimeSpan.Zero, TimeSpan.Zero)
             )
         );
+        Assert.Empty(services);
     }
 }
 
-public sealed class MissingModel(DbContextOptions<MissingModel> options) : DbContext(options);
-
 public sealed class OtherModule(DbContextOptions<OtherModule> options) : DbContext(options)
 {
+    internal static readonly StorageTable Table = new("Other Module", "Quoted Queue");
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-        modelBuilder.ConfigurePostgresOutbox("Other Module", "Quoted Queue");
+        modelBuilder.MapOutboxRows(Table.Schema, Table.Name);
 }
 
 public sealed class OtherPublisher : IMessagePublisher

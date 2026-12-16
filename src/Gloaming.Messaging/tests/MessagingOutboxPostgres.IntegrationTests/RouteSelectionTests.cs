@@ -1,5 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +24,7 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         Assert.Equal(included.MessageId, Assert.Single(publisher.Messages).MessageId);
         Assert.Equal(OutboxDispatchResult.NoWork, await dispatcher.DispatchNextAsync(Token));
         var untouched = await database
-            .Set<OutboxMessageRecord>()
+            .Set<OutboxRow>()
             .AsNoTracking()
             .SingleAsync(row => row.MessageId == excluded.MessageId, Token);
         Assert.Equal(0, untouched.Attempts);
@@ -31,7 +32,7 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         Assert.Null(untouched.LeaseToken);
         Assert.Null(untouched.LeaseUntil);
         Assert.Null(untouched.DispatchedAt);
-        Assert.Equal(2, await database.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await database.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -115,6 +116,7 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         Assert.Throws<ArgumentException>(() => Select(database, new RecordingPublisher(), routes));
         Assert.Throws<ArgumentException>(() =>
             new ServiceCollection().AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+                Table,
                 new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routes }
             )
         );

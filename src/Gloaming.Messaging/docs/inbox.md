@@ -7,19 +7,21 @@ operations remain independently usable without this package.
 
 Retain incoming delivery before acknowledging its transport, then process it separately.
 Inbox-only use needs neither an outbox table/publisher nor event sourcing or context libraries.
-PostgreSQL through Npgsql EF is the supported runtime.
+PostgreSQL through [Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md) is the
+supported runtime, from EF or plain ADO.NET.
 
 ## Explicit composition
 
-```csharp
-// Owning context's OnModelCreating; choose schema/table explicitly.
-model.ConfigurePostgresInbox("rendering", "incoming_work");
+Import `Gloaming.Messaging.Postgres`. The module's migration creates the inbox from
+`PostgresMessagingSchema.CreateInboxTableSql(RenderDbContext.Inbox)`; no EF model maps it.
+The sample's `RenderDbContext.Inbox` is `new StorageTable("rendering", "incoming_work")`.
 
+```csharp
 // Native context registration/provider/migrations remain consumer source.
-services.AddPostgresInbox<RenderDbContext>(); // Intake only is independently usable.
+services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox); // Intake only is independently usable.
 services.AddInboxHandler<RenderDbContext, RenderExportHandler>("rendering.jobs");
 services.AddPostgresInboxProcessor<RenderDbContext>(
-    new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
+    RenderDbContext.Inbox, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
 
 // Optional, after processor/handler and native logging.
 services.AddInboxWorker<RenderDbContext>("rendering.jobs",
@@ -28,15 +30,14 @@ services.AddInboxWorker<RenderDbContext>("rendering.jobs",
 ```
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global
-handler registry. All services are keyed by the owning context type; handler bindings additionally
-use native keyed DI by subscription. Duplicate handler registration is a configuration error, and
-so is a second processor registration for the same context. `AddInboxHandler` and the worker
-come from the hosting package.
-Each context maps one provided inbox record/table and keeps the
-[provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables).
-Its public getters permit native EF diagnostics. Intake, processing and recovery write the table
-with SQL; tracked lifecycle inserts/edits/deletes are not supported, and no save guard checks
-them. Privileged SQL and bulk writes are outside this contract.
+handler registry. All services are keyed by the owning store type, here the context; handler
+bindings additionally use native keyed DI by subscription. Duplicate handler registration is a
+configuration error, and so is a second processor registration for the same store.
+`AddInboxHandler` and the worker come from the hosting package. Each store binds one inbox
+table, created from the package's [DDL](../Gloaming.Messaging.Postgres/README.md#tables).
+Intake, processing and recovery read and write the table with SQL on the caller's transaction;
+no EF model, query filter or save guard is involved. Privileged SQL and bulk writes are outside
+this contract.
 
 Subscriptions are processing lanes within that table, not separate tables or necessarily separate
 producers. Each context/subscription selects one handler, which can decode multiple configured
@@ -80,7 +81,7 @@ details in its error text. Transport code must not treat that conflict as accept
 The insert handles a competing unique key, then a separate ReadCommitted statement observes
 the committed winner. A rolled-back winner permits the contender to insert. If retention
 removes the winner before comparison, intake attempts insertion again. Three insert/compare
-observations without a visible winner throw DbUpdateConcurrencyException without acceptance;
+observations without a visible winner throw `System.Data.DBConcurrencyException` without acceptance;
 review native SELECT/RLS visibility or retry the caller-owned transaction after contention.
 There is no application-level JSON hash/canonicalization engine.
 
@@ -166,7 +167,7 @@ its immediate cause. Neither deduplicates business work. A new reply commonly in
 and sets causation to the incoming MessageId. Consumers perform this explicit mapping; there is
 no ambient Gloaming metadata runtime.
 
-The sequential worker validates processor/model/handler binding at startup, invokes fresh scoped
+The sequential worker validates processor/handler binding at startup, invokes fresh scoped
 attempts and applies positive idle/failure delays. A recorded processing failure returns
 FailureRecorded, already logged by the processor, and the worker polls again at once; the failure
 delay follows only an exception, which means no durable outcome is known.

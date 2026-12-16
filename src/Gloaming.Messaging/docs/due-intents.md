@@ -1,25 +1,32 @@
 # Finite durable due-time intents
 
 `PostgresDueIntents<TContext>` retains a finite occurrence and its original outgoing envelope,
-suppresses pending work, and stages bounded eligible handoff to the same context's outbox.
-It belongs to `Gloaming.Messaging.EntityFrameworkCore.Postgres`; no additional dependency or
-Hosting package is required. The caller owns admission, source/business concurrency, native
+suppresses pending work, and stages bounded eligible handoff to the module's outbox.
+It belongs to `Gloaming.Messaging.EntityFrameworkCore.Postgres` and enqueues through an
+`IOutbox<TContext>`, such as a `PostgresOutbox<TContext>` from
+[Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md); no Hosting package is
+required. The caller owns admission, source/business concurrency, native
 ReadCommitted transaction, save, commit and repetition. No clock or publisher runs implicitly.
 
 ## Native setup
 
-Map one provided occurrence table and one provided PostgreSQL outbox in the owning context:
+Map one provided occurrence table in the owning context. The outbox table is not in the EF
+model: the module's migration creates it from the
+[storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables) in the same database.
 
 ```csharp
-model.ConfigurePostgresOutbox("personnel", "outgoing");
+// In the owning context's OnModelCreating:
 model.ConfigurePostgresDueIntents("personnel", "due_intents");
+
+// On the owning context, for the outbox registration and operations:
+public static StorageTable Outbox { get; } = new("personnel", "outgoing");
 ```
 
 Consumer migrations create both tables. `ConfigurePostgresDueIntents` enforces the package's
 [quoted-identifier rule](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#identifiers)
-for its schema and table names. `ConfigurePostgresOutbox` does not use that guard; choose outbox
-schema and table names within PostgreSQL's 63-byte identifier limit to avoid truncation.
-Keep both [provided tables](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables).
+for its schema and table names; the outbox's `StorageTable` follows the storage package's
+[identifier rule](../Gloaming.Messaging.Postgres/README.md#identifiers).
+Keep the [provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables).
 Additional native indexes, grants and RLS policies are consumer-owned. EF query filters on
 occurrences are unsupported. Release locks its bounded batch in native SQL, and EF would apply a
 query filter only after that limit, so hidden occurrences could take every slot and hold their
@@ -32,13 +39,15 @@ the same checks.
 Install the save coordinator in native scoped context options:
 
 ```csharp
+services.AddPostgresOutbox<PersonnelDatabase>(PersonnelDatabase.Outbox);
 services.AddPostgresDueIntents<PersonnelDatabase>();
 services.AddDbContext<PersonnelDatabase>((provider, options) =>
     options.UseNpgsql(connection)
         .ConfigureGloamingCapabilities<PersonnelDatabase>(provider));
 ```
 
-This registers due-intent validation, with native asynchronous reads in async saves.
+This registers due-intent validation, with native asynchronous reads in async saves, and the
+scoped operations, which resolve the registered `IOutbox<PersonnelDatabase>`.
 The save coordinator runs it on every native save overload. It never opens, commits or rolls
 back a transaction. Raw/bulk SQL and deliberately omitted save wiring
 remain outside the tracked-write contract.
@@ -65,7 +74,8 @@ operation context. Consumers admit the requested scope and configure any databas
 ```csharp
 await using var transaction = await database.Database.BeginTransactionAsync(token);
 // Lock/check the source and decide the new generation using consumer-owned business rules.
-var intents = new PostgresDueIntents<PersonnelDatabase>(database);
+var intents = new PostgresDueIntents<PersonnelDatabase>(
+    database, new PostgresOutbox<PersonnelDatabase>(PersonnelDatabase.Outbox));
 await intents.SuppressAsync(previousKey, token);
 intents.Stage(newKey, explicitlyCalculatedDueAt, originalOutgoingMessage);
 await database.SaveChangesAsync(token);
@@ -128,8 +138,10 @@ the surrounding operation fails.
 | AlreadyReleased | Handoff has committed; this operation cannot recall it. |
 | Missing | No visible occurrence matches the complete key. |
 
-Release stages Pending to Released and inserts the exact retained envelope into the owning
-outbox at once on the context's transaction, before the save. Commit only after the save
+Release stages Pending to Released and inserts the exact retained envelope through the module's
+outbox at once on the context's transaction, before the save. The outbox table must be in the
+same database; the operations don't check that it exists, so a missing table fails at the first
+release. Commit only after the save
 succeeds: otherwise the messages commit while their occurrences stay pending.
 Required validation observes the occurrence even when detached or prematurely accepted.
 An Unchanged participant must already match native stored values in the original transaction;

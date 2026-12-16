@@ -6,7 +6,8 @@ application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
 11), and the command-receipt stores only their ADO.NET driver: Npgsql 11 for
 `Gloaming.CommandReceipts.Postgres`, Microsoft.Data.SqlClient 8 (with the patched
 Microsoft.Bcl.Cryptography 11) for `.SqlServer` and Microsoft.Data.Sqlite 11 for `.Sqlite`, with
-no EF. The `.AspNetCore` packages need the ASP.NET Core 11 shared framework, the
+no EF. `Gloaming.Messaging.Postgres` likewise needs only Npgsql 11. The `.AspNetCore` packages
+need the ASP.NET Core 11 shared framework, the
 `Gloaming.Agents.*` packages Microsoft Agent Framework 1.29 and `Gloaming.Evaluations` Microsoft
 AI Evaluation 11.1. Packages such as `Gloaming.Events.History` depend on no external package.
 Each package's nuspec lists its minimum versions. Package selection, application composition
@@ -220,7 +221,9 @@ reading can miss:
 4. Run `dotnet ef migrations has-pending-model-changes` for every context that maps a
    Gloaming-provided table, then add and review the migrations. Column renames and length bounds
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
-   renamed column.
+   renamed column. Tables created from published DDL text and mapped by no model, such as the
+   Messaging outbox and inbox, don't reach this check: compare the selected release's DDL with
+   the table your migration created.
 5. Compare each context's capability registrations, runtime grants and transaction lifetimes
    with the owning package README. Guards can start reading stored rows.
    The
@@ -257,6 +260,49 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
    `CommandReceiptContent` constructor rejects other payloads, as it already rejected NUL.
    Scope and operation text follow the same rule and also may not end with a space. No stored
    receipt is repaired or migrated.
+
+### Messaging outbox and inbox move to Gloaming.Messaging.Postgres
+
+Since 0.4.0, PostgreSQL outbox and inbox storage is the EF-free
+[`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md)
+([0050](adr/0050-messaging-storage-seam.md)). `Gloaming.Messaging.EntityFrameworkCore` is the
+thin EF adapter, and `Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps only due intents and
+contribution sets. For each module that used the outbox or inbox:
+
+1. Reference `Gloaming.Messaging.Postgres` and import its namespace. Name each table with a
+   `StorageTable(schema, name)` and pass it to `AddPostgresOutbox`, `AddPostgresOutboxDeadLetters`,
+   `AddPostgresOutboxDispatcher`, `AddPostgresInbox`, `AddPostgresInboxDeadLetters` and
+   `AddPostgresInboxProcessor`, or to the stores' constructors. The dead-letter readers are now
+   registered as singletons.
+2. Remove `ConfigureOutbox`, `ConfigureInbox`, `ConfigurePostgresOutbox`, `ConfigurePostgresInbox`
+   and any tenant ownership or query filter declared on their records; `OutboxMessageRecord` and
+   `InboxMessageRecord` are gone. Review the generated migration: EF can scaffold drops for
+   tables removed from the model. If keeping the tables, remove those drops and compare the
+   deployed columns, constraints and indexes with the new DDL. A new table comes from
+   `PostgresMessagingSchema.CreateOutboxTableSql` or `CreateInboxTableSql`, copied into a
+   migration you own.
+3. Replace the context extensions with static calls on the caller's ReadCommitted transaction:
+   `ReadPostgresOutboxBacklogAsync` with `PostgresOutboxDiagnostics.ReadBacklogAsync`,
+   `DeleteCompletedPostgresOutboxBatchAsync` with
+   `PostgresOutboxRetention.DeleteCompletedBatchAsync` and
+   `DeleteProcessedPostgresInboxBatchAsync` with `PostgresInboxRetention.DeleteProcessedBatchAsync`.
+   They no longer own a transaction: the caller commits, and deletion takes effect then.
+4. Pass the module's outbox to `new PostgresDueIntents<TContext>(context, outbox)`,
+   `new PostgresContributionSets<TContext>(context, outbox)` and
+   `new PostgresRecurringIntents<TContext>(context, outbox)`, or register it before
+   `AddPostgresDueIntents`, `AddPostgresContributions` or `AddPostgresRecurrence`. They no
+   longer check that the EF model maps an outbox.
+5. Dead-letter reads are SQL on the caller's transaction: EF query filters no longer apply, and
+   PostgreSQL grants and row-level security still do. Restrict tenant rows with database
+   policies instead of EF ownership filters.
+6. Catch `System.Data.DBConcurrencyException` instead of EF's `DbUpdateConcurrencyException` for
+   the intake race that observes no retained receipt three times.
+7. Commands set no `CommandTimeout`: they take the connection string's `Command Timeout` instead
+   of the EF context's timeout. Table names longer than 63 UTF-8 bytes now fail at construction
+   or registration.
+8. The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors,
+   including an RLS lane's per-transaction check, no longer run for them. Open its connection
+   with `EfMessaging.OpenDispatchConnectionAsync`, which runs the lane's connection-open check.
 
 ### Save capabilities run through the save coordinator
 

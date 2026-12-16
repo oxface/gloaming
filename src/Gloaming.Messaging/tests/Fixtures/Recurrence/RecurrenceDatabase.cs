@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,9 +14,15 @@ namespace Gloaming.Messaging.RecurrenceProof;
 public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> options)
     : DbContext(options)
 {
+    // The module's outbox table, created from the storage package's DDL beside the EF schema.
+    public static StorageTable OutboxTable { get; } = new("recurrence", "outbox");
+
+    // The outbox that released occurrences enqueue into on the context's transaction.
+    public static PostgresOutbox<RecurrenceDatabase> Outbox { get; } = new(OutboxTable);
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ConfigurePostgresOutbox("recurrence", "outbox");
+        modelBuilder.MapOutboxRows(OutboxTable.Schema, OutboxTable.Name);
         modelBuilder.ConfigurePostgresDueIntents("recurrence");
         modelBuilder.ConfigurePostgresRecurrence("recurrence");
         modelBuilder

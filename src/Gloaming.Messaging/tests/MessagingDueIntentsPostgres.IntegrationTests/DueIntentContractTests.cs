@@ -4,6 +4,8 @@ using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -35,7 +37,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            new PostgresDueIntents<ContractDatabase>(database).Stage(Key(), Due, Message());
+            new PostgresDueIntents<ContractDatabase>(database, Outbox).Stage(Key(), Due, Message());
             database.Add(new Effect { Id = 1 });
             if (suppression == "accept")
                 database.ChangeTracker.AcceptAllChanges();
@@ -65,7 +67,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Single(
-                await new PostgresDueIntents<ContractDatabase>(database).ReleaseAsync(
+                await new PostgresDueIntents<ContractDatabase>(database, Outbox).ReleaseAsync(
                     "global",
                     Due,
                     1,
@@ -100,7 +102,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await new PostgresDueIntents<ContractDatabase>(database).ReleaseAsync(
+            await new PostgresDueIntents<ContractDatabase>(database, Outbox).ReleaseAsync(
                 "global",
                 Due,
                 1,
@@ -117,7 +119,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
 
         await ExpectedAsync(connection, 1, 1, 0, DueIntentState.Released);
         await using var read = Open(connection);
-        var outgoing = await read.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var outgoing = await read.Set<OutboxRow>().SingleAsync(Token);
         Assert.Null(outgoing.TenantKey);
         Assert.Equal("global-route", outgoing.RouteKey);
         Assert.Equal("reminder.ready", outgoing.MessageName);
@@ -150,7 +152,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             await transaction.CreateSavepointAsync("before", Token);
-            var intents = new PostgresDueIntents<ContractDatabase>(database);
+            var intents = new PostgresDueIntents<ContractDatabase>(database, Outbox);
             if (release)
                 await intents.ReleaseAsync("global", Due, 1, Token);
             else
@@ -182,7 +184,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         using var payload = JsonDocument.Parse("""{ "z": 1, "a": [1.50, 2] }""");
-        new PostgresDueIntents<ContractDatabase>(database).Stage(
+        new PostgresDueIntents<ContractDatabase>(database, Outbox).Stage(
             Key(),
             Due,
             new OutgoingMessage(
@@ -228,7 +230,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        new PostgresDueIntents<ContractDatabase>(database).Stage(Key(), Due, Message());
+        new PostgresDueIntents<ContractDatabase>(database, Outbox).Stage(Key(), Due, Message());
         var entry = database.ChangeTracker.Entries<DueIntentRecord>().Single();
         entry.Property(property).CurrentValue = property switch
         {
@@ -245,7 +247,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         await using var database = Open(connection);
-        var intents = new PostgresDueIntents<ContractDatabase>(database);
+        var intents = new PostgresDueIntents<ContractDatabase>(database, Outbox);
         await using (var first = await database.Database.BeginTransactionAsync(Token))
         {
             intents.Stage(Key(), Due, Message());
@@ -271,11 +273,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using (var old = Open(connection))
         {
             await using var transaction = await old.Database.BeginTransactionAsync(Token);
-            await new PostgresOutbox<ContractDatabase>(old).EnqueueAsync(
-                transaction.GetDbTransaction(),
-                Message(delivery),
-                Token
-            );
+            await Outbox.EnqueueAsync(transaction.GetDbTransaction(), Message(delivery), Token);
             await transaction.CommitAsync(Token);
         }
 
@@ -284,7 +282,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         {
             await using var transaction = await release.Database.BeginTransactionAsync(Token);
             var error = await Assert.ThrowsAsync<PostgresException>(() =>
-                new PostgresDueIntents<ContractDatabase>(release).ReleaseAsync(
+                new PostgresDueIntents<ContractDatabase>(release, Outbox).ReleaseAsync(
                     "global",
                     Due,
                     1,
@@ -313,7 +311,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         options.ConfigureGloamingCapabilities<ContractDatabase>(provider);
         await using var database = new ContractDatabase(options.Options);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        await new PostgresDueIntents<ContractDatabase>(database).ReleaseAsync(
+        await new PostgresDueIntents<ContractDatabase>(database, Outbox).ReleaseAsync(
             "global",
             Due,
             1,
@@ -345,7 +343,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             // The envelope refuses the shape, so Stage never receives it.
             Assert.Throws<JsonException>(() =>
-                new PostgresDueIntents<ContractDatabase>(database).Stage(
+                new PostgresDueIntents<ContractDatabase>(database, Outbox).Stage(
                     Key(),
                     Due,
                     new(Guid.NewGuid(), "route", "opaque.content", 1, source.RootElement)
@@ -363,6 +361,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var database = Open(connection);
         await database.Database.EnsureCreatedAsync(Token);
+        await database.CreateOutboxAsync(OutboxTable, Token);
         return connection;
     }
 
@@ -388,7 +387,10 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    new PostgresDueIntents<FaultyDatabase>(database)
+                    new PostgresDueIntents<FaultyDatabase>(
+                        database,
+                        new PostgresOutbox<FaultyDatabase>(OutboxTable)
+                    )
                 )
                 .Message
         );
@@ -424,7 +426,10 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             message,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    new PostgresDueIntents<FaultyDatabase>(unregistered)
+                    new PostgresDueIntents<FaultyDatabase>(
+                        unregistered,
+                        new PostgresOutbox<FaultyDatabase>(OutboxTable)
+                    )
                 )
                 .Message
         );
@@ -450,7 +455,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var intents = new PostgresDueIntents<ContractDatabase>(database);
+            var intents = new PostgresDueIntents<ContractDatabase>(database, Outbox);
             for (int minutes = 1; minutes <= 2; minutes++)
                 intents.Stage(
                     new("global", Guid.NewGuid(), Guid.NewGuid()),
@@ -496,7 +501,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal(
                 [visible],
-                await new PostgresDueIntents<ContractDatabase>(database).ReleaseAsync(
+                await new PostgresDueIntents<ContractDatabase>(database, Outbox).ReleaseAsync(
                     "global",
                     Due.AddHours(1),
                     maximum: 1,
@@ -517,10 +522,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             [DueIntentState.Pending, DueIntentState.Pending, DueIntentState.Released],
             states
         );
-        Assert.Equal(
-            visible,
-            (await observer.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
-        );
+        Assert.Equal(visible, (await observer.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
     [Fact]
@@ -530,13 +532,17 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             .UseNpgsql("Host=unused;Database=unused;Username=unused")
             .Options;
         using var database = new ContractDatabase(options);
-        _ = new PostgresDueIntents<ContractDatabase>(database);
+        _ = new PostgresDueIntents<ContractDatabase>(database, Outbox);
     }
 
     // The registered guards resolve no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
         .AddPostgresDueIntents<ContractDatabase>()
         .BuildServiceProvider();
+
+    // The module's outbox, created from the storage DDL beside the EF schema.
+    private static readonly StorageTable OutboxTable = new("timers", "outbox");
+    private static readonly PostgresOutbox<ContractDatabase> Outbox = new(OutboxTable);
 
     // Each context gets its own options, and so its own save coordinator.
     private static ContractDatabase Open(string connection) =>
@@ -572,7 +578,11 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     {
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        new PostgresDueIntents<ContractDatabase>(database).Stage(Key(), Due, Message(delivery));
+        new PostgresDueIntents<ContractDatabase>(database, Outbox).Stage(
+            Key(),
+            Due,
+            Message(delivery)
+        );
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
     }
@@ -596,7 +606,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     {
         await using var database = Open(connection);
         Assert.Equal(occurrences, await database.Set<DueIntentRecord>().CountAsync(Token));
-        Assert.Equal(outgoing, await database.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(outgoing, await database.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(effects, await database.Set<Effect>().CountAsync(Token));
         if (occurrences == 1)
             Assert.Equal(state, (await database.Set<DueIntentRecord>().SingleAsync(Token)).State);
@@ -607,7 +617,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("timers", "outbox");
+            model.MapOutboxRows("timers", "outbox");
             model.ConfigurePostgresDueIntents("timers");
             model.Entity<Effect>().ToTable("effects", "timers").HasKey(row => row.Id);
         }
@@ -625,7 +635,6 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
 
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("timers", "outbox");
             var row = model.ConfigurePostgresDueIntents("timers");
             switch (fault)
             {

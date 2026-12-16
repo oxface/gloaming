@@ -1,6 +1,5 @@
 using System.Data.Common;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -61,7 +60,7 @@ public sealed partial class RetentionTests
             );
 
         await using var read = Context(connection);
-        var retained = await read.Set<InboxMessageRecord>().SingleAsync(token);
+        var retained = await read.Set<InboxRow>().SingleAsync(token);
         Assert.Equal(deleteCommits, retained.ProcessedAt is null);
     }
 
@@ -93,40 +92,19 @@ public sealed partial class RetentionTests
         );
         await using var first = Context(Named(connection, "cleaner-first"));
         await using var second = Context(Named(connection, "cleaner-second"));
-        var firstCall = first.DeleteProcessedPostgresInboxBatchAsync(
-            "render",
-            "exports",
-            Cutoff,
-            1,
-            token
-        );
+        var firstCall = first.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
         await AwaitBackendAsync(connection, "cleaner-first", "advisory");
-        var secondCall = second.DeleteProcessedPostgresInboxBatchAsync(
-            "render",
-            "exports",
-            Cutoff,
-            1,
-            token
-        );
+        var secondCall = second.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
         await AwaitBackendAsync(connection, "cleaner-second");
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await ReleaseSqlAsync(gate, 282002);
         Assert.Equal(1, await firstCall);
         Assert.Equal(0, await secondCall);
         await using var fresh = Context(connection);
-        Assert.Equal(
-            2,
-            await fresh.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                10,
-                token
-            )
-        );
+        Assert.Equal(2, await fresh.DeleteProcessedAsync("render", "exports", Cutoff, 10, token));
         Assert.Equal(
             pending.MessageId,
-            (await fresh.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(token)).MessageId
+            (await fresh.Set<InboxRow>().AsNoTracking().SingleAsync(token)).MessageId
         );
         Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(token));
     }
@@ -168,28 +146,14 @@ public sealed partial class RetentionTests
         await using var maintenance = Context(connection);
         Assert.Equal(
             1,
-            await maintenance.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                10,
-                token
-            )
+            await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)
         );
         Assert.Equal(
             0,
-            await maintenance.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                10,
-                token
-            )
+            await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)
         );
         Assert.Null(
-            (
-                await maintenance.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(token)
-            ).ProcessedAt
+            (await maintenance.Set<InboxRow>().AsNoTracking().SingleAsync(token)).ProcessedAt
         );
         await ReleaseSqlAsync(gate, 282003);
         if (rejectCompletion)
@@ -200,13 +164,7 @@ public sealed partial class RetentionTests
         DateTimeOffset after = await DatabaseNowAsync(maintenance);
         Assert.Equal(
             rejectCompletion ? 0 : 1,
-            await maintenance.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                after,
-                10,
-                token
-            )
+            await maintenance.DeleteProcessedAsync("render", "exports", after, 10, token)
         );
         Assert.Equal(
             rejectCompletion ? 0 : 1,
@@ -214,10 +172,7 @@ public sealed partial class RetentionTests
         );
         if (rejectCompletion)
         {
-            var retained = await maintenance
-                .Set<InboxMessageRecord>()
-                .AsNoTracking()
-                .SingleAsync(token);
+            var retained = await maintenance.Set<InboxRow>().AsNoTracking().SingleAsync(token);
             Assert.Equal(active.MessageId, retained.MessageId);
             Assert.Null(retained.ProcessedAt);
             Assert.Equal(1, retained.FailureCount);
@@ -240,7 +195,7 @@ public sealed partial class RetentionTests
             """
         );
         var services = Services(Named(connection, "operator-retention"));
-        services.AddPostgresInboxDeadLetters<InboxConsumer>();
+        services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
@@ -268,27 +223,15 @@ public sealed partial class RetentionTests
         await using var maintenance = Context(connection);
         Assert.Equal(
             0,
-            await maintenance.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                10,
-                token
-            )
+            await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)
         );
         await ReleaseSqlAsync(gate, 282004);
         Assert.Equal(InboxRetryResult.Retried, await retry);
         Assert.Equal(
             0,
-            await maintenance.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                10,
-                token
-            )
+            await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)
         );
-        var row = await maintenance.Set<InboxMessageRecord>().AsNoTracking().SingleAsync(token);
+        var row = await maintenance.Set<InboxRow>().AsNoTracking().SingleAsync(token);
         Assert.Equal(observed.ReceiptId, row.ReceiptId);
         Assert.Null(row.ProcessedAt);
         Assert.Null(row.DeadLetteredAt);
@@ -326,39 +269,21 @@ public sealed partial class RetentionTests
         );
         if (responseLost)
             await Assert.ThrowsAsync<IOException>(() =>
-                database.DeleteProcessedPostgresInboxBatchAsync(
-                    "render",
-                    "exports",
-                    Cutoff,
-                    1,
-                    Token
-                )
+                database.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
             );
         else
             await Assert.ThrowsAsync<PostgresException>(() =>
-                database.DeleteProcessedPostgresInboxBatchAsync(
-                    "render",
-                    "exports",
-                    Cutoff,
-                    1,
-                    Token
-                )
+                database.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
             );
 
         await using var fresh = Context(connection);
-        Assert.Equal(responseLost ? 0 : 1, await fresh.Set<InboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(responseLost ? 0 : 1, await fresh.Set<InboxRow>().CountAsync(Token));
         if (!responseLost)
             await SqlAsync(connection, "DROP TRIGGER reject_cleanup ON receiver.inbox");
 
         Assert.Equal(
             responseLost ? 0 : 1,
-            await fresh.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                1,
-                Token
-            )
+            await fresh.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
         );
     }
 

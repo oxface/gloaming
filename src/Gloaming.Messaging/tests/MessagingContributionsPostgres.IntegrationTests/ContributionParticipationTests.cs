@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -45,14 +46,21 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var database = Open(connection);
         await database.Database.EnsureCreatedAsync(Token);
+        await database.CreateOutboxAsync(OutboxTable, Token);
         return connection;
     }
+
+    // The module's outbox, created from the storage DDL beside the EF schema.
+    private static readonly StorageTable OutboxTable = new("participation", "outbox");
 
     // Each operation registers exactly one contribution set.
     protected override void Stage(ParticipationDatabase database, int number)
     {
         var id = Guid.Parse($"00000000-0000-0000-0000-{number:D12}");
-        new PostgresContributionSets<ParticipationDatabase>(database).Register(
+        new PostgresContributionSets<ParticipationDatabase>(
+            database,
+            new PostgresOutbox<ParticipationDatabase>(OutboxTable)
+        ).Register(
             new("participation", id, id),
             new(
                 ["a"],
@@ -73,7 +81,7 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
     {
         await using var read = Open(connection);
         Assert.Equal(0, await read.Set<DueIntentRecord>().CountAsync(Token));
-        Assert.Equal(0, await read.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(0, await read.Set<OutboxRow>().CountAsync(Token));
         return await read.Set<ContributionSetRecord>().CountAsync(Token);
     }
 
@@ -96,7 +104,7 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.ConfigurePostgresOutbox("participation", "outbox");
+            modelBuilder.MapOutboxRows("participation", "outbox");
             modelBuilder.ConfigurePostgresDueIntents("participation");
             modelBuilder.ConfigurePostgresContributions("participation");
         }

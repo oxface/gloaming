@@ -1,8 +1,7 @@
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -83,9 +82,11 @@ internal sealed class WorkflowProof(
         services.AddWorkflowDemo(inventory, DemoOrganizations.Admitted());
         services.AddSingleton(broker);
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
+            SalesDbContext.Outbox,
             new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
         );
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryReplyPublisher>(
+            InventoryDbContext.Outbox,
             new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
         );
         var provider = services.BuildServiceProvider(
@@ -230,8 +231,7 @@ internal sealed class WorkflowProof(
         await using var scope = Scope();
         var outgoing = await scope
             .ServiceProvider.GetRequiredService<InventoryDbContext>()
-            .Set<OutboxMessageRecord>()
-            .AsNoTracking()
+            .OutboxRows(Alpha)
             .SingleAsync(token);
         return new(
             outgoing.MessageId,

@@ -24,7 +24,7 @@ with its own. The record format, topic names and sample values are illustrative 
 Enqueue `OutgoingMessage` in the producer module's ordinary native transaction. Save business
 state and outbox work, then commit. Dispatch runs independently and claims work before invoking
 the publisher; no producer database transaction spans Kafka I/O. See the
-[PostgreSQL messaging contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md).
+[PostgreSQL messaging contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md).
 
 The host owns one native producer for its selected lifetime. `KafkaExportPublisher.CreateProducer`
 builds it from the host's `ProducerConfig` and sets the two settings the publisher relies on:
@@ -94,11 +94,12 @@ so the host runs the loop on a thread of its own. Local business processing runs
 separately through `IInboxProcessor<TContext>`, one step per fresh scope and transaction of its
 caller, with atomic local effects and completion. Do not hold Kafka intake across slow external work.
 
-The receiving context maps its inbox with `ConfigurePostgresInbox`, as the sample's
+The receiving module names its inbox table with a `StorageTable`, as the sample's
 [`RenderDbContext`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderDbContext.cs)
-does; [`RenderServices`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
-registers the inbox, its processor and the handler. The sending module's DbContext maps its
-outbox with `ConfigurePostgresOutbox` and enqueues with `EnqueueAsync` on the transaction it
+does, and its migration creates the table from the storage package's DDL; no EF model maps it.
+[`RenderServices`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
+registers the inbox, its processor and the handler. The sending module names its outbox table the
+same way and enqueues with `EnqueueAsync` on the transaction it
 began through the context. Neither context needs a save override. Production
 schema placement, migrations, grants, tenant admission and reader permissions stay with the
 application.

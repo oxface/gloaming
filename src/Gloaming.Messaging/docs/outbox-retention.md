@@ -1,36 +1,43 @@
 # Completed-outbox retention
 
-Delete one finite batch explicitly, independently of dispatch or dead-letter registration:
+Delete one finite batch explicitly, independently of dispatch or dead-letter registration, on
+a transaction the caller begins and commits:
 
 ```csharp
-await using var scope = maintenanceServices.CreateAsyncScope();
-var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
-int deleted = await database.DeleteCompletedPostgresOutboxBatchAsync(
-    "exports.render", completedBefore, batchSize: 100, cancellationToken);
+await using var connection = await maintenanceDataSource.OpenConnectionAsync(cancellationToken);
+await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+int deleted = await PostgresOutboxRetention.DeleteCompletedBatchAsync(
+    transaction, ExportDbContext.Outbox, "exports.render", completedBefore, batchSize: 100,
+    cancellationToken);
+await transaction.CommitAsync(cancellationToken);
 ```
 
-Reference the PostgreSQL package/namespace. Consumer code authorizes the exact nonblank route,
+Reference the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) and its
+namespace. Consumer code authorizes the exact nonblank route,
 maintenance credential and evidence window. BatchSize is 1–1000. CompletedBefore accepts a
 DateTimeOffset, normalizes it to UTC and rejects a cutoff later than the database time checked
 at operation start. There is no default retention duration or automatic scheduler.
 
 ## Selection and concurrent execution
 
-The fresh context must have no tracked entities or native/enlisted/ambient transaction.
-The operation owns a short ReadCommitted transaction. After checking the cutoff against the
+The operation runs in the caller's open ReadCommitted transaction, without an ambient
+transaction, and rejects any other with `InvalidOperationException`. An EF caller can pass a
+transaction it began through a context. After checking the cutoff against the
 database clock, a materialized candidate SELECT chooses at most BatchSize identities ordered
 by dispatched_at and PostgreSQL UUID order. Selection and final DELETE require the exact route,
 dispatched_at strictly before the cutoff, no dead letter and no lease token/expiry. Pending,
 delayed, leased, dead-lettered, boundary-time and other-route work are preserved.
 
-The candidate SELECT acquires no row locks; native DELETE acquires locks and rechecks final
+The candidate SELECT acquires no row locks; native DELETE acquires locks, which the caller's
+transaction holds until it ends, and rechecks final
 predicates. This requires no UPDATE privilege. Competing cleaners can select the same rows,
 wait, and delete fewer or zero after another commits. Zero does not prove exhaustion. A fixed
 candidate batch does not refill after concurrent changes. Database lock waits, deadlocks, SQL
 faults, cancellation and command timeouts retain native behavior; consumers configure deadlines
 and any whole-call retry. There is no SKIP LOCKED, fairness or latency guarantee.
 
-The returned count means deletion commit was observed. Errors propagate without compensation
+The returned count is the rows deleted in the caller's transaction; deletion takes effect when
+the caller commits. Errors propagate without compensation
 or hidden retries. A missing commit response can leave deletion committed. Repeating the same
 route/cutoff may delete another batch; it is not an idempotent batch identity or a durable total.
 Inspect fresh storage and decide repetition/reporting in consumer code. Cleanup never publishes
@@ -65,12 +72,14 @@ finite command or scheduled job with a separately credentialed maintenance conne
 explicit UTC cutoff and batch size. Any check of that login's effective privileges is
 consumer policy: the library checks no grants.
 
-`ConfigurePostgresOutbox` maps a partial `(destination, dispatched_at, message_id)` index on
+The package's [outbox DDL](../Gloaming.Messaging.Postgres/README.md#tables) creates a partial
+`(destination, dispatched_at, message_id)` index on
 dispatched rows, which serves the batch's route, cutoff and completion order. Every dispatch
 completion therefore also writes this index. Exports' single migration creates it with the
-outbox table. Apply consumer migrations explicitly before cleanup. An
-EF-generated migration that adds the index to an existing table uses an ordinary transactional
-index build, which is not an online/concurrent-index rollout guarantee. The index lets a batch
+outbox table. Apply consumer migrations explicitly before cleanup. A
+migration that adds the index to an existing table with a plain `CREATE INDEX` uses an ordinary
+transactional index build, which is not an online/concurrent-index rollout guarantee. The index
+lets a batch
 stop at its row limit when the planner uses it, but dead entries left by earlier batches still
 add scan cost until vacuum. Batch row limits do not bound lock time, WAL, disk reclamation or
 vacuum behavior; this capability supplies no capacity benchmark or automatic maintenance

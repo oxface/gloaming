@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The storage behaviour suite that each storage path derives once, and the PostgreSQL stores'
+       part of its harness. It references no EF package, so the plain-driver suite stays EF-free. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

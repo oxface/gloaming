@@ -3,4 +3,9 @@
     <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
   </ItemGroup>
+  <!-- Each module's outbox table, and a read-only view of its rows for the proofs. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <ProjectReference Include="../../TestSupport/Messaging.TestSupport.csproj" />
+  </ItemGroup>
 </Project>

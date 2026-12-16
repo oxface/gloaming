@@ -2,8 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
@@ -179,8 +179,8 @@ public sealed class WorkflowDatabase(DbContextOptions<WorkflowDatabase> options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ConfigureWorkflows("operations", "processes", "jsonb");
-        modelBuilder.ConfigurePostgresOutbox("operations", "outgoing");
-        modelBuilder.ConfigurePostgresInbox("operations", "incoming");
+        modelBuilder.MapOutboxRows("operations", "outgoing");
+        modelBuilder.MapInboxRows("operations", "incoming");
     }
 }
 
@@ -218,6 +218,10 @@ internal static class WorkflowProof
 
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    // The provided outbox and inbox tables, created beside the workflow table in each test database.
+    internal static readonly StorageTable OutboxTable = new("operations", "outgoing");
+    internal static readonly StorageTable InboxTable = new("operations", "incoming");
+
     internal static async Task<string> RejectedSave(WorkflowDatabase db, bool asynchronous) =>
         (
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -253,7 +257,7 @@ internal static class WorkflowProof
     ) =>
         new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
             db,
-            new PostgresOutbox<WorkflowDatabase>(db),
+            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
             methods.Define(version)
         );
 
@@ -262,6 +266,8 @@ internal static class WorkflowProof
         var connection = await fixture.CreateDatabaseAsync(Token);
         await using var db = Context(connection);
         await db.Database.EnsureCreatedAsync(Token);
+        await db.CreateOutboxAsync(OutboxTable, Token);
+        await db.CreateInboxAsync(InboxTable, Token);
         return connection;
     }
 
@@ -275,9 +281,12 @@ internal static class WorkflowProof
                     .UseNpgsql(connection)
                     .ConfigureGloamingCapabilities<WorkflowDatabase>(resolved)
         );
-        services.AddPostgresOutbox<WorkflowDatabase>();
-        services.AddPostgresInbox<WorkflowDatabase>();
-        services.AddPostgresInboxProcessor<WorkflowDatabase>(new(TimeSpan.FromMilliseconds(1)));
+        services.AddPostgresOutbox<WorkflowDatabase>(OutboxTable);
+        services.AddPostgresInbox<WorkflowDatabase>(InboxTable);
+        services.AddPostgresInboxProcessor<WorkflowDatabase>(
+            InboxTable,
+            new(TimeSpan.FromMilliseconds(1))
+        );
         services.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(methods.Define());
         services.AddInboxHandler<WorkflowDatabase, WorkspaceReplies>("workspace-replies");
         return services.BuildServiceProvider(

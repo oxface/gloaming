@@ -1,7 +1,7 @@
 using System.Data.Common;
 using Gloaming.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -41,7 +41,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         await using (var observer = Context(connection))
         {
             Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-            Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+            Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
         }
 
         var recovered = await Continue(connection, methods, first, true);
@@ -49,7 +49,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         Assert.Equal("activate", recovered.State.Phase);
         await using var final = Context(connection);
         Assert.Equal(recovered, await Runner(final, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await final.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await final.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -96,10 +96,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         await using (var observer = Context(connection))
         {
             Assert.Equal(first, await Runner(observer, methods).ReadAsync(key, Token));
-            Assert.Equal(
-                continuation ? 1 : 0,
-                await observer.Set<OutboxMessageRecord>().CountAsync(Token)
-            );
+            Assert.Equal(continuation ? 1 : 0, await observer.Set<OutboxRow>().CountAsync(Token));
         }
 
         var recovered = first is null
@@ -107,10 +104,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
             : await Continue(connection, methods, first, true);
         Assert.Equal(continuation ? 2 : 1, recovered.Version);
         await using var committed = Context(connection);
-        Assert.Equal(
-            continuation ? 2 : 1,
-            await committed.Set<OutboxMessageRecord>().CountAsync(Token)
-        );
+        Assert.Equal(continuation ? 2 : 1, await committed.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -155,7 +149,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         await using var observer = Context(connection);
         Assert.Equal(previous, await Runner(observer, methods).ReadAsync(key, Token));
         Assert.Equal(WorkflowStatus.Completed, previous!.Status);
-        Assert.Equal(2, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await observer.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -183,10 +177,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
 
         await using var observer = Context(connection);
         Assert.Equal(first, await Runner(observer, methods).ReadAsync(key, Token));
-        Assert.Equal(
-            continuation ? 1 : 0,
-            await observer.Set<OutboxMessageRecord>().CountAsync(Token)
-        );
+        Assert.Equal(continuation ? 1 : 0, await observer.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -218,7 +209,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             var runner = new EfWorkflow<CoordinatedDatabase, SetupWorkspace, WorkspaceState>(
                 db,
-                new PostgresOutbox<CoordinatedDatabase>(db),
+                new PostgresOutbox<CoordinatedDatabase>(OutboxTable),
                 methods.Define()
             );
             await runner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
@@ -247,18 +238,14 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
 
         await using var observer = Context(connection);
         Assert.Equal(1, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
-        Assert.Equal(1, await observer.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
     }
 
     private sealed class CoordinatedDatabase(DbContextOptions<CoordinatedDatabase> options)
         : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder model)
-        {
+        protected override void OnModelCreating(ModelBuilder model) =>
             model.ConfigureWorkflows("operations", "processes", "jsonb");
-            model.ConfigurePostgresOutbox("operations", "outgoing");
-            model.ConfigurePostgresInbox("operations", "incoming");
-        }
     }
 
     private sealed class RejectSynchronousReads : DbCommandInterceptor

@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +50,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             },
         });
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         Assert.DoesNotContain(services, descriptor =>
@@ -73,7 +74,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             {
                 await using var fresh = Context(connection);
                 if (
-                    (await fresh.Set<OutboxMessageRecord>().SingleAsync(timeout.Token)).DispatchedAt
+                    (await fresh.Set<OutboxRow>().SingleAsync(timeout.Token)).DispatchedAt
                     is not null
                 )
                     break;
@@ -89,12 +90,9 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         await using var read = Context(connection);
         Assert.Equal(
             claimLost ? 0 : 1,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).FailureCount
+            (await read.Set<OutboxRow>().SingleAsync(Token)).FailureCount
         );
-        Assert.Equal(
-            message.MessageId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
-        );
+        Assert.Equal(message.MessageId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
     [Fact]
@@ -113,6 +111,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             },
         });
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxWorker<OutboxConsumer>(
@@ -125,7 +124,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         await using var fresh = Context(connection);
-        var row = await fresh.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var row = await fresh.Set<OutboxRow>().SingleAsync(Token);
         Assert.Null(row.DispatchedAt);
         Assert.NotNull(row.LeaseToken);
         await ExpireAsync(connection);
@@ -159,6 +158,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             ))
         );
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         // A failure delay longer than the proof's deadline: the lane must not wait for it.

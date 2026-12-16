@@ -106,6 +106,11 @@ public sealed class PackageDependencyTests
             packages: [EfRelational]
         ),
         [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
+        // PostgreSQL outbox and inbox storage over the caller's ADO.NET transaction (ADR 0050).
+        ["Gloaming.Messaging.Postgres"] = Declares(
+            projects: ["Gloaming.Messaging"],
+            packages: ["Npgsql"]
+        ),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [NpgsqlEf]
@@ -203,6 +208,8 @@ public sealed class PackageDependencyTests
         // so a store without EF can implement them (ADR 0050).
         [Messaging] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
         [Hosting] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
+        // The ADO.NET storage names no EF package (ADR 0050).
+        ["Gloaming.Messaging.Postgres"] = Excludes(prefixes: [Ef, "RabbitMQ"]),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
             prefixes: ["Npgsql", "RabbitMQ"]
@@ -238,6 +245,7 @@ public sealed class PackageDependencyTests
     [
         "Gloaming.Auditing.EntityFrameworkCore",
         Hosting,
+        "Gloaming.Messaging.Postgres",
         "Gloaming.Messaging.RabbitMQ",
         "Gloaming.Messaging.Workflows.EntityFrameworkCore",
         "Gloaming.Persistence.EntityFrameworkCore.Postgres",

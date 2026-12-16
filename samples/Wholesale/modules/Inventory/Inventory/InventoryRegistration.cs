@@ -3,8 +3,8 @@ using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Messaging;
@@ -32,7 +32,7 @@ public static class InventoryRegistration
         services.TryAddScoped<IActorContextInitializer>(provider =>
             provider.GetRequiredService<ActorContextAccessor>()
         );
-        services.AddPostgresInbox<InventoryDbContext>();
+        services.AddPostgresInbox<InventoryDbContext>(InventoryDbContext.Inbox);
         RegisterInboxProcessor(services);
         return services.AddInboxHandler<InventoryDbContext, Reservations.StockReservationHandler>(
             StockReservationAdmission.Subscription
@@ -68,7 +68,7 @@ public static class InventoryRegistration
 
     public static IServiceCollection AddStockPositionCommands(this IServiceCollection services)
     {
-        services.AddPostgresOutbox<InventoryDbContext>();
+        services.AddPostgresOutbox<InventoryDbContext>(InventoryDbContext.Outbox);
         services.TryAddScoped<InventoryMessageContext>();
         services.TryAddScoped<StockIssueMessages>();
         RegisterStore(services);
@@ -91,7 +91,7 @@ public static class InventoryRegistration
         );
         services.AddScoped<IAudit<InventoryDbContext>, EfAudit<InventoryDbContext>>();
         services.AddScoped<InventoryAudit>();
-        services.AddPostgresInbox<InventoryDbContext>();
+        services.AddPostgresInbox<InventoryDbContext>(InventoryDbContext.Inbox);
         RegisterInboxProcessor(services);
         return services.AddInboxHandler<InventoryDbContext, StockIssueInboxHandler>(
             StockIssueMessageAdmission.Subscription
@@ -102,7 +102,10 @@ public static class InventoryRegistration
     private static void RegisterInboxProcessor(IServiceCollection services)
     {
         if (!services.Any(item => item.ServiceType == typeof(IInboxProcessor<InventoryDbContext>)))
-            services.AddPostgresInboxProcessor<InventoryDbContext>(new(TimeSpan.FromSeconds(1)));
+            services.AddPostgresInboxProcessor<InventoryDbContext>(
+                InventoryDbContext.Inbox,
+                new(TimeSpan.FromSeconds(1))
+            );
     }
 
     public static IServiceCollection AddStockPositionQueries(this IServiceCollection services)
