@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>SQLite outbox and inbox storage over the caller's ADO.NET connection and transaction, without EF: leased dispatch under one database writer, deduplicated intake, processing steps that take the write lock first, dead letters, retention, backlog diagnostics and STRICT table DDL.</Description>
+    <PackageTags>messaging;outbox;inbox;sqlite;ado.net</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+</Project>

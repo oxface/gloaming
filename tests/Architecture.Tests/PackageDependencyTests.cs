@@ -111,6 +111,10 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["Npgsql"]
         ),
+        ["Gloaming.Messaging.Sqlite"] = Declares(
+            projects: ["Gloaming.Messaging"],
+            packages: ["Microsoft.Data.Sqlite"]
+        ),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [NpgsqlEf]
@@ -210,6 +214,7 @@ public sealed class PackageDependencyTests
         [Hosting] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
         // The ADO.NET storage names no EF package (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Excludes(prefixes: [Ef, "RabbitMQ"]),
+        ["Gloaming.Messaging.Sqlite"] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
             prefixes: ["Npgsql", "RabbitMQ"]
@@ -247,6 +252,7 @@ public sealed class PackageDependencyTests
         Hosting,
         "Gloaming.Messaging.Postgres",
         "Gloaming.Messaging.RabbitMQ",
+        "Gloaming.Messaging.Sqlite",
         "Gloaming.Messaging.Workflows.EntityFrameworkCore",
         "Gloaming.Persistence.EntityFrameworkCore.Postgres",
     ];

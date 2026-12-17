@@ -7,6 +7,7 @@ selected sequential workers. Transport configuration and business contracts belo
 | --- | --- |
 | [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface, storage-neutral outbox/inbox role contracts keyed by a store type, the table identity and failure and envelope-rebuild rules storage packages share, public native trace/metric instrumentation for transports and providers, and the storage-neutral continuation runner contract. References only Gloaming.Json for payload admission. |
 | [Gloaming.Messaging.Postgres](Gloaming.Messaging.Postgres/README.md) | PostgreSQL outbox and inbox storage over the caller's ADO.NET connection and transaction, without EF: enqueue, outbox leases, inbox deduplication, locked local processing, dead letters, retention, backlog diagnostics and table DDL. References Npgsql. |
+| [Gloaming.Messaging.Sqlite](Gloaming.Messaging.Sqlite/README.md) | The same roles on SQLite, under its one database writer: one dispatcher per database, and a running inbox handler blocks every other writer. References Microsoft.Data.Sqlite. |
 | [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | The thin EF adapter: opening a context's connection for dispatch, an EF inbox handler base, ready-made worker delegate bodies and the provided-table mapping check; no Npgsql or worker/Hosting dependency. |
 | [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Optional sequential workers over consumer-supplied connections and transactions, polling options, fresh scopes, keyed handler and failure-policy registration and native host supervision; no EF dependency. |
 | [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | Finite due-time handoff and [technical contribution sets](docs/contributions.md) for EF contexts, enqueuing through the module's outbox. |
@@ -16,9 +17,10 @@ selected sequential workers. Transport configuration and business contracts belo
 
 Each module owns its context or connection, schema/tables, publisher and registrations. The
 family does not supply a global bus, shared DbContext or cross-module transaction. Core
-publisher code does not need EF; the PostgreSQL outbox and inbox need no EF either and serve EF
-and plain ADO.NET callers alike; EF adapter code does not reference Npgsql. Only PostgreSQL
-dispatch/intake/processing is supported. There is no generic provider dialect.
+publisher code does not need EF; the PostgreSQL and SQLite outboxes and inboxes need no EF either
+and serve EF and plain ADO.NET callers alike; EF adapter code does not reference a database
+driver. Due intents, contribution sets and recurrence are PostgreSQL packages, and the workflow
+runner is proven only on PostgreSQL. There is no generic provider dialect.
 
 Start with [setup, guarantees and unsupported capabilities](docs/capabilities.md) and the
 [durable delivery example](samples/Delivery/README.md). It keeps module persistence separate,
@@ -53,6 +55,8 @@ Tests run from the repository root:
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingContributionsPostgres.IntegrationTests/MessagingContributionsPostgres.IntegrationTests.csproj
@@ -64,11 +68,12 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-Provider tests require a reachable Docker-compatible runtime. The
+Provider tests require a reachable Docker-compatible runtime; the SQLite suites need none. The
 [storage behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox
-behaviours once; the non-EF suite runs it through plain Npgsql and the outbox suite through an
-EF context. The storage, inbox, outbox, due-intent, contribution and recurrence suites each
-share one PostgreSQL container, with separate databases
+behaviours once; the non-EF suites run it through plain Npgsql and plain Microsoft.Data.Sqlite,
+and the outbox suite and the SQLite EF suite through an EF context. The storage, inbox, outbox,
+due-intent, contribution and recurrence suites each share one PostgreSQL container, with separate
+databases
 and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
 proofs start a Kafka broker; that suite shares one container of each kind. Architecture tests
 remain repository-owned.

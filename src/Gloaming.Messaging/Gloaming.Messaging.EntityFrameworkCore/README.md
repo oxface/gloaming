@@ -7,6 +7,12 @@ Tenancy dependency. Optional workers live in [Gloaming.Messaging.Hosting](../Glo
 which this package does not reference; its `EfMessaging` members are ready-made bodies for the
 workers' delegates.
 
+The adapter references no database provider. The shared
+[storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs) runs through a context
+on PostgreSQL ([outbox suite](../tests/MessagingOutboxPostgres.IntegrationTests/EfContextStorageTests.cs))
+and SQLite ([EF suite](../tests/MessagingEntityFrameworkCoreSqlite.Tests/EfContextStorageTests.cs));
+see [database support](../../../docs/compatibility.md#database-support).
+
 ## Transactions from the context
 
 Enqueue, intake, the processing step and the dead-letter operations take the caller's
@@ -100,14 +106,16 @@ keep running for the handler's writes.
 
 ## Messaging tables and EF mappings
 
-Neither this adapter nor the
-[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) provides inbox or outbox
+Neither this adapter nor the storage packages
+([PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
+[SQLite](../Gloaming.Messaging.Sqlite/README.md)) provide inbox or outbox
 EF mappings. The storage package binds each operation to a
 `StorageTable(schema, name)` and publishes the tables' DDL, which a consumer copies into its own
 migration, for example with `migrationBuilder.Sql(...)`. Enqueue, intake, processing, dispatch
 and the dead-letter operations write and read the rows with SQL on the caller's connection, so
 EF query filters, tenant ownership and save guards don't apply to them; database grants and
-row-level security do. Expose the table identity where the context's callers can reach it,
+row-level security do, where the database has them. Expose the table identity where the
+context's callers can reach it,
 for example as a static property of the context:
 
 ```csharp

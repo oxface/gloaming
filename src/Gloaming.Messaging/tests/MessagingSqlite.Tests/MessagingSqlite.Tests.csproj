@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <!-- The storage package alone, driven through Microsoft.Data.Sqlite: no EF package, DbContext,
+       service container or server. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
+    <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

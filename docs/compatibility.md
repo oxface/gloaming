@@ -6,7 +6,8 @@ application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
 11), and the command-receipt stores only their ADO.NET driver: Npgsql 11 for
 `Gloaming.CommandReceipts.Postgres`, Microsoft.Data.SqlClient 8 (with the patched
 Microsoft.Bcl.Cryptography 11) for `.SqlServer` and Microsoft.Data.Sqlite 11 for `.Sqlite`, with
-no EF. `Gloaming.Messaging.Postgres` likewise needs only Npgsql 11. The `.AspNetCore` packages
+no EF. `Gloaming.Messaging.Postgres` likewise needs only Npgsql 11, and
+`Gloaming.Messaging.Sqlite` only Microsoft.Data.Sqlite 11. The `.AspNetCore` packages
 need the ASP.NET Core 11 shared framework, the
 `Gloaming.Agents.*` packages Microsoft Agent Framework 1.29 and `Gloaming.Evaluations` Microsoft
 AI Evaluation 11.1. Packages such as `Gloaming.Events.History` depend on no external package.
@@ -73,6 +74,16 @@ asserts that database's behaviour and the difference is listed below the table.
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption and lifecycle boundaries. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, key configuration and queries, history reads, inline state, rebuilding and its save, regeneration, guards and registration. | PostgreSQL only: the committed feed and projections (`.Postgres`); faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
+| [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | — | PostgreSQL and SQLite: the outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. Not yet run on SQL Server. |
+| [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj) | — | PostgreSQL only: its suite is not yet a shared suite. |
+
+The two Messaging rows don't follow the `TestSupport` pattern above. The outbox and inbox storage
+is one package per database: `Gloaming.Messaging.Postgres` and `Gloaming.Messaging.Sqlite` each
+run the Messaging
+[storage behaviour suite](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs)
+through the plain driver and through an EF context, which is what proves the EF adapter. The
+[SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits) states what
+one database writer changes.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every

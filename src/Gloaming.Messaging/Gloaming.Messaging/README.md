@@ -56,9 +56,9 @@ in its error text. See [the complete contract](../docs/capabilities.md).
 ## Role contracts
 
 The outbox and inbox roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace.
-A storage package implements them; the
-[PostgreSQL package](../Gloaming.Messaging.Postgres/README.md) is the current
-implementation. Each takes a type parameter `TStore`, the key that names one module's
+A storage package implements them: the [PostgreSQL](../Gloaming.Messaging.Postgres/README.md)
+and [SQLite](../Gloaming.Messaging.Sqlite/README.md) packages. Each takes a type parameter
+`TStore`, the key that names one module's
 registration. EF consumers use their context type by convention; Gloaming never resolves the
 key to a store.
 
@@ -66,8 +66,8 @@ key to a store.
 | --- | --- | --- |
 | `IOutbox<TStore>` | `EnqueueAsync(transaction, message, ct)` inserts the message at once. | The caller's; the caller commits. |
 | `IOutboxDispatcher<TStore>` | `DispatchNextAsync(connection, ct)` claims, publishes and completes one message. | Its own short transactions on the caller's open connection. |
-| `IInbox<TStore>` | `ReceiveAsync(transaction, subscriptionKey, message, ct)` retains intake. | The caller's ReadCommitted transaction; the caller commits. |
-| `IInboxProcessor<TStore>` | `ProcessNextAsync(transaction, subscriptionKey, handler, ct)` processes one delivery. | The caller's ReadCommitted transaction; the caller commits. |
+| `IInbox<TStore>` | `ReceiveAsync(transaction, subscriptionKey, message, ct)` retains intake. | The caller's (ReadCommitted on PostgreSQL); the caller commits. |
+| `IInboxProcessor<TStore>` | `ProcessNextAsync(transaction, subscriptionKey, handler, ct)` processes one delivery. | The caller's (ReadCommitted on PostgreSQL); the caller commits. |
 | `IInboxHandler<TStore>` | `HandleAsync(InboxDelivery, ct)` applies local effects. | The step's transaction, in `InboxDelivery.Transaction`. |
 | `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync` and `RetryAsync`. | The caller's; the caller commits. |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` returns a retry or dead-letter decision. | None. |
@@ -174,9 +174,9 @@ activity/meter names, failure logs and host-owned exporter configuration. Hosts 
 
 ### Instrumenting a transport or provider
 
-The PostgreSQL inbox processor and outbox dispatcher instrument each attempt through public
-API, and another provider or transport that dispatches or processes retained messages can emit
-the same signals:
+The PostgreSQL and SQLite inbox processors and outbox dispatchers instrument each attempt through
+public API, and another provider or transport that dispatches or processes retained messages can
+emit the same signals:
 
 ```csharp
 using var attempt = MessagingInstrumentation.StartDispatch(message);
@@ -209,5 +209,5 @@ and records the attempt counter and duration histogram, tagged only with `operat
 because its span is the current activity until disposal; it is not thread-safe.
 
 The API records traces and metrics only. Failure logs, retries, failure accounting and where
-an attempt begins and ends remain the provider's code; the PostgreSQL operations emit their own
-optional `ILogger` failure log while the attempt is current.
+an attempt begins and ends remain the provider's code; the PostgreSQL and SQLite operations emit
+their own optional `ILogger` failure log while the attempt is current.
