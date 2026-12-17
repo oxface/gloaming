@@ -8,4 +8,8 @@
     <PackageReference Include="xunit.v3.extensibility.core" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <!-- The SQLite stores' part of the harness. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
+  </ItemGroup>
 </Project>

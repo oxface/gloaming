@@ -9,8 +9,9 @@ public interface IInboxProcessor<TStore>
 {
     /// <summary>Locks one eligible delivery, invokes the handler and records completion or failure.</summary>
     /// <remarks>
-    /// Pass an open ReadCommitted transaction with no ambient transaction; commit it when a result
-    /// returns, and roll it back when the step throws. A result is the outcome the commit makes durable;
+    /// Pass an open transaction with no ambient transaction, at the isolation the storage package
+    /// requires (ReadCommitted on PostgreSQL and SQL Server); commit it when a result returns, and
+    /// roll it back when the step throws. A result is the outcome the commit makes durable;
     /// an exception means no outcome is known. The handler's local effects run after a savepoint. A
     /// handler failure rolls back to that savepoint and records the failure under the retained lock,
     /// returning FailureRecorded; an unreadable retained envelope is dead-lettered without running the
@@ -19,7 +20,7 @@ public interface IInboxProcessor<TStore>
     /// thrown. The token governs selection and the handler; rollback to the savepoint, accounting and
     /// completion ignore it once the handler's outcome is known.
     /// </remarks>
-    /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
+    /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="subscriptionKey">The receiver's stable processing registration.</param>
     /// <param name="handler">The handler for this subscription.</param>
     /// <param name="cancellationToken">Governs selection and the handler.</param>

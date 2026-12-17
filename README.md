@@ -24,7 +24,7 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 | [EventSourcing](src/Gloaming.EventSourcing/README.md) | Aggregate bookkeeping, optional native EF write/rebuild operations and PostgreSQL committed feed/secondary projection generations. |
 | [Json](src/Gloaming.Json/README.md) | Depth and PostgreSQL JSONB size admission for durable JSON values, and length and PostgreSQL text admission for identity text, shared by Messaging, event storage and Auditing. |
 | [Auditing](src/Gloaming.Auditing/README.md) | Explicit accepted-change envelopes and transactional EF staging. |
-| [Messaging](src/Gloaming.Messaging/README.md) | Incoming/outgoing envelopes, callable inbox/outbox roles, optional polling hosts, PostgreSQL and SQL Server delivery and bounded continuations. |
+| [Messaging](src/Gloaming.Messaging/README.md) | Incoming/outgoing envelopes, callable inbox/outbox roles, optional polling hosts, PostgreSQL, SQL Server and SQLite delivery and bounded continuations. |
 
 ## Use Gloaming
 

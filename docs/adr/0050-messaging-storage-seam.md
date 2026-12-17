@@ -1,10 +1,9 @@
 # 0050: Messaging storage seam
 
 Date: 2026-12-15. Status: Accepted. Command receipts, the ADO.NET pass over RLS and the feed,
-the contract moves, PostgreSQL and SQL Server storage without EF mappings, the Messaging EF
-adapter on both, and the provider-neutral EF suites outside Messaging are implemented. The
-remaining [downstream cards](#downstream-cards) add SQLite storage and run Messaging.Workflows
-off PostgreSQL.
+the contract moves, PostgreSQL, SQL Server and SQLite storage without EF mappings, the Messaging
+EF adapter on all three, and the provider-neutral EF suites outside Messaging are implemented.
+The remaining [downstream card](#downstream-cards) runs Messaging.Workflows off PostgreSQL.
 
 ## Context
 
@@ -429,14 +428,20 @@ Not guaranteed:
   the call. If a deferred caller has already read, the operation's first statement must upgrade
   that read transaction to a write one, and SQLite refuses the upgrade with `SQLITE_BUSY`
   (`SQLITE_BUSY_SNAPSHOT` once another connection has committed since the read began; waiting
-  doesn't help, because only a new transaction gets a new snapshot). This is SQLite's documented
-  WAL behaviour, not a prototype run. The operation then fails closed: nothing is written and no
-  message runs twice, but it doesn't succeed, and the caller retries in a new transaction.
+  doesn't help, because only a new transaction gets a new snapshot). The SQLite suite's
+  `SingleWriterTests` runs it: after another connection's commit the enqueue fails with extended
+  code 517 and writes nothing, and without that commit the same caller enqueues. The operation
+  fails closed: nothing is written and no message runs twice, but it doesn't succeed, and the
+  caller retries in a new transaction.
 
 The package takes the write lock with the first statement of every operation that reads before
 it writes. Without it, the mutation failed with `database is locked` (error 5), as SQLite
-documents for a deferred WAL transaction that cannot upgrade after reading. The consumer sets
-WAL journal mode; the DDL doesn't.
+documents for a deferred WAL transaction that cannot upgrade after reading. In
+`Gloaming.Messaging.Sqlite` that operation is the inbox processing step; enqueue, intake,
+retry and retention write first, and the dispatcher begins its own transactions `IMMEDIATE`.
+Removing the step's lock lets a competing writer commit while a handler runs in a deferred
+transaction, which `SingleWriterTests` refuses. The consumer sets WAL journal mode; the DDL
+doesn't.
 
 Storage reads times as integers with SQL. EF LINQ cannot order or compare `DateTimeOffset` on
 SQLite, which is one more reason the dead-letter readers become SQL.
@@ -587,11 +592,25 @@ proves that four workers share a backlog through the index in `ORDER BY` order. 
 Library project with one container. Messaging.Workflows still runs only on PostgreSQL. See the
 [SQL Server package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md).
 
-**SQLite.** Create `Gloaming.Messaging.Sqlite` on Microsoft.Data.Sqlite with `STRICT` tables,
-TEXT ids, integer-millisecond times, a first-statement write lock and `SqliteErrors`. Document
-the limits above in the package README: one worker, handlers block every writer, WAL set by the
-consumer, one host. Keep the write-lock mutation proof. Run the Messaging.Workflows and Messaging
-EF adapter suites on SQLite through the shared-suite pattern too.
+**SQLite.** In effect on `main`: `Gloaming.Messaging.Sqlite` on Microsoft.Data.Sqlite with
+`STRICT` tables, lowercase TEXT ids, integer-millisecond times and a first-statement write lock
+in the processing step; the
+[package README](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
+documents the limits above. The shared storage behaviour suite runs on SQLite through the plain
+driver, with deferred and with `IMMEDIATE` caller transactions, and through an EF context, which
+also runs the Messaging EF adapter there. The harness declares one writer, so the suite skips
+its three cases that need two open writers (dispatch beside an open producer, racing intakes and
+racing processing steps) and doesn't require concurrent dispatchers to share the backlog; no
+other case is excluded. Mutations of the write lock, the lease fences and the intake comparison
+each turn a proof red (`SingleWriterTests`, the shared lease cases and `SqliteStatementTests`).
+Three departures from the brief:
+there is no `SqliteErrors`, because no storage decision classifies a driver error (intake uses
+`ON CONFLICT DO NOTHING`, and a `SQLITE_BUSY` propagates to the caller); keys or codes with
+an unpaired UTF-16 surrogate are refused, because Microsoft.Data.Sqlite would store them as
+U+FFFD; and Messaging.Workflows still runs only on PostgreSQL, because its suite is not yet a
+shared suite, and a separate step extracts it once for SQL Server and SQLite together.
+Dead-letter paging and the shared input rules use `DeadLetterPageRequest` and
+`MessagingStorageRules`, as on the other two databases.
 
 **Provider-neutral EF suites.** In effect on `main` for `Gloaming.EntityFrameworkCore`,
 Persistence ownership filtering, Auditing, Agents with Agents.Workflows, Conversations,
@@ -601,9 +620,9 @@ a database needs it: the audit stored-time check accepts Npgsql's microsecond ti
 Npgsql alone and compares exactly elsewhere, the natively-ended-transaction probe
 (`ParticipationTransaction.cs`) is proven per driver, and SQLite's untranslated `DateTimeOffset`
 ranges and ordering are a documented SQLite limit. PostgreSQL and SQLite suites are Fast; SQL
-Server suites are Library. The Messaging EF adapter runs on PostgreSQL and SQL Server;
-Messaging.Workflows still runs only on PostgreSQL. The SQLite step runs both on SQLite, and
-Messaging.Workflows needs its suite shared before it runs on SQL Server.
+Server suites are Library. The Messaging EF adapter runs on all three databases;
+Messaging.Workflows still runs only on PostgreSQL, and needs its suite shared before it runs on
+SQL Server and SQLite.
 
 **Command receipts.** In effect on `main`; [0023](0023-logical-command-receipts.md) describes
 the result. The step's brief was: create `Gloaming.CommandReceipts` and its `.Postgres`,
