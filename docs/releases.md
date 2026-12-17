@@ -99,10 +99,13 @@ later breaking entry with its own footer.
 To correct the notes of a merged PR, add a commit override to the PR body: a line
 `BEGIN_COMMIT_OVERRIDE`, the replacement conventional message, and a line `END_COMMIT_OVERRIDE`.
 The next Release Please run uses that text instead of the message of every commit the PR
-merged, so use it only for a squash-merged or single-commit PR. Release Please looks for the
-two marker words anywhere in the body, code spans included: never write them in other PR prose,
-because a body that quotes them replaces the commit's message with the quoted text and drops
-the commit from the notes when that text is not a conventional message. A commit pushed to
+merged, so use it only for a squash-merged or single-commit PR. Only the begin marker starts an
+override: Release Please takes the text after its first occurrence anywhere in the body, code
+spans included, up to the end marker, a second begin marker or the end of the body, and uses it
+whenever it isn't blank. A body that mentions the begin marker in other prose therefore replaces
+the commit's message with whatever follows the mention, and drops the commit from the notes when
+that text is not a conventional message; never write the begin marker outside an override. The
+end marker alone changes nothing. A commit pushed to
 `main` without a PR has no body to correct. Change the notes only through commit messages and
 overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 
