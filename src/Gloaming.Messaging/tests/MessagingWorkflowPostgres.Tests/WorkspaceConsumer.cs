@@ -36,8 +36,11 @@ public sealed class WorkspaceMethods
     internal bool InvalidRequest { get; set; }
     internal bool ThrowAfterCandidateMutation { get; set; }
 
-    internal WorkflowDefinition<SetupWorkspace, WorkspaceState> Define(int version = 1) =>
-        new WorkflowBuilder<SetupWorkspace, WorkspaceState>("workspace", version, Json)
+    internal WorkflowDefinition<SetupWorkspace, WorkspaceState> Define(
+        int version = 1,
+        string type = "workspace"
+    ) =>
+        new WorkflowBuilder<SetupWorkspace, WorkspaceState>(type, version, Json)
             .StartWith(Start)
             .OnReply<ResourceReply>("created", "resource.created", 1, Created)
             .OnReply<ResourceReply>("inspected", "resource.inspected", 1, Inspected)
