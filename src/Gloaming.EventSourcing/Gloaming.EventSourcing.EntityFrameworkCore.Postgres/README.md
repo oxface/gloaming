@@ -20,7 +20,9 @@ in-flight writer finishes before the migration proceeds. Existing binaries need 
 the database trigger captures their subsequent inserts too. Startup never installs SQL.
 
 Supported sources are ordinary append-only tables without inheritance, partitioning, RLS or rewrite
-rules. The feed schema, each source name, schema and table, and the configured version, stream-key
+rules. The generated install script refuses a source table with any of them when it runs; nothing
+checks again at runtime. The feed schema, each source name, schema and table, and the configured
+version, stream-key
 and event-key column names must be nonblank identifiers of at most 63 ASCII letters, digits or
 underscores, starting with a letter or underscore. `EventFeedLocation` and `EventFeedSource`
 reject invalid identifiers with an `ArgumentException` for the affected parameter. This rule is
@@ -289,8 +291,7 @@ the query with those grants after faults before and after the provider commit.
   retention of old generations.
 - A skip or dead-letter cursor and automatic retry of a failed turn.
 - Traffic orchestration around a generation cutover.
-- An RLS configuration of the feed: none is certified, and sources with row security are refused
-  (see the supported source shape above).
+- An RLS configuration of the feed or its sources: none is certified.
 - Whole-service bootstrap and business-data import. Backfill builds a secondary generation from
   the fixed sources; it does not deploy a new service, its complete schema or non-event
   business state.

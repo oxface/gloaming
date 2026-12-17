@@ -69,9 +69,7 @@ and [core tests](../tests/EventSourcing.Tests/AggregateTests.cs).
 
 ## Not supported
 
-- An implementation that loads, replays or validates stored history: the core defines
-  `IEventStore` and `IAggregateRebuilder` but fetches nothing. The optional EF store and its
-  history reader implement them.
+- An implementation that loads, replays or validates stored history: the core fetches nothing.
 - A general reconstitution engine, discovered `Apply` methods or a projector registry.
 - Pending reset or rebase, automatic persistence, retry, a durability result, a transaction
   abstraction and messaging dispatch.

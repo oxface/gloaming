@@ -13,10 +13,9 @@ HasTenantOwnership declares the tenant-ownership model requirement. Register
 AddTenantOwnershipValidation<TContext,TKey>(context => context.RequiredTenant) and install
 ConfigureGloamingCapabilities<TContext>(provider) in native scoped context options to run the
 guard after all preparation. The required-key property must be accessible to the module's
-registration code. The save coordinator is the guard's only save integration. It doesn't change
-filtering, stamping or transaction ownership. It does not protect direct ADO.NET operations,
-including [PostgreSQL outbox and inbox storage](../../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
-Restrict access to those tables with database grants and row-level security.
+registration code. The save coordinator is the guard's only save integration; it doesn't change
+filtering or transaction ownership. What it doesn't cover is listed under
+[Not supported](#not-supported).
 
 ## Explicit model configuration
 
@@ -262,7 +261,9 @@ See the [ownership consumer](../samples/PersistenceDemo/README.md) for executabl
 - Automatic ownership stamping. The guard rejects absent, foreign or changed ownership and never
   fills or corrects it.
 - Tenant transfer: no operation moves a row to another owner.
-- Raw SQL, bulk writes and direct ADO.NET commands, which bypass tracked-save validation.
+- Raw SQL, bulk writes and direct ADO.NET commands, which bypass tracked-save validation,
+  including [PostgreSQL outbox and inbox storage](../../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
+  Restrict access to those tables with database grants and row-level security.
 - The excluded mapping shapes listed under
   [supported configuration and limits](#supported-configuration-and-limits).
 - Providers other than PostgreSQL, SQL Server and SQLite are unproven.

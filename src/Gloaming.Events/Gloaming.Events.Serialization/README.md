@@ -113,8 +113,8 @@ This declares compatible JSON; it neither inserts fields nor bypasses required-f
 Every step keeps its exact ordinal event name and increases its schema version. Explicit
 jumps are allowed. Duplicate sources, a source also registered as an exact CLR schema, and
 paths without an exact terminal registration fail construction with `ArgumentException`.
-Declared intermediate sources can be decoded directly. There is no nearest-version fallback,
-assembly discovery or order-dependent branching. Distinct CLR types may hold exact
+Declared intermediate sources can be decoded directly. There is no nearest-version fallback
+or order-dependent branching. Distinct CLR types may hold exact
 registrations under one name at different versions; a single CLR type has one write registration.
 
 For an upgrade, the codec clones the live source and each live intermediate element. Upcasters
