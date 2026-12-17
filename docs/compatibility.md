@@ -272,8 +272,8 @@ contribution sets. For each module that used the outbox or inbox:
 1. Reference `Gloaming.Messaging.Postgres` and import its namespace. Name each table with a
    `StorageTable(schema, name)` and pass it to `AddPostgresOutbox`, `AddPostgresOutboxDeadLetters`,
    `AddPostgresOutboxDispatcher`, `AddPostgresInbox`, `AddPostgresInboxDeadLetters` and
-   `AddPostgresInboxProcessor`, or to the stores' constructors. The dead-letter readers are now
-   registered as singletons.
+   `AddPostgresInboxProcessor`, or to the stores' constructors. Optional DI registrations are scoped
+   and do not resolve a context.
 2. Remove `ConfigureOutbox`, `ConfigureInbox`, `ConfigurePostgresOutbox`, `ConfigurePostgresInbox`
    and any tenant ownership or query filter declared on their records; `OutboxMessageRecord` and
    `InboxMessageRecord` are gone. Review the generated migration: EF can scaffold drops for
@@ -286,7 +286,9 @@ contribution sets. For each module that used the outbox or inbox:
    `DeleteCompletedPostgresOutboxBatchAsync` with
    `PostgresOutboxRetention.DeleteCompletedBatchAsync` and
    `DeleteProcessedPostgresInboxBatchAsync` with `PostgresInboxRetention.DeleteProcessedBatchAsync`.
-   They no longer own a transaction: the caller commits, and deletion takes effect then.
+   Backlog now includes writes visible inside the caller's transaction. Use a separate
+   ReadCommitted transaction with no pending writes for committed-only monitoring. Retention
+   counts are provisional until the caller commits; rollback leaves the rows in place.
 4. Pass the module's outbox to `new PostgresDueIntents<TContext>(context, outbox)`,
    `new PostgresContributionSets<TContext>(context, outbox)` and
    `new PostgresRecurringIntents<TContext>(context, outbox)`, or register it before

@@ -28,6 +28,7 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
     public PostgresOutboxDeadLetters(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
+
         this.table = PostgresSql.Quote(table);
         pager = new("outbox", table);
     }

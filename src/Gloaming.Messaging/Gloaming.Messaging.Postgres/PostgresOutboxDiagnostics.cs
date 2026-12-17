@@ -8,7 +8,11 @@ public static class PostgresOutboxDiagnostics
 {
     /// <summary>Reads one exact route's counts and oldest eligible age at a single database statement
     /// time, on the caller's transaction.</summary>
-    /// <remarks>PostgreSQL grants and row-level security apply; EF query filters do not.</remarks>
+    /// <remarks>
+    /// Reads rows visible to the statement, including the caller's own uncommitted changes.
+    /// For committed-only monitoring, use a separate ReadCommitted transaction with no pending writes.
+    /// PostgreSQL grants and row-level security apply; EF query filters do not.
+    /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The outbox table.</param>
     /// <param name="routeKey">The exact route.</param>

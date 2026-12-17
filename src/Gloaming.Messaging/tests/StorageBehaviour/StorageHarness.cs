@@ -18,6 +18,9 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // An open connection with no transaction, as the dispatcher's caller supplies it.
     public abstract Task<DbConnection> DispatchConnectionAsync();
 
+    // Move the selected lease into the past using the provider clock, without sleeping.
+    public abstract Task ExpireOutboxLeaseAsync(Guid messageId);
+
     // An open connection for the suite's own reads.
     public abstract DbConnection Reads { get; }
 

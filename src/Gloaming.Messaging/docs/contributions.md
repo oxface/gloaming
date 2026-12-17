@@ -10,8 +10,8 @@ No workflow graph, worker, clock, transaction, schema migration, save or commit 
 
 Import `Gloaming.Messaging.EntityFrameworkCore.Postgres`. Configure the two independent mapped
 capabilities in the owning context and register the module's outbox from
-[Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md); the outbox table is not
-in the EF model, and the module's migration creates it from that package's DDL:
+[Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md). The outbox operation does
+not consult EF mappings; the module's migration creates the table from that package's DDL:
 
 ```csharp
 modelBuilder.ConfigurePostgresDueIntents("work");

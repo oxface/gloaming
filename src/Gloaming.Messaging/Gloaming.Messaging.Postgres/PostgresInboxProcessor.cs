@@ -24,7 +24,8 @@ public sealed partial class PostgresInboxProcessor<TStore> : IInboxProcessor<TSt
     /// <see cref="PostgresMessagingSchema.CreateInboxTableSql"/>.</param>
     /// <param name="options">The default retry delay when a subscription has no failure policy.</param>
     /// <param name="failurePolicies">Returns a subscription's failure policy, or null for the default
-    /// retry. It is called only after a handler failure, with the subscription key.</param>
+    /// retry. The lookup receives the subscription key after a handler or completion failure and
+    /// successful rollback to the savepoint. Unreadable retained envelopes bypass the lookup.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The default retry delay is negative.</exception>

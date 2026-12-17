@@ -35,12 +35,11 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         );
         await using var first = provider.CreateAsyncScope();
         await using var second = provider.CreateAsyncScope();
-        // The reader holds only its table identity, so one instance serves every scope.
         Assert.Same(
             first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>(),
             first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>()
         );
-        Assert.Same(
+        Assert.NotSame(
             first.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>(),
             second.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>()
         );
@@ -51,6 +50,25 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         Assert.Null(first.ServiceProvider.GetService<IOutboxDispatcher<OutboxConsumer>>());
         Assert.Null(first.ServiceProvider.GetService<IOutbox<OutboxConsumer>>());
         Assert.Empty(provider.GetServices<IHostedService>());
+    }
+
+    [Fact]
+    public void EnqueueStaysScopedWithoutResolvingAContext()
+    {
+        var services = new ServiceCollection();
+        services.AddPostgresOutbox<OutboxConsumer>(Table);
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        var outbox = first.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>();
+        Assert.Same(outbox, first.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>());
+        Assert.NotSame(
+            outbox,
+            second.ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
+        );
     }
 
     [Fact]

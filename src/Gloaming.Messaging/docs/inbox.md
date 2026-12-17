@@ -13,7 +13,7 @@ supported runtime, from EF or plain ADO.NET.
 ## Explicit composition
 
 Import `Gloaming.Messaging.Postgres`. The module's migration creates the inbox from
-`PostgresMessagingSchema.CreateInboxTableSql(RenderDbContext.Inbox)`; no EF model maps it.
+`PostgresMessagingSchema.CreateInboxTableSql(RenderDbContext.Inbox)` without requiring an EF mapping.
 The sample's `RenderDbContext.Inbox` is `new StorageTable("rendering", "incoming_work")`.
 
 ```csharp

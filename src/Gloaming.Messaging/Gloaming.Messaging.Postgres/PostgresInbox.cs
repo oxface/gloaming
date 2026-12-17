@@ -22,6 +22,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
     public PostgresInbox(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
+
         storage = new(table);
     }
 

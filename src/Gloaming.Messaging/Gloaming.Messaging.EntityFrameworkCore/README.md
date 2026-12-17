@@ -98,10 +98,11 @@ Begin the step's transaction through the same context, for example with
 `InvalidOperationException`. No adoption with `UseTransaction` is needed, so EF's interceptors
 keep running for the handler's writes.
 
-## Messaging tables are not in the EF model
+## Messaging tables and EF mappings
 
-No EF model maps the outbox or inbox tables. The
-[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) binds each operation to a
+Neither this adapter nor the
+[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) provides inbox or outbox
+EF mappings. The storage package binds each operation to a
 `StorageTable(schema, name)` and publishes the tables' DDL, which a consumer copies into its own
 migration, for example with `migrationBuilder.Sql(...)`. Enqueue, intake, processing, dispatch
 and the dead-letter operations write and read the rows with SQL on the caller's connection, so

@@ -9,8 +9,8 @@ namespace Gloaming.Messaging.Postgres;
 /// <c>TStore</c>; none starts a worker or creates a table.</remarks>
 public static class PostgresInboxServiceCollectionExtensions
 {
-    /// <summary>Registers retained intake into one inbox table. Requires no handler, outbox, publisher
-    /// or worker.</summary>
+    /// <summary>Registers scoped retained intake into one inbox table. Requires no handler, outbox,
+    /// publisher or worker.</summary>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
@@ -21,13 +21,14 @@ public static class PostgresInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        var inbox = new PostgresInbox<TStore>(table);
+        ArgumentNullException.ThrowIfNull(table);
 
-        services.TryAddSingleton<IInbox<TStore>>(inbox);
+        _ = PostgresSql.Quote(table);
+        services.TryAddScoped<IInbox<TStore>>(_ => new PostgresInbox<TStore>(table));
         return services;
     }
 
-    /// <summary>Registers bounded dead-letter inspection and conditional retry for one inbox table.
+    /// <summary>Registers scoped dead-letter inspection and conditional retry for one inbox table.
     /// Authorize each invocation in consumer code.</summary>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -39,9 +40,12 @@ public static class PostgresInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        var deadLetters = new PostgresInboxDeadLetters<TStore>(table);
+        ArgumentNullException.ThrowIfNull(table);
 
-        services.TryAddSingleton<IInboxDeadLetters<TStore>>(deadLetters);
+        _ = PostgresSql.Quote(table);
+        services.TryAddScoped<IInboxDeadLetters<TStore>>(_ => new PostgresInboxDeadLetters<TStore>(
+            table
+        ));
         return services;
     }
 
@@ -50,9 +54,10 @@ public static class PostgresInboxServiceCollectionExtensions
     /// <remarks>
     /// Each step runs in the caller's ReadCommitted transaction. Does not start a worker or create
     /// tables. A subscription's failure policy is the <see cref="IInboxFailurePolicy{TStore}"/> keyed
-    /// by its subscription key, resolved from the processor's scope after a handler failure. A
-    /// container holds one processor per store: a second registration for the same store throws rather
-    /// than dropping its options.
+    /// by its subscription key. The processor resolves it from its scope after a handler or completion
+    /// failure and successful rollback to the savepoint, not for an unreadable retained envelope.
+    /// A container holds one processor per store: a second registration for the same store throws
+    /// rather than dropping its options.
     /// </remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -70,6 +75,7 @@ public static class PostgresInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(options);
+
         _ = PostgresSql.Quote(table);
         PostgresInboxProcessor<TStore>.ValidateOptions(options);
         if (

@@ -24,11 +24,12 @@ number of attempts. The [rendering policy](../samples/Delivery/Rendering/RenderI
 classifies PostgreSQL serialization/deadlock failures and command conflicts. Its three-failure
 budget, delay and codes are consumer choices, not library defaults.
 
-Registration is scoped and keyed by context/subscription; duplicates reject. The policy receives
+Registration is scoped and keyed by store/subscription; duplicates reject. The policy receives
 the original exception, subscription, retained envelope and proposed counts including this failure.
-Decide synchronously without I/O or business mutation. Codes must be nonblank and at most 128
-characters; use a safe vocabulary, never exception text, credentials or payloads. Invalid/null
-decisions and policy exceptions abort accounting, preserving both errors in
+Decide synchronously without I/O or business mutation. Use safe, nonblank codes of at most
+128 UTF-16 code units, never exception text, credentials or payloads. Codes must also meet the
+[PostgreSQL text requirements](../Gloaming.Messaging.Postgres/README.md#failure-codes).
+Invalid/null decisions and policy exceptions abort accounting, preserving both errors in
 InboxFailureAccountingException (derived from AggregateException).
 These are trusted application-code obligations, not a sandbox against context misuse.
 
@@ -140,12 +141,13 @@ await transaction.CommitAsync(cancellationToken);
 IInboxDeadLetters runs each operation as SQL on the caller's open transaction, without an
 ambient transaction, and the caller commits. Any transaction on the inbox's database works: a
 Dapper caller passes its own, and an EF caller passes the one it began through its context. The
-registered store is a singleton and needs no handler, worker or publisher.
+registered store is scoped and needs no handler, worker or publisher.
 Resolving it grants no authority; consumer authorization, database grants and RLS govern the row.
 
 ListAsync returns a detached InboxDeadLetterPage with at most 100 items (default 50) and
 an optional NextCursor. The required subscription/producer select one exact lane; an optional
-FailureCode matches exactly. Blank/over-128-character codes and page sizes outside 1–100 reject.
+FailureCode matches exactly. Blank codes, codes longer than 128 UTF-16 code units, and page sizes
+outside 1–100 reject. Supply a code that meets the PostgreSQL text requirements above.
 Pass NextCursor as InboxDeadLetterQuery.After for the next page; page size may change.
 Cursors bind the inbox schema/table, lane and filter, and malformed/unsupported/mismatched
 tokens reject before database work. They are positions, not authorization credentials or a
@@ -208,7 +210,8 @@ lookup index on `(subscription_key, producer_key, dead_lettered_at, message_id)`
 where `processed_at IS NULL AND dead_lettered_at IS NOT NULL`. Processed-receipt retention
 requires the immutable nonnull UUID `receipt_id`, with a native `gen_random_uuid()` default and
 a nonempty constraint. The Rendering, Inventory and Sales migrations create this shape from the
-DDL. No EF model maps the table; recovery writes use SQL. Native/bulk writes remain privileged.
+DDL. Native recovery uses SQL without consulting EF mappings or applying EF query filters.
+Native/bulk writes remain privileged.
 
 Apply consumer-owned migrations before deploying the binary that uses them. Every processor and
 operator of one inbox runs the same Gloaming release; mixed releases and rollback across a schema

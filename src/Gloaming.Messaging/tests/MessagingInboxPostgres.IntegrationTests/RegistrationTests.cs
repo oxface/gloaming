@@ -73,6 +73,34 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
+    public void IntakeAndDeadLettersStayScopedWithoutResolvingAContext()
+    {
+        var services = new ServiceCollection();
+        services.AddPostgresInbox<InboxConsumer>(Inbox);
+        services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        var inbox = first.ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>();
+        Assert.Same(inbox, first.ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>());
+        Assert.NotSame(inbox, second.ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>());
+        var deadLetters = first.ServiceProvider.GetRequiredService<
+            IInboxDeadLetters<InboxConsumer>
+        >();
+        Assert.Same(
+            deadLetters,
+            first.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>()
+        );
+        Assert.NotSame(
+            deadLetters,
+            second.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>()
+        );
+    }
+
+    [Fact]
     public void ASecondProcessorForOneContextRejectsInsteadOfDroppingItsOptions()
     {
         var services = new ServiceCollection();

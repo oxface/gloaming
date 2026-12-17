@@ -35,8 +35,8 @@ var sets = new PostgresContributionSets<PersonnelDatabase>(database, outbox);
 `AddPostgresDueIntents<TContext>()` and `AddPostgresContributions<TContext>()` register the
 operations as scoped services that resolve `IOutbox<TContext>`, so register the outbox as well,
 for example with `AddPostgresOutbox<TContext>(table)` from `Gloaming.Messaging.Postgres`. The
-EF model doesn't map the outbox, and the operations don't check that its table exists: a missing
-table fails at the first insert. Commit only after the save succeeds; otherwise the messages
+outbox operation doesn't consult EF mappings or check that its table exists: a missing table
+fails at the first insert. Commit only after the save succeeds; otherwise the messages
 commit without the staged changes. The outbox's contract, DDL and grants are in
 [its package](../Gloaming.Messaging.Postgres/README.md).
 

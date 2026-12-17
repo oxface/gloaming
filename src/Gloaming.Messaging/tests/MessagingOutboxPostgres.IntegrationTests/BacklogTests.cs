@@ -136,7 +136,10 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
         await using var writer = Context(connection);
-        await using var transaction = await writer.Database.BeginTransactionAsync(Token);
+        await using var transaction = await writer.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
         await writer.Database.ExecuteSqlRawAsync(
             "UPDATE messages.pending SET available_at = clock_timestamp() + interval '1 hour'",
             Token
@@ -146,16 +149,35 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             Message(),
             Token
         );
-        await writer.SaveChangesAsync(Token);
+
+        var inside = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+            transaction.GetDbTransaction(),
+            Table,
+            "exports",
+            Token
+        );
+        Assert.Equal(2, inside.Pending);
+        Assert.Equal(1, inside.Eligible);
+        Assert.Equal(1, inside.Delayed);
+
         await using var reader = Context(connection);
-        var before = await reader
-            .ReadBacklogAsync("exports", Token)
+        await using var readerTransaction = await reader.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
+        var before = await PostgresOutboxDiagnostics
+            .ReadBacklogAsync(readerTransaction.GetDbTransaction(), Table, "exports", Token)
             .WaitAsync(TimeSpan.FromSeconds(5), Token);
         Assert.Equal(1, before.Pending);
         Assert.Equal(1, before.Eligible);
         Assert.Equal(0, before.Delayed);
         await transaction.CommitAsync(Token);
-        var after = await reader.ReadBacklogAsync("exports", Token);
+        var after = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+            readerTransaction.GetDbTransaction(),
+            Table,
+            "exports",
+            Token
+        );
         Assert.Equal(2, after.Pending);
         Assert.Equal(1, after.Eligible);
         Assert.Equal(1, after.Delayed);

@@ -36,7 +36,9 @@ Use the callable storage/dispatch/processing roles directly or select the separa
 package. The application decides polling, supervision and process restart. The module creates
 its outbox and inbox tables in its own migration from the
 [storage package's DDL](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tables);
-no EF model maps them, and the same roles serve EF and plain ADO.NET code.
+the same native roles serve EF and plain ADO.NET code without consulting EF mappings. Consumers
+can map columns for their own read models or policy deployment, but native operations don't
+apply EF query filters.
 
 Broker-free adapters must still preserve retained intent, stable identity, admitted intake and
 recoverable response delivery. A direct independently committing method call alone does not.

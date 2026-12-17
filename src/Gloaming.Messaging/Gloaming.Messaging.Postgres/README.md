@@ -20,8 +20,9 @@ optional [hosting package](../Gloaming.Messaging.Hosting/README.md).
 ## Tables
 
 A `StorageTable(schema, name)` from `Gloaming.Messaging` names one outbox or inbox table. Each
-module owns its tables, schema and table names; modules can use separate schemas. No EF model
-maps these tables.
+module owns its tables, schema and table names; modules can use separate schemas. The package
+neither supplies nor consults EF mappings. Consumers can map selected columns for their own
+read models or policy deployment; the native operations do not apply EF query filters.
 
 `PostgresMessagingSchema.CreateOutboxTableSql(table)` and `CreateInboxTableSql(table)` return
 the DDL as text: one `CREATE TABLE` with its database-clock defaults and check constraints,
@@ -243,21 +244,29 @@ runs the same behaviour suite through a context.
 
 | Method | Binds | Lifetime |
 | --- | --- | --- |
-| `AddPostgresOutbox<TStore>(table)` | `IOutbox<TStore>` | Singleton |
-| `AddPostgresOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Singleton |
+| `AddPostgresOutbox<TStore>(table)` | `IOutbox<TStore>` | Scoped |
+| `AddPostgresOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
-| `AddPostgresInbox<TStore>(table)` | `IInbox<TStore>` | Singleton |
-| `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Singleton |
+| `AddPostgresInbox<TStore>(table)` | `IInbox<TStore>` | Scoped |
+| `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 
-Each is independent: an inbox-only module needs no outbox table or publisher, and dead-letter
+Each binds a scoped role: an inbox-only module needs no outbox table or publisher, and dead-letter
 readers need no producer, worker or handler. The dispatcher registration resolves the scoped
 `TPublisher` (registered as scoped unless already registered), an optional
 `IOutboxFailurePolicy<TStore>` and a logger; it registers no global `IMessagePublisher`. The
-processor registration resolves the `IInboxFailurePolicy<TStore>` keyed by the subscription
-after a handler failure, from the processor's scope. A second dispatcher or processor
-registration for the same store throws `InvalidOperationException`. Invalid table names and
-options throw at registration.
+processor resolves the `IInboxFailurePolicy<TStore>` keyed by the subscription from its scope
+after a handler or completion failure and successful rollback to the savepoint. Unreadable
+retained envelopes bypass the policy. A second dispatcher or processor registration for the
+same store throws `InvalidOperationException`. Invalid table names and options throw at
+registration.
+
+## Failure codes
+
+`MessagingFailureRules.IsCode` checks only that a code is nonblank and at most 128 UTF-16 code
+units. Consumers must supply policy codes and exact code filters that PostgreSQL can store as
+text: no NUL characters or unpaired UTF-16 surrogates. Use a safe, fixed vocabulary rather than
+exception text, payload or credentials.
 
 ## Outbox dispatch
 
@@ -343,15 +352,18 @@ Authorize every call in consumer code. See [outbox recovery](../docs/outbox-reco
 
 `PostgresOutboxDiagnostics.ReadBacklogAsync(transaction, table, routeKey)` reads one route's
 pending, eligible, delayed, leased and dead-letter counts and its oldest eligible age at one
-database statement time. It takes no claims or row locks. A metadata-only SELECT role needs six
-lifecycle columns and schema USAGE; see [outbox backlog](../docs/outbox-observability.md).
+database statement time. It takes no claims or row locks and includes the caller's own uncommitted
+writes. For committed-only monitoring, use a separate ReadCommitted transaction with no pending
+writes. A metadata-only SELECT role needs six lifecycle columns and schema USAGE; see
+[outbox backlog](../docs/outbox-observability.md).
 
 `PostgresOutboxRetention.DeleteCompletedBatchAsync(transaction, table, routeKey, completedBefore,
 batchSize)` and `PostgresInboxRetention.DeleteProcessedBatchAsync(transaction, table,
 subscriptionKey, producerKey, processedBefore, batchSize)` delete at most 1–1000 completed rows,
 or processed receipts, strictly before a cutoff that is not in the database's future. Pending,
-leased and dead-lettered work is kept. Deletion takes effect when the caller commits. They need
-DELETE and six metadata columns, with no UPDATE or payload read. Deleting a processed receipt
+leased and dead-lettered work is kept. Returned counts are provisional until the caller commits;
+rolling back restores the deleted rows. They need DELETE and six metadata columns, with no UPDATE
+or payload read. Deleting a processed receipt
 ends its deduplication evidence: an old delivery can queue and execute again. See
 [outbox retention](../docs/outbox-retention.md) and [inbox retention](../docs/inbox-retention.md).
 

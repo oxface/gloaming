@@ -57,8 +57,9 @@ try
 
     await using (var transaction = await connection.BeginTransactionAsync())
     {
-        await provider
-            .GetRequiredService<IOutbox<SmokeStore>>()
+        await using var scope = provider.CreateAsyncScope();
+        await scope
+            .ServiceProvider.GetRequiredService<IOutbox<SmokeStore>>()
             .EnqueueAsync(
                 transaction,
                 new OutgoingMessage(messageId, "smoke", "package.smoked", 1, payload)

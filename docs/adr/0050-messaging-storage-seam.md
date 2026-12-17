@@ -542,7 +542,10 @@ issues; due intents, contributions and recurrence still use EF for their mapped 
 The asynchronous stores take explicit table identities. Dead-letter reads use SQL with the
 same cursor scope and ordering, under the caller's database visibility rather than EF query
 filters. The sample migrations create inboxes and outboxes with consumer-owned DDL. A shared
-behaviour suite runs with caller-owned Npgsql transactions and with EF-begun transactions.
+behaviour suite runs with caller-owned Npgsql transactions and with EF-begun transactions,
+including concurrent dispatch, stale lease outcomes and conflicting intake. Backlog diagnostics
+observe the caller's statement visibility, including uncommitted writes in that transaction.
+Retention returns provisional counts; only the caller's commit makes deletion durable.
 For dispatch with an RLS lane, the EF adapter opens the closed context connection through EF:
 the lane checks the login before dispatch can claim work, and the adapter refuses an
 already-open context connection. The dispatcher begins its own transactions and executes its

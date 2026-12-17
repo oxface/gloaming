@@ -18,7 +18,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     public async Task BatchUsesStrictCompletionCutoffAndPreservesOtherLifecycleStatesAndRoutes()
     {
         string connection = await DatabaseAsync(postgres);
-        DateTimeOffset cutoff = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
         var old = await EnqueueAsync(connection);
         var boundary = await EnqueueAsync(connection);
         var pending = await EnqueueAsync(connection);
@@ -45,13 +44,38 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
                 WHERE message_id = '{stopped.MessageId}';
             """
         );
-        await using var database = Context(connection);
-        Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", cutoff, 10, Token));
-        var rows = await database
-            .Set<OutboxRow>()
-            .AsNoTracking()
-            .Select(row => row.MessageId)
-            .ToArrayAsync(Token);
+        await using var writer = Context(connection);
+        await using (
+            var transaction = await writer.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(1, await DeleteAsync(transaction));
+            Assert.DoesNotContain(old.MessageId, await ReadIdsAsync(writer));
+            await using (var independent = Context(connection))
+                Assert.Contains(old.MessageId, await ReadIdsAsync(independent));
+
+            await transaction.RollbackAsync(Token);
+        }
+
+        await using (var afterRollback = Context(connection))
+            Assert.Contains(old.MessageId, await ReadIdsAsync(afterRollback));
+
+        await using (
+            var transaction = await writer.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(1, await DeleteAsync(transaction));
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var afterCommit = Context(connection);
+        var rows = await ReadIdsAsync(afterCommit);
         Assert.DoesNotContain(old.MessageId, rows);
         Assert.Equal(7, rows.Length);
         Assert.Contains(pending.MessageId, rows);
@@ -61,6 +85,23 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Contains(leased.MessageId, rows);
         Assert.Contains(stopped.MessageId, rows);
         Assert.Contains(other.MessageId, rows);
+
+        static Task<int> DeleteAsync(IDbContextTransaction transaction) =>
+            PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                transaction.GetDbTransaction(),
+                Table,
+                "exports",
+                Cutoff,
+                10,
+                Token
+            );
+
+        static Task<Guid[]> ReadIdsAsync(OutboxConsumer database) =>
+            database
+                .Set<OutboxRow>()
+                .AsNoTracking()
+                .Select(row => row.MessageId)
+                .ToArrayAsync(Token);
     }
 
     [Fact]

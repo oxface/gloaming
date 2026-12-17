@@ -62,6 +62,23 @@ public static class PostgresBilling
                 failurePolicies
             );
 
+        public override async Task ExpireOutboxLeaseAsync(Guid messageId)
+        {
+            await using var command = Reads.CreateCommand();
+            command.CommandText = """
+                UPDATE billing.outbox SET lease_until = clock_timestamp() - interval '1 second'
+                WHERE message_id = @id AND lease_token IS NOT NULL
+                """;
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "id";
+            parameter.Value = messageId;
+            command.Parameters.Add(parameter);
+            Assert.Equal(
+                1,
+                await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)
+            );
+        }
+
         public override async Task<long> PendingAsync(DbTransaction transaction, string routeKey) =>
             (
                 await PostgresOutboxDiagnostics.ReadBacklogAsync(

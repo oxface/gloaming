@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.Postgres;
 /// <c>TStore</c>; none starts a worker or creates a table.</remarks>
 public static class PostgresOutboxServiceCollectionExtensions
 {
-    /// <summary>Registers a singleton for enqueue into one outbox table.</summary>
+    /// <summary>Registers scoped enqueue into one outbox table.</summary>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The outbox table.</param>
@@ -20,13 +20,14 @@ public static class PostgresOutboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        var outbox = new PostgresOutbox<TStore>(table);
+        ArgumentNullException.ThrowIfNull(table);
 
-        services.TryAddSingleton<IOutbox<TStore>>(outbox);
+        _ = PostgresSql.Quote(table);
+        services.TryAddScoped<IOutbox<TStore>>(_ => new PostgresOutbox<TStore>(table));
         return services;
     }
 
-    /// <summary>Registers bounded dead-letter inspection and conditional retry for one outbox table;
+    /// <summary>Registers scoped dead-letter inspection and conditional retry for one outbox table;
     /// authorize each invocation in consumer code.</summary>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -38,9 +39,12 @@ public static class PostgresOutboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        var deadLetters = new PostgresOutboxDeadLetters<TStore>(table);
+        ArgumentNullException.ThrowIfNull(table);
 
-        services.TryAddSingleton<IOutboxDeadLetters<TStore>>(deadLetters);
+        _ = PostgresSql.Quote(table);
+        services.TryAddScoped<IOutboxDeadLetters<TStore>>(
+            _ => new PostgresOutboxDeadLetters<TStore>(table)
+        );
         return services;
     }
 
@@ -70,6 +74,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(options);
+
         _ = PostgresSql.Quote(table);
         PostgresOutboxDispatcher<TStore>.ValidateOptions(options);
         if (

@@ -64,6 +64,90 @@ public abstract class StorageBehaviour<TStore>
         );
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompetingDispatchersRespectTheActiveClaimAndFenceLatePublishers(
+        bool lateFailure
+    )
+    {
+        await using var harness = await HarnessAsync();
+        var message = Message();
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Outbox.EnqueueAsync(transaction.Transaction, message, Token);
+            await transaction.CommitAsync();
+        }
+
+        var oldConnection = await harness.DispatchConnectionAsync();
+        var newConnection = await harness.DispatchConnectionAsync();
+        var probeConnection = await harness.DispatchConnectionAsync();
+        var old = new BlockedPublisher(lateFailure);
+        var winner = new BlockedPublisher(fails: false);
+        var probe = new RecordingPublisher();
+        var probeDispatcher = harness.Dispatcher(probe);
+        var timeout = TimeSpan.FromSeconds(10);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(timeout);
+        var staleDispatch = harness
+            .Dispatcher(old, new DeadLetterEveryOutboxFailure())
+            .DispatchNextAsync(oldConnection, deadline.Token);
+        Task<OutboxDispatchResult>? winningDispatch = null;
+        try
+        {
+            Assert.Equal(
+                message.MessageId,
+                (await old.Entered.WaitAsync(deadline.Token)).MessageId
+            );
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+            );
+
+            await harness.ExpireOutboxLeaseAsync(message.MessageId);
+            winningDispatch = harness
+                .Dispatcher(winner)
+                .DispatchNextAsync(newConnection, deadline.Token);
+            Assert.Equal(
+                message.MessageId,
+                (await winner.Entered.WaitAsync(deadline.Token)).MessageId
+            );
+
+            // Do this before the winner completes: a completed-row predicate alone cannot fence
+            // the stale publisher while a new lease is active.
+            old.Release();
+            Assert.Equal(OutboxDispatchResult.ClaimLost, await staleDispatch);
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+            );
+
+            winner.Release();
+            Assert.Equal(OutboxDispatchResult.Published, await winningDispatch);
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+            );
+            Assert.Empty(probe.Messages);
+            Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable));
+            Assert.Equal(
+                1L,
+                await CountAsync(
+                    harness,
+                    harness.OutboxTable,
+                    "dispatched_at IS NOT NULL AND lease_token IS NULL AND attempts = 2 AND failure_count = 0"
+                )
+            );
+        }
+        finally
+        {
+            old.Release();
+            winner.Release();
+            await Task.WhenAll(staleDispatch, winningDispatch ?? Task.CompletedTask)
+                .WaitAsync(timeout, CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task AFailedPublicationIsDeadLetteredRetriedObservedAndDeletedWhenCompleted()
     {
@@ -201,9 +285,68 @@ public abstract class StorageBehaviour<TStore>
             await transaction.CommitAsync();
         }
 
-        Assert.Equal(incoming.MessageId, Assert.Single(handler.Handled));
+        Assert.Equal(incoming.MessageId, Assert.Single(handler.Handled).MessageId);
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
         Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "processed_at IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task ConflictingIntakeLeavesTheOriginalEnvelopePending()
+    {
+        await using var harness = await HarnessAsync();
+        var original = Incoming();
+        var changed = new IncomingMessage(
+            original.MessageId,
+            original.ProducerKey,
+            original.MessageName,
+            original.SchemaVersion,
+            JsonSerializer.SerializeToElement(new { amount = 99 }),
+            original.TenantKey
+        );
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(original));
+
+        // Deliberately finish this caller-owned transaction. Rolling it back could mask an
+        // incorrect overwrite or second insert made before the conflict was reported.
+        await using (var transaction = await harness.BeginAsync())
+        {
+            var conflict = await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
+                harness.Inbox.ReceiveAsync(transaction.Transaction, Subscription, changed, Token)
+            );
+            Assert.Equal(Subscription, conflict.SubscriptionKey);
+            Assert.Equal(original.MessageId, conflict.MessageId);
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(original));
+        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable));
+        var handler = new InvoiceHandler(harness);
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await harness
+                    .Processor()
+                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+            );
+            await transaction.CommitAsync();
+        }
+
+        var retained = Assert.Single(handler.Handled);
+        Assert.Equal(original.MessageId, retained.MessageId);
+        Assert.Equal(7, retained.Payload.GetProperty("amount").GetInt32());
+
+        async Task<InboxReceiveResult> ReceiveAsync(IncomingMessage message)
+        {
+            await using var transaction = await harness.BeginAsync();
+            var result = await harness.Inbox.ReceiveAsync(
+                transaction.Transaction,
+                Subscription,
+                message,
+                Token
+            );
+            await transaction.CommitAsync();
+            return result;
+        }
     }
 
     [Fact]
@@ -357,9 +500,31 @@ public abstract class StorageBehaviour<TStore>
         }
     }
 
+    private sealed class BlockedPublisher(bool fails) : IMessagePublisher
+    {
+        private readonly TaskCompletionSource<OutgoingMessage> entered = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        private readonly TaskCompletionSource release = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        public Task<OutgoingMessage> Entered => entered.Task;
+
+        public void Release() => release.TrySetResult();
+
+        public async Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
+        {
+            entered.SetResult(message);
+            await release.Task.WaitAsync(cancellationToken);
+            if (fails)
+                throw new InvalidOperationException("The stale publisher failed.");
+        }
+    }
+
     private sealed class InvoiceHandler(StorageHarness<TStore> harness) : IInboxHandler<TStore>
     {
-        public List<Guid> Handled { get; } = [];
+        public List<IncomingMessage> Handled { get; } = [];
         public bool Failing { get; set; }
 
         public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
@@ -367,7 +532,8 @@ public abstract class StorageBehaviour<TStore>
             await InvoiceAsync(harness, delivery.Transaction, delivery.Message.MessageId);
             if (Failing)
                 throw new InvalidOperationException("The invoice could not be issued.");
-            Handled.Add(delivery.Message.MessageId);
+
+            Handled.Add(delivery.Message);
         }
     }
 

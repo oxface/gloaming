@@ -96,7 +96,8 @@ caller, with atomic local effects and completion. Do not hold Kafka intake acros
 
 The receiving module names its inbox table with a `StorageTable`, as the sample's
 [`RenderDbContext`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderDbContext.cs)
-does, and its migration creates the table from the storage package's DDL; no EF model maps it.
+does, and its migration creates the table from the storage package's DDL without requiring an EF
+mapping.
 [`RenderServices`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
 registers the inbox, its processor and the handler. The sending module names its outbox table the
 same way and enqueues with `EnqueueAsync` on the transaction it

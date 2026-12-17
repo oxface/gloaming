@@ -105,10 +105,12 @@ locking and fences, and the rules never call back into storage.
   rejects a null or blank name or one containing NUL with `ArgumentException` and keeps both
   names exactly as given; each database package quotes them with its own rule and may reject
   names its database cannot hold.
-- `MessagingFailureRules` checks a failure code (nonblank, at most
-  `MaximumCodeLength` = 128 characters) and a retry delay (nonnegative), and `Normalize` turns an
-  inbox or outbox failure policy's decision into the `AccountedFailure` code and delay a store
-  records, throwing `InvalidOperationException` for a null, unknown or invalid decision.
+- `MessagingFailureRules.IsCode` checks only that a failure code is nonblank and at most
+  `MaximumCodeLength` (128) UTF-16 code units. Consumers must supply codes the selected provider
+  can store; for [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#failure-codes), that excludes
+  NUL and unpaired surrogates. `Normalize` turns an inbox or outbox policy's decision into an
+  `AccountedFailure` code and delay, throwing `InvalidOperationException` for a null or unknown
+  decision, an invalid code by `IsCode`, or a negative retry delay.
 - `RetainedEnvelope.Outgoing` and `RetainedEnvelope.Incoming` rebuild an envelope from stored
   values through current admission. A `JsonException` or `ArgumentException` means the retained
   values can no longer be admitted and will fail again on every attempt, so a store can

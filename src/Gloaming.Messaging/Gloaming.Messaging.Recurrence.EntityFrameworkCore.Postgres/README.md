@@ -15,8 +15,8 @@ Import `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` for recurren
 ## Composition
 
 The owning native context maps two independent tables and selects required save guards. The
-outbox table is not in the EF model: the module's migration creates it from the
-[storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables).
+outbox operation does not require an EF mapping; the module's migration creates the outbox from
+the [storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables).
 
 ```csharp
 modelBuilder.ConfigurePostgresDueIntents("maintenance");

@@ -28,6 +28,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     public PostgresInboxDeadLetters(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
+
         this.table = PostgresSql.Quote(table);
         pager = new("inbox", table);
     }

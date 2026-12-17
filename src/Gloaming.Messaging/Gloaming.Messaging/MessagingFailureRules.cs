@@ -7,19 +7,20 @@ namespace Gloaming.Messaging;
 /// </summary>
 /// <remarks>
 /// A storage package calls these rules; they never call back into storage. Each store keeps its own
-/// locking, fence and accounting statement. A failure code is nonblank and at most
-/// <see cref="MaximumCodeLength"/> characters, so it fits the stores' failure-code column; a retry
-/// delay is nonnegative, and zero makes the message eligible again at once. The same delay rule
-/// applies to a role's configured default retry delay.
+/// locking, fence and accounting statement. These rules do not check whether a code can be stored
+/// by the selected provider. Callers must supply codes that the provider can store. A retry delay
+/// is nonnegative, and zero makes the message eligible again at once. The same delay rule applies
+/// to a role's configured default retry delay.
 /// </remarks>
 public static class MessagingFailureRules
 {
-    /// <summary>The longest failure code a store retains.</summary>
+    /// <summary>The maximum failure-code length in UTF-16 code units.</summary>
     public const int MaximumCodeLength = 128;
 
-    /// <summary>Whether a value is a failure code a store can retain.</summary>
+    /// <summary>Checks a failure code's blankness and length, not its provider storability.</summary>
     /// <param name="code">The candidate code.</param>
-    /// <returns>True for a nonblank code of at most <see cref="MaximumCodeLength"/> characters.</returns>
+    /// <returns>True for a nonblank code of at most <see cref="MaximumCodeLength"/> UTF-16 code
+    /// units.</returns>
     public static bool IsCode([NotNullWhen(true)] string? code) =>
         !string.IsNullOrWhiteSpace(code) && code.Length <= MaximumCodeLength;
 

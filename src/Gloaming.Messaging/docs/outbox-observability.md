@@ -39,11 +39,14 @@ continuous waiting duration, confirmation of transport acceptance or end-to-end 
 Expired leases move into Eligible or Delayed according to availability. Completed rows are
 excluded. A retained dead letter can still have an obsolete external publisher in flight.
 
-The read takes no row locks or leases and observes committed state through native MVCC.
-It can include a row another transaction currently locks, and its result may become stale
-immediately. Eligible is a state classification, not a promise that a dispatcher can acquire
-that row next. Separate route/host observations have no shared snapshot. NoWork still does
-not mean an empty backlog. Observation changes no Attempts, Revision, failure or retry state.
+The read takes no row locks or leases. PostgreSQL ReadCommitted visibility includes changes
+committed before the statement began and the caller's own earlier writes, even if uncommitted.
+For committed-only monitoring, use a separate ReadCommitted transaction with no pending writes,
+as in the examples here. The read can include a row another transaction currently locks, and
+its result may become stale immediately. Eligible is a state classification, not a promise that
+a dispatcher can acquire that row next. Separate route/host observations have no shared snapshot.
+NoWork still does not mean an empty backlog. Observation changes no Attempts, Revision, failure
+or retry state.
 
 Native SQL grants/RLS define visible rows. EF query filters are **not** applied. Admission
 must authorize both route and credential/RLS context; a route parameter alone grants no

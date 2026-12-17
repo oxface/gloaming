@@ -22,6 +22,7 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
     public PostgresOutbox(StorageTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
+
         this.table = PostgresSql.Quote(table);
     }
 

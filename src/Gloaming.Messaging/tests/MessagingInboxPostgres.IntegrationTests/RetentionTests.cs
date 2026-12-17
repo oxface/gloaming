@@ -3,9 +3,11 @@ using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
@@ -145,22 +147,62 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
                 WHERE message_id = '{stopped.MessageId}';
             """
         );
-        await using var database = Context(connection);
-        Assert.Equal(
-            1,
-            await database.DeleteProcessedAsync("render", "exports", Cutoff, 10, Token)
-        );
-        var survivors = await database
-            .Set<InboxRow>()
-            .AsNoTracking()
-            .Select(row => row.MessageId)
-            .ToArrayAsync(Token);
+        await using var writer = Context(connection);
+        await using (
+            var transaction = await writer.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(1, await DeleteAsync(transaction));
+            Assert.DoesNotContain(old.MessageId, await ReadIdsAsync(writer));
+            await using (var independent = Context(connection))
+                Assert.Contains(old.MessageId, await ReadIdsAsync(independent));
+
+            await transaction.RollbackAsync(Token);
+        }
+
+        await using (var afterRollback = Context(connection))
+            Assert.Contains(old.MessageId, await ReadIdsAsync(afterRollback));
+
+        await using (
+            var transaction = await writer.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(1, await DeleteAsync(transaction));
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var afterCommit = Context(connection);
+        var survivors = await ReadIdsAsync(afterCommit);
         Assert.Equal(6, survivors.Length);
         Assert.DoesNotContain(old.MessageId, survivors);
         Assert.All(
             new[] { boundary, pending, delayed, stopped, otherProducer, otherSubscription },
             message => Assert.Contains(message.MessageId, survivors)
         );
+
+        static Task<int> DeleteAsync(IDbContextTransaction transaction) =>
+            PostgresInboxRetention.DeleteProcessedBatchAsync(
+                transaction.GetDbTransaction(),
+                Inbox,
+                "render",
+                "exports",
+                Cutoff,
+                10,
+                Token
+            );
+
+        static Task<Guid[]> ReadIdsAsync(InboxConsumer database) =>
+            database
+                .Set<InboxRow>()
+                .AsNoTracking()
+                .Select(row => row.MessageId)
+                .ToArrayAsync(Token);
     }
 
     // The batch filters one lane by processing time and takes the oldest receipts first.

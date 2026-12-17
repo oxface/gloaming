@@ -69,10 +69,12 @@ adopt Events.Serialization for names, schemas and upcasting. The dispatcher neit
 CLR types nor upgrades queued payloads. Reader-before-writer rollout and payload meaning stay
 consumer-owned; event history and delivery lifecycle remain different records.
 
-Optional TenantKey is stored in the inbox and outbox `tenant_key` column. No EF model maps those
-tables, so EF ownership filters and save guards don't apply to them; restrict their rows with
-consumer-deployed PostgreSQL RLS policies and grants. Due-intent occurrences
-accept no EF query filters; restrict their rows with consumer-deployed PostgreSQL RLS policies.
+Optional TenantKey is stored in the inbox and outbox `tenant_key` column. The storage package
+neither provides nor consults EF mappings for those tables. Consumers can map columns for policy
+deployment or their own read models, but native storage operations apply no EF ownership filters
+or save guards. Restrict their rows with consumer-deployed PostgreSQL RLS policies and grants.
+Due-intent occurrences accept no EF query filters; restrict their rows with consumer-deployed
+PostgreSQL RLS policies.
 Tenancy admission is not supplied or mandatory. Carrying an organization in JSON or a header
 does not authorize access; receiver code must validate the trusted producer/tenant mapping.
 Dispatch is a privileged module-table operation, with no per-message tenant rebinding.
@@ -110,10 +112,9 @@ fields, operation outcomes, timing options and registration responsibilities.
 - Enqueue inserts the row at once with SQL on the caller's transaction; no change tracker,
   registry or save guard is involved. The row is written before the caller's business save, so
   the caller commits only when every write in the transaction succeeded: a caller that catches a
-  failed save and commits anyway commits the message. No EF model maps the outbox or inbox: each
-  module creates its tables from the
-  [storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables) in its own
-  migrations, and every operation reads and writes them with SQL.
+  failed save and commits anyway commits the message. Each module creates its inbox and outbox
+  tables from the [storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables) in its
+  own migrations. Native storage operations use SQL and do not require an EF mapping.
 - Constructing or registering a PostgreSQL store validates only its table identity and
   options: no model is inspected, no database is queried, no connection is opened and no
   migration needs to be applied. Enqueue checks the caller's transaction and
