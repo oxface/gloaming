@@ -1,9 +1,9 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Accepted. Command receipts, the ADO.NET pass over RLS and the feed,
+Date: 2026-12-15. Status: Implemented. Command receipts, the ADO.NET pass over RLS and the feed,
 the contract moves, PostgreSQL, SQL Server and SQLite storage without EF mappings, the Messaging
-EF adapter on all three, and the provider-neutral EF suites outside Messaging are implemented.
-The remaining [downstream card](#downstream-cards) runs Messaging.Workflows off PostgreSQL.
+EF adapter and Messaging.Workflows on all three, and the provider-neutral EF suites outside
+Messaging are in effect on `main` ([downstream cards](#downstream-cards)).
 
 ## Context
 
@@ -285,7 +285,7 @@ context's transaction; they do not need a direct dependency on `Gloaming.Messagi
 Workflows stays provider-neutral EF (`Gloaming.Messaging.Workflows.EntityFrameworkCore`),
 enqueues through
 `IOutbox<TStore>` on the context's transaction, and keeps its JSON column type parameter
-(`WorkflowModelBuilderExtensions.cs:9-15`).
+(`WorkflowModelBuilderExtensions.cs:9-18`); it runs on all three databases.
 
 The repeated part: each database package writes its own dispatch and processing sequence, about
 40 lines in the prototype and about 90 in today's dispatcher once instrumentation, logging and
@@ -589,7 +589,7 @@ Dead-letter paging shares `DeadLetterPageRequest` with the PostgreSQL package
 and spells out the keyset predicate. The shared behaviour suite runs with plain SqlClient
 transactions and through an EF context, with `READ_COMMITTED_SNAPSHOT` both on and off, and
 proves that four workers share a backlog through the index in `ORDER BY` order. The suite is a
-Library project with one container. Messaging.Workflows still runs only on PostgreSQL. See the
+Library project with one container. See the
 [SQL Server package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md).
 
 **SQLite.** In effect on `main`: `Gloaming.Messaging.Sqlite` on Microsoft.Data.Sqlite with
@@ -603,12 +603,11 @@ its three cases that need two open writers (dispatch beside an open producer, ra
 racing processing steps) and doesn't require concurrent dispatchers to share the backlog; no
 other case is excluded. Mutations of the write lock, the lease fences and the intake comparison
 each turn a proof red (`SingleWriterTests`, the shared lease cases and `SqliteStatementTests`).
-Three departures from the brief:
+Two departures from the brief:
 there is no `SqliteErrors`, because no storage decision classifies a driver error (intake uses
-`ON CONFLICT DO NOTHING`, and a `SQLITE_BUSY` propagates to the caller); keys or codes with
+`ON CONFLICT DO NOTHING`, and a `SQLITE_BUSY` propagates to the caller); and keys or codes with
 an unpaired UTF-16 surrogate are refused, because Microsoft.Data.Sqlite would store them as
-U+FFFD; and Messaging.Workflows still runs only on PostgreSQL, because its suite is not yet a
-shared suite, and a separate step extracts it once for SQL Server and SQLite together.
+U+FFFD.
 Dead-letter paging and the shared input rules use `DeadLetterPageRequest` and
 `MessagingStorageRules`, as on the other two databases.
 
@@ -620,9 +619,20 @@ a database needs it: the audit stored-time check accepts Npgsql's microsecond ti
 Npgsql alone and compares exactly elsewhere, the natively-ended-transaction probe
 (`ParticipationTransaction.cs`) is proven per driver, and SQLite's untranslated `DateTimeOffset`
 ranges and ordering are a documented SQLite limit. PostgreSQL and SQLite suites are Fast; SQL
-Server suites are Library. The Messaging EF adapter runs on all three databases;
-Messaging.Workflows still runs only on PostgreSQL, and needs its suite shared before it runs on
-SQL Server and SQLite.
+Server suites are Library. The Messaging EF adapter runs on all three databases.
+
+**Messaging.Workflows.** In effect on `main`. One workflow behaviour suite
+(`Messaging.WorkflowBehaviour`) runs on PostgreSQL, SQL Server and SQLite with each database's
+Messaging storage package; the definition, registration and mapping cases need no database and
+stay in the PostgreSQL project. Two library changes made that possible: `ConfigureWorkflows`
+maps input and state through a package-owned JSON text converter that reads to 64 levels,
+because of the three providers only Npgsql maps `JsonElement`; and the runner compares a loaded
+process's type and tenant ordinally, because SQL Server's equality matched keys that differ in
+case (under its default collation) or in trailing spaces. Types that differ only that way still
+share a primary key on SQL Server, and
+SQLite's single writer keeps competing turns from reaching the concurrency check; the
+[package README](../../src/Gloaming.Messaging/Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases)
+states both.
 
 **Command receipts.** In effect on `main`; [0023](0023-logical-command-receipts.md) describes
 the result. The step's brief was: create `Gloaming.CommandReceipts` and its `.Postgres`,

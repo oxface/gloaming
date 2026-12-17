@@ -135,8 +135,11 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
 - One instance has at most one pending request. Its saved continuation binds a stable wire alias,
   schema and exact reply type. No persisted CLR names, reflection discovery or runtime codegen.
 - Instance PK is `(WorkflowType, Id)`. IDs are unique within a type **across tenants**; TenantKey
-  is optional opaque metadata, part of every runner lookup and an original-value concurrency
-  token. It does not authenticate callers. Configure consumer admission/RLS separately if needed.
+  is optional opaque metadata, part of every runner lookup (compared ordinally with the type,
+  whatever the column collation) and an original-value concurrency token. It does not
+  authenticate callers. Configure consumer admission/RLS separately if needed. On SQL Server,
+  types that differ only in case or trailing spaces share the key; see
+  [Databases](../Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases).
 - Equal retained initial input returns current progress without invoking Start again, generating
   business IDs or enqueueing. Different input under the same identity is rejected.
 - Requests retain `WorkflowContext.CommandId`, admitted TenantKey and instance correlation.
@@ -216,9 +219,10 @@ lifecycle/version use InvalidDataException.
 Required fields and serializers may throw JsonException. Cancellation and native EF/provider faults
 propagate; rollback is the owning transaction's responsibility.
 
-Real PostgreSQL is the verified provider. The EF package has no Npgsql dependency and accepts an
-explicit JSON column type; this does not establish SQL Server/SQLite support. Consumer migrations
-own the provided table.
+The runner is proven on PostgreSQL, SQL Server and SQLite; the
+[package README](../Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases) lists
+what differs. The EF package has no database driver dependency and takes an explicit JSON column
+type. Consumer migrations own the provided table.
 
 Constructing the runner, directly or by resolving it from `AddWorkflow`, holds the context's
 workflow table to what `ConfigureWorkflows` maps, with the shared
@@ -231,9 +235,10 @@ ledger mapped without the converter `ConfigureWorkflows` declares, throws
 `InvalidOperationException`.
 
 The technical JSON operation ledger accommodates the envelope's full 64-level payload depth
-plus its own wrappers. Its native column representation is unchanged; the mapping uses JSON
-text conversion to avoid a provider's lower default `JsonElement` codec depth. Consumer input
-and state still use their selected serializer options and native provider limits.
+plus its own wrappers. Consumer input and state are read back to 64 levels: a definition whose
+serializer options write deeper saves the process but cannot read it again. All three columns
+store JSON text in the column type the consumer passes, through converters `ConfigureWorkflows`
+declares, so no provider's own `JsonElement` mapping or codec depth applies.
 
 The JSON operation ledger grows with accepted requests and retains outcomes indefinitely. No
 throughput, bounded-history or pruning claim is made. One registered definition version is used
@@ -249,4 +254,4 @@ separate consumer decisions and proofs before runtime expansion.
 - [Sales bindings](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/ReservationWorkflow.cs) reserve two stock lines and compensate explicitly after refusal.
 - [Sales application](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationOrders.cs) owns start/read/operator save/commit; its [reply handler](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationReplyHandler.cs) retains admission.
 - [Workspace consumer](../tests/WorkflowBehaviour/WorkspaceConsumer.cs) owns a different schema, JSON, contracts and business branches.
-- [Native protocol tests](../tests/MessagingWorkflowPostgres.Tests) and [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.
+- [Behaviour tests](../tests/WorkflowBehaviour) run on PostgreSQL, SQL Server and SQLite, and [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.

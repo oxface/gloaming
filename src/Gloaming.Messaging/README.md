@@ -22,7 +22,7 @@ publisher code does not need EF; the PostgreSQL, SQL Server and SQLite outboxes 
 no EF either and serve EF and plain ADO.NET callers alike; EF adapter code does not reference a
 database driver. Dispatch, intake and processing are supported on PostgreSQL, SQL Server and
 SQLite, each in its own package with its own SQL. Due intents, contribution sets and recurrence
-are PostgreSQL packages, and the workflow runner is proven only on PostgreSQL. There is no
+are PostgreSQL packages; the workflow runner is proven on all three databases. There is no
 generic provider dialect.
 
 Start with [setup, guarantees and unsupported capabilities](docs/capabilities.md) and the
