@@ -115,6 +115,11 @@ locking and fences, and the rules never call back into storage.
   values through current admission. A `JsonException` or `ArgumentException` means the retained
   values can no longer be admitted and will fail again on every attempt, so a store can
   dead-letter the row under the hold it already has.
+- `DeadLetterPageRequest.Admit` validates a dead-letter page query before any database work: a
+  page size from 1 through 100, an optional failure code by `IsCode`, and a continuation that
+  must come from the same store kind, table, lane and filter. The store reads at most
+  `ReadLimit` rows in `(dead_lettered_at, message_id)` order after `After`, and `Page` returns
+  the page and its continuation. Continuations are opaque and grant no authority.
 
 ## Payload admission
 

@@ -240,6 +240,8 @@ Into `Gloaming.Messaging`:
 - the shared rules that each database package calls and that never call back:
   `MessagingFailureRules` normalizes failure decisions and validates retry delays;
   `RetainedEnvelope` rebuilds retained envelopes through current admission;
+  `DeadLetterPageRequest` admits a dead-letter page query and encodes its continuation, while
+  each database package keeps the paging SQL;
 - the continuation contracts `IWorkflow<TStart, TState>`, `WorkflowKey`,
   `WorkflowSnapshot<TState>` and `WorkflowStatus`, which already use only `IncomingMessage` and
   keep their namespace.
