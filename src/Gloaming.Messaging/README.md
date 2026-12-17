@@ -25,32 +25,53 @@ SQLite, each in its own package with its own SQL. Due intents, contribution sets
 are PostgreSQL packages; the workflow runner is proven on all three databases. There is no
 generic provider dialect.
 
-Start with [setup, guarantees and unsupported capabilities](docs/capabilities.md) and the
-[durable delivery example](samples/Delivery/README.md). It keeps module persistence separate,
-with an API-only producer and explicitly selected worker roles. Additional executable
-[consumer policy and deployment fixtures](tests/Fixtures/README.md) belong to the tests.
-Wholesale provides the larger [request/reply composition](../../samples/Wholesale/Worker/Broker/README.md).
-See [inbox setup and transaction ownership](docs/inbox.md).
-See [worker recovery and shutdown](docs/worker-recovery.md) for shared RabbitMQ lifecycle
-mechanics, consumer-selected fail-stop/native recovery, restart and cancellation obligations.
-See [failed inbox work and authorized retry](docs/inbox-recovery.md) for durable failure
-accounting, unreadable-envelope recovery, receipt-generation/revision-conditional retry
-and schema and grant obligations.
-See [outbox dead letters and operator retry](docs/outbox-recovery.md) for envelope rebuild and
-publication failures, lease fencing, acceptance uncertainty, inspection, supervision and grants.
-See [outbox backlog](docs/outbox-observability.md) for the callable route snapshot, its use in
-consumer health checks and gauges, and metadata-only authority.
-See [completed-outbox retention](docs/outbox-retention.md) for an authorized, finite cleanup
-batch, separate maintenance credentials and the sender identity-history boundary.
-See [processed-inbox retention](docs/inbox-retention.md) for finite cleanup, receipt generations
-and the explicit possibility of delivery re-execution once duplicate evidence is deleted.
-See [retained-message schema compatibility](docs/schema-compatibility.md) for an optional existing
-JSON codec, original-envelope deduplication and a concrete reader-before-writer consumer rollout.
-See [durable continuation setup and consumer ownership](docs/workflows.md) for the optional runner.
-See [finite durable due-time intents](docs/due-intents.md) for explicit occurrence staging,
-suppression and bounded atomic outbox handoff. The test-owned
-[Personnel/Growth consumers](tests/Fixtures/DueTimeIntent/README.md) preserve their own
-generation, relevance and receiver policy.
+Start with the [durable delivery example](samples/Delivery/README.md). It keeps module
+persistence separate, with an API-only producer and explicitly selected worker roles. Additional
+executable [consumer policy and deployment fixtures](tests/Fixtures/README.md) belong to the
+tests. Wholesale provides the larger
+[request/reply composition](../../samples/Wholesale/Worker/Broker/README.md).
+
+## Guides
+
+| Guide | What it owns |
+| --- | --- |
+| [Outbox enqueue and dispatch](docs/outbox.md) | Enqueue commit rule and isolation, claim/publish/complete, publication budget, dispatch results, dispatch authority. |
+| [Outbox recovery](docs/outbox-recovery.md) | Failure policy, counts and fences, unconfirmed accounting and completion, dead-letter paging and operator retry, outbox schema and grants. |
+| [Outbox backlog](docs/outbox-observability.md) | The callable route snapshot, its meaning, metadata-only authority, health checks and gauges. |
+| [Completed-outbox retention](docs/outbox-retention.md) | Finite cleanup batches, maintenance authority and the sender identity-history boundary. |
+| [Route selection](docs/route-selection.md) | Dispatchers that claim only selected routes of a shared module outbox. |
+| [Inbox setup and contract](docs/inbox.md) | Intake before acknowledgement, deduplication and conflicts, receipt generations, processing steps, handler obligations. |
+| [Inbox recovery](docs/inbox-recovery.md) | Failure policy, what commits after a failure, `InboxFailureAccountingException`, dead letters and receipt-generation retry, inbox schema and grants. |
+| [Processed-inbox retention](docs/inbox-retention.md) | Finite receipt cleanup and the re-execution that deleted duplicate evidence permits. |
+| [Schema compatibility](docs/schema-compatibility.md) | Original-envelope deduplication and a reader-before-writer consumer rollout with an optional codec. |
+| [Observability](docs/observability.md) | Retained W3C context, activity and meter names, attempt boundaries, failure logs and host exporter wiring. |
+| [Worker recovery](docs/worker-recovery.md) | RabbitMQ terminal sessions, fail-stop restart, cancellation and external supervision. |
+| [Due-time intents](docs/due-intents.md) | Occurrence staging, suppression and bounded atomic outbox handoff. |
+| [Contribution sets](docs/contributions.md) | Named contributions and one completion or timeout notice. |
+| [Durable continuations](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | The optional runner, its errors and limits, and retained-instance rollout. |
+
+The [Personnel/Growth consumers](tests/Fixtures/DueTimeIntent/README.md) preserve their own
+due-intent generation, relevance and receiver policy.
+
+## Not supported
+
+- Receipt-only mode, permanent inbox duplicate registries, dead-letter discard, purge or payload
+  editing, completed-message replay and supplied cleanup scheduling.
+- Caps on executions including crashes, lost leases and ambiguous completion; lease renewal;
+  parallel or batch dispatch or processing within one worker; FIFO or per-stream ordering;
+  exactly-once external effects.
+- Databases other than PostgreSQL, SQL Server and SQLite; transports as packages, other than the
+  optional RabbitMQ session lifecycle; a generic local-handoff runtime.
+- A safe replay cursor or snapshot boundary from dispatch order or retained delivery rows; the
+  separately selected
+  [EventSourcing PostgreSQL feed](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+  supplies a committed feed.
+- Encryption or secrets handling, baggage or initiator propagation, tenancy admission, generic
+  workflow or timeout orchestration, cross-module transactions, rollout orchestration and an
+  operator console.
+- A required Gloaming root runtime.
+
+## Tests
 
 Tests run from the repository root:
 
@@ -76,22 +97,15 @@ Provider tests require a reachable Docker-compatible runtime; the SQLite suites 
 [storage behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox
 behaviours once; the non-EF suites run it through plain Npgsql, plain SqlClient and plain
 Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite EF suite through
-an EF context. The storage, inbox, outbox,
-due-intent, contribution and recurrence suites each share one PostgreSQL container, with separate
-databases
-and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
-proofs start a Kafka broker; that suite shares one container of each kind. Architecture tests
-remain repository-owned.
-
-See [durable message observability](docs/observability.md) for optional W3C context and its columns, native
-activity/meter names, failure logs and host-owned exporter configuration.
-
-See [outbox route selection](docs/route-selection.md) when independently composed publishers share one module outbox.
+an EF context. The storage, inbox, outbox, due-intent, contribution and recurrence suites each
+share one PostgreSQL container, with separate databases and bounded parallelism. Broker tests
+also require RabbitMQ, and the Delivery suite's Kafka proofs start a Kafka broker; that suite
+shares one container of each kind. Architecture tests remain repository-owned.
 
 ## Native Kafka adoption
 
 The [application recipe](../../modular-monolith-patterns/kafka.md) describes native Kafka
-publication and sequential durable intake over the existing interfaces. Its adapters are
+publication and sequential durable intake over the outbox and inbox interfaces. Its adapters are
 compiled code in the [Delivery sample](samples/Delivery/README.md), proven against a real
 broker. This adds no Gloaming Kafka package, runtime or serializer dependency. Consumer
 groups, trust, wire contracts, quarantine, retention and production topology stay with the

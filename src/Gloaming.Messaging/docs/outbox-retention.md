@@ -12,29 +12,31 @@ int deleted = await PostgresOutboxRetention.DeleteCompletedBatchAsync(
 await transaction.CommitAsync(cancellationToken);
 ```
 
-Reference the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) and its
-namespace. Consumer code authorizes the exact nonblank route,
-maintenance credential and evidence window. BatchSize is 1–1000. CompletedBefore accepts a
-DateTimeOffset, normalizes it to UTC and rejects a cutoff later than the database time checked
-at operation start. There is no default retention duration or automatic scheduler.
+The example uses the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md);
+`SqlServerOutboxRetention` and `SqliteOutboxRetention` take the same arguments. Consumer code
+authorizes the exact nonblank route, maintenance credential and evidence window. BatchSize is
+1–1000. CompletedBefore accepts a DateTimeOffset, normalizes it to UTC and rejects a cutoff later
+than the database time checked at operation start. There is no default retention duration or
+automatic scheduler.
 
 ## Selection and concurrent execution
 
-The operation runs in the caller's open ReadCommitted transaction, without an ambient
-transaction, and rejects any other with `InvalidOperationException`. An EF caller can pass a
-transaction it began through a context. After checking the cutoff against the
-database clock, a materialized candidate SELECT chooses at most BatchSize identities ordered
-by dispatched_at and PostgreSQL UUID order. Selection and final DELETE require the exact route,
-dispatched_at strictly before the cutoff, no dead letter and no lease token/expiry. Pending,
-delayed, leased, dead-lettered, boundary-time and other-route work are preserved.
+The operation runs in the caller's open transaction, at the isolation level its storage package's
+README requires, and rejects any other with `InvalidOperationException`. An EF caller can pass a
+transaction it began through a context. After checking the cutoff against the database clock, it
+deletes at most BatchSize rows in dispatched_at then message-ID order (each database's own UUID
+ordering). It deletes only rows with the exact route, dispatched_at strictly before the cutoff,
+no dead letter and no lease token/expiry. Pending, delayed, leased, dead-lettered, boundary-time
+and other-route work are preserved.
 
-The candidate SELECT acquires no row locks; native DELETE acquires locks, which the caller's
-transaction holds until it ends, and rechecks final
-predicates. This requires no UPDATE privilege. Competing cleaners can select the same rows,
-wait, and delete fewer or zero after another commits. Zero does not prove exhaustion. A fixed
-candidate batch does not refill after concurrent changes. Database lock waits, deadlocks, SQL
-faults, cancellation and command timeouts retain native behavior; consumers configure deadlines
-and any whole-call retry. There is no SKIP LOCKED, fairness or latency guarantee.
+DELETE acquires native locks, which the caller's transaction holds until it ends. This requires
+no UPDATE privilege. Zero does not prove exhaustion. On PostgreSQL a materialized candidate
+SELECT without row locks precedes a DELETE that rechecks the final predicates, so competing
+cleaners can select the same rows, wait, and delete fewer or zero after another commits, and a
+fixed candidate batch does not refill after concurrent changes. Each storage package states its
+own statement and locking. Database lock waits, deadlocks, SQL faults, cancellation and command
+timeouts retain native behavior; consumers configure deadlines and any whole-call retry. There
+is no SKIP LOCKED, fairness or latency guarantee.
 
 The returned count is the rows deleted in the caller's transaction; deletion takes effect when
 the caller commits. Errors propagate without compensation
@@ -53,10 +55,11 @@ externally after deletion, although its old token cannot complete/account or rec
 Receiver deduplication and semantic idempotency remain necessary. Choose the evidence window
 and inbox deduplication lifetime independently; cleanup is not completed-message replay.
 
-Native grants/RLS govern visible/deletable rows; EF query filters are not applied. Minimum
-privileges are schema USAGE, table DELETE and SELECT on message_id, destination, dispatched_at,
-dead_lettered_at, lease_token and lease_until. No payload SELECT, INSERT or UPDATE is required.
-Dispatch credentials retain their existing grants and cannot delete. Use separately admitted
+Database grants and row security, where the database has them, govern visible/deletable rows;
+EF query filters are not applied. On PostgreSQL the minimum privileges are schema USAGE, table
+DELETE and SELECT on message_id, destination, dispatched_at, dead_lettered_at, lease_token and
+lease_until; the proofs establish them only there. No payload SELECT, INSERT or UPDATE is
+required. Dispatch credentials need no DELETE and cannot delete. Use separately admitted
 maintenance authority instead of expanding dispatcher or HTTP operator permissions.
 
 A DELETE grant is table-wide and cannot itself enforce the legal lifecycle predicate against
@@ -72,19 +75,14 @@ finite command or scheduled job with a separately credentialed maintenance conne
 explicit UTC cutoff and batch size. Any check of that login's effective privileges is
 consumer policy: the library checks no grants.
 
-The package's [outbox DDL](../Gloaming.Messaging.Postgres/README.md#tables) creates a partial
-`(destination, dispatched_at, message_id)` index on
-dispatched rows, which serves the batch's route, cutoff and completion order. Every dispatch
-completion therefore also writes this index. Exports' single migration creates it with the
-outbox table. Apply consumer migrations explicitly before cleanup. A
-migration that adds the index to an existing table with a plain `CREATE INDEX` uses an ordinary
-transactional index build, which is not an online/concurrent-index rollout guarantee. The index
-lets a batch
-stop at its row limit when the planner uses it, but dead entries left by earlier batches still
-add scan cost until vacuum. Batch row limits do not bound lock time, WAL, disk reclamation or
-vacuum behavior; this capability supplies no capacity benchmark or automatic maintenance
-service.
+The storage package's outbox DDL creates a partial `(destination, dispatched_at, message_id)`
+index on dispatched rows, which serves the batch's route, cutoff and completion order. Every
+dispatch completion therefore also writes this index. Exports' single migration creates it with
+the outbox table. Apply consumer migrations explicitly before cleanup. The index lets a batch
+stop at its row limit when the planner uses it, but on PostgreSQL dead entries left by earlier
+batches still add scan cost until vacuum. Batch row limits do not bound lock time, log volume,
+disk reclamation or vacuum behavior; this capability supplies no capacity benchmark, online
+index rollout or automatic maintenance service.
 
 [Dead-letter retry](outbox-recovery.md), [backlog snapshots](outbox-observability.md) and
-[inbox expiry](inbox-retention.md) retain separate contracts. Payload editing, completed-message
-replay, lease renewal and durable cleanup scheduling/accounting remain outside this capability.
+[inbox expiry](inbox-retention.md) have separate contracts.

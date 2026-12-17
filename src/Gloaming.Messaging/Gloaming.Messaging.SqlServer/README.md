@@ -9,22 +9,17 @@ transport, hosting or business contract. Plain SqlClient, Dapper and EF callers 
 types. The [SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj)
 proves it with Microsoft.Data.SqlClient against SQL Server 2022.
 
-Each store can be constructed directly with a table identity and any dependencies it needs.
-Constructing a store opens no connection, starts no worker and creates no table. DI is optional.
-
 ```bash
 dotnet add package Gloaming.Messaging.SqlServer
 ```
 
-An EF caller also selects [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
+The shared contracts are in the guides the [family README](../README.md#guides) lists, and the
+setup steps follow the [PostgreSQL package](../Gloaming.Messaging.Postgres/README.md). This page
+covers what SQL Server changes. An EF caller also selects
+[Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
 for the dispatch connection and the EF inbox handler base. Polling workers come from the
-optional [hosting package](../Gloaming.Messaging.Hosting/README.md).
-
-The operations, results, failure accounting and recovery contracts are the same as on
-PostgreSQL, and the [PostgreSQL package](../Gloaming.Messaging.Postgres/README.md) describes them
-in full; its JSONB budget and row-security sections don't apply here. This page covers what
-SQL Server changes. Both packages run one shared
-[storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs).
+optional [hosting package](../Gloaming.Messaging.Hosting/README.md). Every storage package runs
+one shared [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs).
 
 ## Tables
 
@@ -74,10 +69,9 @@ rejects a longer name with an `ArgumentException` before any database work.
 | `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerOutboxRetention.DeleteCompletedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
-ReadCommitted is SqlClient's and EF's default. Every operation rejects an ambient
-`System.Transactions` transaction, and the ReadCommitted operations reject any other isolation
-level, with `InvalidOperationException` before any SQL. SqlClient clears the connection of an
-ended transaction, which the operations reject with `InvalidOperationException`.
+ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reject any other
+isolation level with `InvalidOperationException` before any SQL. SqlClient clears the connection
+of an ended transaction, which the operations reject with `InvalidOperationException`.
 
 The operations hold for `READ_COMMITTED_SNAPSHOT` on and off; the suite runs both. With it on,
 plain reads see the last committed rows. With it off, SQL Server's default for a new database,
@@ -124,22 +118,24 @@ waits follow the session's `LOCK_TIMEOUT`.
 - **One intake observation.** The key-range lock keeps the retained row until the comparison
   reads it, so intake makes one insert-and-compare attempt and throws
   `System.Data.DBConcurrencyException` at once if the comparison finds no row. PostgreSQL
-  retries up to three observations.
+  makes up to three.
 - **Intake deadlocks.** The key-range locks are held until the caller's transaction ends, so
   intakes of distinct identities can deadlock: two transactions that each take an intake, then a
   second intake in the key gap the other holds, wait for each other, and SQL Server ends one
   with error 1205 and rolls its transaction back. Other locks a transaction holds, such as its
-  business writes, can close the same cycle. On PostgreSQL, intakes of distinct identities never
-  wait for each other. Take one intake per transaction and keep the transaction short, and retry
+  business writes, can close the same cycle; PostgreSQL intake
+  ([inbox intake](../Gloaming.Messaging.Postgres/README.md#inbox-intake-and-processing)) has no
+  such wait. Take one intake per transaction and keep the transaction short, and retry
   a 1205 failure with your own policy; the package classifies no driver error. The suite proves
   the deadlock.
 - **Transaction-ending handler errors.** SQL Server ends the whole transaction for some errors:
   for example a deadlock, an error inside a trigger, or most errors while `XACT_ABORT` is on.
   The savepoint is then gone, so a processing
-  step cannot charge the failure: it throws `InboxFailureAccountingException`, nothing is
-  recorded, and the delivery is selected again by the next step. Keep `XACT_ABORT` off in inbox
-  handlers, and bound handlers that can deadlock with your own retry policy. The suite proves the
-  `XACT_ABORT` case.
+  step cannot charge the failure: it throws
+  [`InboxFailureAccountingException`](../docs/inbox-recovery.md#what-commits-after-a-failure),
+  nothing is recorded, and the delivery is selected again by the next step. Keep `XACT_ABORT` off
+  in inbox handlers, and bound handlers that can deadlock with your own retry policy. The suite
+  proves the `XACT_ABORT` case.
 - **Times.** Times keep SQL Server's 100 ns precision, where PostgreSQL keeps microseconds, but
   `SYSDATETIMEOFFSET()` advances in steps of the host clock (about 4 ms in the Linux image the
   suite runs), so work completed within one step shares a time. Retention deletes work
@@ -147,7 +143,11 @@ waits follow the session's `LOCK_TIMEOUT`.
   completion can equal that completion's time and keep the row. A lease or retry delay that
   would move a time past the year 9999 fails the statement.
 - **Row security.** This package neither supports nor proves SQL Server row-level security;
-  reads see what the login's permissions allow.
+  reads see what the login's permissions allow. Restrict access with grants, and authorize
+  every dead-letter, retention and diagnostics call in consumer code.
+- **Failure codes.** The `last_failure_code` column is `nvarchar(128)`; codes follow the
+  [shared code rules](../Gloaming.Messaging/README.md#failure-codes), and trailing spaces compare
+  as above.
 
 ## Without EF
 
@@ -182,8 +182,7 @@ The [EF context suite](../tests/MessagingSqlServer.IntegrationTests/EfContextSto
 runs the shared behaviour suite through a SQL Server context, and the
 [EF adapter tests](../tests/MessagingSqlServer.IntegrationTests/EfAdapterTests.cs) save an
 `EfInboxHandler`'s tracked changes in a step begun by `EfMessaging.ProcessInTransactionAsync`. The
-[PostgreSQL package](../Gloaming.Messaging.Postgres/README.md#with-ef) describes the EF path in
-full.
+[EF adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md) describes the EF path.
 
 ## Registration
 
@@ -196,12 +195,5 @@ full.
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 
-They behave as the [PostgreSQL registrations](../Gloaming.Messaging.Postgres/README.md#registration)
-do.
-
-## Failure codes and observability
-
-Failure codes follow `MessagingFailureRules.IsCode`; the column holds 128 characters. Dispatch
-and processing emit the `Gloaming.Messaging` activity source and meter, and log each failed
-attempt through the logger passed to their constructor or, when registered,
-`ILogger<SqlServerOutboxDispatcher<TStore>>` and `ILogger<SqlServerInboxProcessor<TStore>>`.
+They resolve their dependencies as the
+[role contracts](../Gloaming.Messaging/README.md#role-contracts) state.

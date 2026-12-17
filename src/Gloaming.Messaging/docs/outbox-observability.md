@@ -10,9 +10,10 @@ OutboxBacklogSnapshot backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync
 await transaction.CommitAsync(cancellationToken);
 ```
 
-Reference the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) and its
-namespace. The read runs one statement in the caller's open ReadCommitted transaction, without
-an ambient transaction, and rejects any other with `InvalidOperationException`; an EF caller can
+The example uses the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md);
+`SqlServerOutboxDiagnostics` and `SqliteOutboxDiagnostics` take the same arguments. The read
+runs one statement in the caller's open transaction (ReadCommitted on PostgreSQL and SQL Server)
+and rejects any other isolation level with `InvalidOperationException`; an EF caller can
 pass a transaction it began through a context. It parameterizes one exact
 nonblank route selected by admitted consumer code. No producer, publisher, worker, logging,
 health, metrics or recovery registration is required. SQL/permission/cancellation failures
@@ -20,7 +21,7 @@ throw; they do not fabricate an empty result.
 
 ## Snapshot meaning and authority
 
-One aggregate SELECT uses a single PostgreSQL statement timestamp for all comparisons.
+One aggregate SELECT uses a single database statement time for all comparisons.
 The result contains no message identity, envelope, payload, owner, lease token, failure code
 or exception detail:
 
@@ -39,21 +40,26 @@ continuous waiting duration, confirmation of transport acceptance or end-to-end 
 Expired leases move into Eligible or Delayed according to availability. Completed rows are
 excluded. A retained dead letter can still have an obsolete external publisher in flight.
 
-The read takes no row locks or leases. PostgreSQL ReadCommitted visibility includes changes
-committed before the statement began and the caller's own earlier writes, even if uncommitted.
-For committed-only monitoring, use a separate ReadCommitted transaction with no pending writes,
-as in the examples here. The read can include a row another transaction currently locks, and
-its result may become stale immediately. Eligible is a state classification, not a promise that
+The read takes no leases. Its visibility and locking are the database's: on PostgreSQL it takes
+no row locks, and ReadCommitted includes changes committed before the statement began and the
+caller's own earlier writes, even if uncommitted; each storage package states its own reads
+([SQL Server](../Gloaming.Messaging.SqlServer/README.md#transactions-and-isolation),
+[SQLite](../Gloaming.Messaging.Sqlite/README.md#dead-letters-retention-and-diagnostics)).
+For committed-only monitoring, use a separate transaction with no pending writes,
+as in the examples here. On PostgreSQL the read can include a row another transaction currently
+locks, and its result may become stale immediately. Eligible is a state classification, not a promise that
 a dispatcher can acquire that row next. Separate route/host observations have no shared snapshot.
 NoWork still does not mean an empty backlog. Observation changes no Attempts, Revision, failure
 or retry state.
 
-Native SQL grants/RLS define visible rows. EF query filters are **not** applied. Admission
+Database grants and row security, where the database has them, define visible rows. EF query
+filters are **not** applied. Admission
 must authorize both route and credential/RLS context; a route parameter alone grants no
-authority. Metadata-only readers need schema USAGE and SELECT on destination, dispatched_at,
-dead_lettered_at, available_at, lease_until and queued_at. Payload/identity SELECT and lifecycle
-UPDATE are unnecessary. Existing dispatch credentials already read these columns. There is
-no schema migration, additional index, permission reconciliation or grant expansion.
+authority. On PostgreSQL, metadata-only readers need schema USAGE and SELECT on destination,
+dispatched_at, dead_lettered_at, available_at, lease_until and queued_at; the proofs establish
+these grants only there. Payload/identity SELECT and lifecycle UPDATE are unnecessary. Dispatch
+credentials already read these columns; the read needs no additional index and the library
+reconciles no permissions.
 
 ## Health checks and gauges
 

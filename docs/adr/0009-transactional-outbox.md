@@ -120,6 +120,6 @@ and column grants do not enforce lifecycle transitions.
   effects are outside the decision; completed-row
   [retention](../../src/Gloaming.Messaging/docs/outbox-retention.md) is separate maintenance.
 
-[Capabilities](../../src/Gloaming.Messaging/docs/capabilities.md) and
-[outbox recovery](../../src/Gloaming.Messaging/docs/outbox-recovery.md) define setup, counts,
+The [outbox](../../src/Gloaming.Messaging/docs/outbox.md) and
+[outbox recovery](../../src/Gloaming.Messaging/docs/outbox-recovery.md) guides define setup, counts,
 grants and supervision.

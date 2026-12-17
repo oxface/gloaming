@@ -1,8 +1,9 @@
 # Processed-inbox retention and deduplication expiry
 
-Delete one finite batch through the
-[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md), independently of
-intake, processing and dead-letter registration, on a transaction the caller begins and commits:
+Delete one finite batch with the storage package's `DeleteProcessedBatchAsync` (here
+[PostgreSQL's](../Gloaming.Messaging.Postgres/README.md); `SqlServerInboxRetention` and
+`SqliteInboxRetention` take the same arguments), independently of intake, processing and
+dead-letter registration, on a transaction the caller begins and commits:
 
 ```csharp
 await using var connection = await maintenanceDataSource.OpenConnectionAsync(cancellationToken);
@@ -17,6 +18,9 @@ Authorize the exact subscription/producer lane and maintenance credentials in co
 The explicit DateTimeOffset cutoff normalizes to UTC and must not be later than the database
 clock checked at operation start. Batch size is 1–1000. No retention duration or scheduler
 is supplied. Keep maintenance separate from intake, processing and operator retry authority.
+The library supplies the batch operation, not a command: a consumer invokes it from its own
+finite command or scheduled job with a separately credentialed maintenance connection. Any
+check of that login's effective privileges is consumer policy; the library checks no grants.
 
 ## Eligible states and concurrency
 
@@ -26,28 +30,29 @@ a handled business refusal. It does not mean a positive business outcome. Pendin
 actively processed, dead-lettered and retried-but-unprocessed work is preserved regardless
 of receipt age.
 
-The operation runs in the caller's open ReadCommitted transaction, without an ambient
-transaction, and rejects any other with `InvalidOperationException`. A materialized selection
-chooses at most the batch size, ordered by processed time and PostgreSQL UUID order, in the
-exact lane. Final DELETE matches the full delivery key and ReceiptId and rechecks
-lifecycle/cutoff.
-There is no processing lease predicate: inbox processing retains its native row lock and
-transaction through local work and completion.
+The operation runs in the caller's open transaction, at the isolation level its storage package's
+README requires, and rejects any other with `InvalidOperationException`. It deletes at most the
+batch size of eligible receipts in the exact lane, in processed-time then message-ID order (each
+database's own UUID ordering), and rechecks lifecycle and cutoff as it deletes. There is no
+processing lease predicate: inbox processing holds its native lock and transaction through local
+work and completion. On PostgreSQL a materialized selection without row locks precedes a DELETE
+that matches the full delivery key and ReceiptId, so competing cleaners can wait on the same
+candidates and delete fewer rows or zero after another commits, and a fixed candidate batch does
+not refill. Each storage package states its own statement and locking.
 
-Selection takes no row locks; DELETE acquires native locks, which the caller's transaction holds
-until it ends, so keep it short and dedicated. No UPDATE grant is required.
-Competing cleaners can wait on the same candidates and delete fewer rows or zero after another
-commits. A fixed candidate batch does not refill. Zero is not a global exhaustion guarantee.
+DELETE acquires native locks, which the caller's transaction holds until it ends, so keep it
+short and dedicated. No UPDATE grant is required. Zero is not a global exhaustion guarantee.
 Native errors, lock waits, deadlocks, command timeouts and cancellation propagate. Consumers
-choose deadlines and whole-call repetition. Batch size does not bound scan cost, wait time,
-WAL, vacuum work or disk reclamation; no throughput or online-maintenance guarantee is supplied.
+choose deadlines and whole-call repetition. Batch size does not bound scan cost, wait time, log
+volume, vacuum work or disk reclamation; no throughput or online-maintenance guarantee is
+supplied.
 
 The returned count is the rows deleted in the caller's transaction; deletion takes effect when
 the caller commits. A lost commit response can leave deletion committed. Repeating the call may
 delete another batch; there is no batch identity, compensating write or durable cumulative
-deletion counter. After uncertainty, inspect
-fresh state and decide repetition/reporting in consumer code. Cleanup never removes local business
-effects, outgoing work or another lane's receipts.
+deletion counter. After uncertainty, inspect fresh state and decide repetition/reporting in
+consumer code. Cleanup never removes local business effects, outgoing work or another lane's
+receipts.
 
 ## What expiry means
 
@@ -57,11 +62,15 @@ intake returns AlreadyReceived and incompatible content conflicts, including com
 dead-lettered receipts. Actual deletion removes that envelope comparison, failure/redrive
 history and identity constraint. There is no permanent tombstone registry.
 
-An admitted arrival after deletion can insert the same delivery key with a new ReceiptId,
-database receipt time and zero receipt-local counters. Changed content under that key can
-also be admitted once the original evidence is gone. Current producer/tenant admission,
-decoding and business rules still apply. Sender IDs must remain stable on redelivery; new IDs
-do not extend receiver deduplication. A receipt lifetime is not a global execution budget.
+An admitted arrival after deletion can insert the same delivery key with a new
+[ReceiptId](inbox.md#intake-before-acceptance), database receipt time and zero receipt-local
+counters. Changed content under that key can also be admitted once the original evidence is
+gone. Current producer/tenant admission, decoding and business rules still apply. Sender IDs
+must remain stable on redelivery; new IDs do not extend receiver deduplication. A receipt
+lifetime is not a global execution budget. An operator retry observed before deletion cannot
+target the new receipt ([receipt-generation retry](inbox-recovery.md#authorized-retry-of-retained-work)).
+A receipt deleted between intake's insert and its comparison is handled as
+[inbox intake](inbox.md#intake-before-acceptance) states.
 
 Choose the evidence window for the consumer's broker redelivery, outages, stale publishers,
 operator retry and schema compatibility obligations. Sender completion/cleanup and transport
@@ -74,43 +83,13 @@ Rendering's RenderJob key keeps one local job after receipt expiry; the independ
 proof deliberately uses a non-idempotent local counter and observes a second effect. Do not
 mistake the sample's business constraint for permanent inbox delivery suppression.
 
-Intake handles a receipt disappearing between INSERT ON CONFLICT and envelope comparison by
-repeating insert/compare inside the same caller-owned ReadCommitted transaction. A retained
-incompatible envelope still conflicts. After **three** insert/compare observations that cannot
-observe a conflicting receipt, `System.Data.DBConcurrencyException` propagates without acceptance;
-an RLS-hidden key or continuing removal must not create an unlimited loop. A duplicate result
-observes retained evidence at the comparison statement snapshot; it does not pin that receipt
-until transport acknowledgement. Cancellation, native errors and caller commit ownership remain.
+## Authority and schema
 
-## Operator authority across receipt generations
-
-ReceiptId is an immutable, nonempty, database-generated UUID per retained receipt generation.
-It does not change the delivery primary key or wire MessageId and grants no authority.
-Duplicate intake and operator retry keep it. A new intake after deletion gets another value.
-Revision and failure/redrive counts describe transitions within that generation.
-
-The existing dead-letter metadata includes ReceiptId; retry requires both observed tokens:
-
-```csharp
-var item = await deadLetters.GetAsync(
-    transaction.GetDbTransaction(), subscription, producer, messageId, cancellationToken);
-if (item is not null)
-    await deadLetters.RetryAsync(transaction.GetDbTransaction(), subscription, producer,
-        messageId, item.ReceiptId, item.Revision, cancellationToken);
-```
-
-An old generation cannot retry a later receipt even when their revision values match.
-Empty receipt tokens reject; there is no revision-only overload. After response loss reuse
-the original ReceiptId/revision pair. Getting new tokens requires a new consumer policy decision.
-List/Get/Retry registration, current authentication/authorization and the retained envelope
-semantics remain in the [recovery contract](inbox-recovery.md).
-
-## Native authority and schema
-
-Native grants/RLS apply; EF query filters do not. Minimum privileges: schema USAGE, table
-DELETE and SELECT on subscription_key, producer_key, message_id, receipt_id, processed_at and
-dead_lettered_at. No payload, business-table, INSERT or UPDATE privilege is required. Intake,
-processor and operator credentials gain no DELETE authority.
+Database grants and row security apply where the database has them; EF query filters do not.
+On PostgreSQL the minimum privileges are schema USAGE, table DELETE and SELECT on
+subscription_key, producer_key, message_id, receipt_id, processed_at and dead_lettered_at; the
+proofs establish them only there. No payload, business-table, INSERT or UPDATE privilege is
+required. Intake, processor and operator credentials gain no DELETE authority.
 
 A DELETE grant is table-wide and cannot enforce lifecycle predicates against arbitrary SQL.
 Use trusted application admission and, where required, consumer-owned native SELECT/DELETE
@@ -118,30 +97,13 @@ policies restricting tenant/lane and processed state. The independent PostgreSQL
 RLS, uses metadata-only credentials and demonstrates that an unrelated EF filter is not the
 maintenance authority. The library installs no policies, roles, bypass or grant reconciler.
 
-Retention relies on the nonnull `receipt_id` with a `gen_random_uuid()` default and a nonempty
-constraint, which the package's [inbox DDL](../Gloaming.Messaging.Postgres/README.md#tables)
-creates, as the Rendering, Inventory and Sales migrations do. The DDL also creates a partial
+The storage package's inbox DDL creates a partial
 `(subscription_key, producer_key, processed_at, message_id)` index on processed, not
 dead-lettered rows, which serves the batch's lane, cutoff and order; every processed receipt
-writes it. Migrations take native locks; no online rollout is certified.
+writes it. Migrations take native locks; no online rollout is certified. Intake, operator retry
+and cleanup of one inbox run the same Gloaming release
+([deployment](inbox-recovery.md#schema-and-grants)). Stopping cleanup does not restore deleted
+evidence.
 
-Column-restricted inspection/retry roles need explicit receipt_id SELECT; full inbox SELECT
-grants cover it. Generation defaults require no sequence privilege. Intake, operator retry and
-cleanup of one inbox run the same Gloaming release; mixed releases are unsupported, and before
-1.0 a release need not read rows that an earlier release stored
-([pre-1.0 versions](../../../docs/compatibility.md#pre-10-versions)). Stopping cleanup
-does not restore deleted evidence. Fleet rollout remains consumer policy. Consumer-native
-migrations remain explicit; no worker migrates on startup.
-
-## Executable adoption
-
-The library supplies the batch operation, not a command. A consumer invokes it from its own
-finite command or scheduled job with a separately credentialed maintenance connection and an
-explicit UTC cutoff and batch size; no additional permanent worker is required. Any check of
-that login's effective privileges is consumer policy: the library checks no grants.
-
-Dead letters remain for repair and authorized retry. Discard/purge, permanent duplicate
-registries, supplied scheduling, durable cumulative cleanup accounting and operator consoles
-are not implemented. These supported limits grant neither permanent delivery suppression nor
-terminal-deletion support. [Completed-outbox cleanup](outbox-retention.md) has a different
-sender-history contract.
+Dead letters remain for repair and authorized retry. [Completed-outbox cleanup](outbox-retention.md)
+has a different sender-history contract.
