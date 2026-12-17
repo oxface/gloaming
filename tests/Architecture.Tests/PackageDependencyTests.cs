@@ -49,7 +49,7 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.EntityFrameworkCore"],
             packages: ["Microsoft.Agents.AI.Workflows", EfRelational]
         ),
-        // Audit Details are admitted with the shared JSON limits (ADR 0045).
+        // Audit Details are admitted with the shared JSON limits (ADR 0034).
         ["Gloaming.Auditing.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.ActorIdentity", "Gloaming.EntityFrameworkCore", "Gloaming.Json"],
             packages: [EfRelational]

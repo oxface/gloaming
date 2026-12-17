@@ -56,8 +56,7 @@ keys come from `ActorId` values and are not checked by this rule.
 Admission bounds what every later read of the row materializes. It does not decide which
 fields are safe to retain; consumers still classify and minimize details. Rows written through
 native SQL or other sessions are not admitted, and stored rows are not re-admitted when read.
-See [ADR 0045](../../../docs/adr/0045-audit-details-admission.md) and
-[ADR 0048](../../../docs/adr/0048-envelope-payload-admission.md).
+See [ADR 0034](../../../docs/adr/0034-durable-json-admission.md).
 
 ## Consumer-owned selection and policy
 

@@ -3,7 +3,10 @@
 Different deliveries can target the same consumer entity. Choose an explicit complete entity key
 when cooperating workers must exclude each other across those deliveries. Native PostgreSQL
 transaction advisory locks are sufficient for this selected composition; Gloaming supplies no
-library interface or reusable mechanism for it.
+library interface or reusable mechanism for it. The native operation already owns acquisition,
+waiting, cancellation and release, so a wrapper with the same lifetime and arguments would add
+another supported interface without adding depth. Revisit extraction only when real consumers
+show repeated complexity beyond this composition.
 
 > **Untested example.** The snippet below targets Npgsql 11 and PostgreSQL 18, but the Gloaming
 > repository does not compile or run it. Treat it as a starting point: the application owns its

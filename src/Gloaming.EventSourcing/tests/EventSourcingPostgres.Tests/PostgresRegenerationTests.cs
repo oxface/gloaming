@@ -14,7 +14,7 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 public sealed class PostgresRegenerationTests(PostgreSqlFixture postgres)
     : RegenerationTests(new PostgreSqlDatabase(postgres))
 {
-    // ADR 0017: only a stale header or a lost insert retries. Npgsql 11 reports 40001 and 40P01
+    // ADR 0005: only a stale header or a lost insert retries. Npgsql 11 reports 40001 and 40P01
     // as DbUpdateConcurrencyException; neither is a competing stream writer. 23514 is the control.
     [Theory]
     [InlineData("40001")]

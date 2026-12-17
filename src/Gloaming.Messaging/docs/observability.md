@@ -46,7 +46,7 @@ sizes. Business metadata admission remains strict: names, keys, tenant, correlat
 causation text longer than 256 UTF-16 code units or containing NUL or an unpaired surrogate are
 rejected, so the correlation and causation IDs that activities copy are bounded. There is no
 baggage or automatic identity propagation. See
-[ADR 0046](../../../docs/adr/0046-postgresql-storable-message-admission.md).
+[ADR 0034](../../../docs/adr/0034-durable-json-admission.md).
 
 ## Activities and logs
 

@@ -148,7 +148,8 @@ each lease with fresh state.
 Add and timeout rebuild the generation's retained definition, including its terminal templates,
 under the lock. A definition that direct SQL left outside these rules fails both operations with
 `InvalidDataException`, with any decoder or constructor error as its inner exception, before
-anything is staged. Unlike [unreadable inbox, outbox and due-intent envelopes](../../../docs/adr/0043-unreadable-retained-envelope-recovery.md),
+anything is staged. Unlike unreadable inbox, outbox and due-intent envelopes
+([ADR 0027](../../../docs/adr/0027-technical-contribution-completion.md)),
 no operation closes, dead-letters or skips such a generation. Its timeout signal stays pending and
 is released as usual, and the receiver's timeout fails the same way, so the receiving inbox's
 failure policy retries or dead-letters that delivery. While the signal is still pending,

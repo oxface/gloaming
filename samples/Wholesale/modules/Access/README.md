@@ -9,6 +9,36 @@ and tenancy libraries do not depend on Access.
 its slug, and a member Organization for a user with an Active membership. The
 [API](../../Api/README.md) uses these to admit each protected request.
 
+## Why Access is application code
+
+The actor and tenancy libraries grant no authorization, and a user can belong to several
+Organizations, so the sample resolves identities and admits an Organization before any tenant
+context exists. Access is therefore consumer code with its own schema, `DbContext` and native
+migrations, and no current-tenant filter: a filter would need an artificial scope or a bypass,
+and memberships cached in a cookie would delay revocation. One consumer does not justify a
+reusable Access library; neither the actor and tenancy cores nor their HTTP adapters reference
+Access, EF or each other.
+
+- An external issuer and subject pair resolves exactly to one global application user. Mapping
+  creates no user, links nothing by email and updates no profile. The API maps the domain
+  identities into the technical actor and tenant keys explicitly.
+- Protected admission reads the selected Organization and an Active membership afresh, in one
+  statement, before publishing tenancy. A committed revocation blocks the next admission; an
+  already admitted operation keeps its immutable context, and an admission concurrent with
+  revocation may see the earlier state. Admission does not keep authorization current through
+  a later business transaction.
+- At most one current Active or Suspended membership exists per user and Organization; removed
+  memberships may remain beside it. Statuses are stored as 1, 2 and 3, and undefined values are
+  rejected.
+- The public catalog is an explicit endpoint exception, available to anonymous callers and to
+  authenticated non-members. Native `AllowAnonymous` only selects the authentication policy.
+  An unknown and an inaccessible Organization get the same response, and an unmapped
+  authenticated principal is still rejected on public endpoints.
+- Access reads use request-scoped native persistence and propagate cancellation and database
+  faults. The schema is a consumer registry, not unrestricted access to tenant business data.
+- Hosts run setup explicitly: startup never migrates, seeds, saves or retries requests.
+  Invitations, roles and resource permissions are application policy.
+
 ## Admitted Organizations
 
 `AdmittedOrganizations` in Access.Contracts is the deployment's set of exact Organization IDs

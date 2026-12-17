@@ -488,8 +488,7 @@ contribution sets, recurrence and the event feed on SQL Server, on SQLite and wi
   PostgreSQL row policies under its recovery login or use separate tenant stores.
 - The inbox processor no longer owns its transaction. This changed the ownership statement in
   [the design guide](../design.md#operation-and-transaction-ownership) and parts of
-  [0010](0010-durable-inbox-local-processing.md) and
-  [0018](0018-serialized-inbox-failure-recovery.md), which the contract moves edited.
+  [0010](0010-durable-inbox.md), which the contract moves edited.
 - Two more records were edited in place by the steps that changed their subject. With command
   receipts, [0023](0023-logical-command-receipts.md) names the three receipt stores and their
   insert on the caller's transaction, and [0047](0047-shared-staged-participation.md) no longer

@@ -1,28 +1,31 @@
-# ADR 0025: bounded recurring intents
+# 0025: Bounded recurring intents
 
 Date: 2026-10-24. Status: Implemented.
 
 ## Context
 
 Recurring technical work repeats more than next-date calculation: stable occurrence identities,
-atomic progress/finite handoff, bounded backlog recovery and cancellation must survive concurrent
-planners and process failure. The owner selected explicit calendars/time zones and missed policies.
-Finite due-time intents remain independently usable. Business calendars and relevance remain
-with their consuming application.
+atomic progress and finite handoff, bounded backlog recovery and cancellation must survive
+concurrent planners and process failure. The owner selected explicit calendars and time zones and
+missed-occurrence policies. Finite due-time intents ([0024](0024-finite-due-intent-handoff.md))
+remain independently usable. Business calendars and relevance stay with the consuming application.
 
 ## Decision
 
-One optional PostgreSQL recurrence package selects Cronos and the finite messaging package. It
-retains immutable generations and versioned progress, locks one complete generation and stages
-progress plus finite work in caller-owned native ReadCommitted transactions. Consumers explicitly
-register, plan and stop, then save/commit; no scheduler runtime or implicit clock is introduced.
-The private proposal association observes all exact native participants, including unchanged rows.
+`Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` is one optional package over Cronos and
+the finite due-intent package. Like due intents it runs on PostgreSQL through EF only
+([0050](0050-messaging-storage-seam.md)). It retains immutable generations and versioned progress,
+locks one complete generation and stages progress plus finite work in caller-owned native
+ReadCommitted transactions. Consumers explicitly register, plan and stop, then save and commit; no
+scheduler runtime or implicit clock is introduced. The save guard observes all exact native
+participants, including unchanged rows, through
+[staged participation](0047-shared-staged-participation.md).
 
-Use forward-only bounded calendar evaluation. Coalesce freezes a window and retains scan/candidate
-progress until the latest eligible occurrence is established; it emits no partial candidate.
-Skip and bounded earliest CatchUp are explicit alternatives. One future occurrence is armed.
-Clock regression refuses planning. The complete generation and nominal UTC instant derive stable
-versioned identities; native retained keys enforce uniqueness.
+Use forward-only bounded calendar evaluation. Coalesce freezes a window and retains scan and
+candidate progress until the latest eligible occurrence is established; it emits no partial
+candidate. Skip and bounded earliest CatchUp are explicit alternatives. One future occurrence is
+armed. Clock regression refuses planning. The complete generation and nominal UTC instant derive
+stable versioned identities; native retained keys enforce uniqueness.
 
 Retain the definition, the caller-attested rule-data identity, the serialized zone's hash and, for
 cron definitions, the Cronos version. No definition retains the .NET runtime version: interval
@@ -34,16 +37,25 @@ Consumers pin and verify their actual host data source. Planned UTC occurrences 
 
 Stop disables planning and suppresses pending finite work in bounded resumable transactions.
 Released work cannot be recalled. Consumers choose current-generation relevance in their own
-business row and apply their own replacement/admission/receiver rules. Independent generation
+business row and apply their own replacement, admission and receiver rules. Independent generation
 registration does not implicitly supersede an existing generation.
+
+A generation is outside the inbox, outbox and due-intent recovery for unreadable rows: each
+operation acts on one generation the caller selects, and no intake, publication or release loop
+passes over generations, so an unreadable row stalls only its own generation. Planning that cannot
+rebuild retained progress throws `InvalidDataException`, with any decoder or instant error as its
+inner exception, before progress or occurrences change. Stop reads neither the definition nor the
+progress, so it still stops such a generation and suppresses its pending occurrences. Repairing or
+removing the row is consumer SQL.
 
 ## Consequences
 
 Atomic planning complexity has one module and tests through its public interface; native EF,
-context/transaction ownership and module migrations remain visible. Rule-data and Cronos changes
-may require explicit replacement of cron generations even when the operator believes behavior
-equivalent.
-Retain evidence for the module lifetime; removal ends duplicate/progress protection. No FIFO,
-business holiday engine, human workflow policy or external exactly-once guarantee is selected.
-The [owning contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
+context and transaction ownership and module migrations remain visible. Rule-data and Cronos
+changes may require explicit replacement of cron generations even when the operator believes
+behavior equivalent. Retain evidence for the module lifetime; removal ends duplicate and progress
+protection. Before 1.0 a release may change the stored format without reading earlier rows
+([0037](0037-pre-1.0-distribution.md#retained-data-before-10)). No FIFO, business holiday engine,
+human workflow policy or external exactly-once guarantee is selected. The
+[owning contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
 defines complete setup, operational and compatibility obligations.

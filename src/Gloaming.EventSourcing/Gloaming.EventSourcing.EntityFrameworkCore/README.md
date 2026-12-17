@@ -198,9 +198,8 @@ It covers the payload only. Other envelope columns, stored rows read by history,
 regeneration, and rows that bypass both `AppendAsync` and the guard are not checked: an EF save
 in a context without the guard, an envelope type that no required inline state registers (which
 raw streams can use), other sessions and native SQL. Consumers still bound
-their own collection sizes and decoder limits. See [ADR 0042](../../../docs/adr/0042-event-payload-admission.md),
-[ADR 0044](../../../docs/adr/0044-json-admission-package.md) and
-[ADR 0048](../../../docs/adr/0048-envelope-payload-admission.md).
+their own collection sizes and decoder limits. See
+[ADR 0034](../../../docs/adr/0034-durable-json-admission.md).
 
 ## Executable examples
 

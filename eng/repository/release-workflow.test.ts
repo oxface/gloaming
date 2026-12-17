@@ -283,7 +283,7 @@ test("the tests job runs every Fast and Library test without a comparison base",
   assert.doesNotMatch(JSON.stringify(tests), /affected|nx-set-shas|BASE/);
 });
 
-// ADR 0039 and 0038: every validated run packs the libraries and runs PackageSmoke on the
+// ADR 0039 and 0035: every validated run packs the libraries and runs PackageSmoke on the
 // archives, and a release publishes only archives that passed the smoke.
 test("validated runs and releases smoke-test the NuGet archives they pack", () => {
   const packages = "./.github/workflows/nuget-packages.yml";

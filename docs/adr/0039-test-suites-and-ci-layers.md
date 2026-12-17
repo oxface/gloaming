@@ -53,7 +53,7 @@ There are five workflows:
   against that artifact. `ci.yml` and `release.yml` both ask; `release.yml` packs the
   release tag.
 - [`release.yml`](../../.github/workflows/release.yml) publishes releases; see
-  [publish on release PR merge](0038-publish-on-release-merge.md).
+  [publish on release PR merge](0035-release-pipeline.md).
 
 Configuration replaces scripts. Every validated run tests every Fast and Library project, so
 no test declares the files it reads, and no change can leave out a Fast or Library test it

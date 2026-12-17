@@ -124,8 +124,8 @@ Organization/user/membership lifecycle, draft permissions, stock rules, RLS role
 operational commands are sample policy. They do not prescribe every adopter's project graph.
 Wholesale's tests prove families working together in one application or protect that sample
 policy; a guarantee of one family alone is proven in that family's suite.
-See [ADR 0003](adr/0003-access-registry-and-operation-admission.md) and
-[ADR 0004](adr/0004-module-contracts-and-native-composition.md).
+See [why Access is application code](../samples/Wholesale/modules/Access/README.md#why-access-is-application-code)
+and the [module boundaries](../samples/Wholesale/modules/README.md#boundaries).
 
 Family examples demonstrate focused public-interface adoption. Fault-injection and process
 hosts are test-owned. The [repository workflow](conventions/repository.md#validation-and-compatibility)
