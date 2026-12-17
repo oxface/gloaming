@@ -61,6 +61,10 @@ public static class SqliteOutboxServiceCollectionExtensions
     /// <param name="table">The outbox table.</param>
     /// <param name="options">The lease, default retry delay and optional route selection.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">The route selection is empty or holds a blank key, or a key
+    /// with an unpaired UTF-16 surrogate.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
+    /// negative.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqliteOutboxDispatcher<TStore, TPublisher>(
@@ -75,6 +79,7 @@ public static class SqliteOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(options);
 
         options = MessagingStorageRules.AdmitDispatchOptions(options);
+        _ = SqliteOutboxDispatcher<TStore>.RouteKeys(options);
         if (
             services.Any(item =>
                 item.ServiceType == typeof(IOutboxDispatcher<TStore>) && !item.IsKeyedService

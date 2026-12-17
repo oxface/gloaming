@@ -144,7 +144,9 @@ roll back a saved business change with its message and run an `EfInboxHandler<TC
 | `AddSqliteInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 
 They resolve the same optional services as the PostgreSQL registrations, and a second dispatcher
-or processor registration for one store throws `InvalidOperationException`.
+or processor registration for one store throws `InvalidOperationException`. The dispatcher
+registration applies the dispatcher's option and route-key rules, so a route key with an unpaired
+surrogate fails at registration rather than when the dispatcher is first resolved.
 
 ## Outbox dispatch
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging.StorageBehaviour;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
@@ -113,8 +114,9 @@ public sealed class SingleWriterTests : IAsyncLifetime
     }
 
     // Microsoft.Data.Sqlite stores an unpaired surrogate as U+FFFD, so two different keys would
-    // become one. The package refuses such keys before any SQL, and fails a failure code with one
-    // at its accounting statement, as Npgsql's strict UTF-8 does.
+    // become one. The package refuses such keys before any SQL (a dispatcher's route keys already at
+    // registration), and fails a failure code with one at its accounting statement, as Npgsql's
+    // strict UTF-8 does.
     [Fact]
     public async Task TextThatSqliteWouldChangeIsRefusedBeforeAnyWrite()
     {
@@ -134,6 +136,15 @@ public sealed class SingleWriterTests : IAsyncLifetime
                 new SqliteOutboxDispatcher<SingleWriterTests>(
                     SqliteBilling.Outbox,
                     new RefusingPublisher(),
+                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["billing\uDC00"] }
+                )
+            );
+            Assert.Throws<ArgumentException>("options", () =>
+                new ServiceCollection().AddSqliteOutboxDispatcher<
+                    SingleWriterTests,
+                    RefusingPublisher
+                >(
+                    SqliteBilling.Outbox,
                     new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["billing\uDC00"] }
                 )
             );
