@@ -102,6 +102,10 @@ through `IAudit<ModuleDbContext>` in that same transaction. The module chooses t
 subject, actor/tenant attribution, clock, ID and versioned safe details. Keep each details type
 and its schema version together in the module (see the audit contract's
 [payload schema versions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#payload-schema-versions)).
+Use the generic audit envelope with these typed, versioned details rather than growing a shared
+history DTO with nullable fields. The module owns its supported action and schema-version
+combinations and the readable history contract built from them; no audit-library change is
+needed for a new payload.
 
 Call native save and commit before returning the accepted Contract result. Audit staging
 neither saves nor commits, and its guard cannot detect a business change that omitted staging.
