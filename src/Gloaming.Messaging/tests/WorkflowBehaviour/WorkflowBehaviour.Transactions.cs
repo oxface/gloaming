@@ -1,21 +1,18 @@
+using System.Data.Common;
 using System.Text.Json;
-using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public sealed class TransactionTests(PostgreSqlFixture fixture)
+public abstract partial class WorkflowBehaviour
 {
     [Fact]
     public async Task SaveGuardRejectsChangedOriginalConcurrencyToken()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using var db = Context(connection);
@@ -25,74 +22,64 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         row.Property(value => value.Version).OriginalValue = 2;
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Token));
         await tx.RollbackAsync(Token);
-        await using var observer = Context(connection);
-        Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
+        await AssertStored(connection, methods, first.Key, first, 1);
     }
 
-    [Fact]
-    public async Task UnknownReturnedBindingAndAmbientTransactionFailBeforeTracking()
+    // A missing or ambient transaction, then in a fresh lease a returned request that names no
+    // reply binding or doesn't keep the execution's command ID, fails before anything is tracked.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransactionRuleAndReturnedRequestFailBeforeTracking(bool ambient)
     {
-        var connection = await Database(fixture);
-        await using var db = Context(connection);
+        var connection = await Database();
         var key = new WorkflowKey(Guid.NewGuid());
-        var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
-            "workspace",
-            1,
-            WorkspaceMethods.Json
-        )
-            .StartWith(
-                (context, input) =>
-                    WorkflowTurn<WorkspaceState>.Request(
-                        new(Guid.NewGuid(), true, "create"),
-                        OutgoingMessage.FromPayload(
-                            context.CommandId,
-                            "create",
-                            "create",
-                            1,
-                            input,
-                            WorkspaceMethods.Json,
-                            correlationId: context.Key.Id.ToString("D")
-                        ),
-                        "not-bound"
-                    )
+        var definition = ambient
+            ? new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
+                "workspace",
+                1,
+                WorkspaceMethods.Json
             )
-            .Build();
-        var runner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-            db,
-            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-            definition
-        );
-        // The native transaction exists, so only the ambient rule can reject the operation.
-        await using (var native = await db.Database.BeginTransactionAsync(Token))
-        using (
-            var ambient = new System.Transactions.TransactionScope(
-                System.Transactions.TransactionScopeAsyncFlowOption.Enabled
-            )
-        )
+                .StartWith(
+                    (context, input) =>
+                        WorkflowTurn<WorkspaceState>.Request(
+                            new(Guid.NewGuid(), true, "create"),
+                            Command(context, input),
+                            "not-bound"
+                        )
+                )
+                .Build()
+            : new WorkspaceMethods { InvalidRequest = true }.Define();
+        await using (var db = Context(connection))
+        {
+            // With the native transaction there, only the ambient rule can reject the operation.
+            await using var native = ambient
+                ? await db.Database.BeginTransactionAsync(Token)
+                : null;
+            using var scope = ambient
+                ? new System.Transactions.TransactionScope(
+                    System.Transactions.TransactionScopeAsyncFlowOption.Enabled
+                )
+                : null;
             Assert.Equal(
                 Requirement,
                 (
                     await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        runner.StartAsync(key, new("workspace"), Token)
+                        Runner(db, definition).StartAsync(key, new("workspace"), Token)
                     )
                 ).Message
             );
+            Assert.Empty(db.ChangeTracker.Entries());
+        }
 
-        Assert.Empty(db.ChangeTracker.Entries());
-
-        // The ambient failure latched this lease; the returned binding is checked in a fresh one.
+        // The failure latched that lease.
         await using var fresh = Context(connection);
         await using var tx = await fresh.Database.BeginTransactionAsync(Token);
         Assert.Equal(
             "A request must retain execution identity/tenant/correlation and name a reply binding.",
             (
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-                        fresh,
-                        new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-                        definition
-                    ).StartAsync(key, new("workspace"), Token)
+                    Runner(fresh, definition).StartAsync(key, new("workspace"), Token)
                 )
             ).Message
         );
@@ -102,7 +89,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task SignalCannotSelectAnArbitraryMethodOrRunWhileWaiting()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using (var db = Context(connection))
@@ -128,7 +115,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task CandidateMutationBeforeHandlerFailureDoesNotChangeTrackedState()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         methods.ThrowAfterCandidateMutation = true;
@@ -142,19 +129,17 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
             Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
         }
 
-        await using var observer = Context(connection);
-        Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
+        await AssertStored(connection, methods, first.Key, first, 1);
     }
 
     [Fact]
     public async Task PooledContextLeaseDoesNotCarryAnotherScopesProposal()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var services = new ServiceCollection();
         services.AddDbContextPool<WorkflowDatabase>(
-            options => options.UseNpgsql(connection),
+            options => Provider.Use(options, connection),
             poolSize: 1
         );
         await using var provider = services.BuildServiceProvider();
@@ -179,42 +164,9 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task WritesRequireNativeTransactionAndReturnedRequestMustRetainExecutionIdentity()
-    {
-        var connection = await Database(fixture);
-        var methods = new WorkspaceMethods { InvalidRequest = true };
-        var key = new WorkflowKey(Guid.NewGuid());
-        await using (var db = Context(connection))
-        {
-            Assert.Equal(
-                Requirement,
-                (
-                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        Runner(db, methods).StartAsync(key, new("workspace"), Token)
-                    )
-                ).Message
-            );
-            Assert.Empty(db.ChangeTracker.Entries());
-        }
-
-        // The missing transaction latched that lease; the returned request is checked in a fresh one.
-        await using var fresh = Context(connection);
-        await using var tx = await fresh.Database.BeginTransactionAsync(Token);
-        Assert.Equal(
-            "A request must retain execution identity/tenant/correlation and name a reply binding.",
-            (
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    Runner(fresh, methods).StartAsync(key, new("workspace"), Token)
-                )
-            ).Message
-        );
-        Assert.Empty(fresh.ChangeTracker.Entries());
-    }
-
-    [Fact]
     public async Task RolledBackStartLeavesNoProcessOrRequestAndFreshStartCanRecover()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         await using (var db = Context(connection))
@@ -225,19 +177,14 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
             await tx.RollbackAsync(Token);
         }
 
-        await using (var observer = Context(connection))
-        {
-            Assert.Null(await Runner(observer, methods).ReadAsync(key, Token));
-            Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
-        }
-
+        await AssertStored(connection, methods, key, null, 0);
         Assert.Equal(1, (await Start(connection, methods, key)).Version);
     }
 
     [Fact]
     public async Task RolledBackContinuationRetainsPendingOperationAndFreshContextCanRetry()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using (var db = Context(connection))
@@ -248,24 +195,30 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
             await tx.RollbackAsync(Token);
         }
 
-        await using (var observer = Context(connection))
-        {
-            Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-            Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
-        }
-
+        await AssertStored(connection, methods, first.Key, first, 1);
         Assert.Equal(2, (await Continue(connection, methods, first, true)).Version);
     }
 
+    // Optimistic concurrency between writers. A single-writer database never reaches it: the
+    // competitor cannot begin while the winner's transaction is open.
     [Fact]
     public async Task CompetingNativeTransactionsCommitOneTurnAndLosingRequestRollsBack()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using var winner = Context(connection);
-        await using var loser = Context(connection);
+        await using var loser = Context(Provider.WithWriterWait(connection, 1));
         await using var winningTx = await winner.Database.BeginTransactionAsync(Token);
+        if (Provider.SingleWriter)
+        {
+            var excluded = await Assert.ThrowsAnyAsync<DbException>(() =>
+                loser.Database.BeginTransactionAsync(Token)
+            );
+            Assert.True(Provider.IsWriterExcluded(excluded));
+            return;
+        }
+
         await using var losingTx = await loser.Database.BeginTransactionAsync(Token);
         var committed = await Runner(winner, methods)
             .HandleReplyAsync(first.Key, Reply(first, true), Token);
@@ -278,18 +231,14 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         await losingTx.RollbackAsync(Token);
         await using var observer = Context(connection);
         Assert.Equal(committed, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await observer.Set<OutboxRow>().CountAsync(Token));
-        Assert.False(
-            await observer
-                .Set<OutboxRow>()
-                .AnyAsync(row => row.MessageId == rejected.PendingCommandId, Token)
-        );
+        Assert.Equal(2, await Outgoing(observer));
+        Assert.Equal(0, await Outgoing(observer, MessageId(rejected.PendingCommandId)));
     }
 
     [Fact]
     public async Task SaveGuardRejectsAnAlteredProposal()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         await using var db = Context(connection);
         await using var tx = await db.Database.BeginTransactionAsync(Token);
@@ -304,13 +253,13 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
         await tx.RollbackAsync(Token);
         await using var observer = Context(connection);
         Assert.Empty(await observer.Set<WorkflowInstanceRecord>().ToArrayAsync(Token));
-        Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
+        Assert.Equal(0, await Outgoing(observer));
     }
 
     [Fact]
     public async Task SaveGuardRejectsTransactionSwitchAndDirectRowMutation()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         await using (var db = Context(connection))
@@ -339,7 +288,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task SameScopeCannotExecuteAnotherTurnAfterAProposal()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         await using var db = Context(connection);
         await using var tx = await db.Database.BeginTransactionAsync(Token);
@@ -354,7 +303,7 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task CancellationLeavesPersistedProgressUnchanged()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using var db = Context(connection);
@@ -371,8 +320,11 @@ public sealed class TransactionTests(PostgreSqlFixture fixture)
     public void MissingModelConfigurationFailsBeforeDatabaseAccess()
     {
         using var db = new UnconfiguredDatabase(
-            new DbContextOptionsBuilder<UnconfiguredDatabase>()
-                .UseNpgsql("Host=unreachable;Database=none")
+            Provider
+                .Use(
+                    new DbContextOptionsBuilder<UnconfiguredDatabase>(),
+                    Provider.UnreachableConnection
+                )
                 .Options
         );
         Assert.Equal(

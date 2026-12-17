@@ -1,14 +1,11 @@
 using System.Text.Json;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public sealed class ExecutionTests(PostgreSqlFixture fixture)
+public abstract partial class WorkflowBehaviour
 {
     [Theory]
     [InlineData(false)]
@@ -17,7 +14,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         bool existing
     )
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         var input = new SetupWorkspace("workspace", existing ? Guid.NewGuid() : null);
@@ -36,7 +33,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         await using var fresh = Context(connection);
         var restored = await Runner(fresh, methods).ReadAsync(key, Token);
         Assert.Equal(final, restored);
-        Assert.Equal(2, await fresh.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(2, await Outgoing(fresh));
     }
 
     [Theory]
@@ -44,7 +41,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
     [InlineData(true)]
     public async Task ActivationRefusalCompensatesOnlyResourceCreatedByThisConsumer(bool existing)
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var snapshot = await Start(
             connection,
@@ -67,17 +64,13 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         }
 
         await using var db = Context(connection);
-        Assert.Equal(
-            existing ? 0 : 1,
-            await db.Set<OutboxRow>()
-                .CountAsync(row => row.MessageName == "resource.release", Token)
-        );
+        Assert.Equal(existing ? 0 : 1, await Outgoing(db, "message_name = 'resource.release'"));
     }
 
     [Fact]
     public async Task EqualStartReturnsCurrentStateWithoutRegeneratingBusinessIdsOrRequests()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         var first = await Start(connection, methods, key);
@@ -89,13 +82,13 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
             Start(connection, methods, key, new("different"))
         );
         await using var db = Context(connection);
-        Assert.Equal(2, await db.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(2, await Outgoing(db));
     }
 
     [Fact]
     public async Task SemanticDuplicateIgnoresNewDeliveryIdTraceAndJsonObjectOrder()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         var advanced = await Continue(connection, methods, first, true);
@@ -119,13 +112,13 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         await tx.CommitAsync(Token);
         Assert.Equal(advanced, result);
         Assert.Equal(1, methods.Invocations.Count(name => name == "created"));
-        Assert.Equal(2, await db.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(2, await Outgoing(db));
     }
 
     [Fact]
     public async Task ConflictingHistoricalOutcomeCannotChangeCurrentState()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         var advanced = await Continue(connection, methods, first, true);
@@ -134,13 +127,13 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         );
         await using var db = Context(connection);
         Assert.Equal(advanced, await Runner(db, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await db.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(2, await Outgoing(db));
     }
 
     [Fact]
     public async Task OperatorRetryKeepsResourceIdAndOlderRefusalCannotOverwriteNewOperation()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         var activated = await Continue(connection, methods, first, true);
@@ -172,7 +165,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
     [InlineData("resource")]
     public async Task WrongEnvelopeOrBusinessIdentityLeavesStateAndOutboxUntouched(string mismatch)
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         var reply = Reply(first, true);
@@ -196,7 +189,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             Runner(db, methods).HandleReplyAsync(first.Key, wrong, Token)
         );
-        Assert.Equal(1, await db.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(db));
         Assert.Equal(
             EntityState.Unchanged,
             db.Entry(await db.Set<WorkflowInstanceRecord>().SingleAsync(Token)).State
@@ -206,7 +199,7 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task RequiredReplyFieldFailureDoesNotRecordOutcomeOrEnqueueNextRequest()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         var malformed = new IncomingMessage(
@@ -231,42 +224,13 @@ public sealed class ExecutionTests(PostgreSqlFixture fixture)
             Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
         }
 
-        await using var observer = Context(connection);
-        Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
-    }
-
-    [Fact]
-    public async Task ForeignTenantCannotReadOrContinueAnInstance()
-    {
-        var connection = await Database(fixture);
-        var methods = new WorkspaceMethods();
-        var key = new WorkflowKey(Guid.NewGuid(), "alpha");
-        var first = await Start(connection, methods, key);
-        await using var db = Context(connection);
-        var foreign = new WorkflowKey(key.Id, "beta");
-        Assert.Null(await Runner(db, methods).ReadAsync(foreign, Token));
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        var reply = Reply(first, true);
-        var foreignReply = new IncomingMessage(
-            reply.MessageId,
-            reply.ProducerKey,
-            reply.MessageName,
-            reply.SchemaVersion,
-            reply.Payload,
-            "beta",
-            reply.CorrelationId,
-            reply.CausationId
-        );
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            Runner(db, methods).HandleReplyAsync(foreign, foreignReply, Token)
-        );
+        await AssertStored(connection, methods, first.Key, first, 1);
     }
 
     [Fact]
     public async Task DefinitionMismatchRequiresExplicitMigration()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         await Start(connection, methods, key);

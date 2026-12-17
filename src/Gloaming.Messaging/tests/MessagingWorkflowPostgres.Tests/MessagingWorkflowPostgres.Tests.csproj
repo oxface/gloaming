@@ -3,16 +3,12 @@
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
+  <!-- The workflow behaviour suite on PostgreSQL with Gloaming.Messaging.Postgres, and the
+       database-free definition, registration and mapping cases. -->
   <ItemGroup>
-    <ProjectReference Include="../../Gloaming.Messaging.Workflows.EntityFrameworkCore/Gloaming.Messaging.Workflows.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
-    <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
-    <ProjectReference Include="../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

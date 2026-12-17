@@ -1,18 +1,19 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.WorkflowBehaviour;
 
 // Tenantless ordinary application: an existing resource takes an inspection branch and is never released.
 public sealed record SetupWorkspace(string Name, Guid? ExistingResource = null);
@@ -36,7 +37,7 @@ public sealed class WorkspaceMethods
     internal bool InvalidRequest { get; set; }
     internal bool ThrowAfterCandidateMutation { get; set; }
 
-    internal WorkflowDefinition<SetupWorkspace, WorkspaceState> Define(
+    public WorkflowDefinition<SetupWorkspace, WorkspaceState> Define(
         int version = 1,
         string type = "workspace"
     ) =>
@@ -176,15 +177,19 @@ public sealed class WorkspaceMethods
     }
 }
 
+// The workflow table in the consumer's own context; the outbox and inbox tables come from the
+// storage package's DDL and are not mapped.
 public sealed class WorkflowDatabase(DbContextOptions<WorkflowDatabase> options)
     : DbContext(options)
 {
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        modelBuilder.ConfigureWorkflows("operations", "processes", "jsonb");
-        modelBuilder.MapOutboxRows("operations", "outgoing");
-        modelBuilder.MapInboxRows("operations", "incoming");
-    }
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.ConfigureWorkflows("operations", "processes", JsonColumnType(Database));
+
+    // The JSON column type the consumer chooses for its database.
+    internal static string JsonColumnType(DatabaseFacade database) =>
+        database.IsNpgsql() ? "jsonb"
+        : database.IsSqlServer() ? "nvarchar(max)"
+        : "TEXT";
 }
 
 internal sealed class WorkspaceReplies(
@@ -194,7 +199,7 @@ internal sealed class WorkspaceReplies(
 {
     protected override async Task HandleAsync(
         IncomingMessage message,
-        System.Data.Common.DbTransaction transaction,
+        DbTransaction transaction,
         CancellationToken cancellationToken
     ) =>
         _ = await workflow.HandleReplyAsync(
@@ -204,28 +209,45 @@ internal sealed class WorkspaceReplies(
         );
 }
 
-internal static class WorkflowProof
+// The workflow behaviours every database keeps. A suite derives this class once with its EF
+// provider and its Messaging storage package's outbox, intake and processing step over provided
+// tables beside the workflow table; xUnit runs the inherited cases under the derived class's name.
+public abstract partial class WorkflowBehaviour(
+    TestDatabase provider,
+    string messagingSchema = "operations"
+)
 {
+    protected StorageTable Outbox { get; } = new(messagingSchema, "outgoing");
+
+    protected StorageTable Inbox { get; } = new(messagingSchema, "incoming");
+
+    // The storage package's DDL for both tables, as the consumer's migration runs it.
+    protected abstract string MessagingTablesSql { get; }
+
+    protected abstract IOutbox<TStore> CreateOutbox<TStore>();
+
+    // Registers the outbox, intake and a processing step with a one-millisecond retry delay.
+    protected abstract IServiceCollection AddMessaging<TStore>(IServiceCollection services);
+
     internal const string FailedState = "Dispose failed workflow operation state before recovery.";
 
     internal const string Discarded =
         "Discard a failed capability operation; nested saving is unsupported.";
 
-    // The guards resolve no scoped service, so one provider serves every context. The workflow
-    // guard is registered first, so it judges a save before the outbox and inbox guards.
-    private static readonly ServiceProvider Capabilities = Validation(new ServiceCollection())
-        .BuildServiceProvider();
-
     internal const string Requirement =
         "Use the original active native transaction, with no ambient or enlisted transaction, for workflow operations.";
 
-    internal static CancellationToken Token => TestContext.Current.CancellationToken;
+    // The guards resolve no scoped service, so one provider serves every context. The workflow
+    // guard is registered first, so it judges a save before any other guard.
+    private static readonly ServiceProvider Capabilities = new ServiceCollection()
+        .AddWorkflowValidation<WorkflowDatabase>()
+        .BuildServiceProvider();
 
-    // The provided outbox and inbox tables, created beside the workflow table in each test database.
-    internal static readonly StorageTable OutboxTable = new("operations", "outgoing");
-    internal static readonly StorageTable InboxTable = new("operations", "incoming");
+    protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    internal static async Task<string> RejectedSave(WorkflowDatabase db, bool asynchronous) =>
+    protected TestDatabase Provider => provider;
+
+    protected static async Task<string> RejectedSave(DbContext db, bool asynchronous) =>
         (
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 asynchronous ? db.SaveChangesAsync(Token) : Task.FromResult(db.SaveChanges())
@@ -233,7 +255,7 @@ internal static class WorkflowProof
         ).Message;
 
     // A failed operation leaves every loaded row as it was read.
-    internal static void AssertNothingTrackedChanged(WorkflowDatabase db)
+    protected static void AssertNothingTrackedChanged(DbContext db)
     {
         db.ChangeTracker.DetectChanges();
         Assert.All(db.ChangeTracker.Entries(), entry =>
@@ -242,54 +264,89 @@ internal static class WorkflowProof
     }
 
     // Each context gets its own options, and so its own save coordinator.
-    internal static WorkflowDatabase Context(string connection) =>
+    protected WorkflowDatabase Context(string connection) =>
         new(
-            new DbContextOptionsBuilder<WorkflowDatabase>()
-                .UseNpgsql(connection)
+            Provider
+                .Use(new DbContextOptionsBuilder<WorkflowDatabase>(), connection)
                 .ConfigureGloamingCapabilities<WorkflowDatabase>(Capabilities)
                 .Options
         );
 
-    internal static IServiceCollection Validation(IServiceCollection services) =>
-        services.AddWorkflowValidation<WorkflowDatabase>();
-
-    internal static IWorkflow<SetupWorkspace, WorkspaceState> Runner(
+    protected IWorkflow<SetupWorkspace, WorkspaceState> Runner(
         WorkflowDatabase db,
         WorkspaceMethods methods,
         int version = 1
-    ) =>
-        new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-            db,
-            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-            methods.Define(version)
-        );
+    ) => Runner(db, methods.Define(version));
 
-    internal static async Task<string> Database(PostgreSqlFixture fixture)
+    protected EfWorkflow<TContext, TStart, TState> Runner<TContext, TStart, TState>(
+        TContext db,
+        WorkflowDefinition<TStart, TState> definition
+    )
+        where TContext : DbContext
+        where TStart : class
+        where TState : class => new(db, CreateOutbox<TContext>(), definition);
+
+    // A fresh database with the workflow table and the provided outbox and inbox tables.
+    protected async Task<string> Database()
     {
-        var connection = await fixture.CreateDatabaseAsync(Token);
-        await using var db = Context(connection);
-        await db.Database.EnsureCreatedAsync(Token);
-        await db.CreateOutboxAsync(OutboxTable, Token);
-        await db.CreateInboxAsync(InboxTable, Token);
+        string connection = await Provider.CreateDatabaseAsync(Token);
+        await using (var db = Context(connection))
+            await db.Database.EnsureCreatedAsync(Token);
+
+        await using var tables = Provider.Connect(connection);
+        await tables.OpenAsync(Token);
+        await using var command = tables.CreateCommand();
+        command.CommandText = MessagingTablesSql;
+        await command.ExecuteNonQueryAsync(Token);
         return connection;
     }
 
-    internal static ServiceProvider Provider(string connection, WorkspaceMethods methods)
+    // Rows of the outbox or inbox table matching a condition, read on the context's connection
+    // and transaction.
+    protected Task<int> Outgoing(DbContext db, string condition = "1 = 1") =>
+        Count(db, Outbox, condition);
+
+    protected Task<int> Incoming(DbContext db, string condition = "1 = 1") =>
+        Count(db, Inbox, condition);
+
+    // What a fresh context reads: the stored process, or none, and the outgoing request count.
+    protected async Task AssertStored(
+        string connection,
+        WorkspaceMethods methods,
+        WorkflowKey key,
+        WorkflowSnapshot<WorkspaceState>? expected,
+        int outgoing
+    )
     {
-        var services = new ServiceCollection();
-        Validation(services);
+        await using var observer = Context(connection);
+        Assert.Equal(expected, await Runner(observer, methods).ReadAsync(key, Token));
+        Assert.Equal(outgoing, await Outgoing(observer));
+    }
+
+    private Task<int> Count(DbContext db, StorageTable table, string condition)
+    {
+        string sql =
+            "SELECT CAST(COUNT(*) AS int) AS \"Value\" FROM "
+            + Provider.Table(table.Schema, table.Name)
+            + " WHERE "
+            + condition;
+        return db.Database.SqlQueryRaw<int>(sql).SingleAsync(Token);
+    }
+
+    // The message ID literal every database compares with its stored form, which on SQLite is
+    // lowercase text.
+    protected static string MessageId(Guid? id) => $"message_id = '{id:D}'";
+
+    protected ServiceProvider Services(string connection, WorkspaceMethods methods)
+    {
+        var services = new ServiceCollection().AddWorkflowValidation<WorkflowDatabase>();
         services.AddDbContext<WorkflowDatabase>(
             (resolved, options) =>
-                options
-                    .UseNpgsql(connection)
+                Provider
+                    .Use(options, connection)
                     .ConfigureGloamingCapabilities<WorkflowDatabase>(resolved)
         );
-        services.AddPostgresOutbox<WorkflowDatabase>(OutboxTable);
-        services.AddPostgresInbox<WorkflowDatabase>(InboxTable);
-        services.AddPostgresInboxProcessor<WorkflowDatabase>(
-            InboxTable,
-            new(TimeSpan.FromMilliseconds(1))
-        );
+        AddMessaging<WorkflowDatabase>(services);
         services.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(methods.Define());
         services.AddInboxHandler<WorkflowDatabase, WorkspaceReplies>("workspace-replies");
         return services.BuildServiceProvider(
@@ -297,7 +354,7 @@ internal static class WorkflowProof
         );
     }
 
-    internal static async Task<WorkflowSnapshot<WorkspaceState>> Start(
+    protected async Task<WorkflowSnapshot<WorkspaceState>> Start(
         string connection,
         WorkspaceMethods methods,
         WorkflowKey key,
@@ -312,7 +369,7 @@ internal static class WorkflowProof
         return snapshot;
     }
 
-    internal static IncomingMessage Reply(
+    protected static IncomingMessage Reply(
         WorkflowSnapshot<WorkspaceState> snapshot,
         bool success,
         Guid? id = null
@@ -331,7 +388,7 @@ internal static class WorkflowProof
             snapshot.PendingCommandId!.Value.ToString("D")
         );
 
-    internal static async Task<WorkflowSnapshot<WorkspaceState>> Continue(
+    protected async Task<WorkflowSnapshot<WorkspaceState>> Continue(
         string connection,
         WorkspaceMethods methods,
         WorkflowSnapshot<WorkspaceState> snapshot,
@@ -347,20 +404,20 @@ internal static class WorkflowProof
         return next;
     }
 
-    internal static async Task Receive(ServiceProvider provider, IncomingMessage reply)
+    protected static async Task Receive(ServiceProvider services, IncomingMessage reply)
     {
-        await using var scope = provider.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<WorkflowDatabase>();
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        await scope
-            .ServiceProvider.GetRequiredService<IInbox<WorkflowDatabase>>()
-            .ReceiveAsync(tx.GetDbTransaction(), "workspace-replies", reply, Token);
-        await tx.CommitAsync(Token);
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.ReceiveAsync<WorkflowDatabase>(
+            "workspace-replies",
+            reply,
+            Token
+        );
     }
 
-    internal static async Task<InboxProcessingResult> Process(ServiceProvider provider)
+    // One processing step as the Hosting inbox worker runs it.
+    protected static async Task<InboxProcessingResult> Process(ServiceProvider services)
     {
-        await using var scope = provider.CreateAsyncScope();
+        await using var scope = services.CreateAsyncScope();
         return await scope.ServiceProvider.ProcessNextAsync<WorkflowDatabase>(
             "workspace-replies",
             Token

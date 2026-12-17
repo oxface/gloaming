@@ -1,4 +1,5 @@
 using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +23,7 @@ public sealed class RegistrationTests
         services.AddDbContext<WorkflowDatabase>(options =>
             options.UseNpgsql("Host=unused;Database=unused;Username=unused")
         );
-        services.AddPostgresOutbox<WorkflowDatabase>(WorkflowProof.OutboxTable);
+        services.AddPostgresOutbox<WorkflowDatabase>(new StorageTable("operations", "outgoing"));
         services.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(Define());
         using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
