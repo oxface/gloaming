@@ -242,7 +242,8 @@ reading can miss:
    that restore flags with `NU1510`, because the newer shared framework contains them (on .NET
    11, the `Microsoft.Extensions.*.Abstractions`, `Options` and `Primitives` packages).
 2. Move every Gloaming package to the selected version together and regenerate dependency
-   locks. A release can add a transitive Gloaming dependency, such as `Gloaming.Json`.
+   locks: every lock file after a retarget in step 1, not only those that list Gloaming. A
+   release can add a transitive Gloaming dependency, such as `Gloaming.Json`.
 3. Rebuild every project, tests included, against the new packages. Optional parameters added
    to public methods change their compiled signatures, and a release can make a public type
    internal; the changelog names it.
@@ -257,6 +258,10 @@ reading can miss:
    [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
    states which transaction's saved audits it reads and rejects.
 6. Run the application's integration tests on the new version before deploying.
+7. Deploy every host of the application together, after the migrations. Gloaming's SQL names
+   the columns of the release it ships in, so a host on the new version fails before a renaming
+   migration is applied, and a host still on the previous version fails after it. Rolling back
+   across a renamed column needs a reverse migration you write.
 
 ### Command receipts move to ADO.NET stores
 
