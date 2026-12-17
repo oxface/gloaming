@@ -6,17 +6,16 @@ intake, processing steps, dead letters, retention, backlog diagnostics and the t
 package references `Gloaming.Messaging` and Microsoft.Data.Sqlite, and no EF, transport, hosting
 or business contract. Plain Microsoft.Data.Sqlite, Dapper and EF callers use the same types.
 
-The contract is the [PostgreSQL package's](../Gloaming.Messaging.Postgres/README.md): the same
-roles, results, failure accounting, dead-letter recovery and retention. This page states what
-differs because SQLite has one writer per database. Read [the limits](#limits) before choosing
-it: one dispatcher per database, and a running inbox handler blocks every other writer.
+The shared contracts are in the guides the [family README](../README.md#guides) lists, and the
+setup steps follow the [PostgreSQL package](../Gloaming.Messaging.Postgres/README.md). This page
+states what differs because SQLite has one writer per database. Read [the limits](#limits)
+before choosing it: one dispatcher per database, and a running inbox handler blocks every other
+writer.
 
 ```bash
 dotnet add package Gloaming.Messaging.Sqlite
 ```
 
-Each store can be constructed directly with a table identity and any dependencies it needs.
-Constructing a store opens no connection, starts no worker and creates no table. DI is optional.
 An EF caller also selects [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
 for the dispatch connection and the EF inbox handler base.
 
@@ -67,8 +66,8 @@ readers don't wait for a committing writer. The proofs run in WAL mode.
 | `SqliteOutboxRetention.DeleteCompletedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
 
 SQLite transactions are serializable, so there is no isolation level to require. Every operation
-rejects an ambient `System.Transactions` transaction with `InvalidOperationException` before any
-SQL, and an ended transaction, whose connection Microsoft.Data.Sqlite clears, the same way.
+rejects an ended transaction, whose connection Microsoft.Data.Sqlite clears, with
+`InvalidOperationException` before any SQL.
 Every operation that reads before it writes takes the write lock first, so it reads the last
 writer's commit and never has to upgrade a read.
 
@@ -87,9 +86,10 @@ Text the package binds must survive SQLite unchanged. Microsoft.Data.Sqlite stor
 UTF-16 surrogate as U+FFFD, which would make two different keys equal. Keys, route selections and
 dead-letter filters containing one are rejected with `ArgumentException` before any SQL. A failure
 policy's code containing one is refused while the accounting statement is bound, before it runs;
-the step then throws the `OutboxFailureAccountingException` or `InboxFailureAccountingException`
-it throws on PostgreSQL, with the `ArgumentException` as its accounting failure. Npgsql's strict
-UTF-8 refuses the same text there.
+the step then throws the `OutboxFailureAccountingException` or
+[`InboxFailureAccountingException`](../docs/inbox-recovery.md#what-commits-after-a-failure) for
+unconfirmed accounting, with the `ArgumentException` as its accounting failure. Npgsql's strict
+UTF-8 refuses the same text on PostgreSQL.
 
 ## Without EF
 
@@ -143,49 +143,39 @@ roll back a saved business change with its message and run an `EfInboxHandler<TC
 | `AddSqliteInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqliteInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 
-They resolve the same optional services as the PostgreSQL registrations, and a second dispatcher
-or processor registration for one store throws `InvalidOperationException`. The dispatcher
+They resolve their dependencies as the
+[role contracts](../Gloaming.Messaging/README.md#role-contracts) state. The dispatcher
 registration applies the dispatcher's option and route-key rules, so a route key with an unpaired
 surrogate fails at registration rather than when the dispatcher is first resolved.
 
 ## Outbox dispatch
 
 Each call claims the oldest eligible message with one `UPDATE … RETURNING` in a short `IMMEDIATE`
-transaction: a fresh lease token, lease expiry and attempt increment commit before publication.
-Publication runs outside any transaction. Completion and failure accounting each run in another
-short transaction and require the same token, an undispatched row and an unexpired lease, so a
-stale publisher cannot complete or defer a successor's claim. The publication budget, failure
-policy, dead-lettering of unreadable rows and the exceptions for unconfirmed outcomes are the
-[PostgreSQL dispatcher's](../Gloaming.Messaging.Postgres/README.md#outbox-dispatch).
+transaction. Completion and failure accounting each run in another short transaction under the
+write lock and recheck the fence.
 
 ## Inbox intake and processing
 
 Intake inserts the delivery or compares it with the retained one under the write lock its insert
-took, so no concurrent intake or retention can change the row between the two statements. Equal
-name, schema version, payload, tenant, correlation and causation return `AlreadyReceived`;
-different content throws `InboxMessageConflictException`. Payloads compare after `json()`
-minification: whitespace differences are equal, but a different property order, string escaping
-or number spelling (`1` and `1.0`) is a conflict, where PostgreSQL's JSONB comparison finds them
-equal.
+took, so no concurrent intake or retention can change the row between the two statements; one
+insert-and-compare observation is made. Payloads compare after `json()` minification: whitespace
+differences are equal, but a different property order, string escaping or number spelling (`1`
+and `1.0`) is a conflict, where PostgreSQL's JSONB comparison finds them equal.
 
 The processing step takes the write lock, selects the oldest eligible delivery of the
-subscription, sets a savepoint and calls the handler. Failure handling, policies and results are
-the [PostgreSQL processor's](../Gloaming.Messaging.Postgres/README.md#inbox-intake-and-processing).
+subscription, sets a savepoint and calls the handler, holding the lock until the caller's
+transaction ends.
 
 ## Dead letters, retention and diagnostics
 
-The dead-letter readers, retention and backlog diagnostics take the same arguments and return the
-same results as on PostgreSQL. SQLite has no logins, grants or row security: every caller sees
-every row of the lane, so authorize each call in consumer code. Diagnostics read the caller
-transaction's snapshot, including its own uncommitted writes.
+The dead-letter readers, retention and backlog diagnostics take the same arguments as on the
+other databases. SQLite has no logins, grants or row security: every caller sees every row of
+the lane, so authorize each call in consumer code. Diagnostics read the caller transaction's
+snapshot, including its own uncommitted writes.
 
 ## Limits
 
-Guaranteed as on PostgreSQL: enqueue is atomic with the caller's writes; each message is
-published at least once and completed once under concurrent dispatchers; the lease fences a late
-completion or failure record; failures are counted and dead-lettered; intake deduplicates.
-
-Not guaranteed:
+The outbox and inbox guarantees of the shared guides hold on SQLite, within these limits:
 
 - **No parallel dispatch.** Every claim, completion and failure record is a write transaction on
   the one database lock, so dispatchers serialize and one can take all the work. Run one

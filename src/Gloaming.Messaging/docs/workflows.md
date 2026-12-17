@@ -15,7 +15,7 @@ are ordinary C# decisions; there is no graph interpreter, scheduler or workflow 
 ## Module ownership and in-process calls
 
 The business module owns the workflow definition, process state, branching and compensation policy.
-The host wires dependencies and delivery. Durable process storage is independent of whether a future
+The host wires dependencies and delivery. Durable process storage is the same whether the
 delivery path uses a broker or invokes a module's public Contract in the same process.
 
 This implementation persists initial input, state, pending command/continuation and requested

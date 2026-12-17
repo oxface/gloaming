@@ -1,11 +1,12 @@
 # Gloaming.Json
 
-Admission of JSON values for durable storage as PostgreSQL JSONB, and of identity and label
-text for PostgreSQL text columns ([text admission](#text-admission)). The package references
+Admission of JSON values and of identity and label text ([text admission](#text-admission)) for
+durable storage. The rules are defined by what PostgreSQL JSONB and text can store, and every
+caller applies them on every database. The package references
 only the .NET runtime libraries. [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
 [contribution values](../Gloaming.Messaging/docs/contributions.md)
 and [event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
-apply the JSON rule to every payload, and [audit entries](../Gloaming.Auditing/docs/transactional-audit.md#details-admission)
+apply the JSON rule to every payload, and [audit entries](../Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#details-admission)
 to their details; consumers can apply the same bound to their own writers.
 
 ```csharp
@@ -55,10 +56,12 @@ expanding numbers:
   as JSONB output escapes them; other characters count as UTF-8.
 
 Raw input whitespace is not counted, so consumers still bound raw transport bodies, request
-sizes and collection counts. Admission assumes a UTF-8 database encoding; another encoding can
-reject escaped characters it cannot represent. Admission checks no other column. Values written
-through native SQL or other sessions are not admitted unless their writer calls it.
-See [ADR 0034](../../docs/adr/0034-durable-json-admission.md) for the decision.
+sizes and collection counts. Checks that only JSONB needs, such as repeated names, apply on every
+database too. Admission assumes a UTF-8 database
+encoding; another encoding can reject escaped characters it cannot represent. Admission checks
+no other column. Values written through native SQL or other sessions are not admitted unless
+their writer calls it. See [ADR 0034](../../docs/adr/0034-durable-json-admission.md) for the
+decision.
 
 ## Text admission
 

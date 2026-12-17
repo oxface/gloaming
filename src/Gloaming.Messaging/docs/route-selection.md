@@ -1,8 +1,8 @@
 # Selecting outbox routes
 
 A module outbox can contain messages for several independently composed publishers. Set
-`OutboxDispatchOptions.RouteKeys` on each PostgreSQL dispatcher when one publisher handles only
-part of that outbox:
+`OutboxDispatchOptions.RouteKeys` on each dispatcher when one publisher handles only part of
+that outbox (PostgreSQL shown; the SQL Server and SQLite dispatchers take the same options):
 
 ```csharp
 services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, InventoryPublisher>(
@@ -13,24 +13,29 @@ services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, InventoryPublisher>(
     });
 ```
 
-A service container holds one dispatcher per store. A second `AddPostgresOutboxDispatcher` for
-the same store throws `InvalidOperationException`, so compose each publisher with its route
-keys in its own container, such as a separate worker process. A directly constructed
-`PostgresOutboxDispatcher<TStore>` takes the same options.
+A service container holds one dispatcher per store
+([registration](../Gloaming.Messaging/README.md#role-contracts)), so compose each publisher with
+its route keys in its own container, such as a separate worker process. A directly constructed
+dispatcher takes the same options.
 
-The options type is in `Gloaming.Messaging`; native claim SQL is in
-`Gloaming.Messaging.Postgres`. Neither depends on a transport or sample.
+The options type is in `Gloaming.Messaging`; native claim SQL is in each storage package.
+Neither depends on a transport or sample.
 `IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
 An empty collection, null entry or whitespace entry throws `ArgumentException` during
 registration or when the dispatcher is resolved, before database I/O. Keys are exact and
-case-sensitive; whitespace is not trimmed. Each resolved dispatcher copies the supplied
-collection once. Configuration changes require a fresh dispatcher; changing a mutable input
-cannot retarget a live dispatcher.
+case-sensitive; whitespace is not trimmed (SQL Server ignores trailing spaces in comparisons;
+see its [differences](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
+Each resolved dispatcher copies the supplied collection once. Configuration changes require a
+fresh dispatcher; changing a mutable input cannot retarget a live dispatcher.
 
-PostgreSQL claims apply a parameterized `destination COLLATE "C" = ANY(@routeKeys)` predicate
-before `FOR UPDATE SKIP LOCKED`. The predicate is omitted for null. Excluded rows retain attempts,
-revision, lease and completion state. Disjoint publishers can progress concurrently. Existing
-native lease completion, failure accounting and uncertain transport acceptance semantics remain.
+Claims apply a parameterized route predicate before their row locking; on PostgreSQL it is
+`destination COLLATE "C" = ANY(@routeKeys)` before `FOR UPDATE SKIP LOCKED`. The predicate is
+omitted for null. Excluded rows keep their attempts, revision, lease and completion state.
+On PostgreSQL and SQL Server disjoint publishers can progress concurrently. On SQLite every
+dispatcher still waits for the database write lock, so route selection splits publishers but
+not throughput; run one dispatcher per database
+([SQLite limits](../Gloaming.Messaging.Sqlite/README.md#limits)). Lease completion, failure
+accounting and uncertain transport acceptance are as for any [dispatch](outbox.md#dispatch).
 A message for an unconfigured route waits until an eligible publisher is deployed; consumer
 composition owns that deployment policy and operational monitoring.
 

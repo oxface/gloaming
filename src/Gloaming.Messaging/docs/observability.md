@@ -1,8 +1,9 @@
 # Durable message observability
 
-Messaging retains optional W3C diagnostic context and instruments selected PostgreSQL
-dispatch/processing attempts using native .NET APIs. It requires no OTel SDK/exporter,
-Aspire host, broker, tenancy or actor library. Collection is host configuration.
+Messaging retains optional W3C diagnostic context and instruments the dispatch and processing
+attempts of the PostgreSQL, SQL Server and SQLite storage packages using native .NET APIs. It
+requires no OTel SDK/exporter, Aspire host, broker, tenancy or actor library. Collection is host
+configuration.
 
 ## Capture and schema
 
@@ -16,8 +17,7 @@ await outbox.EnqueueAsync(transaction.GetDbTransaction(), OutgoingMessage.FromPa
     traceState: Activity.Current?.TraceStateString), cancellationToken);
 ```
 
-This call inserts the row at once on the caller's transaction. Commit remains explicit. The
-library never reads Activity.Current to populate an envelope. An incoming
+The library never reads Activity.Current to populate an envelope. An incoming
 adapter similarly supplies received `traceParent`/`traceState`; these identify its received
 upstream context, which can differ from the producer's original context after transport
 publication. MessageId remains delivery identity; correlation and causation remain business
@@ -28,13 +28,12 @@ without captured context remain executable. Library registration does not create
 perform migrations. The inserted row carries the captured context exactly as the envelope holds
 it.
 
-Inbox deduplication compares existing delivery identity and business content, **excluding
-diagnostic context**. Publication retries can carry different send spans. The first committed
-intake retains its context; equivalent redelivery does not overwrite it. Changed payload,
-contract, tenant, correlation or cause still conflicts under the existing rules.
+[Inbox deduplication](inbox.md#intake-before-acceptance) compares delivery identity and business
+content, **excluding diagnostic context**. Publication retries can carry different send spans.
+The first committed intake retains its context; equivalent redelivery does not overwrite it.
 
-Envelopes retain only diagnostic context that native diagnostics can use and PostgreSQL text
-can store, without rejecting otherwise valid work. A trace parent is retained only in the
+Envelopes retain only diagnostic context that native diagnostics can use and the database can
+store, without rejecting otherwise valid work. A trace parent is retained only in the
 55-character W3C `version-trace-id-span-id-flags` form in lowercase hex, with a version other
 than `ff` and nonzero trace and span IDs; any other value, including a future-version or
 malformed header, is omitted. Trace state is retained only with a retained parent, when it is
@@ -42,11 +41,9 @@ at most 512 characters (the length W3C requires vendors to propagate) of printab
 tab; otherwise it is omitted. Retained trace state stays opaque. Native
 `ActivityContext.TryParse` creates links only for a valid parent; missing parents produce no
 link. The adapter should still ignore wrong diagnostic header types and bound raw header
-sizes. Business metadata admission remains strict: names, keys, tenant, correlation and
-causation text longer than 256 UTF-16 code units or containing NUL or an unpaired surrogate are
-rejected, so the correlation and causation IDs that activities copy are bounded. There is no
-baggage or automatic identity propagation. See
-[ADR 0034](../../../docs/adr/0034-durable-json-admission.md).
+sizes. Business metadata stays strictly [admitted](../Gloaming.Messaging/README.md#payload-admission),
+so the correlation and causation IDs that activities copy are bounded. There is no baggage or
+automatic identity propagation. See [ADR 0034](../../../docs/adr/0034-durable-json-admission.md).
 
 ## Activities and logs
 
@@ -56,8 +53,7 @@ flags. Retaining the full context lets a later worker link to that span after th
 process has exited. This is a diagnostic relationship, independent of business correlation.
 
 `TraceState` is optional, opaque vendor-specific tracing metadata, such as information used
-by a vendor's sampler. It is normally absent in this sample. We retain it with its parent
-context rather than invent our own tracing protocol. A link retains that upstream state;
+by a vendor's sampler, retained with its parent context. A link retains that upstream state;
 a fresh worker root does not automatically inherit it as its own state. Neither field is
 needed for successful delivery. See the [W3C definition](https://www.w3.org/TR/trace-context/).
 
@@ -87,26 +83,23 @@ No payload or credentials are added as attributes. Published is reported only af
 completion commit, and Processed after completion is written in the caller's transaction, which
 the caller then commits. ClaimLost reports ambiguous recorded acceptance, and
 requested cancellation is distinct from failure. Uncertain external or commit outcomes
-retain the storage protocol's existing guarantees; a span does not resolve uncertainty.
+keep the storage protocol's guarantees; a span does not resolve uncertainty.
 
 Callable failure logging uses optional native ILogger dependencies while the attempt
-activity remains current. The registered dispatcher and processor resolve the host's logger
-from DI when one is registered; a directly constructed `PostgresOutboxDispatcher<TStore>` or
-`PostgresInboxProcessor<TStore>` takes an optional logger argument. Hosted workers also log
-supervision failures outside the callable activity.
-Consumer exceptions may contain sensitive detail: host log filtering/retention remain
-consumer policy. No logging services become mandatory.
+activity remains current. A registered dispatcher or processor resolves `ILogger<T>` of its own
+type, such as `ILogger<PostgresOutboxDispatcher<TStore>>` or
+`ILogger<SqliteInboxProcessor<TStore>>`, when one is registered; a directly constructed one
+takes an optional logger argument. Hosted workers also log supervision failures outside the
+callable activity. Consumer exceptions may contain sensitive detail: host log
+filtering/retention remain consumer policy. No logging services become mandatory.
 
-Trace/metric attempt tracking resides in the messaging core and uses only
-System.Diagnostics/Metrics. The PostgreSQL assembly uses its public
-[instrumentation API](../Gloaming.Messaging/README.md#instrumenting-a-transport-or-provider)
-(`MessagingInstrumentation`, `MessagingAttempt` and `MessagingCompletion`), which another
-provider or transport can use to emit the same signals. The dispatch/processing implementations
-determine boundaries and emit their
-own generated failure logs before the attempt ends. These are operation failure logs
-(including publisher or handler exceptions), not PostgreSQL engine diagnostics. Database
-tracing/logging comes separately from native Npgsql/EF instrumentation. Hosted workers
-retain their existing supervision logs.
+Each storage package emits its attempts through the core's public
+[instrumentation API](../Gloaming.Messaging/README.md#instrumenting-a-transport-or-provider),
+which another provider or transport can use to emit the same signals. The dispatch/processing
+implementations determine boundaries and emit their own failure logs before the attempt ends.
+These are operation failure logs (including publisher or handler exceptions), not database
+engine diagnostics; database tracing/logging comes separately from native driver/EF
+instrumentation.
 
 ## Metrics
 
@@ -156,7 +149,7 @@ listener, no attempt activity may be allocated; messages still execute. Unsample
 context can still be linked. Gloaming does not require a recorded flag or successful export.
 ServiceDefaults is editable host source, not a Gloaming requirement or a mandatory Aspire
 AppHost. Other hosts can subscribe with their own native OTel setup. The sample executables
-reuse the existing sample ServiceDefaults project and add only role resources and messaging
+reuse the sample ServiceDefaults project and add only role resources and messaging
 source/meter subscriptions in their Program files.
 
 The sample RabbitMQ adapters choose the active local publication context as one coherent
@@ -206,10 +199,7 @@ native RabbitMQ blocked/unblocked/terminal-session events. They do not establish
 rejection or durable disconnect accounting. Host stop and exporter timeouts do not promise
 flushing or deadlines for arbitrary consumer code.
 
-Outbox backlog/oldest-age reads are supported as described above; health checks and gauges
-built on them are consumer wiring.
 Inbox backlog, automatic alerts, dashboard inspection, durable telemetry, automatic
-tenant/actor propagation and deployment supervision/scaling are not supplied. Typed accounting/
-completion faults use native host supervision as described above. OTLP export can
-target an Aspire dashboard; no test covers OTLP export or the dashboard. Publication
-remains at least once; there is no exactly-once or shutdown-deadline guarantee.
+tenant/actor propagation and deployment supervision/scaling are not supplied; outbox backlog
+gauges and health checks are consumer wiring over the [backlog read](outbox-observability.md).
+No test covers OTLP export or the dashboard.

@@ -84,9 +84,13 @@ processes remain independent.
 
 `IdleDelay` applies after `NoWork`; `FailureDelay` applies after an operation throws, which means
 no durable outcome is known. Both must be positive and fit native `Task.Delay` bounds. Every
-other result, including `FailureRecorded`, immediately permits the next attempt: a recorded
-failure already carries its own durable retry delay, so the worker neither logs it again nor
-pauses the lane. Dependency/model/provider failures during resolution escape the loop.
+other result, including `FailureRecorded` and `ClaimLost`, immediately permits the next attempt:
+a recorded failure already carries its own durable retry delay, so the worker neither logs it
+again nor pauses the lane. A zero retry delay, from a failure policy or from the options'
+`RetryDelay` when no policy is registered, therefore makes a failing message or delivery run again
+without pause, with one error log entry per attempt, until a policy dead-letters it; without a
+policy it never stops. Where a worker runs, use a positive delay or a policy that dead-letters
+after a bounded number of attempts. Dependency/model/provider failures during resolution escape the loop.
 Storage, durable retry eligibility, leases and failure classification remain with the selected
 callable operation, and the transaction with the consumer's delegate; the polling delay is not
 the durable retry schedule.
@@ -95,13 +99,16 @@ Unconfirmed outbox failure accounting or completion faults the outbox worker wit
 poll. The inbox worker likewise stops on `InboxFailureAccountingException` from the step, or
 if the transaction delegate throws after the step returns `FailureRecorded`. It logs a critical
 supervision diagnostic and surfaces the original exception to the native host in either case.
+`HostOptions.BackgroundServiceExceptionBehavior` decides the host's response: `StopHost`, the
+native default, shuts down the whole host; `Ignore` leaves the host running with this worker
+faulted and does not restart it. The library installs no host-wide setting.
 A failed commit may already have persisted accounting: inspect fresh storage and do not write
 compensating failure metadata. Other attempt exceptions (including a connection or transaction
 failure before selection) are logged and retried in a fresh scope after `FailureDelay`; they
 never establish that an external publisher rejected the message. Requested shutdown ends the
-worker normally, after any completion or failure accounting already under way. See
-[outbox recovery](../docs/outbox-recovery.md) and
-[inbox recovery](../docs/inbox-recovery.md) for the callable guarantees.
+worker normally, after any completion or failure accounting already under way, without a
+critical log. See [outbox recovery](../docs/outbox-recovery.md) and
+[inbox recovery](../docs/inbox-recovery.md) for the callable guarantees and repair steps.
 
 Cooperative cancellation reaches the operation and prevents subsequent attempts. A
 non-cooperative publisher or handler can still hold shutdown; this package imposes no

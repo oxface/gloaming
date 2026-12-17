@@ -10,7 +10,7 @@ The producer's dependency graph also excludes the optional Gloaming worker packa
 | Code | Consumer responsibility |
 | --- | --- |
 | [Exports](Exports/ExportRequestCommands.cs) | Decide submission from tracked state; enqueue a directed command in the caller's transaction. Ordinary JSON, no event codec. |
-| [Rendering](Rendering/RenderExportHandler.cs) | Validate the incoming command and apply local idempotent business effects. Opt into the existing codec for v1 → v2 decoding. |
+| [Rendering](Rendering/RenderExportHandler.cs) | Validate the incoming command and apply local idempotent business effects. Opt into the Events.Serialization codec for v1 → v2 decoding. |
 | [Producer](Producer/Program.cs) | HTTP validation, native transaction/save/commit, and response mapping. |
 | [Worker](Worker/Program.cs) | Explicit setup or one runtime role, polling, scopes and native StopHost supervision. |
 | [Transport](Worker/Transport) | Consumer routing, metadata validation, publisher confirmation and acknowledgement after durable intake, for RabbitMQ and for Kafka. |
@@ -88,7 +88,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME` to select native OTLP 
 The hosts subscribe directly to `Gloaming.Messaging` sources/meters and native RabbitMQ/Npgsql
 instrumentation. See [observability](../../docs/observability.md),
 [worker recovery](../../docs/worker-recovery.md), [schema compatibility](../../docs/schema-compatibility.md)
-and the [supported capability limits](../../docs/capabilities.md).
+and what the family [does not support](../../README.md#not-supported).
 
 ## Kafka adapters
 
@@ -118,13 +118,17 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 ```
 
 The delivery suite retains transaction/adoption, migration, schema, broker, operational and
-process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers; the
-Kafka proofs run in process against PostgreSQL and an `apache/kafka` container.
+process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers: a
+processor killed inside its transaction and its replacement, a confirmed publisher killed before
+completion with lease expiry and deduplicated redelivery, live broker loss followed by fresh
+roles, and an accounting fault that stops the process until repair. They exercise this
+composition, not external exactly-once effects, throughput or an external deployment
+supervisor. The Kafka proofs run in process against PostgreSQL and an `apache/kafka` container.
 Set `DOCKER_HOST` to the user socket for rootless Podman. Tests use private databases, queues
 and topics and terminate only their own processes.
 
 HTTP/operator hosts and the finite broker journey are
-[test fixtures](../../tests/Fixtures/README.md), rather than additional advertised applications.
+[test fixtures](../../tests/Fixtures/README.md), not advertised applications.
 Their tests cover operator auth and injected failures.
 The [workflow deployment fixture](../../tests/Fixtures/WorkflowDeployment/README.md)
 supplies literal input and reply JSON. Its test hooks are consumer proof code.

@@ -1,10 +1,5 @@
 # Consumer worker recovery and shutdown
 
-Worker registration and polling options are supplied by the explicitly selected
-[hosting package](../Gloaming.Messaging.Hosting/README.md), using the
-`Gloaming.Messaging.Hosting` namespace. Callable persistence/delivery
-operations remain independently usable without this package.
-
 Gloaming owns retained work, row locks, committed claims and fenced lifecycle writes. The
 consumer owns its publisher/receiver, recovery choice, cancellation and process supervisor.
 Retrying an operation in a fresh database scope cannot repair a permanently closed channel.
@@ -38,7 +33,7 @@ permanent channel/topology error limits remain RabbitMQ.Client/consumer obligati
 Intentional ApplicationStopping cancellation suppresses teardown's shutdown notifications.
 A failure observed before intentional stop retains its nonzero exit decision. A resource
 alarm is different: blocked/unblocked notifications are diagnostics, not terminal session
-failure. Ordinary publisher failures against an open session retain existing fenced accounting
+failure. Ordinary publisher failures against an open session keep fenced accounting
 and worker retry. An open session is not a health or acceptance guarantee.
 
 Supervise each role and restart it after repair/broker recovery. Configure backoff and restart
@@ -63,7 +58,7 @@ handoff, automatic recovery worker or deployment supervisor.
 ## Cancellation and uncertain outcomes
 
 The host stopping token reaches native dispatch/intake. The sample publisher links it to its
-existing five-second publication timer and awaits RabbitMQ confirms. Requested publication
+five-second publication timer and awaits RabbitMQ confirms. Requested publication
 cancellation preserves the committed claim for expiry. An ordinary timer/transport exception
 can instead commit a fenced failure observation. Neither establishes rejection. Attempts
 counts committed claims; failure counts describe committed observations, not every disconnect,
@@ -108,6 +103,4 @@ or arbitrary cancellation implementation.
 The [session package](../Gloaming.Messaging.RabbitMQ/README.md) defines its own public lifecycle contract.
 
 Export is host configuration, so no test runs a collector: none covers an unreachable collector,
-bounded flushing for arbitrary exporters or diagnostic delivery after process death. Existing
-completion-after-acceptance, native commit-before-ack, lease fencing and accounting-supervision
-tests retain their distinct obligations.
+bounded flushing for arbitrary exporters or diagnostic delivery after process death.

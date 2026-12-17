@@ -18,19 +18,7 @@ see [database support](../../../docs/compatibility.md#database-support).
 
 Enqueue, intake, the processing step and the dead-letter operations take the caller's
 `DbTransaction`. An EF caller begins it through the context, so EF's transaction interceptors
-run, and passes `GetDbTransaction()`:
-
-```csharp
-await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-// Decide and change business state.
-await outbox.EnqueueAsync(transaction.GetDbTransaction(), message, cancellationToken);
-await database.SaveChangesAsync(cancellationToken);
-await transaction.CommitAsync(cancellationToken);
-```
-
-Enqueue inserts the row at once, before the business save. Commit only when every write in the
-transaction succeeded: a caller that catches a failed `SaveChanges` and commits anyway commits
-the message.
+run, and passes `GetDbTransaction()`, as the [enqueue example](../docs/outbox.md#enqueue) shows.
 
 The outbox dispatcher begins its own transactions on an open connection.
 `database.OpenDispatchConnectionAsync(cancellationToken)` opens the context's closed connection
@@ -49,11 +37,7 @@ var result = await dispatcher.DispatchNextAsync(
     await database.OpenDispatchConnectionAsync(cancellationToken), cancellationToken);
 ```
 
-`IOutboxDispatcher<TStore>` supplies one separately callable dispatch operation.
-NoWork means no eligible row was claimed at that moment; Published means acceptance plus
-guarded completion; FailureRecorded means a publication or rebuild failure was recorded under
-the claim's fence; ClaimLost means the fence was lost first, and can follow successful
-acceptance and permits later delivery. An exception means no durable outcome is known.
+The [outbox guide](../docs/outbox.md#dispatch) states the dispatch results.
 
 ## Hosting delegate bodies
 
@@ -61,10 +45,9 @@ acceptance and permits later delivery. An exception means no durable outcome is 
 `EfMessaging.ProcessInTransactionAsync<TContext>` fit the delegates of the optional workers. The
 first resolves the attempt scope's context and opens its connection as above. The second begins a
 ReadCommitted transaction through the scope's context, runs the processing step with it and
-commits when the step returns; an exception from the step disposes the transaction, which rolls
-it back. The commit ignores the attempt's token, and a commit failure is not wrapped in
-`InboxFailureAccountingException`. A lost commit response does not establish rollback. The body
-throws `InvalidOperationException` when the context already has a transaction.
+commits when the step returns, ignoring the attempt's token; an exception from the step disposes
+the transaction, which rolls it back. The body throws `InvalidOperationException` when the
+context already has a transaction.
 
 ```csharp
 services.AddOutboxWorker<ExportDbContext>(
@@ -83,7 +66,8 @@ for polling, fresh scopes, cancellation and supervision.
 on the processing context. It checks that the delivery's transaction is the context's current
 transaction, calls the abstract `HandleAsync(message, transaction, cancellationToken)`, checks
 that the handler kept that transaction, and then saves the context in it. A cancelled token
-throws before the save, and the caller rolls back. The transaction argument serves an outbox
+throws before the save and records no failure, so the caller's rollback leaves the delivery
+claimable. The transaction argument serves an outbox
 reply or other ADO.NET writes that commit with the delivery:
 
 ```csharp
@@ -133,53 +117,10 @@ A model that needs a row-security policy on one of these tables maps only the co
 policy names, read-only and excluded from migrations, as the Sales
 [reply lane](../../../samples/Wholesale/modules/Sales/Sales/SalesReservationReplyDatabase.cs) does.
 
-## Failure policies, dead letters and backlog
-
-Optional IOutboxFailurePolicy selects delayed retry or dead-letter state after publication errors.
-An unreadable retained envelope is dead-lettered under the same lease fence without calling the
-publisher or its policy. Attempts counts committed claims; publisher failures do not prove
-transport rejection. Independently registered IOutboxDeadLetters concentrates bounded metadata
-List/Get and revision-conditional retry of the unchanged envelope. Unconfirmed failure
-accounting and unconfirmed completion throw typed faults; see
-[accounting and completion faults](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision)
-and [outbox recovery, authority and deployment](../docs/outbox-recovery.md).
-
-OutboxBacklogSnapshot is detached aggregate metadata: pending/eligible/delayed/leased and
-dead-letter counts, database observation time and nullable oldest eligible age. The
-[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md#dead-letters-retention-and-diagnostics)
-supplies its callable read independently of dispatch/recovery. Health, sampling,
-instrument names and alert thresholds stay consumer wiring; see
-[outbox backlog](../docs/outbox-observability.md).
-
-Inbox composition is independent: IInbox retains delivery in the caller's transaction, and
-IInboxProcessor runs one processing step in a separate caller transaction.
-Optional subscription-keyed IInboxFailurePolicy selects delayed retry or dead-letter state for
-handler and completion failures using durable confirmed-failure counts; an envelope that
-cannot be rebuilt is dead-lettered with `materialization-failed` without it. Independently registered IInboxDeadLetters supplies bounded
-metadata list/detail and receipt-generation/revision-conditional retry; caller authorization
-remains consumer wiring. ReceiptId distinguishes a retained receipt from later intake after
-deletion; retry requires both ReceiptId and revision.
-`AddInboxHandler<TStore,THandler>(subscriptionKey)` from the hosting package binds a
-consumer-owned scoped handler through native keyed DI. The handler writes bounded local effects,
-including optional outbox work, on the delivery's transaction. It does not commit or perform
-external effects. There is no public lease or prepared-message handle.
-An InboxFailureAccountingException retains delivery identity and both original errors when
-failure accounting is unconfirmed. It faults the optional inbox worker without another poll;
-native host supervision decides whether the host stops. The library installs no host-wide
-setting. A recorded handler failure returns FailureRecorded; the worker polls again at once and
-the recorded retry delay holds back that delivery, unless it is zero.
-
-The PostgreSQL package separately supplies [finite processed-receipt cleanup](../docs/inbox-retention.md).
-Only processed work qualifies. Deletion ends envelope/deduplication evidence and permits old
-delivery to execute again; consumer semantic idempotency can outlive the receipt.
-
-Keep domain eligibility, whole-operation retry, tenant admission and deployment policy with
-the consumer. Every save and commit stays with the caller, including the processing step's.
-See [inbox setup](../docs/inbox.md), [failure/recovery obligations](../docs/inbox-recovery.md)
-and [complete obligations](../docs/capabilities.md).
-
-See [durable message observability](../docs/observability.md) for optional W3C context and its columns, native
-activity/meter names, failure logs and host-owned exporter configuration.
+Failure policies, dead letters, retention, backlog reads and observability work the same for EF
+callers; the [family guides](../README.md#guides) state them. Domain eligibility,
+whole-operation retry, tenant admission and deployment policy stay with the consumer, and every
+save and commit stays with the caller, including the processing step's.
 
 ## Provided-table mapping check
 

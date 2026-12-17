@@ -37,8 +37,9 @@ operations as scoped services that resolve `IOutbox<TContext>`, so register the 
 for example with `AddPostgresOutbox<TContext>(table)` from `Gloaming.Messaging.Postgres`. The
 outbox operation doesn't consult EF mappings or check that its table exists: a missing table
 fails at the first insert. Commit only after the save succeeds; otherwise the messages
-commit without the staged changes. The outbox's contract, DDL and grants are in
-[its package](../Gloaming.Messaging.Postgres/README.md).
+commit without the staged changes ([enqueue](../docs/outbox.md#enqueue)). The outbox's DDL is in
+[its package](../Gloaming.Messaging.Postgres/README.md#tables) and its grants in
+[outbox recovery](../docs/outbox-recovery.md#schema-grants-and-deployment).
 
 ## Provided tables
 
@@ -62,14 +63,9 @@ its own package's [identifier rule](../Gloaming.Messaging.Postgres/README.md#ide
 
 ## Payload budget
 
-Envelopes admit at most 1 MiB of canonical JSON: the UTF-8 length of the payload's PostgreSQL
-JSONB text rendering, in which every number appears in full positional form. See
-[payload admission](../Gloaming.Messaging/README.md#payload-admission). Contribution values
-follow the same rule. Due-intent staging and contribution registration receive payloads
-admitted before any SQL runs, so this package writes only payloads within the budget. Due-intent
-release and contribution additions and timeouts admit an envelope again when they rebuild it
-from a row. That check rejects a row another writer stored beyond the budget only after
-PostgreSQL has rendered it and the caller has read it in full, so it does not bound the read.
+Due-intent envelopes and contribution values follow
+[payload admission](../Gloaming.Messaging/README.md#payload-admission), which also states when
+release, additions and timeouts admit a rebuilt envelope again.
 
 ## Observability
 
