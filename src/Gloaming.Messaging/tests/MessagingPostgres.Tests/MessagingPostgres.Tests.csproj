@@ -3,9 +3,11 @@
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
-  <!-- The storage package alone, driven through Npgsql: no EF package, DbContext or service container. -->
+  <!-- The storage package alone, driven through Npgsql and through the Dapper sample: no EF
+       package, DbContext or service container. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <ProjectReference Include="../../samples/Dapper/Messaging.Dapper.csproj" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
