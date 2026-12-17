@@ -601,7 +601,12 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         {
             await using var control = new NpgsqlConnection(connection);
             await control.OpenAsync(Token);
-            await using var kill = new NpgsqlCommand("SELECT pg_terminate_backend(@pid)", control);
+            // Wait for the backend to exit, after its rollback released the delivery's row lock;
+            // without a timeout pg_terminate_backend returns once it has signalled.
+            await using var kill = new NpgsqlCommand(
+                "SELECT pg_terminate_backend(@pid, 10000)",
+                control
+            );
             kill.Parameters.AddWithValue("pid", pid);
             Assert.Equal(true, await kill.ExecuteScalarAsync(Token));
             handler.OnHandle = FailAfterSaveAsync;
