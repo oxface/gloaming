@@ -9,12 +9,13 @@ public interface IInbox<TStore>
 {
     /// <summary>Inserts or compares retained work. Commit before acknowledging the transport.</summary>
     /// <remarks>
-    /// Requires ReadCommitted isolation and no ambient transaction. Retained incompatible content throws
+    /// Requires no ambient transaction; the storage package states the isolation it requires
+    /// (ReadCommitted on PostgreSQL). Retained incompatible content throws
     /// InboxMessageConflictException. A receipt removed by retention can queue again. Three conflicting-key
     /// observations that find no row throw without acceptance; native SELECT/RLS visibility remains
     /// consumer-owned.
     /// </remarks>
-    /// <param name="transaction">The receiver's open ReadCommitted transaction; the receiver commits it.</param>
+    /// <param name="transaction">The receiver's open transaction; the receiver commits it.</param>
     /// <param name="subscriptionKey">The receiver's stable processing registration.</param>
     /// <param name="message">The admitted incoming envelope.</param>
     /// <param name="cancellationToken">Cancels intake.</param>
