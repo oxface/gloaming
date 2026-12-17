@@ -112,7 +112,11 @@ This is a two-phase save coordinator. Validators inspect completed candidates an
 new domain decisions. External context overrides/events/interceptors retain their native order.
 Gloaming cannot reorder them. Earlier suppression is rejected for required capabilities; later
 suppression is unsupported. Nested saving during capability execution is rejected even if its inner error is swallowed.
-Observed capability errors fault the operation. Native write/commit failures have no universal reuse guard.
+A capability error, a missing registration, cancellation or a nested or suppressed save faults the
+operation: every later save of that context instance, or of its pooled lease, fails with
+`Discard a failed capability operation; nested saving is unsupported.`, also after
+`ChangeTracker.Clear()`, so continue with a fresh context. Native write/commit failures have no
+universal reuse guard.
 
 ## Staged participation for capability authors
 

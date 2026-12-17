@@ -385,7 +385,17 @@ each context:
    ```
 
    Options used only to migrate, such as design-time factories and setup that calls
-   `MigrateAsync`, need no save coordinator.
+   `MigrateAsync`, need no save coordinator. EF applies every `AddDbContext` and
+   `ConfigureDbContext` configuration of a context in registration order, so a later
+   registration that only adds interceptors, as integration tests often do, keeps the save
+   coordinator that the module's registration installed.
+4. Continue with a fresh context after a save fails in the save coordinator: a guard's
+   exception, a missing registration, cancellation, or a nested or suppressed save. The failure
+   faults the context's operation: every later save of that context instance, or of its pooled
+   lease, fails with `Discard a failed capability operation; nested saving is unsupported.`, also
+   after `ChangeTracker.Clear()` or once the offending change is undone. A test that asserts a
+   second guard failure, or saves again after an expected one, needs a new context too, for
+   example from a new scope. A failed native write or commit doesn't fault the operation.
 
 The installed save coordinator reads a context's declared capabilities from its current model:
 the `Gloaming:Requires:` annotations. The model snapshot shows them too, but it is only a clue,
