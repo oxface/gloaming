@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Data.Common;
 using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageBehaviour;
@@ -26,17 +25,18 @@ public abstract class StorageBehaviour<TStore>
         var discarded = Message();
         await using (var transaction = await harness.BeginAsync())
         {
-            await InvoiceAsync(harness, transaction.Transaction, discarded.MessageId);
-            await harness.Outbox.EnqueueAsync(transaction.Transaction, discarded, Token);
+            await harness.IssueInvoiceAsync(transaction.Transaction, discarded);
             Assert.Equal(1L, await harness.PendingAsync(transaction.Transaction, Route));
             await transaction.RollbackAsync();
         }
 
+        Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
+        Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
+
         var committed = Message();
         await using (var transaction = await harness.BeginAsync())
         {
-            await InvoiceAsync(harness, transaction.Transaction, committed.MessageId);
-            await harness.Outbox.EnqueueAsync(transaction.Transaction, committed, Token);
+            await harness.IssueInvoiceAsync(transaction.Transaction, committed);
             await transaction.CommitAsync();
         }
 
@@ -492,22 +492,6 @@ public abstract class StorageBehaviour<TStore>
         return values;
     }
 
-    private static async Task InvoiceAsync(
-        StorageHarness<TStore> harness,
-        DbTransaction transaction,
-        Guid id
-    )
-    {
-        await using var command = transaction.Connection!.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "INSERT INTO " + harness.InvoiceTable + " (id) VALUES (@id)";
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = "id";
-        parameter.Value = id;
-        command.Parameters.Add(parameter);
-        await command.ExecuteNonQueryAsync(Token);
-    }
-
     // Only the harness's quoted table names and this file's fixed predicates are concatenated.
     private static async Task<long> CountAsync(
         StorageHarness<TStore> harness,
@@ -568,14 +552,17 @@ public abstract class StorageBehaviour<TStore>
         }
     }
 
+    // Records each delivery the harness's handler wrote and, when failing, throws after its write.
     private sealed class InvoiceHandler(StorageHarness<TStore> harness) : IInboxHandler<TStore>
     {
+        private readonly IInboxHandler<TStore> writer = harness.InvoiceHandler();
+
         public List<IncomingMessage> Handled { get; } = [];
         public bool Failing { get; set; }
 
         public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
         {
-            await InvoiceAsync(harness, delivery.Transaction, delivery.Message.MessageId);
+            await writer.HandleAsync(delivery, cancellationToken);
             if (Failing)
                 throw new InvalidOperationException("The invoice could not be issued.");
 

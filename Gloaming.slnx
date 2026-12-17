@@ -188,6 +188,7 @@
     <Project Path="tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
   </Folder>
   <Folder Name="/Samples/Messaging/">
+    <Project Path="src/Gloaming.Messaging/samples/Dapper/Messaging.Dapper.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Producer/Messaging.Producer.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />

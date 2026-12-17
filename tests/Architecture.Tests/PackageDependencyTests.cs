@@ -420,6 +420,16 @@ public sealed class PackageDependencyTests
             AssertNoDependencyInClosure(package, "Microsoft.Extensions.Hosting");
     }
 
+    // Dapper is the consumer's choice: the storage takes the caller's ADO.NET transaction, so a
+    // Dapper caller needs no Gloaming package for it (ADR 0050). Only the Messaging Dapper sample
+    // and its test reference it.
+    [Fact]
+    public void NoPackageDependsOnDapper()
+    {
+        foreach (string package in RepositoryProjects.Packages.Keys)
+            AssertNoDependencyInClosure(package, "Dapper");
+    }
+
     [Fact]
     public void AiDependenciesStayInsideTheAgentAndEvaluationFamilies()
     {

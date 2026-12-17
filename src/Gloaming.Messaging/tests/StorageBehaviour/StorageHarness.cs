@@ -38,6 +38,36 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null
     );
 
+    // The consumer's business code: an invoice written with its message on the caller's
+    // transaction, and the handler that writes an invoice, keyed by the message ID, on the
+    // delivery's transaction. These defaults use plain ADO.NET; a harness that runs a sample's
+    // own code (Dapper) overrides both.
+    public virtual async Task IssueInvoiceAsync(DbTransaction transaction, OutgoingMessage message)
+    {
+        await InsertInvoiceAsync(transaction, message.MessageId);
+        await Outbox.EnqueueAsync(transaction, message, TestContext.Current.CancellationToken);
+    }
+
+    public virtual IInboxHandler<TStore> InvoiceHandler() => new InvoiceRowHandler(this);
+
+    private async Task InsertInvoiceAsync(DbTransaction transaction, Guid id)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO " + InvoiceTable + " (id) VALUES (@id)";
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "id";
+        parameter.Value = id;
+        command.Parameters.Add(parameter);
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    private sealed class InvoiceRowHandler(StorageHarness<TStore> harness) : IInboxHandler<TStore>
+    {
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            harness.InsertInvoiceAsync(delivery.Transaction, delivery.Message.MessageId);
+    }
+
     public abstract Task<long> PendingAsync(DbTransaction transaction, string routeKey);
 
     public abstract Task<int> DeleteCompletedAsync(
