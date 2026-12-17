@@ -86,6 +86,10 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // The database's current time, which retention cutoffs must not pass.
     public abstract Task<DateTimeOffset> DatabaseNowAsync();
 
+    // Whether transactions write concurrently: dispatchers claim in parallel and a processing step
+    // skips a delivery another step holds. A single-writer database serializes them instead.
+    public virtual bool ConcurrentWriters => true;
+
     public abstract ValueTask DisposeAsync();
 }
 

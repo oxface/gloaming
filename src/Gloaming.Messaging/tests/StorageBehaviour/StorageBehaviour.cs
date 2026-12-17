@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // The outbox and inbox behaviours every storage path keeps. A suite derives this class once and
 // supplies the harness; xUnit runs the inherited facts under the derived class's name. The
 // caller owns every connection and transaction, and nothing is registered.
-public abstract class StorageBehaviour<TStore>
+public abstract partial class StorageBehaviour<TStore>
 {
     protected const string Route = "billing.invoiced";
     protected const string Subscription = "billing";

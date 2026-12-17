@@ -20,7 +20,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         """;
 
     private readonly string table;
-    private readonly DeadLetterPager pager;
+    private readonly StorageTable identity;
 
     /// <summary>Binds the operations to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table.</param>
@@ -30,7 +30,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         ArgumentNullException.ThrowIfNull(table);
 
         this.table = PostgresSql.Quote(table);
-        pager = new("inbox", table);
+        identity = table;
     }
 
     /// <inheritdoc />
@@ -47,9 +47,13 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
         ArgumentNullException.ThrowIfNull(query);
 
-        var request = pager.Admit(
+        var request = DeadLetterPageRequest.Admit(
+            "inbox",
+            identity,
             [subscriptionKey, producerKey],
-            (query.PageSize, query.FailureCode, query.After)
+            query.PageSize,
+            query.FailureCode,
+            query.After
         );
         cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);

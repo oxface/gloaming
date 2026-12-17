@@ -56,9 +56,10 @@ in its error text. See [the complete contract](../docs/capabilities.md).
 ## Role contracts
 
 The outbox and inbox roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace.
-A storage package implements them; the
-[PostgreSQL package](../Gloaming.Messaging.Postgres/README.md) is the current
-implementation. Each takes a type parameter `TStore`, the key that names one module's
+A storage package implements them: the
+[PostgreSQL](../Gloaming.Messaging.Postgres/README.md) and
+[SQL Server](../Gloaming.Messaging.SqlServer/README.md) packages do. Each takes a type
+parameter `TStore`, the key that names one module's
 registration. EF consumers use their context type by convention; Gloaming never resolves the
 key to a store.
 
@@ -115,6 +116,15 @@ locking and fences, and the rules never call back into storage.
   values through current admission. A `JsonException` or `ArgumentException` means the retained
   values can no longer be admitted and will fail again on every attempt, so a store can
   dead-letter the row under the hold it already has.
+- `DeadLetterPageRequest.Admit` validates a dead-letter page query before any database work: a
+  page size from 1 through 100, an optional failure code by `IsCode`, and a continuation that
+  must come from the same store kind, table, lane and filter. The store reads at most
+  `ReadLimit` rows in `(dead_lettered_at, message_id)` order after `After`, and `Page` returns
+  the page and its continuation. Continuations are opaque and grant no authority.
+- `MessagingStorageRules` admits a store's options before any database work:
+  `AdmitDispatchOptions` (positive lease, nonnegative retry delay, nonblank route keys, copied so
+  later changes to the caller's collection don't change the selection), `AdmitProcessingOptions`
+  (nonnegative retry delay) and `AdmitRetentionBatchSize` (1 through 1000).
 
 ## Payload admission
 
