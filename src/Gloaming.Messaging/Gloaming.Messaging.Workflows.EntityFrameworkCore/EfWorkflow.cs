@@ -92,7 +92,9 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
 
         var scope = RequireWrite(key);
         var initialInput = JsonSerializer.SerializeToElement(input, definition.Json);
-        var row = await Query(key).SingleOrDefaultAsync(cancellationToken);
+        // Untracked: a row that matches only under the database's collation stays out of the
+        // context, so inserting this key fails at save as any reused identity does.
+        var row = await Find(key, tracked: false, cancellationToken);
         if (row is not null)
         {
             ValidateLoaded(row);
@@ -223,7 +225,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     {
         ValidateKey(key);
 
-        var row = await Query(key).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        var row = await Find(key, tracked: false, cancellationToken);
         if (row is null)
             return null;
 
@@ -327,21 +329,38 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         return scope;
     }
 
-    private IQueryable<WorkflowInstanceRecord> Query(WorkflowKey key) =>
-        database
+    // A database collation may match a type or tenant that differs in case or trailing spaces
+    // (SQL Server's default does); only an ordinal match is this workflow's process.
+    private async Task<WorkflowInstanceRecord?> Find(
+        WorkflowKey key,
+        bool tracked,
+        CancellationToken cancellationToken
+    )
+    {
+        var query = database
             .Set<WorkflowInstanceRecord>()
             .Where(row =>
                 row.WorkflowType == definition.WorkflowType
                 && row.Id == key.Id
                 && row.TenantKey == key.TenantKey
             );
+        var row = await (tracked ? query : query.AsNoTracking()).SingleOrDefaultAsync(
+            cancellationToken
+        );
+        return
+            row is not null
+            && string.Equals(row.WorkflowType, definition.WorkflowType, StringComparison.Ordinal)
+            && string.Equals(row.TenantKey, key.TenantKey, StringComparison.Ordinal)
+            ? row
+            : null;
+    }
 
     private async Task<WorkflowInstanceRecord> Load(
         WorkflowKey key,
         CancellationToken cancellationToken
     )
     {
-        var row = await Query(key).SingleOrDefaultAsync(cancellationToken)
+        var row = await Find(key, tracked: true, cancellationToken)
             ?? throw new InvalidDataException("No workflow exists for this admitted key.");
         ValidateLoaded(row);
         return row;
