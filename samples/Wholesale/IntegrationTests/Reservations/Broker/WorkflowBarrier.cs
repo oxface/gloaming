@@ -4,7 +4,7 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
 // Disposable-database trigger: observe a writer inside its native transaction before
-// allowing it to commit. This supplies deterministic races and death boundaries.
+// allowing it to commit. This supplies deterministic races and hold points.
 internal sealed class WorkflowBarrier(NpgsqlConnection owner, string database) : IAsyncDisposable
 {
     private const int LockKey = 182914;
@@ -13,8 +13,7 @@ internal sealed class WorkflowBarrier(NpgsqlConnection owner, string database) :
         string database,
         bool insert,
         CancellationToken token,
-        string table = "sales.stock_issue_requests",
-        string? condition = null
+        string table = "sales.stock_issue_requests"
     )
     {
         var owner = new NpgsqlConnection(database);
@@ -32,7 +31,6 @@ internal sealed class WorkflowBarrier(NpgsqlConnection owner, string database) :
                 $$;
                 """
                     + $"CREATE TRIGGER workflow_proof_barrier BEFORE {(insert ? "INSERT" : "UPDATE")} ON {table} FOR EACH ROW "
-                    + (condition is null ? "" : $"WHEN ({condition}) ")
                     + "EXECUTE FUNCTION public.workflow_proof_barrier();",
                 owner
             );

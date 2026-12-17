@@ -41,8 +41,9 @@ This mode needs no OIDC configuration. It applies the Access, Inventory and Sale
 seeds demonstration rows, then applies the Sales HTTP policies and
 [creates and verifies the two logins](#restricted-logins-and-sales-row-security). It exits
 without starting HTTP. Normal HTTP startup neither migrates nor seeds, and refuses an
-unprovisioned database. Running setup again against seeded rows fails, and a login without a name
-or password fails before any migration. To apply migrations only, run `dotnet ef database update`
+unprovisioned database. Running setup again against seeded rows fails. A login without a name
+or password, or invalid `DemoIdentity` input, fails before any migration. To apply migrations
+only, run `dotnet ef database update`
 on each module project with `ConnectionStrings__Setup` set; Sales also needs
 `--context SalesDbContext`.
 

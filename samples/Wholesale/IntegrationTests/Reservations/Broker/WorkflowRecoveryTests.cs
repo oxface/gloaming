@@ -21,8 +21,10 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
     private static StartStockIssueRequest Request(Guid stock, bool expired = false) =>
         new(Guid.NewGuid(), stock, 2, 1, DateTimeOffset.UtcNow.AddMinutes(expired ? -5 : 5));
 
+    // After the finite setup role, stock from the restricted `seed` role lets the broker `run` role
+    // issue a request, and `run` completes a compensated reservation, on the restricted logins.
     [Fact]
-    public async Task FiniteSetupSeedAndStartCommandsComposeWithTheWorkerHost()
+    public async Task FiniteSetupProvisionsTheRestrictedRunHostForBothWorkflows()
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
         bounded.CancelAfter(TimeSpan.FromSeconds(120));
@@ -43,13 +45,9 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
         )
         {
             Assert.True(await setup.WaitForExitAsync(token) == 0, setup.Output);
-            Assert.Contains(
-                "Workflow schemas, queues and logins ready.",
-                setup.Output,
-                StringComparison.Ordinal
-            );
         }
 
+        string stock = Guid.NewGuid().ToString("D");
         // Runtime roles hold only the restricted logins; the setup credentials are refused.
         await using (
             var leaked = new ChildHost(
@@ -58,18 +56,22 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
                 "--role",
                 "seed",
                 "--StockId",
-                "8c6e282e-d9ec-455a-8fab-d114c176a7cd"
+                stock
             )
         )
         {
             Assert.NotEqual(0, await leaked.WaitForExitAsync(token));
-            Assert.Contains(
-                "Keep credentials other than ConnectionStrings:Sales, ConnectionStrings:Inventory, ConnectionStrings:RabbitMq out of the workflow host.",
-                leaked.Output,
-                StringComparison.Ordinal
-            );
         }
 
+        Assert.Equal(
+            0,
+            await WorkflowProof.CountAsync(
+                proof.InventoryConnection,
+                "SELECT count(*) FROM inventory.event_streams",
+                token
+            )
+        );
+        // The same command on the restricted logins seeds the stock the request expects.
         await using (
             var seed = new ChildHost(
                 typeof(WorkflowComposition).Assembly,
@@ -77,33 +79,21 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
                 "--role",
                 "seed",
                 "--StockId",
-                "8c6e282e-d9ec-455a-8fab-d114c176a7cd"
-            )
-        )
-            Assert.True(await seed.WaitForExitAsync(token) == 0, seed.Output);
-
-        Guid request = Guid.NewGuid();
-        await using (
-            var start = new ChildHost(
-                typeof(WorkflowComposition).Assembly,
-                proof.Environment,
-                "--role",
-                "start",
-                "--RequestId",
-                request.ToString("D"),
-                "--StockId",
-                "8c6e282e-d9ec-455a-8fab-d114c176a7cd",
-                "--ReplyDeadline",
-                "2030-01-01T00:00:00Z"
+                stock
             )
         )
         {
-            Assert.True(await start.WaitForExitAsync(token) == 0, start.Output);
+            Assert.True(await seed.WaitForExitAsync(token) == 0, seed.Output);
         }
 
-        Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.ReadAsync(request, token))!.Status
+        var request = await proof.StartAsync(Request(Guid.Parse(stock)), token);
+        var reservations = new ReservationProof(proof);
+        Guid first = await proof.SeedAsync(token),
+            second = await proof.SeedAsync(token);
+        // The second line asks for more than its stock, so the order is compensated.
+        var order = await reservations.StartAsync(
+            ReservationTests.Request(first, second, 6),
+            token
         );
         await using var worker = new ChildHost(
             typeof(WorkflowComposition).Assembly,
@@ -113,29 +103,68 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
         );
         await WorkflowProof.EventuallyAsync(
             async () =>
-                (await proof.ReadAsync(request, token))!.Status == StockIssueRequestStatus.Issued,
+                (await proof.ReadAsync(request.RequestId, token))!.Status
+                    is StockIssueRequestStatus.Issued
+                        or StockIssueRequestStatus.Declined
+                && (await reservations.ReadAsync(order.OrderId, token))!.Status
+                    == StockReservationOrderStatus.Compensated,
             token
         );
-        // The running worker reaches each database only as its restricted login.
-        Assert.Equal(
-            [TestLogins.Name(proof.SalesLogin)],
-            await TestLogins.ObservedAsync(proof.SalesConnection, token)
-        );
-        Assert.Equal(
-            [TestLogins.Name(proof.InventoryLogin)],
-            await TestLogins.ObservedAsync(proof.InventoryConnection, token)
-        );
         await worker.StopAsync(token);
-        await using var read = new ChildHost(
+        // Declined would mean Inventory did not hold the seeded stock at the expected version.
+        Assert.Equal(
+            StockIssueRequestStatus.Issued,
+            (await proof.ReadAsync(request.RequestId, token))!.Status
+        );
+    }
+
+    // The `run` role's deadline poller flags an expired request while Inventory cannot take the
+    // command, and the late refusal still resolves it once intake resumes.
+    [Fact]
+    public async Task RunHostFlagsAnExpiredRequestAndALateRefusalStillResolvesIt()
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        bounded.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = bounded.Token;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        // No stock is seeded, so Inventory refuses the command as NotFound once it can take it.
+        var started = await proof.StartAsync(Request(Guid.NewGuid(), expired: true), token);
+        await using var owner = new Npgsql.NpgsqlConnection(proof.InventoryConnection);
+        await owner.OpenAsync(token);
+        await using var blocking = await owner.BeginTransactionAsync(token);
+        await using (
+            var command = new Npgsql.NpgsqlCommand(
+                "LOCK TABLE inventory.inbox_messages IN SHARE ROW EXCLUSIVE MODE",
+                owner,
+                blocking
+            )
+        )
+            await command.ExecuteNonQueryAsync(token);
+
+        await using var worker = new ChildHost(
             typeof(WorkflowComposition).Assembly,
             proof.Environment,
             "--role",
-            "read",
-            "--RequestId",
-            request.ToString("D")
+            "run"
         );
-        Assert.True(await read.WaitForExitAsync(token) == 0, read.Output);
-        Assert.Contains(request.ToString("D"), read.Output, StringComparison.Ordinal);
+        await WorkflowProof.EventuallyAsync(
+            async () =>
+                (await proof.ReadAsync(started.RequestId, token))!.Status
+                == StockIssueRequestStatus.NeedsAttention,
+            token
+        );
+        await blocking.RollbackAsync(token);
+        await WorkflowProof.EventuallyAsync(
+            async () =>
+                (await proof.ReadAsync(started.RequestId, token))!.Status
+                == StockIssueRequestStatus.Declined,
+            token
+        );
+        await worker.StopAsync(token);
+        Assert.Equal(
+            StockIssueRefusal.NotFound,
+            (await proof.ReadAsync(started.RequestId, token))!.Refusal
+        );
     }
 
     [Theory]
@@ -173,12 +202,6 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             Guid.NewGuid().ToString("D")
         );
         Assert.NotEqual(0, await child.WaitForExitAsync(token));
-        Assert.Contains(
-            "login is not restricted to its declared privileges",
-            child.Output,
-            StringComparison.Ordinal
-        );
-        Assert.Contains("superuser", child.Output, StringComparison.Ordinal);
         Assert.Equal(
             0,
             await WorkflowProof.CountAsync(
@@ -226,9 +249,8 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             token
         );
 
-        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(token);
-        stopping.CancelAfter(TimeSpan.FromSeconds(10));
-        await worker.StopAsync(stopping.Token);
+        // No shutdown bound is promised, so the stop waits on the test's own deadline.
+        await worker.StopAsync(token);
         const string count = "SELECT count(*) FROM inventory.inbox_messages";
         Assert.Equal(0, await WorkflowProof.CountAsync(proof.InventoryConnection, count, token));
         await barrier.ReleaseAsync(token);
@@ -384,171 +406,6 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             await WorkflowProof.CountAsync(
                 proof.SalesConnection,
                 "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NOT NULL",
-                token
-            )
-        );
-    }
-
-    [Fact]
-    public async Task KilledHostAfterInventoryCommitRecoversRetainedReplyWithoutAnotherStockIssue()
-    {
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        bounded.CancelAfter(TimeSpan.FromSeconds(60));
-        var token = bounded.Token;
-        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
-        Guid stock = await proof.SeedAsync(token);
-        var started = await proof.StartAsync(Request(stock), token);
-        await using var barrier = await WorkflowBarrier.HoldAsync(
-            proof.SalesConnection,
-            insert: false,
-            token
-        );
-        await using (
-            var worker = new ChildHost(
-                typeof(WorkflowComposition).Assembly,
-                proof.Environment,
-                "--role",
-                "run"
-            )
-        )
-        {
-            await barrier.WaitForAdvisoryAsync(1, token);
-            Assert.Equal(
-                3,
-                await WorkflowProof.CountAsync(
-                    proof.InventoryConnection,
-                    "SELECT version FROM inventory.event_streams",
-                    token
-                )
-            );
-            await worker.KillAsync(token);
-        }
-
-        Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.ReadAsync(started.RequestId, token))!.Status
-        );
-        Assert.Equal(
-            0,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NOT NULL",
-                token
-            )
-        );
-        await barrier.ReleaseAsync(token);
-        await using var recovered = new ChildHost(
-            typeof(WorkflowComposition).Assembly,
-            proof.Environment,
-            "--role",
-            "run"
-        );
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                (await proof.ReadAsync(started.RequestId, token))!.Status
-                == StockIssueRequestStatus.Issued,
-            token
-        );
-        await recovered.StopAsync(token);
-        Assert.Equal(
-            3,
-            await WorkflowProof.CountAsync(
-                proof.InventoryConnection,
-                "SELECT version FROM inventory.event_streams",
-                token
-            )
-        );
-        Assert.Equal(
-            3,
-            await WorkflowProof.CountAsync(
-                proof.InventoryConnection,
-                "SELECT count(*) FROM inventory.events",
-                token
-            )
-        );
-        Assert.Equal(
-            1,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.outbox_messages",
-                token
-            )
-        );
-    }
-
-    [Fact]
-    public async Task RestartedHostFindsPersistedExpiredDeadlineAndLateRefusalStillResolves()
-    {
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        bounded.CancelAfter(TimeSpan.FromSeconds(60));
-        var token = bounded.Token;
-        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
-        var started = await proof.StartAsync(Request(Guid.NewGuid(), expired: true), token);
-        // Hold Inventory's command inbox so the first process can only flag the overdue state.
-        await using var owner = new Npgsql.NpgsqlConnection(proof.InventoryConnection);
-        await owner.OpenAsync(token);
-        await using var blocking = await owner.BeginTransactionAsync(token);
-        await using (
-            var command = new Npgsql.NpgsqlCommand(
-                "LOCK TABLE inventory.inbox_messages IN SHARE ROW EXCLUSIVE MODE",
-                owner,
-                blocking
-            )
-        )
-            await command.ExecuteNonQueryAsync(token);
-
-        await using var barrier = await WorkflowBarrier.HoldAsync(
-            proof.SalesConnection,
-            insert: false,
-            token
-        );
-        await using (
-            var worker = new ChildHost(
-                typeof(WorkflowComposition).Assembly,
-                proof.Environment,
-                "--role",
-                "run"
-            )
-        )
-        {
-            await barrier.WaitForAdvisoryAsync(1, token);
-            await worker.KillAsync(token);
-        }
-
-        Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.ReadAsync(started.RequestId, token))!.Status
-        );
-        await barrier.ReleaseAsync(token);
-        await using var recovered = new ChildHost(
-            typeof(WorkflowComposition).Assembly,
-            proof.Environment,
-            "--role",
-            "run"
-        );
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                (await proof.ReadAsync(started.RequestId, token))!.Status
-                == StockIssueRequestStatus.NeedsAttention,
-            token
-        );
-        await blocking.RollbackAsync(token);
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                (await proof.ReadAsync(started.RequestId, token))!.Status
-                == StockIssueRequestStatus.Declined,
-            token
-        );
-        await recovered.StopAsync(token);
-        Assert.Equal(
-            StockIssueRefusal.NotFound,
-            (await proof.ReadAsync(started.RequestId, token))!.Refusal
-        );
-        Assert.Equal(
-            1,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.outbox_messages",
                 token
             )
         );

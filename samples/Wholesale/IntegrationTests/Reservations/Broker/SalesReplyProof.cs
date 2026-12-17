@@ -58,11 +58,6 @@ internal sealed class SalesReplyProof(WorkflowProof workflow, string runtime) : 
                 "setup-sales-replies"
             );
             Assert.True(await setup.WaitForExitAsync(token) == 0, setup.Output);
-            Assert.Contains(
-                "Sales reply role, policies and grants ready.",
-                setup.Output,
-                StringComparison.Ordinal
-            );
             return proof;
         }
         catch

@@ -77,8 +77,11 @@ public sealed partial class SalesReplyTests
         Assert.Null(scope.ServiceProvider.GetService<IInboxDeadLetters<SalesDbContext>>());
     }
 
+    // Startup compares the login with its full declared grant set, so a missing grant is refused
+    // there (RuntimeRejectsUnsafeRoles…'s missing-update case). This proves that a processor
+    // which runs anyway cannot commit business effects or partial accounting.
     [Fact(Timeout = 60_000)]
-    public async Task MissingRecoveryGrantRejectsStartupAndCannotCommitBusinessEffectsOrPartialAccounting()
+    public async Task MissingRecoveryGrantCannotCommitBusinessEffectsOrPartialAccounting()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await SalesReplyProof.CreateAsync(postgres, rabbit, token);
@@ -92,16 +95,6 @@ public sealed partial class SalesReplyTests
             $"REVOKE UPDATE (failure_count) ON sales.inbox_messages FROM {role}",
             token
         );
-        await using (var worker = proof.StartWorker())
-        {
-            Assert.NotEqual(0, await worker.WaitForExitAsync(token));
-            Assert.Contains(
-                "login is not restricted to its declared privileges",
-                worker.Output,
-                StringComparison.Ordinal
-            );
-        }
-
         await proof.SqlAsync(
             "ALTER TABLE sales.workflow_instances ADD CONSTRAINT reject_reply CHECK (false) NOT VALID",
             token

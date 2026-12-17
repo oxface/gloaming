@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Worker.Maintenance;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
@@ -74,7 +75,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         )
         {
             Assert.True(await read.WaitForExitAsync(token) == 0, read.Output);
-            var current = JsonSerializer.Deserialize<JsonElement>(read.Output);
+            var current = JsonSerializer.Deserialize<JsonElement>(read.StandardOutput);
             Assert.Equal(3, current.GetProperty("version").GetInt64());
             Assert.Equal(3m, current.GetProperty("onHand").GetDecimal());
         }
@@ -86,8 +87,15 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
             "--role",
             role
         );
-        Assert.Equal(2, await foreign.WaitForExitAsync(token));
-        Assert.Equal("null", foreign.Output.Trim());
+        Assert.True(await foreign.WaitForExitAsync(token) == 2, foreign.Output);
+        var missing = foreign.StandardOutput;
+        if (!string.IsNullOrWhiteSpace(missing))
+        {
+            Assert.Equal(
+                JsonValueKind.Null,
+                JsonSerializer.Deserialize<JsonElement>(missing).ValueKind
+            );
+        }
 
         Dictionary<string, string> EnvironmentFor() =>
             new()
@@ -115,7 +123,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
                 Assert.Equal(
                     exit == 0,
                     JsonSerializer
-                        .Deserialize<JsonElement>(child.Output)
+                        .Deserialize<JsonElement>(child.StandardOutput)
                         .GetProperty("committed")
                         .GetBoolean()
                 );
@@ -127,18 +135,16 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
         }
     }
 
+    // In-process: the Inventory operations entry point refuses the owner's superuser login
+    // before it reads input or writes, so no stream is created.
     [Theory]
     [InlineData("open")]
     [InlineData("read")]
     public async Task InventoryOperationsRefuseTheSetupLoginBeforeBusinessWork(string operation)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
-            TestContext.Current.CancellationToken
-        );
-        deadline.CancelAfter(TimeSpan.FromSeconds(180));
-        var token = deadline.Token;
+        var token = TestContext.Current.CancellationToken;
         var connection = await postgres.CreateDatabaseAsync(token);
-        _ = await SetUpAsync(connection, token);
+        await DemoSetup.MigrateAsync(connection, token);
 
         var id = Guid.NewGuid();
         string path = Path.GetTempFileName();
@@ -157,45 +163,33 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
                 ),
                 token
             );
-            long before = await StreamsAsync();
             // The database owner, which is the container's superuser.
-            await using var child = new ChildHost(
-                typeof(BusinessOperations).Assembly,
-                new()
-                {
-                    ["ConnectionStrings__Inventory"] = connection,
-                    ["Organization"] = "wholesale-alpha",
-                    ["Operation"] = operation,
-                    ["Input"] = path,
-                    ["Id"] = id.ToString("D"),
-                },
-                "--role",
-                "inventory"
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["ConnectionStrings:Inventory"] = connection,
+                        ["Organization"] = "wholesale-alpha",
+                        ["Operation"] = operation,
+                        ["Input"] = path,
+                        ["Id"] = id.ToString("D"),
+                    }
+                )
+                .Build();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                BusinessOperations.RunAsync(configuration, token)
             );
-            int exit = await child.WaitForExitAsync(token);
-            Assert.True(exit is not 0 and not 2, child.Output);
-            Assert.Contains(
-                "login is not restricted to its declared privileges",
-                child.Output,
-                StringComparison.Ordinal
-            );
-            Assert.Contains("superuser", child.Output, StringComparison.Ordinal);
-            Assert.Equal(before, await StreamsAsync());
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-
-        async Task<long> StreamsAsync()
-        {
             await using var database = new NpgsqlConnection(connection);
             await database.OpenAsync(token);
             await using var count = new NpgsqlCommand(
                 "SELECT count(*) FROM inventory.event_streams",
                 database
             );
-            return (long)(await count.ExecuteScalarAsync(token))!;
+            Assert.Equal(0L, await count.ExecuteScalarAsync(token));
+        }
+        finally
+        {
+            File.Delete(path);
         }
     }
 

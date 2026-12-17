@@ -1,8 +1,8 @@
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
+using Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
 
-// Finite fixture journeys and crash cuts are executable proofs owned exclusively by this test project.
+// Test-owned crash cuts run as child processes of this test project.
 internal static class TestEntryPoint
 {
     public static async Task<int> Main(string[] args)
@@ -13,31 +13,15 @@ internal static class TestEntryPoint
                 ?? throw new InvalidOperationException(
                     "A scenario child needs its disposable database."
                 );
-            var fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            if (scenario is "receipt-before-commit" or "receipt-after-commit")
-                await Reactions.CommandReceiptProcess.RunAsync(
-                    connection,
-                    scenario == "receipt-after-commit",
-                    deadline.Token
-                );
-            else if (scenario == "schema-evolution")
-                await SchemaEvolutionJourney.RunAsync(
-                    connection,
-                    fixtures,
-                    Console.Out,
-                    deadline.Token
-                );
-            else if (scenario == "history")
-            {
-                await DemoJourneys.RunAsync(connection, fixtures, Console.Out, deadline.Token);
-                await AppendJourneys.RunAsync(connection, Console.Out, deadline.Token);
-                await StockIssueJourney.RunAsync(connection, Console.Out, deadline.Token);
-                await RebuildJourney.RunAsync(connection, Console.Out, deadline.Token);
-            }
-            else
+            if (scenario is not ("receipt-before-commit" or "receipt-after-commit"))
                 throw new ArgumentException("Unknown test-owned scenario.");
 
+            await CommandReceiptProcess.RunAsync(
+                connection,
+                scenario == "receipt-after-commit",
+                deadline.Token
+            );
             return 0;
         }
 

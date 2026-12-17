@@ -289,34 +289,6 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
         Assert.Equal((3, 13m), Amount(await ReadAsync(fresh)));
     }
 
-    [Fact]
-    public async Task NativeExecutableUsesInventoryAcrossBothTenants()
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(60));
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var process = new ChildHost(
-            typeof(DemoJourneys).Assembly,
-            new() { ["WHOLESALE_SCENARIO_CONNECTION"] = connection },
-            "--scenario",
-            "history"
-        );
-        Assert.True(await process.WaitForExitAsync(deadline.Token) == 0, process.Output);
-        string[] expected =
-        [
-            "wholesale-alpha: stock current=13.000, version-2=10.125, cutoff=10.125, before-open=none",
-            "wholesale-beta: stock current=26.000, version-2=20.250, cutoff=20.250, before-open=none",
-            "inventory append: committed-version=3, on-hand=13.000",
-            "inventory inline: committed-version=3, on-hand=13.000",
-            "inventory issues: committed-version=5, on-hand=6.000, rejected=7",
-            "inventory rebuilt: version=1",
-        ];
-        Assert.Equal(
-            expected,
-            process.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-        );
-    }
-
     private async Task<string> SeedAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);

@@ -11,7 +11,8 @@ tenant-scoped; business operations still establish their own tenant and commit t
 ## Setup and run
 
 Run the module and queue [setup](README.md#run-the-executable) first. Provision the login with
-a connection that owns `sales.outbox_messages` and can create roles; no broker is needed:
+a connection that owns `sales.outbox_messages` and can create roles; no broker is needed. On
+storage without that table, setup fails without creating a schema or the login:
 
 ```sh
 ConnectionStrings__SalesDispatchSetup='Host=localhost;Database=sales;Username=postgres;Password=***' \

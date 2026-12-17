@@ -23,20 +23,30 @@ public sealed partial class SalesDispatchTests
             "inspect-sales-outbox"
         );
         Assert.True(await inspection.WaitForExitAsync(token) == 0, inspection.Output);
-        var lines = inspection.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(3, lines.Length);
+        var expected = new Dictionary<string, long>(StringComparer.Ordinal)
+        {
+            ["inventory.issue-stock"] = 2,
+            ["inventory.reserve-stock"] = 0,
+            ["inventory.release-reservation"] = 0,
+        };
+
+        var lines = inspection.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         foreach (string line in lines)
         {
             using var document = JsonDocument.Parse(line);
             var result = document.RootElement;
+            var route = Assert.IsType<string>(result.GetProperty("RouteKey").GetString());
+            Assert.True(
+                expected.Remove(route, out long count),
+                $"Unexpected or repeated route: {route}"
+            );
             var backlog = result.GetProperty("Backlog");
-            long expected =
-                result.GetProperty("RouteKey").GetString() == "inventory.issue-stock" ? 2 : 0;
-            Assert.Equal(expected, backlog.GetProperty("Pending").GetInt64());
-            Assert.Equal(expected, backlog.GetProperty("Eligible").GetInt64());
+            Assert.Equal(count, backlog.GetProperty("Pending").GetInt64());
+            Assert.Equal(count, backlog.GetProperty("Eligible").GetInt64());
             Assert.Equal(0, backlog.GetProperty("Leased").GetInt64());
         }
 
+        Assert.Empty(expected);
         Assert.Equal(
             2,
             await proof.CountAsync(

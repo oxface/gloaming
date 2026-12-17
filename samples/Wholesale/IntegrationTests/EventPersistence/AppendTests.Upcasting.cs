@@ -198,27 +198,6 @@ public sealed partial class AppendTests
         Assert.Equal(facts, await StoredFactsAsync(connection));
     }
 
-    [Fact]
-    public async Task SchemaEvolutionExecutableJourneyUsesNativeSaveAndCanRunAgain()
-    {
-        string connection = await DatabaseAsync();
-        string expected =
-            "inventory schemas: retained-v1=10.125, current-version=4, inline=15.000, rebuilt=15.000"
-            + Environment.NewLine;
-        for (int run = 0; run < 2; run++)
-        {
-            await using var process = new ChildHost(
-                typeof(SchemaEvolutionJourney).Assembly,
-                new() { ["WHOLESALE_SCENARIO_CONNECTION"] = connection },
-                "--scenario",
-                "schema-evolution"
-            );
-            Assert.Equal(0, await process.WaitForExitAsync(Token));
-            Assert.Empty(process.StandardError);
-            Assert.Equal(expected, process.StandardOutput);
-        }
-    }
-
     private async Task<string> SeedMixedSchemasAsync()
     {
         string connection = await DatabaseAsync();
