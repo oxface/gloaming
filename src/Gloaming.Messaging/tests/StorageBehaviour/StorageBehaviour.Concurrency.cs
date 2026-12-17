@@ -282,6 +282,7 @@ public abstract partial class StorageBehaviour<TStore>
     // Writes the invoice, then waits for the test while its step holds the delivery.
     private sealed class BlockingHandler(StorageHarness<TStore> harness) : IInboxHandler<TStore>
     {
+        private readonly IInboxHandler<TStore> writer = harness.InvoiceHandler();
         private readonly TaskCompletionSource<IncomingMessage> entered = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
@@ -295,7 +296,7 @@ public abstract partial class StorageBehaviour<TStore>
 
         public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
         {
-            await InvoiceAsync(harness, delivery.Transaction, delivery.Message.MessageId);
+            await writer.HandleAsync(delivery, cancellationToken);
             entered.SetResult(delivery.Message);
             await release.Task.WaitAsync(cancellationToken);
         }

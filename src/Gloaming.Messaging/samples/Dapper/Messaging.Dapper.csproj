@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A Billing module that uses Dapper and no EF on PostgreSQL. Dapper is this sample's
+       dependency; no Gloaming package references it (ADR 0050). -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <PackageReference Include="Dapper" />
+  </ItemGroup>
+</Project>
