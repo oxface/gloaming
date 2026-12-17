@@ -15,10 +15,10 @@ There is no actor-context, clock, tenancy or authorization fallback. Business ou
 vocabulary, sensitive disclosure, query visibility and retention remain consumer-owned.
 
 Reuse existing ActorIdentity values to preserve Human/System/Anonymous distinction and
-optional initiator without an audit-specific identity model. The package depends on that core
-plus the Gloaming.EntityFrameworkCore save coordinator and EF Relational. Native DI wiring
-belongs to consumers. PostgreSQL consumers select JSONB with native EF mapping; no separate
-provider convenience package is required.
+optional initiator without an audit-specific identity model. The package depends on that core,
+`Gloaming.Json` for text and details admission, the Gloaming.EntityFrameworkCore save coordinator
+and EF Relational. Native DI wiring belongs to consumers. PostgreSQL consumers select JSONB with
+native EF mapping; no separate provider convenience package is required.
 
 Guarded inserts retain the staged envelope and active native transaction; tracked edits/deletes
 are rejected. The guard cannot detect omitted Stage calls or protect raw/bulk SQL. Selected
@@ -37,8 +37,9 @@ exact JSON text rather than structural value equality.
 Sales profile mutations and Inventory inbox stock issues exercise the capability, alongside an
 ordinary tenantless independent EF consumer. The save coordinator validates staged
 audit without automatically choosing business changes. No auditing middleware, shared transaction
-runtime or template preset is supplied. Denial audit,
-initiator propagation, tamper evidence, retention/query services and other providers remain
-separate review/proof gates.
+runtime or template preset is supplied. The guard is proven on PostgreSQL, SQL Server and SQLite
+([database support](../compatibility.md#database-support)); any further provider needs its own
+proof before it is claimed. Denial audit, initiator propagation, tamper evidence and
+retention/query services remain separate review/proof gates.
 
 See the [library-local contract](../../src/Gloaming.Auditing/docs/transactional-audit.md) for supported composition and limits.

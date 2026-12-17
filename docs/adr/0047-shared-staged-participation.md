@@ -37,11 +37,17 @@ API guarantees:
   follows a pooled instance into another lease.
 - **A transaction requirement and pin.** `ParticipationTransaction` is `Pinned`, `Native` (no
   ambient or enlisted transaction) or `NativeReadCommitted` (also ReadCommitted isolation). The
-  first staging operation pins the current transaction wrapper; later staging and every save
-  require the same wrapper and re-check the requirement.
+  first transaction check pins the current transaction wrapper; that is normally the first
+  staging operation, but a verification that reads `Unchanged` participants before any staging
+  also pins. Later staging requires the same wrapper and re-checks the requirement. A save
+  verification does so when the lease has proposals or when the capability's rules return
+  `Unchanged` participants to read. A verification with neither runs the rules without a
+  transaction check, even after a pin, so a save that touches none of the capability's rows
+  needs no transaction; the next staging operation still checks the pin.
 - **A failure latch.** A failed staging operation, requirement check, capability rule or stored
-  read fails the lease's state. Every later staging operation and save in that lease is
-  rejected; the caller rolls back, disposes the context and retries the whole operation.
+  read fails the lease's state. Every later staging operation and save verification in that
+  lease is rejected; the caller rolls back, disposes the context and retries the whole
+  operation.
 - **Value comparison.** `ParticipantValues` compares JSON structurally (an undefined element
   never matches), `DateTimeOffset` by instant and offset, and other values with the property's
   value comparer. A `PropertyComparison` override decides individual properties, and
@@ -51,6 +57,8 @@ API guarantees:
   reads for asynchronous ones. A read finds the row by key and by default selects every mapped
   column (`StoredRead.AllColumns`), so the saving role needs `SELECT` on all of them.
   `StoredRead.KeyAndGenerated` selects only the key and generated columns. A missing row fails.
+  Like EF's `GetDatabaseValues`, the read is untracked and ignores the model's query filters;
+  database grants and row security still apply.
 
 Every requirement needs an _active_ native transaction: one whose `DbTransaction.IsolationLevel`
 and `Connection` both return, with a connection. EF's wrapper stays current when the caller
@@ -62,8 +70,9 @@ public ADO.NET members and issues no command; it has no provider-specific code o
 The API has two shapes:
 
 - **Context-keyed:** `StagedParticipation` and `ParticipationScope` hold a lease's proposals,
-  pin and latch. The capability's guard passes its tracked rules to `Verify` or `VerifyAsync`,
-  which returns the `Unchanged` participants to read.
+  pin and latch, so the pin and latch above belong to this shape. The capability's guard passes
+  its tracked rules to `Verify` or `VerifyAsync`; the rules return the `Unchanged` participants
+  to read, and the verification reads and compares them.
 - **Row-keyed:** a capability that keeps its evidence with each staged row keeps that
   association, its own transaction rule and its messages. It checks the transaction with
   `ParticipationTransactions.Current(database, requirement)`, which pins and latches nothing, and
@@ -96,8 +105,13 @@ staged evidence:
   messages the same way ([0050](0050-messaging-storage-seam.md));
 - aggregate rebuilding saves its own repair inside the caller's transaction
   ([0005](0005-aggregate-writes-and-rebuilding.md));
-- tenant ownership, event-stream append and event-reaction guards validate tracked state only
-  and read nothing from the database;
+- tenant ownership and event-stream append guards validate tracked state only and read nothing
+  from the database;
+- event-reaction dispatch runs in the save it belongs to: the save coordinator's prepare phase
+  dispatches the events the registered sources and the operation sink hold at that save, which
+  need not be tracked entities, and requires a current EF transaction only when events are
+  pending. It runs before change detection, so its reactions' writes join that save, and
+  nothing it accepts is carried to a later save as evidence;
 - the agent and conversation stores save their own rows in the call that stages them
   ([0031](0031-native-agent-persistence.md)). The namespace also holds `PartitionedRecords`,
   their shared append-only partition rule.
@@ -114,12 +128,17 @@ default comparison ignores the member order JSONB stores. Audit keeps its exact-
 pending details and its check of an `Unchanged` row's tracked values against the staged
 envelope.
 
-The audit guard binds a staged row to the EF transaction object that staged it. While that
-transaction is current, a save runs every check above. Once it is no longer current, a later
-save, in another transaction or with none, neither reads nor rejects the saved `Unchanged` row,
-so a context that saved an audit can run another operation. A staged audit that no save reached
-stays bound, and a wrapper whose native transaction ended underneath it still rejects through
-`ParticipationTransactions.Current`.
+The audit guard binds a staged row to the EF transaction object that staged it, and the row's
+tracked state, not proof of an earlier save, decides whether a later save checks it. While the
+staging transaction is current, a save runs every check above. A still-`Added` audit stays
+bound: a save after its transaction is no longer current rejects while the context still tracks
+it; the caller rolls back and replaces the context. An `Unchanged` audit whose staging
+transaction is no longer current is neither read nor rejected by a later save, in another
+transaction or with none, so a context that saved an audit can run another operation. That
+exemption is also a limit: if EF accepted the audit without saving it (a premature
+`AcceptAllChanges`) and that transaction then ends, a later business save in a new transaction on
+the same context commits without the audit. A wrapper whose native transaction ended underneath
+it still rejects through `ParticipationTransactions.Current`.
 
 ### Why the API is public
 

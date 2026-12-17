@@ -40,23 +40,32 @@ names the immediate cause; delivery deduplication and logical business-action id
 ### Processing in the caller's transaction
 
 A processing step runs in the caller's transaction with the handler the caller passes; the caller
-commits, or rolls back when the step throws. The step locks one eligible delivery of the
-subscription, by a row lock on PostgreSQL and SQL Server and the write lock on SQLite, and holds it
-through bounded handler work, completion and the caller's commit; other processors skip it. Local
-effects and optional outgoing work share the transaction; external effects belong in the outbox.
-The handler receives the delivery and the transaction, so an EF handler uses the context that began
-it without adopting a transaction. Native locks release on connection loss, so the inbox needs no
-lease, renewal or stale-token result; the outbox keeps its lease because acceptance happens outside
-its transaction ([0009](0009-transactional-outbox.md)).
+begins the transaction (an EF caller through a fresh context and scope per attempt) and commits
+it, or rolls back when the step throws. The step's result is provisional until that commit: after
+a rollback neither the processed mark nor a recorded failure persists. The step locks one eligible
+delivery of the subscription and holds it through bounded handler work, completion and the
+caller's commit. On PostgreSQL and SQL Server that is a row lock, and other processors skip the
+held delivery. On SQLite it is the database write lock: every other writer, a competing step
+included, waits until the caller's transaction ends, up to its connection string's
+`Default Timeout`, then fails with `SQLITE_BUSY`. A default transaction already waits at `BEGIN`,
+and a deferred caller that has read first fails at once with `SQLITE_BUSY_SNAPSHOT`
+([0050](0050-messaging-storage-seam.md#sqlite-limits)). Local effects and optional outgoing work
+share the transaction; external effects belong in the outbox. The handler receives the delivery
+and the transaction, so an EF handler uses the context that began it without adopting a
+transaction. Native locks release on connection loss, so the inbox needs no lease, renewal or
+stale-token result; the outbox keeps its lease because acceptance happens outside its
+transaction ([0009](0009-transactional-outbox.md)).
 
 ### Failure accounting
 
 The step takes the delivery lock before a savepoint. A handler or completion failure rolls local
-work back to it, earlier saves and outgoing SQL included; the lock survives, and the transaction
+SQL back to it, earlier saves and outgoing SQL included; the lock survives, and the transaction
 then holds only confirmed failure accounting and the consumer's decision for the caller to commit.
-There is no later accounting transaction or public claim protocol, and failed tracked proposals are
-discarded. A keyed `IInboxFailurePolicy<TStore>` chooses a nonnegative delayed retry or a dead
-letter; without one, retry continues at `RetryDelay` with `processing-failed`.
+There is no later accounting transaction or public claim protocol. The savepoint undoes SQL, not
+tracked state: the caller must discard the failed scope and its tracked proposals rather than
+save them again, which the Hosting worker does by using a fresh scope per attempt. A keyed
+`IInboxFailurePolicy<TStore>` chooses a nonnegative delayed retry or a dead letter; without one,
+retry continues at `RetryDelay` with `processing-failed`.
 
 A delivery that cannot be rebuilt through current [admission](0034-durable-json-admission.md)
 cannot populate an `InboxFailure`, and no local work has run: it is dead-lettered with
@@ -64,8 +73,9 @@ cannot populate an `InboxFailure`, and no local work has run: it is dead-lettere
 MessageId only, since the same values fail on every selection. A provider read failure records
 nothing.
 
-A recorded failure is a result: the step returns `FailureRecorded` and logs it once. An exception
-means no outcome is known. Rollback, policy or accounting failure throws
+A recorded failure is a result: the step returns `FailureRecorded`, which the caller's commit
+makes durable, and logs it once. An exception means no outcome is known. Rollback, policy or
+accounting failure throws
 `InboxFailureAccountingException`, an `AggregateException` with the delivery identity and both
 errors, as does a handler that commits or rolls back the transaction and so ends the savepoint.
 Cancellation of the handler or its save, transaction loss and process death can leave no recorded
@@ -76,8 +86,10 @@ a known outcome uncertain. A lost commit response is ambiguous; nothing writes a
 The optional sequential worker runs each step in a fresh scope through a consumer-supplied
 transaction delegate, with cooperative cancellation, and polls again at once after
 `FailureRecorded`. It faults without another poll on `InboxFailureAccountingException`, or when the
-delegate throws after `FailureRecorded`, including a rejected or unanswered commit, and surfaces the
-original error to native host supervision. The library sets no host-wide option.
+delegate throws after `FailureRecorded`, including a rejected or unanswered commit: it logs a
+critical diagnostic and surfaces the original error to native host supervision. If the host has
+already requested shutdown, it returns instead, with no critical log and nothing for the host
+to supervise. The library sets no host-wide option.
 
 ### Dead letters and receipt generations
 

@@ -78,14 +78,20 @@ registration; a helper such as `AddPostgresOutbox<TStore>(table)` only binds it 
   savepoint, calls the handler, then either marks it processed or rolls back to the savepoint
   and records the failure, and returns `Processed`, `FailureRecorded` or `NoWork`. A storage
   package that began the transaction with ADO.NET would force an EF handler to adopt it with
-  `UseTransaction`, and the RLS interceptor refuses that ("Begin the RLS transaction through this
-  DbContext"). With the caller's transaction, an EF handler uses its context as it is. The
-  handler receives the message and the transaction (`InboxDelivery`): a Dapper handler writes
-  on the transaction; an EF handler uses the context that began it.
+  `UseTransaction`. On a `UseRls` context whose model selects RLS tables, adoption accepts only
+  an open transaction that a selected context in the operation scope began through EF and
+  initialized for its setting and tenant; a transaction begun with ADO.NET has no such owner, so
+  the RLS interceptor refuses it.
+  With the caller's transaction, an EF handler uses its context as it is. The handler receives
+  the message and the transaction (`InboxDelivery`): a Dapper handler writes on the
+  transaction; an EF handler uses the context that began it.
 
-Results are durable outcomes and an exception means the outcome is unknown, for the dispatcher
-as for the processing step: an accounted publication failure returns `FailureRecorded`, and the
-Hosting worker's fault handling follows that contract.
+The dispatcher commits its own transactions, so its results are durable outcomes: an accounted
+publication failure returns `FailureRecorded` once it commits under the fence. The processing
+step's results are provisional: `Processed` and `FailureRecorded` describe writes in the
+caller's transaction, which only the caller's commit makes durable; after a rollback neither the
+processed mark nor the failure count persists. For both, an exception means the outcome is
+unknown, and the Hosting workers' fault handling follows that contract.
 
 **The dispatcher's transactions skip EF's transaction interceptors.** An RLS lane verifies its
 login when EF opens the connection and again when EF begins a transaction; the per-transaction
@@ -134,10 +140,11 @@ database package's storage steps. None exists. The role interfaces are operation
 calls whole; a database package implements them, and the consumer chooses and registers that
 implementation. The only Gloaming callers of a role are the optional parts the consumer
 installs: the Hosting workers call `IOutboxDispatcher` and `IInboxProcessor`, and Workflows,
-due intents, contribution sets and recurrence call `IOutbox`, the way the dispatcher calls the
-consumer's `IMessagePublisher`. A Hosting worker's delegate is the consumer's own code; the EF
-adapter only offers ready-made bodies for a context and calls neither Hosting nor a database
-package.
+due intents and contribution sets call `IOutbox`, the way the dispatcher calls the consumer's
+`IMessagePublisher`. Recurrence takes the outbox only to build its finite due intents, which it
+stages and suppresses but never enqueues; due-intent release enqueues them. A Hosting worker's
+delegate is the consumer's own code; the EF adapter only offers ready-made bodies for a context
+and calls neither Hosting nor a database package.
 
 ### The store key and the contracts in `Gloaming.Messaging`
 
@@ -192,10 +199,11 @@ the same connection. `tests/Architecture.Tests/PackageDependencyTests.cs` enforc
 
 `Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps what stays PostgreSQL- and EF-only: due
 intents and contribution sets, which check their mapping with `ProvidedTable.RequireMapping`.
-Due intents, contribution sets, recurrence and Workflows take the consumer's `IOutbox<TStore>`,
-call `EnqueueAsync` on the context's transaction and track no outbox row; none depends on a
-storage package. Workflows stays provider-neutral EF, keeps its JSON column type parameter, and
-runs on all three databases.
+Due intents, contribution sets and Workflows take the consumer's `IOutbox<TStore>`, call
+`EnqueueAsync` on the context's transaction and track no outbox row; recurrence stages finite due
+intents, which due-intent release enqueues the same way. None depends on a storage package.
+Workflows stays provider-neutral EF, keeps its JSON column type parameter, and runs on all three
+databases.
 
 The repeated part: each database package writes its own dispatch and processing sequence, about
 90 lines once instrumentation, logging and exception wrapping are counted. The statements and
@@ -248,11 +256,16 @@ Every package that issues raw SQL follows these rules:
 4. **One public error classifier per database package that classifies errors** (`PostgresErrors`,
    `SqlServerErrors`, `SqliteErrors`). `DbException.SqlState` identifies a unique violation only
    on Npgsql; it is null on SqlClient (`Number` 2627 or 2601) and Microsoft.Data.Sqlite (code 19,
-   extended 1555 or 2067). The command-receipt stores and the Messaging storage packages make no
-   retry or outcome decision on a database error and let the driver's exception propagate, so
-   none of these classifiers exists. Inbox intake avoids the unique violation: `ON CONFLICT` on
-   PostgreSQL and SQLite, then a comparison with the retained row; on SQL Server an
-   `UPDLOCK, HOLDLOCK` existence check, whose key-range locks can deadlock (Consequences).
+   extended 1555 or 2067). The command-receipt stores and the Messaging storage packages never
+   branch on a driver error code, so none of these classifiers exists. That is not blanket
+   propagation: a database error goes through the operation's general failure path without its
+   code being read. In the inbox step a failed completion statement is accounted like a handler
+   failure; a failed accounting write surfaces as `InboxFailureAccountingException` or
+   `OutboxFailureAccountingException`, and the dispatcher wraps a failed completion write in
+   `OutboxCompletionException`. Elsewhere the driver's exception propagates. Inbox intake avoids
+   the unique violation: `ON CONFLICT` on PostgreSQL and SQLite, then a comparison with the
+   retained row; on SQL Server an `UPDLOCK, HOLDLOCK` existence check, whose key-range locks can
+   deadlock (Consequences).
 5. **No EF raw SQL** (`ExecuteSql…`, `FromSql…`, `SqlQuery…`) in storage that serves non-EF
    callers, command receipts included. Due intents, contribution sets and recurrence serve only
    EF callers and keep theirs.
@@ -367,9 +380,12 @@ type mapping. [0023](0023-logical-command-receipts.md) owns the receipt contract
 ### Scope
 
 In scope: the provider-neutral EF packages, outbox, inbox, command receipts and
-Messaging.Workflows on all three databases, and the non-EF path on PostgreSQL. The storage
-packages reference no EF on any database and the shared suite runs its non-EF cases on all
-three, but the Dapper path is documented and sampled only on PostgreSQL.
+Messaging.Workflows on all three databases, and the non-EF path on all three: the storage
+packages reference no EF on any database, the shared suite runs its non-EF cases on all three,
+the PostgreSQL and SQLite package READMEs show a Dapper caller, and the SQL Server README shows
+the same path with plain SqlClient and names Dapper for the business write. Only the compiled
+and tested Dapper sample ([`samples/Dapper`](../../src/Gloaming.Messaging/samples/Dapper/Billing.cs))
+is PostgreSQL-only.
 
 Out, each waiting for its own decision: row security on SQL Server, and due intents,
 contribution sets, recurrence and the event feed on SQL Server, on SQLite and without EF.

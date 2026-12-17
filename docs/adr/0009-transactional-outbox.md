@@ -36,14 +36,19 @@ locking (0050). Selection is best effort, optionally limited to
 [selected routes](../../src/Gloaming.Messaging/docs/route-selection.md), and not FIFO.
 
 Publication runs outside any transaction and holds no lock. Three quarters of the lease after the
-claim began, the dispatcher cancels the publisher's token and records that publication as a
-failure (`TimeoutException`), so a publisher slower than the lease is charged and retried by policy
-instead of republished on every expiry ahead of later work; the last quarter leaves time for fenced
-accounting. A publisher that ignores its token can outlast the lease, and a successor may publish
-again. Completion and failure accounting each lock the row in a new short transaction (SQLite takes
-its write lock), and the final UPDATE rechecks identity, token, undispatched and non-dead-lettered
-state and an unexpired lease by database time. Waiting for the lock does not renew the lease; a lost
-fence changes nothing and returns `ClaimLost`.
+claim began, the dispatcher requests cancellation of the publisher's token; a budget already spent
+cancels it at once, and one longer than the timer limit (about 49.7 days) sets no deadline. The
+cancellation is a request, not a charge. A publisher that honours it by throwing
+`OperationCanceledException` is recorded as a failure (`TimeoutException`) by fenced accounting,
+like any publication failure: when the fence holds, the policy decides and the result is
+`FailureRecorded`; when the fence is gone, the policy is not consulted, nothing is charged and the
+result is `ClaimLost`. So a cooperating publisher slower than the lease is charged and retried by
+policy instead of republished on every expiry ahead of later work; the last quarter leaves time
+for fenced accounting. A publisher that ignores its token can outlast the lease, and a successor
+may publish again. Completion and failure accounting each lock the row in a new short
+transaction (SQLite takes its write lock), and the final UPDATE rechecks identity, token,
+undispatched and non-dead-lettered state and an unexpired lease by database time. Waiting for
+the lock does not renew the lease; a lost fence changes nothing and returns `ClaimLost`.
 
 ### Failure accounting and results
 
@@ -74,9 +79,10 @@ process.
 The optional sequential worker invokes the same operation in fresh scopes; it applies no
 migrations, activates no producer publication and discovers no modules. After `FailureRecorded` or
 `ClaimLost` it polls at once, as the recorded delay holds back that message, not the lane. On
-either exception it logs a critical diagnostic and faults without another poll; native
-`HostOptions.BackgroundServiceExceptionBehavior` governs the host, and the library sets no
-host-wide option.
+either exception it logs a critical diagnostic and faults without another poll, unless the host
+has already requested shutdown: then it returns with no critical log and nothing for the host to
+supervise. Native `HostOptions.BackgroundServiceExceptionBehavior` governs the host, and the
+library sets no host-wide option.
 
 ### Dead letters and operator retry
 
