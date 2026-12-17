@@ -38,21 +38,12 @@ public sealed partial class PostgresInboxProcessor<TStore> : IInboxProcessor<TSt
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(options);
-        ValidateOptions(options);
+        MessagingStorageRules.AdmitProcessingOptions(options);
 
         storage = new(table);
         this.options = options;
         this.failurePolicies = failurePolicies;
         this.logger = logger;
-    }
-
-    internal static void ValidateOptions(InboxProcessingOptions options)
-    {
-        if (!MessagingFailureRules.AdmitsRetryDelay(options.RetryDelay))
-            throw new ArgumentOutOfRangeException(
-                nameof(options),
-                "Use a nonnegative inbox retry delay."
-            );
     }
 
     /// <inheritdoc />

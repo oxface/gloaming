@@ -76,7 +76,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(options);
 
         _ = PostgresSql.Quote(table);
-        PostgresOutboxDispatcher<TStore>.ValidateOptions(options);
+        MessagingStorageRules.AdmitDispatchOptions(options);
         if (
             services.Any(item =>
                 item.ServiceType == typeof(IOutboxDispatcher<TStore>) && !item.IsKeyedService

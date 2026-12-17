@@ -241,7 +241,8 @@ Into `Gloaming.Messaging`:
   `MessagingFailureRules` normalizes failure decisions and validates retry delays;
   `RetainedEnvelope` rebuilds retained envelopes through current admission;
   `DeadLetterPageRequest` admits a dead-letter page query and encodes its continuation, while
-  each database package keeps the paging SQL;
+  each database package keeps the paging SQL; `MessagingStorageRules` admits dispatcher and
+  processor options and retention batch sizes;
 - the continuation contracts `IWorkflow<TStart, TState>`, `WorkflowKey`,
   `WorkflowSnapshot<TState>` and `WorkflowStatus`, which already use only `IncomingMessage` and
   keep their namespace.

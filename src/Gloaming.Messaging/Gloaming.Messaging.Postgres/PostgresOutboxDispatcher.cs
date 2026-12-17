@@ -57,8 +57,8 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
         ArgumentNullException.ThrowIfNull(publisher);
         ArgumentNullException.ThrowIfNull(options);
 
+        options = MessagingStorageRules.AdmitDispatchOptions(options);
         routeKeys = options.RouteKeys?.ToArray();
-        ValidateOptions(options with { RouteKeys = routeKeys });
         this.table = PostgresSql.Quote(table);
         this.publisher = publisher;
         this.options = options;
@@ -210,27 +210,6 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
             deadline.CancelAfter(budget);
 
         return deadline;
-    }
-
-    internal static void ValidateOptions(OutboxDispatchOptions options)
-    {
-        if (
-            options.LeaseDuration <= TimeSpan.Zero
-            || !MessagingFailureRules.AdmitsRetryDelay(options.RetryDelay)
-        )
-            throw new ArgumentOutOfRangeException(
-                nameof(options),
-                "Use a positive lease duration and nonnegative retry delay."
-            );
-
-        if (
-            options.RouteKeys is { } routes
-            && (routes.Count == 0 || routes.Any(string.IsNullOrWhiteSpace))
-        )
-            throw new ArgumentException(
-                "Route selection must contain only nonblank keys, or be null for all routes.",
-                nameof(options)
-            );
     }
 
     private async Task<RetainedClaim?> ClaimAsync(
