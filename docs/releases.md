@@ -17,7 +17,8 @@ the tag, with the package smoke. There is no per-release deployment approval.
 1. Merge ordinary PRs after their CI passes. On each `main` push,
    [Release](../.github/workflows/release.yml) runs Release Please, which opens or refreshes
    the rolling release PR, even when the release notes have not changed. Release Please
-   builds the notes from the conventional commit subjects on `main`. The repository checks
+   builds the notes from the conventional commit subjects and breaking-change footers on
+   `main` ([curating the notes](#curating-the-notes)). The repository checks
    lint each PR commit and the PR title, which becomes the subject when a multi-commit PR is
    squash-merged; see [commit messages](../eng/repository/README.md#commit-messages). Keep
    that subject when squash-merging; an edited one is linted only after it reaches `main`.
@@ -83,6 +84,27 @@ The filter matches directories, not individual files or commit scopes. For repos
 changes outside the exclusions (such as root npm tooling pins), use a non-releasing type
 such as `chore`, `ci`, `docs`, or `test`. For package changes, write release-facing subjects
 that describe what consumers need to know.
+
+### Curating the notes
+
+Each release-facing commit becomes one entry, from its subject. A `BREAKING CHANGE:` footer, or
+`!` after the type, also lists it under breaking changes, with the footer's text or, when only
+`!` marks it, the subject. A squash merge
+uses the message written at merge time, so that message decides the notes for the whole PR.
+Release Please splits one message into several entries at each blank line followed by a
+conventional header of a standard type (`feat`, `fix`, `docs`, `refactor`, `perf`, `test`,
+`build`, `ci`, `chore`, `style` or `revert`); only the first header may carry `!`, so mark a
+later breaking entry with its own footer.
+
+To correct the notes of a merged PR, add a commit override to the PR body: a line
+`BEGIN_COMMIT_OVERRIDE`, the replacement conventional message, and a line `END_COMMIT_OVERRIDE`.
+The next Release Please run uses that text instead of the message of every commit the PR
+merged, so use it only for a squash-merged or single-commit PR. Release Please looks for the
+two marker words anywhere in the body, code spans included: never write them in other PR prose,
+because a body that quotes them replaces the commit's message with the quoted text and drops
+the commit from the notes when that text is not a conventional message. A commit pushed to
+`main` without a PR has no body to correct. Change the notes only through commit messages and
+overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 
 ## Configure publishing
 
