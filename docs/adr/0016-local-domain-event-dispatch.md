@@ -14,7 +14,7 @@ Missing source registration is a consumer integration omission, not something a 
 Model requirements remain stable metadata; scoped providers/handlers stay outside cached models.
 
 Retain exact-type serial reactions, bounded cascades, capture order across participating sources and
-clear-before-handling. Use shared Gloaming.EntityFrameworkCore preparation/change detection/validation
+clear-before-handling. Use the save coordinator's preparation/change detection/validation
 before one native save. Both sync and async paths exist; sync rejects async-only reactions. The caller
 owns the active transaction and commits after saving returns. Any failure requires a fresh operation.
 

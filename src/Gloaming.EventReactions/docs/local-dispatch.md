@@ -2,7 +2,7 @@
 
 The [core](../Gloaming.EventReactions/README.md) supplies capture, routing and bounded dispatch.
 The [EF adapter](../Gloaming.EventReactions.EntityFrameworkCore/README.md) contributes preparation
-to the [shared save integration](../../Gloaming.EntityFrameworkCore/README.md).
+to the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 
 ## Intended use and ownership
 

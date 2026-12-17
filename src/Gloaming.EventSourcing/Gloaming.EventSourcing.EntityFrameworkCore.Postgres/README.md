@@ -1,6 +1,6 @@
 # Committed event feed and secondary projections
 
-This optional PostgreSQL 18 module is the only Gloaming package that supplies a committed event
+This optional PostgreSQL 18 package is the only Gloaming package that supplies a committed event
 feed. Over a fixed set of installed sources, it captures immutable source rows, serves committed
 multi-stream reads and explicitly executes bounded transactional secondary projection turns,
 which also backfill a new projection generation before it is conditionally cut over. Capture

@@ -1,6 +1,6 @@
 # Gloaming.EventReactions.EntityFrameworkCore
 
-Preparation for shared [Gloaming EF capability integration](../../Gloaming.EntityFrameworkCore/README.md).
+Preparation for the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 Dependencies are Gloaming.EventReactions, Gloaming.EntityFrameworkCore, EF Relational and DI
 Abstractions. PostgreSQL, SQL Server and SQLite are the verified providers
 ([database support](../../../docs/compatibility.md#database-support)).

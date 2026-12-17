@@ -9,7 +9,7 @@ Outbox and inbox storage is not in this package. It is the EF-free
 [Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md), whose outbox these
 operations enqueue through.
 
-Optional [finite due-time intents](../docs/due-intents.md) retain occurrences and perform
+Optional [finite due intents](../docs/due-intents.md) retain occurrences and perform
 bounded atomic handoff to the module's outbox with explicit Stage/Suppress/Release operations.
 Source policy, clock, native transaction/save/commit and worker composition remain
 consumer-owned. Select `ConfigurePostgresDueIntents` and its save validation separately. The
