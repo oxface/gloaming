@@ -85,12 +85,12 @@ packages acquire no AI dependencies. See [ADR 0031](adr/0031-native-agent-persis
 decision.
 
 A family's package READMEs, with the guides under its `docs/` where it has them, form its
-contract. A package README specifies public types, explicit integration steps, errors and
-unsupported configuration.
+contract. A package README specifies setup, explicit integration steps, errors and unsupported
+configuration; XML documentation, which the build requires for every public type and member,
+specifies each public type.
 Copying or referencing one package does not automatically install another family's context or
 policy; consumers keep DI lifetimes, host wiring and native dependency selection visible.
-Support is claimed only for behavior with executable contract proofs; each package README lists
-what it does not support.
+Support is claimed only for behavior with executable contract proofs.
 
 Select only the documented package closure. ActorIdentity and Tenancy cores are independent
 and package-free. Persistence ownership requires neither context family. Event sourcing needs
