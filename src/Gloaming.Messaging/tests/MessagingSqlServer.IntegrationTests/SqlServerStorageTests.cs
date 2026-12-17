@@ -1,0 +1,505 @@
+using System.Data;
+using System.Data.Common;
+using System.Text.Json;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.Data.SqlClient;
+
+namespace Gloaming.Messaging.SqlServer.IntegrationTests;
+
+// What SQL Server storage adds to the shared behaviour suite: its locking intake, its key, time and
+// identifier rules, route selection and backlog SQL, and the documented differences from PostgreSQL.
+public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLifetime
+{
+    private const string Route = "billing.invoiced";
+    private const string Subscription = "billing";
+
+    private static readonly SqlServerOutbox<Billing> Outbox = new(SqlServerBilling.Outbox);
+    private static readonly SqlServerInbox<Billing> Inbox = new(SqlServerBilling.Inbox);
+    private static readonly OutboxDispatchOptions Dispatch = new(
+        TimeSpan.FromSeconds(30),
+        TimeSpan.Zero
+    );
+
+    private readonly List<SqlConnection> opened = [];
+    private string connection = "";
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public sealed class Billing;
+
+    public async ValueTask InitializeAsync()
+    {
+        var (created, reads) = await SqlServerBilling.CreateAsync(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+        connection = created;
+        opened.Add(reads);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var each in opened)
+            await each.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConcurrentIntakeOfOneIdentityWaitsForTheFirstWithoutAUniqueViolation(
+        bool firstCommits
+    )
+    {
+        var message = Incoming();
+        var first = await BeginAsync();
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await Inbox.ReceiveAsync(first, Subscription, message, Token)
+        );
+
+        var second = await BeginAsync();
+        var waiting = Inbox.ReceiveAsync(second, Subscription, message, Token);
+        await WaitForBlockedSessionAsync();
+        Assert.False(waiting.IsCompleted);
+
+        if (firstCommits)
+            await first.CommitAsync(Token);
+        else
+            await first.RollbackAsync(Token);
+
+        Assert.Equal(
+            firstCommits ? InboxReceiveResult.AlreadyReceived : InboxReceiveResult.Queued,
+            await waiting.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        await second.CommitAsync(Token);
+        Assert.Equal(1L, await CountAsync("billing.inbox"));
+    }
+
+    [Fact]
+    public async Task IntakeComparesPayloadsAsJsonValues()
+    {
+        var original = Incoming("""{"amount":7,"currency":"EUR"}""");
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(original));
+
+        // Member order, whitespace, escapes and number spelling don't make a different payload.
+        var respelled = Incoming(
+            """{ "currency": "\u0045UR", "amount": 7.0 }""",
+            original.MessageId
+        );
+        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(respelled));
+
+        var changed = Incoming("""{"amount":8,"currency":"EUR"}""", original.MessageId);
+        await Assert.ThrowsAsync<InboxMessageConflictException>(() => ReceiveAsync(changed));
+    }
+
+    // Documented limit: keys compare under a binary collation, which tells case apart, but SQL
+    // Server's = ignores trailing spaces under every collation.
+    [Fact]
+    public async Task KeysThatDifferOnlyInTrailingSpacesShareOneIdentity()
+    {
+        var original = Incoming();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(original));
+
+        var padded = Incoming(producer: "orders ", id: original.MessageId);
+        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(padded));
+
+        var otherCase = Incoming(producer: "Orders", id: original.MessageId);
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(otherCase));
+        Assert.Equal(2L, await CountAsync("billing.inbox"));
+    }
+
+    // Documented limit: route, subscription and producer keys hold at most 200 characters.
+    [Fact]
+    public async Task KeysLongerThanTwoHundredCharactersAreRefusedByTheTable()
+    {
+        await EnqueueAsync(Message(route: new string('r', 200)));
+
+        var tooLong = await Assert.ThrowsAsync<SqlException>(() =>
+            EnqueueAsync(Message(route: new string('r', 201)))
+        );
+        Assert.Equal(2628, tooLong.Number);
+        Assert.Equal(1L, await CountAsync("billing.[outbox]]messages]"));
+    }
+
+    // Documented limit: an error that SQL Server ends the whole transaction for leaves no savepoint,
+    // so the failure is not charged and the delivery stays pending for the next step.
+    [Fact]
+    public async Task AHandlerErrorThatEndsTheTransactionIsNotCharged()
+    {
+        var message = Incoming();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(message));
+
+        var step = await BeginAsync();
+        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+            new SqlServerInboxProcessor<Billing>(
+                SqlServerBilling.Inbox,
+                new(TimeSpan.Zero)
+            ).ProcessNextAsync(step, Subscription, new AbortingHandler(), Token)
+        );
+        Assert.IsType<SqlException>(failure.ProcessingFailure);
+        await step.DisposeAsync();
+
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                "billing.inbox",
+                "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0"
+            )
+        );
+        Assert.Equal(0L, await CountAsync("billing.invoices"));
+    }
+
+    [Fact]
+    public async Task ASelectedRouteClaimsOnlyItsOwnMessages()
+    {
+        var other = Message(route: "billing.refunded");
+        var selected = Message();
+        await EnqueueAsync(other);
+        await EnqueueAsync(selected);
+
+        var publisher = new Publisher();
+        var dispatcher = new SqlServerOutboxDispatcher<Billing>(
+            SqlServerBilling.Outbox,
+            publisher,
+            Dispatch with
+            {
+                RouteKeys = [Route, "billing.cancelled"],
+            }
+        );
+        var dispatch = await OpenAsync();
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await dispatcher.DispatchNextAsync(dispatch, Token)
+        );
+        Assert.Equal(
+            OutboxDispatchResult.NoWork,
+            await dispatcher.DispatchNextAsync(dispatch, Token)
+        );
+        Assert.Equal(selected.MessageId, Assert.Single(publisher.Published).MessageId);
+    }
+
+    [Fact]
+    public async Task BacklogCountsEachStateAtOneClockTimeAndRetryDelaysAreExact()
+    {
+        var deadLettered = Message();
+        var delayed = Message();
+        var leased = Message();
+        var eligible = Message();
+        foreach (var message in new[] { deadLettered, delayed, leased, eligible })
+            await EnqueueAsync(message);
+
+        var dispatch = await OpenAsync();
+        await new SqlServerOutboxDispatcher<Billing>(
+            SqlServerBilling.Outbox,
+            new Publisher { Failing = true },
+            Dispatch,
+            new FixedPolicy(new OutboxFailureDecision.DeadLetter("billing.refused"))
+        ).DispatchNextAsync(dispatch, Token);
+
+        // Whole days, milliseconds and the remaining ticks each reach the stored time.
+        var delay = new TimeSpan(1, 2, 3, 4, 567) + TimeSpan.FromTicks(89);
+        await new SqlServerOutboxDispatcher<Billing>(
+            SqlServerBilling.Outbox,
+            new Publisher { Failing = true },
+            Dispatch,
+            new FixedPolicy(new OutboxFailureDecision.RetryAfter(delay, "billing.later"))
+        ).DispatchNextAsync(dispatch, Token);
+
+        await ExecuteAsync(
+            """
+            UPDATE billing.[outbox]]messages]
+            SET lease_token = NEWID(), lease_until = DATEADD(minute, 5, SYSDATETIMEOFFSET()), attempts = 1
+            WHERE message_id = @id
+            """,
+            leased.MessageId
+        );
+
+        Assert.Equal(
+            delay,
+            await ScalarAsync<DateTimeOffset>(
+                "SELECT available_at FROM billing.[outbox]]messages] WHERE message_id = @id",
+                delayed.MessageId
+            )
+                - await ScalarAsync<DateTimeOffset>(
+                    "SELECT last_failed_at FROM billing.[outbox]]messages] WHERE message_id = @id",
+                    delayed.MessageId
+                )
+        );
+
+        var reading = await BeginAsync();
+        var backlog = await SqlServerOutboxDiagnostics.ReadBacklogAsync(
+            reading,
+            SqlServerBilling.Outbox,
+            Route,
+            Token
+        );
+        await reading.CommitAsync(Token);
+        Assert.Equal(
+            (3L, 1L, 1L, 1L, 1L),
+            (
+                backlog.Pending,
+                backlog.Eligible,
+                backlog.Delayed,
+                backlog.Leased,
+                backlog.DeadLetters
+            )
+        );
+        Assert.Equal(TimeSpan.Zero, backlog.ObservedAt.Offset);
+        Assert.NotNull(backlog.OldestEligibleAge);
+        Assert.True(backlog.OldestEligibleAge >= TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task UnreadableRetainedEnvelopesAreDeadLetteredWithoutReachingAPublisherOrHandler()
+    {
+        var outgoing = Message();
+        await EnqueueAsync(outgoing);
+        var incoming = Incoming();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(incoming));
+        // Current admission rejects NUL in a message name; another writer stored one.
+        await ExecuteAsync(
+            "UPDATE billing.[outbox]]messages] SET message_name = N'billing' + NCHAR(0) WHERE message_id = @id",
+            outgoing.MessageId
+        );
+        await ExecuteAsync(
+            "UPDATE billing.inbox SET message_name = N'orders' + NCHAR(0) WHERE message_id = @id",
+            incoming.MessageId
+        );
+
+        var publisher = new Publisher();
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await new SqlServerOutboxDispatcher<Billing>(
+                SqlServerBilling.Outbox,
+                publisher,
+                Dispatch
+            ).DispatchNextAsync(await OpenAsync(), Token)
+        );
+        Assert.Empty(publisher.Published);
+
+        var step = await BeginAsync();
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await new SqlServerInboxProcessor<Billing>(
+                SqlServerBilling.Inbox,
+                new(TimeSpan.Zero)
+            ).ProcessNextAsync(step, Subscription, new AbortingHandler(), Token)
+        );
+        await step.CommitAsync(Token);
+
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                "billing.[outbox]]messages]",
+                $"dead_lettered_at IS NOT NULL AND last_failure_code = '{MessagingFailureCodes.MaterializationFailed}'"
+            )
+        );
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                "billing.inbox",
+                $"dead_lettered_at IS NOT NULL AND last_failure_code = '{MessagingFailureCodes.MaterializationFailed}'"
+            )
+        );
+    }
+
+    [Fact]
+    public async Task OperationsThatDependOnReadCommittedRefuseAnotherIsolationLevel()
+    {
+        var session = await OpenAsync();
+        await using var serializable = await session.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            Token
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Inbox.ReceiveAsync(serializable, Subscription, Incoming(), Token)
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new SqlServerInboxProcessor<Billing>(
+                SqlServerBilling.Inbox,
+                new(TimeSpan.Zero)
+            ).ProcessNextAsync(serializable, Subscription, new AbortingHandler(), Token)
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SqlServerOutboxDiagnostics.ReadBacklogAsync(
+                serializable,
+                SqlServerBilling.Outbox,
+                Route,
+                Token
+            )
+        );
+
+        // Enqueue keeps the caller's isolation level.
+        await Outbox.EnqueueAsync(serializable, Message(), Token);
+        await serializable.CommitAsync(Token);
+    }
+
+    [Fact]
+    public async Task RetentionRefusesACutoffInTheDatabasesFuture()
+    {
+        var transaction = await BeginAsync();
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            SqlServerOutboxRetention.DeleteCompletedBatchAsync(
+                transaction,
+                SqlServerBilling.Outbox,
+                Route,
+                DateTimeOffset.UtcNow.AddMinutes(5),
+                10,
+                Token
+            )
+        );
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            SqlServerInboxRetention.DeleteProcessedBatchAsync(
+                transaction,
+                SqlServerBilling.Inbox,
+                Subscription,
+                "orders",
+                DateTimeOffset.UtcNow.AddMinutes(5),
+                10,
+                Token
+            )
+        );
+        await transaction.RollbackAsync(Token);
+    }
+
+    [Fact]
+    public void IdentifiersLongerThanSqlServerHoldsAreRefusedBeforeAnyDatabaseWork()
+    {
+        var tooLong = new StorageTable("billing", new string('t', 129));
+        Assert.Throws<ArgumentException>(() => new SqlServerOutbox<Billing>(tooLong));
+        Assert.Throws<ArgumentException>(() => new SqlServerInbox<Billing>(tooLong));
+        Assert.Throws<ArgumentException>(() =>
+            SqlServerMessagingSchema.CreateOutboxTableSql(tooLong)
+        );
+        Assert.Contains(
+            "CREATE TABLE [billing].[" + new string('t', 128) + "]",
+            SqlServerMessagingSchema.CreateInboxTableSql(
+                new StorageTable("billing", new string('t', 128))
+            ),
+            StringComparison.Ordinal
+        );
+    }
+
+    private async Task<SqlConnection> OpenAsync()
+    {
+        var session = new SqlConnection(connection);
+        opened.Add(session);
+        await session.OpenAsync(Token);
+        return session;
+    }
+
+    private async Task<DbTransaction> BeginAsync() =>
+        await (await OpenAsync()).BeginTransactionAsync(IsolationLevel.ReadCommitted, Token);
+
+    private async Task EnqueueAsync(OutgoingMessage message)
+    {
+        var transaction = await BeginAsync();
+        await Outbox.EnqueueAsync(transaction, message, Token);
+        await transaction.CommitAsync(Token);
+    }
+
+    private async Task<InboxReceiveResult> ReceiveAsync(IncomingMessage message)
+    {
+        var transaction = await BeginAsync();
+        var result = await Inbox.ReceiveAsync(transaction, Subscription, message, Token);
+        await transaction.CommitAsync(Token);
+        return result;
+    }
+
+    private async Task WaitForBlockedSessionAsync()
+    {
+        var observer = await OpenAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            await using var command = observer.CreateCommand();
+            command.CommandText =
+                "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0";
+            if ((int)(await command.ExecuteScalarAsync(timeout.Token))! > 0)
+                return;
+
+            await Task.Delay(20, timeout.Token);
+        }
+    }
+
+    // Only fixed table names and predicates from this file are concatenated.
+    private async Task<long> CountAsync(string table, string? where = null) =>
+        await ScalarAsync<int>(
+            "SELECT COUNT(*) FROM " + table + (where is null ? "" : " WHERE " + where),
+            null
+        );
+
+    private async Task<T> ScalarAsync<T>(string sql, Guid? id)
+    {
+        var session = await OpenAsync();
+        await using var command = session.CreateCommand();
+        command.CommandText = sql;
+        if (id is { } value)
+            command.Parameters.AddWithValue("id", value);
+        return (T)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    private async Task ExecuteAsync(string sql, Guid id)
+    {
+        var session = await OpenAsync();
+        await using var command = session.CreateCommand();
+        command.CommandText = sql;
+        command.Parameters.AddWithValue("id", id);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
+    }
+
+    private static OutgoingMessage Message(string route = Route) =>
+        new(Guid.NewGuid(), route, route, 1, JsonSerializer.SerializeToElement(new { amount = 7 }));
+
+    private static IncomingMessage Incoming(
+        string payload = """{"amount":7}""",
+        Guid? id = null,
+        string producer = "orders"
+    ) =>
+        new(
+            id ?? Guid.NewGuid(),
+            producer,
+            "orders.placed",
+            1,
+            JsonElement.Parse(payload, default),
+            "tenant-alpha"
+        );
+
+    private sealed class Publisher : IMessagePublisher
+    {
+        public List<OutgoingMessage> Published { get; } = [];
+        public bool Failing { get; init; }
+
+        public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
+        {
+            if (Failing)
+                throw new InvalidOperationException("The broker refused the message.");
+            Published.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FixedPolicy(OutboxFailureDecision decision) : IOutboxFailurePolicy<Billing>
+    {
+        public OutboxFailureDecision Decide(OutboxFailure failure) => decision;
+    }
+
+    // Writes, then fails with XACT_ABORT ON, which makes SQL Server roll back the whole
+    // transaction for the error instead of only the statement.
+    private sealed class AbortingHandler : IInboxHandler<Billing>
+    {
+        public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
+        {
+            await using var command = delivery.Transaction.Connection!.CreateCommand();
+            command.Transaction = delivery.Transaction;
+            command.CommandText = """
+                SET XACT_ABORT ON;
+                INSERT INTO billing.invoices (id) VALUES ('00000000-0000-0000-0000-000000000001');
+                INSERT INTO billing.invoices (id) VALUES ('00000000-0000-0000-0000-000000000001');
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+}

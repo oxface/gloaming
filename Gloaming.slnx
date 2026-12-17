@@ -74,6 +74,7 @@
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/Benchmarks/">
     <Project Path="src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/MessagingPostgres.PerformanceTests.csproj" />
@@ -90,6 +91,7 @@
     <Project Path="src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/StorageBehaviour/Messaging.StorageBehaviour.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj" />
   </Folder>
   <Folder Name="/Libraries/" />
   <Folder Name="/Libraries/ActorIdentity/">

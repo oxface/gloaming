@@ -111,6 +111,8 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["Npgsql"]
         ),
+        // SQL Server storage on the base ADO.NET types; the caller's connection supplies the driver.
+        ["Gloaming.Messaging.SqlServer"] = Declares(projects: ["Gloaming.Messaging"]),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [NpgsqlEf]
@@ -210,6 +212,9 @@ public sealed class PackageDependencyTests
         [Hosting] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
         // The ADO.NET storage names no EF package (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Excludes(prefixes: [Ef, "RabbitMQ"]),
+        ["Gloaming.Messaging.SqlServer"] = Excludes(
+            prefixes: [Ef, "Microsoft.Data.SqlClient", "Npgsql", "RabbitMQ"]
+        ),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
             prefixes: ["Npgsql", "RabbitMQ"]
@@ -247,6 +252,7 @@ public sealed class PackageDependencyTests
         Hosting,
         "Gloaming.Messaging.Postgres",
         "Gloaming.Messaging.RabbitMQ",
+        "Gloaming.Messaging.SqlServer",
         "Gloaming.Messaging.Workflows.EntityFrameworkCore",
         "Gloaming.Persistence.EntityFrameworkCore.Postgres",
     ];

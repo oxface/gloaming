@@ -1,0 +1,103 @@
+namespace Gloaming.Messaging.SqlServer;
+
+/// <summary>The SQL Server DDL of the provided outbox and inbox tables, as text.</summary>
+/// <remarks>
+/// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
+/// migration or a DbUp script; nothing here runs it. The schema must already exist. The statements
+/// create the table with its database-clock defaults and check constraints and the filtered indexes
+/// the operations rely on: pending claims in claim order, dead-letter reads and retention. Key
+/// columns hold at most 200 characters and compare under a binary collation. Constraints take SQL
+/// Server's generated names and the indexes names that are unique per table, so several tables can
+/// share a schema. Grants stay the consumer's.
+/// </remarks>
+public static class SqlServerMessagingSchema
+{
+    /// <summary>The DDL of one outbox table.</summary>
+    /// <param name="table">The outbox table.</param>
+    /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    public static string CreateOutboxTableSql(StorageTable table)
+    {
+        string quoted = SqlServerSql.Quote(table);
+        return $"""
+            CREATE TABLE {quoted} (
+                message_id uniqueidentifier NOT NULL PRIMARY KEY,
+                destination nvarchar(200) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                message_name nvarchar(max) NOT NULL,
+                schema_version int NOT NULL CHECK (schema_version > 0),
+                payload nvarchar(max) NOT NULL CHECK (ISJSON(payload) = 1),
+                tenant_key nvarchar(max) NULL,
+                correlation_id nvarchar(max) NULL,
+                causation_id nvarchar(max) NULL,
+                trace_parent nvarchar(max) NULL,
+                trace_state nvarchar(max) NULL,
+                queued_at datetimeoffset(7) NOT NULL DEFAULT {SqlServerSql.Now},
+                available_at datetimeoffset(7) NOT NULL DEFAULT {SqlServerSql.Now},
+                dispatched_at datetimeoffset(7) NULL,
+                lease_token uniqueidentifier NULL,
+                lease_until datetimeoffset(7) NULL,
+                attempts bigint NOT NULL CHECK (attempts >= 0),
+                revision bigint NOT NULL DEFAULT 0,
+                failure_count bigint NOT NULL DEFAULT 0,
+                failures_since_redrive bigint NOT NULL DEFAULT 0,
+                last_failed_at datetimeoffset(7) NULL,
+                last_failure_code nvarchar(128) COLLATE {SqlServerSql.KeyCollation} NULL,
+                dead_lettered_at datetimeoffset(7) NULL,
+                redrive_count bigint NOT NULL DEFAULT 0,
+                last_redriven_at datetimeoffset(7) NULL,
+                CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND LEN(last_failure_code) > 0)),
+                CHECK ((lease_token IS NULL AND lease_until IS NULL) OR (lease_token IS NOT NULL AND lease_until IS NOT NULL)),
+                CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND failure_count <= attempts AND redrive_count >= 0),
+                CHECK ((dispatched_at IS NULL OR dead_lettered_at IS NULL) AND ((dispatched_at IS NULL AND dead_lettered_at IS NULL) OR lease_token IS NULL)),
+                CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
+            );
+            CREATE INDEX [ix_pending] ON {quoted} (available_at, queued_at, message_id) INCLUDE (lease_until, destination) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE INDEX [ix_dead_letters] ON {quoted} (destination, dead_lettered_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
+            CREATE INDEX [ix_dispatched] ON {quoted} (destination, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
+            """;
+    }
+
+    /// <summary>The DDL of one inbox table.</summary>
+    /// <param name="table">The inbox table.</param>
+    /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    public static string CreateInboxTableSql(StorageTable table)
+    {
+        string quoted = SqlServerSql.Quote(table);
+        return $"""
+            CREATE TABLE {quoted} (
+                subscription_key nvarchar(200) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                producer_key nvarchar(200) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                message_id uniqueidentifier NOT NULL,
+                receipt_id uniqueidentifier NOT NULL DEFAULT NEWID() CHECK (receipt_id <> '00000000-0000-0000-0000-000000000000'),
+                message_name nvarchar(max) NOT NULL,
+                schema_version int NOT NULL CHECK (schema_version > 0),
+                payload nvarchar(max) NOT NULL CHECK (ISJSON(payload) = 1),
+                tenant_key nvarchar(max) NULL,
+                correlation_id nvarchar(max) NULL,
+                causation_id nvarchar(max) NULL,
+                trace_parent nvarchar(max) NULL,
+                trace_state nvarchar(max) NULL,
+                received_at datetimeoffset(7) NOT NULL DEFAULT {SqlServerSql.Now},
+                available_at datetimeoffset(7) NOT NULL DEFAULT {SqlServerSql.Now},
+                processed_at datetimeoffset(7) NULL,
+                revision bigint NOT NULL DEFAULT 0,
+                failure_count bigint NOT NULL DEFAULT 0,
+                failures_since_redrive bigint NOT NULL DEFAULT 0,
+                last_failed_at datetimeoffset(7) NULL,
+                last_failure_code nvarchar(128) COLLATE {SqlServerSql.KeyCollation} NULL,
+                dead_lettered_at datetimeoffset(7) NULL,
+                redrive_count bigint NOT NULL DEFAULT 0,
+                last_redriven_at datetimeoffset(7) NULL,
+                PRIMARY KEY (subscription_key, producer_key, message_id),
+                CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND LEN(last_failure_code) > 0)),
+                CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND redrive_count >= 0),
+                CHECK (processed_at IS NULL OR dead_lettered_at IS NULL),
+                CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
+            );
+            CREATE INDEX [ix_pending] ON {quoted} (subscription_key, available_at, received_at, producer_key, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE INDEX [ix_dead_letters] ON {quoted} (subscription_key, producer_key, dead_lettered_at, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL;
+            CREATE INDEX [ix_processed] ON {quoted} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
+            """;
+    }
+}

@@ -17,7 +17,13 @@ public sealed class SqlServerFixture : IAsyncLifetime
     // A database with READ_COMMITTED_SNAPSHOT on, the default on Azure SQL Database: a read
     // outside a writer's transaction sees the last committed rows instead of waiting for it, as
     // on PostgreSQL. With it off, SQL Server's default for a new database, such a read waits.
-    public async Task<string> CreateDatabaseAsync(CancellationToken cancellationToken)
+    public Task<string> CreateDatabaseAsync(CancellationToken cancellationToken) =>
+        CreateDatabaseAsync(readCommittedSnapshot: true, cancellationToken);
+
+    public async Task<string> CreateDatabaseAsync(
+        bool readCommittedSnapshot,
+        CancellationToken cancellationToken
+    )
     {
         // Only a locally generated identifier is interpolated; no consumer input or credentials.
         string database = "proof_" + Guid.NewGuid().ToString("N");
@@ -25,7 +31,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText =
-            $"CREATE DATABASE [{database}]; ALTER DATABASE [{database}] SET READ_COMMITTED_SNAPSHOT ON";
+            $"CREATE DATABASE [{database}]; ALTER DATABASE [{database}] SET READ_COMMITTED_SNAPSHOT {(readCommittedSnapshot ? "ON" : "OFF")}";
         await command.ExecuteNonQueryAsync(cancellationToken);
         return new SqlConnectionStringBuilder(_sqlServer.GetConnectionString())
         {

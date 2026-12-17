@@ -1,9 +1,10 @@
 # 0050: Messaging storage seam
 
 Date: 2026-12-15. Status: Accepted. Command receipts, the ADO.NET pass over RLS and the feed,
-the contract moves, PostgreSQL storage without EF mappings, and the provider-neutral EF suites
-outside Messaging are implemented. The remaining [downstream cards](#downstream-cards) add SQL
-Server and SQLite storage and run the Messaging EF suites on those databases.
+the contract moves, PostgreSQL and SQL Server storage without EF mappings, the Messaging EF
+adapter on both, and the provider-neutral EF suites outside Messaging are implemented. The
+remaining [downstream cards](#downstream-cards) add SQLite storage and run Messaging.Workflows
+off PostgreSQL.
 
 ## Context
 
@@ -269,7 +270,7 @@ from DI, also takes the three registration helpers `AddOutboxFailurePolicy`,
 | --- | --- | --- |
 | `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts and rules above. |
 | `Gloaming.Messaging.Postgres` | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
-| `Gloaming.Messaging.SqlServer` | Microsoft.Data.SqlClient | The same for SQL Server. |
+| `Gloaming.Messaging.SqlServer` | `Gloaming.Messaging` | The same for SQL Server, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
 | `Gloaming.Messaging.Sqlite` | Microsoft.Data.Sqlite | The same for SQLite. |
 | `Gloaming.Messaging.EntityFrameworkCore` | EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the Hosting delegate bodies. It references no database package. |
 | `Gloaming.Messaging.Hosting` | Hosting and DI abstractions | The workers and the three registration helpers, renamed from `Gloaming.Messaging.EntityFrameworkCore.Hosting`. |
@@ -338,9 +339,10 @@ Every package that issues raw SQL follows these rules:
 4. **One public error classifier per database package that classifies errors** (`PostgresErrors`,
    `SqlServerErrors`, `SqliteErrors`). `DbException.SqlState` identifies a unique violation only
    on Npgsql; it is null on SqlClient (`Number` 2627 or 2601) and Microsoft.Data.Sqlite (code 19,
-   extended 1555 or 2067). The command-receipt stores classify none: they make no retry or
-   outcome decision on a database error and let the driver's exception propagate, so they have
-   no classifier.
+   extended 1555 or 2067). The command-receipt stores and the Messaging storage packages classify none: they make no
+   retry or outcome decision on a database error and let the driver's exception propagate, so
+   they have no classifier. Inbox intake avoids the unique violation instead: `ON CONFLICT` on
+   PostgreSQL, an `UPDLOCK, HOLDLOCK` existence check on SQL Server.
 5. **No EF raw SQL** (`ExecuteSql…`, `FromSql…`, `SqlQuery…`) in storage that serves non-EF
    callers. That removes it from command receipts (`PostgresCommandReceipts.cs:70` and its LINQ
    read). Due intents, contribution sets and recurrence serve only EF callers for now and keep
@@ -353,8 +355,8 @@ Every package that issues raw SQL follows these rules:
    the prototype's first SQLite run failed against `BLOB` id columns in a `STRICT` table. JSON
    is text with `json_valid` on SQLite and `ISJSON` on SQL Server, and `jsonb` on PostgreSQL.
 8. **Isolation is the package's own rule**, checked on the base API where it matters
-   (PostgreSQL intake requires `ReadCommitted`; SQLite takes the write lock with its first
-   statement).
+   (PostgreSQL and SQL Server intake and processing require `ReadCommitted`; SQLite takes the
+   write lock with its first statement).
 
 RLS and the feed are PostgreSQL mechanisms by nature, so both keep `NpgsqlCommand` and bind
 `NpgsqlDbType` where a value needs it. On `main` each builds every command it issues through one
@@ -490,8 +492,13 @@ contribution sets, recurrence and the event feed on SQL Server, on SQLite and wi
   run the index did not match and the spread was [0, 0, 198, 2] over 2503 ms; with a matching
   index it was even. The likely cause, not confirmed with a captured plan, is that with a sort
   in the plan `UPDLOCK` locks every row read and `READPAST` makes other workers see no work.
-- Microsoft.Data.SqlClient 6.1.3 brings in System.Security.Cryptography.Pkcs 9.0.4, which
-  restore reports as NU1902 and NU1903.
+  The published DDL keeps the order, and reordering its keys fails the shared concurrent-dispatch
+  proof.
+- SQL Server keys compare under a binary collation, but `=` ignores trailing spaces, and the
+  key columns are `nvarchar(200)`. Handler errors that end the whole transaction (a deadlock,
+  `XACT_ABORT`) leave no savepoint, so the processing step cannot charge them. The
+  [SQL Server package](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)
+  lists these differences.
 
 **Umbrine** uses `ConfigurePostgresOutbox`, `ValidateOutboxChanges` in both save overrides, `new
 EfOutbox<AccessDbContext>(db).Enqueue(...)`, `AddPostgresOutboxDispatcher`,
@@ -556,13 +563,17 @@ commands through ADO.NET, so EF transaction and command interceptors do not run 
 operations. Database grants and RLS policies still apply. See the
 [PostgreSQL package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md).
 
-**SQL Server.** Create `Gloaming.Messaging.SqlServer` on Microsoft.Data.SqlClient with
-`UPDLOCK, READPAST, ROWLOCK` claims, `OUTPUT`, `SYSDATETIMEOFFSET()`, bracket quoting and
-`SqlServerErrors`. Prove that workers spread, with an index in `ORDER BY` order, and run the
-suite with `READ_COMMITTED_SNAPSHOT` both off and on; the prototype ran only with it off.
-Resolve the transitive NU1902/NU1903 before adding the dependency. The SQL Server suite is a
-Library project with one container; record its memory. Run the Messaging.Workflows and Messaging
-EF adapter suites on SQL Server through the shared-suite pattern too.
+**SQL Server.** In effect on `main`. `Gloaming.Messaging.SqlServer` implements the same stores
+as the PostgreSQL package on the base ADO.NET types, with no driver reference:
+`UPDLOCK, READPAST, ROWLOCK` claims and processing steps, `OUTPUT`, `SYSDATETIMEOFFSET()` and
+bracket quoting. Intake checks for the identity `WITH (UPDLOCK, HOLDLOCK)` before inserting, so
+a concurrent intake waits instead of raising a unique violation, and there is no
+`SqlServerErrors`. Dead-letter paging shares `DeadLetterPageRequest` with the PostgreSQL package
+and spells out the keyset predicate. The shared behaviour suite runs with plain SqlClient
+transactions and through an EF context, with `READ_COMMITTED_SNAPSHOT` both on and off, and
+proves that four workers share a backlog through the index in `ORDER BY` order. The suite is a
+Library project with one container. Messaging.Workflows still runs only on PostgreSQL. See the
+[SQL Server package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md).
 
 **SQLite.** Create `Gloaming.Messaging.Sqlite` on Microsoft.Data.Sqlite with `STRICT` tables,
 TEXT ids, integer-millisecond times, a first-statement write lock and `SqliteErrors`. Document
@@ -578,8 +589,9 @@ a database needs it: the audit stored-time check accepts Npgsql's microsecond ti
 Npgsql alone and compares exactly elsewhere, the natively-ended-transaction probe
 (`ParticipationTransaction.cs`) is proven per driver, and SQLite's untranslated `DateTimeOffset`
 ranges and ordering are a documented SQLite limit. PostgreSQL and SQLite suites are Fast; SQL
-Server suites are Library. Messaging.Workflows and the Messaging EF adapter still run only on
-PostgreSQL; the SQL Server and SQLite steps above run them on those databases.
+Server suites are Library. The Messaging EF adapter runs on PostgreSQL and SQL Server;
+Messaging.Workflows still runs only on PostgreSQL. The SQLite step runs both on SQLite, and
+Messaging.Workflows needs its suite shared before it runs on SQL Server.
 
 **Command receipts.** In effect on `main`; [0023](0023-logical-command-receipts.md) describes
 the result. The step's brief was: create `Gloaming.CommandReceipts` and its `.Postgres`,

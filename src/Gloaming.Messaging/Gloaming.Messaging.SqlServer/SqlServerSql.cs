@@ -1,0 +1,118 @@
+using System.Data;
+using System.Data.Common;
+
+namespace Gloaming.Messaging.SqlServer;
+
+// The package's one command, quoting, clock and transaction rule. Commands are built on the base
+// ADO.NET types and never set CommandTimeout, so each inherits the connection string's Command
+// Timeout.
+internal static class SqlServerSql
+{
+    // The database clock in UTC. SQL Server evaluates it once per statement, so every reference
+    // in one statement sees the same instant. Stored times stay in UTC, which continuations need.
+    internal const string Now = "SWITCHOFFSET(SYSDATETIMEOFFSET(), '+00:00')";
+
+    // Code points compare exactly; = still ignores trailing spaces, as under every collation.
+    internal const string KeyCollation = "Latin1_General_100_BIN2";
+
+    // SQL Server identifiers hold at most 128 characters; a longer name fails every statement.
+    private const int MaximumIdentifierLength = 128;
+
+    internal static string Quote(StorageTable table)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        Identifier(table.Schema, nameof(table));
+        Identifier(table.Name, nameof(table));
+
+        return Bracket(table.Schema) + "." + Bracket(table.Name);
+    }
+
+    private static string Bracket(string identifier) =>
+        "[" + identifier.Replace("]", "]]", StringComparison.Ordinal) + "]";
+
+    private static void Identifier(string identifier, string paramName)
+    {
+        if (identifier.Length > MaximumIdentifierLength)
+            throw new ArgumentException(
+                "Use SQL Server identifiers of at most 128 characters.",
+                paramName
+            );
+    }
+
+    internal static DbCommand Command(DbTransaction transaction, string sql)
+    {
+        // SqlClient clears the connection of an ended transaction.
+        var connection = transaction.Connection
+            ?? throw new InvalidOperationException("The caller's transaction has ended.");
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command;
+    }
+
+    // The caller's transaction for one operation: no ambient transaction beside it, and
+    // ReadCommitted where the operation depends on per-statement visibility and locking hints.
+    internal static void RequireTransaction(
+        DbTransaction transaction,
+        string operation,
+        bool readCommitted
+    )
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        if (
+            System.Transactions.Transaction.Current is not null
+            || (readCommitted && transaction.IsolationLevel != IsolationLevel.ReadCommitted)
+        )
+            throw new InvalidOperationException(
+                readCommitted
+                    ? $"{operation} requires the caller's open ReadCommitted transaction without an ambient transaction."
+                    : $"{operation} requires the caller's open transaction without an ambient transaction."
+            );
+    }
+
+    // Null binds SQL NULL typed as text; callers pass null only for optional text values.
+    internal static void Parameter(DbCommand command, string name, object? value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value ?? DBNull.Value;
+        if (value is null)
+            parameter.DbType = DbType.String;
+
+        command.Parameters.Add(parameter);
+    }
+
+    // A SQL expression for start + span, exact to the 100 ns that datetimeoffset(7) and TimeSpan
+    // share. DATEADD takes an int, so the span is bound as whole days, milliseconds and the
+    // remaining nanoseconds. A sum past the year 9999 fails the statement.
+    internal static string Later(DbCommand command, string name, string start, TimeSpan span)
+    {
+        long ticks = span.Ticks;
+        Parameter(command, name + "Days", (int)(ticks / TimeSpan.TicksPerDay));
+        ticks %= TimeSpan.TicksPerDay;
+        Parameter(command, name + "Ms", (int)(ticks / TimeSpan.TicksPerMillisecond));
+        Parameter(
+            command,
+            name + "Ns",
+            (int)(ticks % TimeSpan.TicksPerMillisecond * TimeSpan.NanosecondsPerTick)
+        );
+        return $"DATEADD(nanosecond, @{name}Ns, DATEADD(millisecond, @{name}Ms, DATEADD(day, @{name}Days, {start})))";
+    }
+
+    // Binds @code and @deadLetter and returns the available-time expression for a role's
+    // accounting UPDATE: unchanged when dead-lettered, otherwise now plus the retry delay.
+    internal static string FailureParameters(DbCommand command, AccountedFailure failure)
+    {
+        Parameter(command, "code", failure.Code);
+        Parameter(command, "deadLetter", failure.RetryDelay is null);
+        return failure.RetryDelay is { } delay
+            ? Later(command, "delay", Now, delay)
+            : "available_at";
+    }
+
+    internal static string? Text(DbDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+
+    internal static DateTimeOffset? Time(DbDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);
+}

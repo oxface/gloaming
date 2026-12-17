@@ -6,7 +6,9 @@ application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
 11), and the command-receipt stores only their ADO.NET driver: Npgsql 11 for
 `Gloaming.CommandReceipts.Postgres`, Microsoft.Data.SqlClient 8 (with the patched
 Microsoft.Bcl.Cryptography 11) for `.SqlServer` and Microsoft.Data.Sqlite 11 for `.Sqlite`, with
-no EF. `Gloaming.Messaging.Postgres` likewise needs only Npgsql 11. The `.AspNetCore` packages
+no EF. `Gloaming.Messaging.Postgres` likewise needs only Npgsql 11, and
+`Gloaming.Messaging.SqlServer` no driver package of its own: it uses the caller's connection,
+proven with Microsoft.Data.SqlClient 8. The `.AspNetCore` packages
 need the ASP.NET Core 11 shared framework, the
 `Gloaming.Agents.*` packages Microsoft Agent Framework 1.29 and `Gloaming.Evaluations` Microsoft
 AI Evaluation 11.1. Packages such as `Gloaming.Events.History` depend on no external package.
@@ -74,9 +76,21 @@ asserts that database's behaviour and the difference is listed below the table.
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, key configuration and queries, history reads, inline state, rebuilding and its save, regeneration, guards and registration. | PostgreSQL only: the committed feed and projections (`.Postgres`); faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
 
+**Messaging storage.** Outbox and inbox storage is one ADO.NET package per database:
+[`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) and
+[`Gloaming.Messaging.SqlServer`](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md). The same
+[storage behaviour suite](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) proves each
+one with the plain driver and through an EF context, which also proves the
+`Gloaming.Messaging.EntityFrameworkCore` adapter on both databases; on SQL Server it runs with
+`READ_COMMITTED_SNAPSHOT` both on and off. SQLite is not yet proven. Where SQL Server behaves
+differently, its README lists the [differences](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql):
+200-character keys that ignore trailing spaces, payloads compared as JSON values in .NET, and
+handler errors that end the whole transaction going uncharged.
+
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every
-database with `READ_COMMITTED_SNAPSHOT` on; with it off, SQL Server's default for a new database,
+database with `READ_COMMITTED_SNAPSHOT` on, except the Messaging storage suite, which runs with it
+both on and off; with it off, SQL Server's default for a new database,
 a read outside a writer's open transaction waits for that writer. The SQLite suites use one
 database file per proof and need no server.
 

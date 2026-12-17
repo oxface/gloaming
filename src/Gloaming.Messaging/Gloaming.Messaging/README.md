@@ -56,9 +56,10 @@ in its error text. See [the complete contract](../docs/capabilities.md).
 ## Role contracts
 
 The outbox and inbox roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace.
-A storage package implements them; the
-[PostgreSQL package](../Gloaming.Messaging.Postgres/README.md) is the current
-implementation. Each takes a type parameter `TStore`, the key that names one module's
+A storage package implements them: the
+[PostgreSQL](../Gloaming.Messaging.Postgres/README.md) and
+[SQL Server](../Gloaming.Messaging.SqlServer/README.md) packages do. Each takes a type
+parameter `TStore`, the key that names one module's
 registration. EF consumers use their context type by convention; Gloaming never resolves the
 key to a store.
 
