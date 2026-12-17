@@ -4,7 +4,9 @@ This package-free core supports one bounded event-append capability. It has no E
 codec, tenancy, hosting or module dependency. The write contract is
 `IEventSourcedAggregate<TEvent>`: Id, captured ExpectedVersion, proposed Version and ordered
 PendingEvents. Implementing it is required for the EF appender; inheriting the supplied
-`EventSourcedAggregate<TState, TEvent>` is optional.
+`EventSourcedAggregate<TState, TEvent>` is optional. `TEvent` is any reference type, typically
+a consumer family interface over several concrete facts; no domain-event base or persistence
+envelope is required.
 
 The package also holds the storage-neutral application contracts. `IEventStore<TAggregate>`
 loads an aggregate for writing and appends its pending batch, returning `EventAppendResult`.
@@ -13,7 +15,8 @@ loads an aggregate for writing and appends its pending batch, returning `EventAp
 loads, decides and appends depends on this package only; the EF package implements both.
 
 The base initializes already-loaded state at its observed version. Version zero requires
-null state; positive versions require state. Initialization creates no pending facts and
+null state; positive versions require state. A consumer creation method can initialize at version
+zero and apply its opening event. Initialization creates no pending facts and
 never applies today's command eligibility to historical state. The optional EF store validates its captured header/inline state; consumers using other
 readers remain responsible for state/version consistency and historical decoding/integrity.
 
@@ -48,16 +51,28 @@ copying a growing collection for each fact.
 
 States/facts and consumer evolution/policy must be immutable and free of side effects. The
 base preserves its own accepted state/version/pending after ordinary failures; it cannot
-undo arbitrary consumer mutation, external effects or concurrently used aggregates.
-Pending events are proposals until caller commit. There is no pending reset, replay engine,
-generic loader, projector registry, retry or transaction abstraction. Discard the aggregate
-and context after persistence failure/rollback and load committed state for a new decision.
+undo arbitrary consumer mutation or external effects. An aggregate belongs to one operation
+and must not be used concurrently. Pending events are proposals until caller commit. Discard
+the aggregate and context after persistence failure/rollback and load committed state for a
+new decision.
+
+The constructor throws `ArgumentOutOfRangeException` for an empty `Guid` identity or a negative
+version and `ArgumentException` when state is supplied for version zero or missing for a positive
+version.
+`ApplyChanges` throws `ArgumentNullException` for a null batch or fact, `OverflowException`
+when the version would overflow and `InvalidOperationException` when `Evolve` returns null.
+Exceptions from consumer `Evolve` and `ValidateCandidate` propagate unchanged.
 
 See the [EF store](../Gloaming.EventSourcing.EntityFrameworkCore/README.md),
 [consumer aggregate](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionAggregate.cs)
 and [core tests](../tests/EventSourcing.Tests/AggregateTests.cs).
 
-## Local capability context
+## Not supported
 
-[Capabilities and supported limits](docs/capabilities.md) cover the optional EF adapter,
-independent Events utilities and unsupported projection/provider features.
+- An implementation that loads, replays or validates stored history: the core defines
+  `IEventStore` and `IAggregateRebuilder` but fetches nothing. The optional EF store and its
+  history reader implement them.
+- A general reconstitution engine, discovered `Apply` methods or a projector registry.
+- Pending reset or rebase, automatic persistence, retry, a durability result, a transaction
+  abstraction and messaging dispatch.
+- Snapshot-plus-tail loading and persisted replay progress.

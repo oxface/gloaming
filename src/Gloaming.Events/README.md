@@ -10,8 +10,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 | [Gloaming.Events.Serialization](Gloaming.Events.Serialization/README.md) | Package-free explicit durable name/schema registry, native System.Text.Json codec and opt-in forward payload upcasting. |
 | [Gloaming.Events.History](Gloaming.Events.History/README.md) | Package-free selected-range position/time integrity validation; no JSON or codec dependency. |
 
-[Current capabilities, consumer obligations and deferred context](docs/capabilities.md)
-explain composition. Follow the selected package's README for explicit setup and errors.
+Each package README states its setup, errors, consumer obligations and what it does not support.
 Wholesale's [Inventory module](../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCodec.cs) demonstrates adoption.
 
 Library tests:

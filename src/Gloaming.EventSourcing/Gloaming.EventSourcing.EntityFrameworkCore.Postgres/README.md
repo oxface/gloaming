@@ -6,8 +6,8 @@ multi-stream reads and explicitly executes bounded transactional secondary proje
 which also backfill a new projection generation before it is conditionally cut over. Capture
 serializes the writers selected into the feed; see [installation and write cost](#installation-and-write-cost).
 It references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md), native
-Npgsql EF Core and DI abstractions. Existing provider-free event sourcing, required inline state
-and ordinary stream reads remain independent.
+Npgsql EF Core and DI abstractions. Provider-free event sourcing, required inline state and
+ordinary stream reads do not depend on it.
 
 ## Installation and write cost
 
@@ -66,10 +66,9 @@ UPDATE, pointer SELECT/INSERT/UPDATE and their selected output rights. Activatio
 `UPDATE(singleton)` on `feed_head` for native `FOR UPDATE`; grant no update rights on position,
 identity, protocol or transaction columns. The singleton check permits only `true`. Projection
 credentials can change technical progress and must be trusted for that role. Runtime readers need
-only selected output/pointer SELECT. This first source protocol provides no RLS certification.
+only selected output/pointer SELECT.
 
-Retain source facts, feed copies, feed identity and source bindings for feed lifetime. No online
-source-set expansion, prefix trimming, automatic expiry or feed removal is supported. Changed
+Retain source facts, feed copies, feed identity and source bindings for feed lifetime. Changed
 bindings/key encodings or PostgreSQL major upgrades require a reviewed compatibility migration or
 a new feed identity and controlled bootstrap. Keep owned migrations. Before 1.0, a release may
 change the feed's stored format without reading feed rows stored by an earlier Gloaming version.
@@ -120,8 +119,9 @@ both.
 `ReadAsync` uses one statement snapshot of committed head and entries. A cursor contains the full
 ordering tuple or an end-of-head fence and the immutable feed identity. `Parse` restores returned
 values; accepting arbitrary caller-chosen progress can skip facts and grants no authority. Reads
-bound the returned count and native UTF-8 JSON envelope bytes through limits of 1..4096 and
-1..16 MiB respectively, with one metadata lookahead. Envelope bytes are counted in UTF-8
+bound the returned count and native UTF-8 JSON envelope bytes: `FeedLimits` accepts 1 to 4,096
+events and 1 byte to 16 MiB (16,777,216 bytes) and throws `ArgumentOutOfRangeException` outside
+those ranges. Reads use one metadata lookahead. Envelope bytes are counted in UTF-8
 whatever the database's server encoding.
 An oversized first event throws `FeedEventTooLargeException` with its retained identity/required
 size and no progress. Key/protocol metadata, database CPU/memory and callback duration are separate
@@ -196,8 +196,8 @@ scalar outputs or prove a separate adapter rather than treating an unsupported m
 successful progress.
 
 Poison input, native constraint/checkpoint/save failures or cancellation stop progress and dispose
-the scope. No skip/dead-letter cursor or automatic retry exists. Once commit starts, missing
-acknowledgment returns `Indeterminate`; [inspect retained state](#inspect-state-after-an-indeterminate-commit)
+the scope. Once commit starts, missing acknowledgment returns `Indeterminate`;
+[inspect retained state](#inspect-state-after-an-indeterminate-commit)
 before deciding whether to resume. Never automatically repeat external work. An acknowledged result
 stays known if cleanup fails; `Error` retains cleanup diagnostics. Check both result status and error.
 Read-only native failures remain exceptions. Hosts own polling, supervision and retry presentation.
@@ -219,7 +219,7 @@ activation introduce ordinary eventual lag. Continued old workers can change the
 they never select the visible generation. This depends on cooperative reducers qualifying outputs.
 Generationless old readers need a consumer-owned reader migration or pause. Retain old outputs
 until their readers/workers drain; remove an inactive pointer/checkpoint/output only through reviewed
-consumer maintenance after draining workers. No automated retention or traffic orchestration exists.
+consumer maintenance after draining workers.
 
 The [native consumers and process host](../tests/Fixtures/EventFeed/README.md) demonstrate two
 different reducer/key shapes and source writes from native sessions without Gloaming. This is secondary
@@ -282,3 +282,15 @@ establish the outcome of external effects or a traffic cutover.
 
 The [PostgreSQL recovery tests](../tests/EventSourcingPostgres.Tests/FeedRecoveryTests.cs) exercise
 the query with those grants after faults before and after the provider commit.
+
+## Not supported
+
+- Online source-set expansion, prefix trimming, automatic expiry, feed removal and automated
+  retention of old generations.
+- A skip or dead-letter cursor and automatic retry of a failed turn.
+- Traffic orchestration around a generation cutover.
+- An RLS configuration of the feed: none is certified, and sources with row security are refused
+  (see the supported source shape above).
+- Whole-service bootstrap and business-data import. Backfill builds a secondary generation from
+  the fixed sources; it does not deploy a new service, its complete schema or non-event
+  business state.

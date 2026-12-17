@@ -20,7 +20,7 @@ both registration orders on EF 11.0.1 with PostgreSQL 18.6, SQL Server 2022 and 
 independently check model identity/table count and the stored column names; the PostgreSQL suite
 also checks the column types, length and nullability. The [model tests](../../TestSupport/RelationalMappingTests.cs) cover
 nested-only detection, removed/replaced filters, disabled tokens, unsupported entity mappings
-and attempted ownership inside a complex member. Existing shape/JSON tests remain separate.
+and attempted ownership inside a complex member. Shape and JSON tests are separate.
 The [restricted RLS tests](../../PersistencePostgres.Tests/RelationalRowSecurityTests.cs) cover nested-only
 inline writes on a mixed entity with deployed policies and runtime credentials.
 

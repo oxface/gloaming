@@ -70,12 +70,10 @@ Changing the original options or registration collection cannot rebind an establ
 Native converter/resolver objects are shared by reference, not deep-cloned; their mutable
 state, thread safety and lifetime remain your responsibility. With concurrently usable
 converters/resolvers, an established codec supports concurrent calls without rebinding its
-registry/options. There is no disposal, operation scope or I/O inside the codec.
+registry/options.
 
-Use ordinary construction or your chosen DI lifetime. The codec provides no discovery,
-registration middleware, domain-event collection, dispatch, persistence, transaction, retry,
-generated application code or stream metadata. Other serialization engines, AOT support and
-transport/deployment topologies beyond the demonstrated consumer require separate proofs.
+Use ordinary construction or your chosen DI lifetime. There is no disposal, operation scope or
+I/O inside the codec.
 
 The typed registration factory has one local CA1000 suppression: the family type belongs
 on the registration and its method selects the concrete event type. No global analyzer disable
@@ -116,8 +114,8 @@ Every step keeps its exact ordinal event name and increases its schema version. 
 jumps are allowed. Duplicate sources, a source also registered as an exact CLR schema, and
 paths without an exact terminal registration fail construction with `ArgumentException`.
 Declared intermediate sources can be decoded directly. There is no nearest-version fallback,
-assembly discovery or order-dependent branching. Existing exact registrations for distinct CLR
-types at different versions remain valid; a single CLR type still has one write registration.
+assembly discovery or order-dependent branching. Distinct CLR types may hold exact
+registrations under one name at different versions; a single CLR type has one write registration.
 
 For an upgrade, the codec clones the live source and each live intermediate element. Upcasters
 must return defined, nonnull JSON and keep their result alive until the codec receives it;
@@ -127,7 +125,7 @@ Transforms must be pure and safe for concurrent use; the codec does not enforce 
 determinism, converter/transform thread safety or domain semantics.
 
 Undefined/null upgrade input or output and native `JsonException` from a step or terminal
-decode use existing `InvalidPayload`. So do `KeyNotFoundException`, `InvalidOperationException`
+decode use `InvalidPayload`. So do `KeyNotFoundException`, `InvalidOperationException`
 and `FormatException` from a step, which `JsonElement` accessors such as `GetProperty`,
 `GetInt32` and `GetGuid` throw for a stored payload of the wrong shape; the original is the inner
 exception. Unknown/future/undeclared identities use `UnknownEvent`
@@ -138,7 +136,7 @@ upcasters: the registered runtime type determines the current write identity.
 
 ## Durable message payload adoption
 
-The [Rendering consumer](../../Gloaming.Messaging/samples/Delivery/Rendering/RenderExportHandler.cs) also uses this existing
+The [Rendering consumer](../../Gloaming.Messaging/samples/Delivery/Rendering/RenderExportHandler.cs) also uses this
 codec for explicit exports.render message schemas. Its receiver-local v1-to-v2 transformation
 renames Pages to PageCount without changing the retained message. A concrete command record can
 serve as TEvent; no event base, marker interface or event-store dependency is required.
@@ -151,21 +149,29 @@ or perform message retry. See the
 [Messaging contract](../../Gloaming.Messaging/docs/schema-compatibility.md) for the selected
 PostgreSQL/HTTP/RabbitMQ and deployment/rollback boundaries.
 
-## Event-store composition and deferred direction
+## Event-store composition
 
 Wholesale uses this codec for event-store envelope encoding and explicit historical decoding.
-It maps each exact durable name/schema pair back to the concrete registered CLR fact shape.
-The provided event store does not depend on this package: direct JSON/other explicit encoders
-remain possible. No domain-event bus or handler registry follows from these registrations.
+It maps each exact durable name/schema pair back to the concrete registered CLR fact shape; its
+[PostgreSQL replay tests](../../../samples/Wholesale/IntegrationTests/EventPersistence/AppendTests.Upcasting.cs)
+read and rebuild mixed-schema history without rewriting stored facts. The provided event store
+does not depend on this package: direct JSON or other explicit encoders remain possible.
 
 Upcasting changes read-time interpretation only. Stored JSONB, event IDs, positions and times
 remain untouched. Compatible readers must be deployed before newer-schema writers; older codecs
 cannot read those writes. A shape-only upgrade need not rebuild already correct inline state.
-Projection-meaning changes need consumer-controlled rollout and maintenance; this codec does
-not orchestrate either. There is no reverse conversion, alias rename, split/merge, row migration
-or automatic acceptance of historical schemas.
+Projection-meaning changes need consumer-controlled rollout and maintenance. EventSourcing's
+explicit regeneration and its separately selected
+[PostgreSQL feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+own persisted maintenance and secondary projections, independently of this codec.
 
-Generated registration, alternative serializers and AOT remain deferred. See the
-[package capability record](docs/capabilities.md) for the supported boundary and proof links.
-See the [event-store capability context](../../Gloaming.EventSourcing/docs/capabilities.md)
-for related persisted-history/projection obligations and separately deferred maintenance work.
+## Not supported
+
+- Generated or assembly-scanning registration, registration middleware, other serialization
+  engines and AOT.
+- Domain-event collection, a bus or handler registry, dispatch, persistence, transactions, retry
+  and stream metadata.
+- Reverse conversion, alias rename, event split/merge, stored-row migration, automatic acceptance
+  of historical schemas and orchestration of schema migrations or projection rebuilds.
+- Zero-downtime schema rollout is not certified, and transport or deployment topologies beyond
+  the demonstrated consumers are unproven.

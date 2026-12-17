@@ -106,9 +106,8 @@ can't carry a time before 1970-01-01 UTC. Only the recorded time counts: creatin
 a clock before the epoch throws ArgumentOutOfRangeException before anything is tracked, while an
 append to an existing stream records its later UpdatedAt and succeeds.
 
-Raw streams omit required state and override LoadAggregateAsync with their existing captured
-history loading path. They can use the provided bounded history reader described below.
-This package does not provide a projection engine.
+Raw streams omit required state and override LoadAggregateAsync with their own captured
+history loading. They can use the provided bounded history reader described below.
 InlineStateReader<TStreamRecord,TInlineStateRecord>.ReadAsync supports filtered state lookup; Validate checks an
 already fetched row without another query. Consumers build Queries/Filters with native LINQ,
 including mapped predicates and joins. Read queries never repair stored state.
@@ -209,7 +208,7 @@ their own collection sizes and decoder limits. See
 - Required inline aggregate: [StockPositionStateMapping](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionStateMapping.cs)
   converts domain/persistence state; [StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
   filters and joins that stored state with native EF. This is the single required aggregate,
-  not an additional persisted read projection. Additional inline views remain deferred.
+  not an additional persisted read projection.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
   delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)
   registers maintenance independently and executes replay and its save, the commit and a
@@ -232,7 +231,7 @@ The rebuilder requests the complete observed prefix from the reader and validate
 with EventHistoryReader's own prefix rules, so an independently implemented reader meets the
 same range, UTC and endpoint checks and fails with the same exceptions. It does not inject
 IEventStore: that interface owns writing, and maintenance can be registered without command
-writing. StockPositionRebuilder passes its existing module reader directly to the base constructor.
+writing. StockPositionRebuilder passes its module reader directly to the base constructor.
 
 ~~~csharp
 await using var transaction = await database.Database.BeginTransactionAsync(token);
@@ -278,9 +277,9 @@ exclusion, retries from fresh loads or maintenance windows as their policy requi
 Calling it delegates one complete maintenance operation, including its native transaction,
 commit and cleanup. Direct `IAggregateRebuilder<TAggregate>` calls above save in a transaction
 their caller commits. Ordinary stores and reads never invoke regeneration.
-There is no new package, provider dependency, scheduler or hosted service.
+The executor needs no separate package or provider dependency.
 
-Register the native typed context and existing `AddAggregateRebuilder<TAggregate,TRebuilder>()`.
+Register the native typed context and the rebuilder with `AddAggregateRebuilder<TAggregate,TRebuilder>()`.
 The executor can be constructed directly or registered using native DI; its only constructor
 dependency is `IServiceScopeFactory`. Each attempt creates a new scope, resolves the selected
 `TContext` and rebuilder, begins a native transaction that requests read committed (SQLite runs
@@ -413,12 +412,26 @@ writer prevents the race. A lost concurrency-token update is a conflict whatever
 
 Dispose the whole transaction/context and aggregate after faults or rollback; reload and decide
 again. Direct store/rebuilder calls have no automatic retry or completion; the optional executor
-above supplies bounded maintenance execution only. There is no tracker rollback, concurrent
-context use, automatic ambiguous-commit reconciliation or fencing of uncooperative writers.
-Complete key/tenant admission remains consumer-owned. PostgreSQL tests exercise actual native
-SQL, rollback and fresh recovery.
+above supplies bounded maintenance execution only. Complete key/tenant admission remains
+consumer-owned. PostgreSQL tests exercise actual native SQL, rollback and fresh recovery.
 
-See [capabilities and supported limits](../docs/capabilities.md),
-[aggregate core](../Gloaming.EventSourcing/README.md),
+## Not supported
+
+- A global feed, secondary projector or projection engine. The separately selected
+  [PostgreSQL feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md) supplies
+  committed multi-stream reads and secondary projections.
+- Additional inline views beyond the one required aggregate; consumers compose their own.
+- Snapshot or delta catch-up. Required inline state matches the exact head; full replay is the
+  explicit maintenance above.
+- Stream deletion or branching, automatic history retention and import/export.
+- Pessimistic or provider-specific locking; maintenance is optimistic.
+- Tracker rollback, concurrent context use, automatic ambiguous-commit reconciliation and
+  fencing of uncooperative writers.
+- A scheduler, hosted service, durable job queue, multi-target progress or scaling for
+  regeneration.
+- Built-in messaging, audit or cross-module composition; the caller composes them in its own
+  transaction.
+
+See the [aggregate core](../Gloaming.EventSourcing/README.md),
 [test-owned counter mapping](../tests/Fixtures/CounterStorage/README.md) and
 [tenant-owned composition](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/README.md).

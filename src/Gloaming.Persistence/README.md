@@ -10,8 +10,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 | [Gloaming.Persistence.EntityFrameworkCore](Gloaming.Persistence.EntityFrameworkCore/README.md) | References shared Gloaming EF integration and EF Core Relational; consumer-selected ownership property, named equality filter and native concurrency predicate. |
 | [Gloaming.Persistence.EntityFrameworkCore.Postgres](Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md) | Optional read/write policies for ownership-declared and policy-only tables, automatic tenant context (transaction-local by default), policy deployment from the model with a deployed-policy verifier, and tenantless lanes; references ownership, Tenancy core and Npgsql. |
 
-[Current capabilities, consumer obligations and deferred context](docs/capabilities.md)
-explain composition. Follow the selected package's README for explicit setup and errors.
+Each package README states its setup, errors, consumer obligations and what it does not support.
 The [executable consumer](samples/PersistenceDemo/README.md) demonstrates adoption.
 
 Library tests:

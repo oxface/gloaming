@@ -10,8 +10,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 | [Gloaming.Tenancy](Gloaming.Tenancy/README.md) | Package-free selected-tenant/tenantless values, single-assignment operation accessor and explicit tenant requirement. |
 | [Gloaming.Tenancy.AspNetCore](Gloaming.Tenancy.AspNetCore/README.md) | References only the core and native ASP.NET Core; optional route/subdomain candidate utilities and post-authorization establishment. |
 
-[Current capabilities, consumer obligations and deferred context](docs/capabilities.md)
-explain composition. Follow the selected package's README for explicit setup and errors.
+Each package README states its setup, errors, consumer obligations and what it does not support.
 The [executable consumer](../../samples/Wholesale/Api/README.md) demonstrates adoption.
 
 For PostgreSQL row security keyed by the operation tenant, select the separate optional

@@ -17,5 +17,5 @@ mapping holds no command path or business policy.
 The storage tests use it for encoding faults, JSON lifetime, provided-store version capture,
 alternate ownership prefixes and default-envelope compatibility. Wholesale owns append
 concurrency, rollback, bounded reads, history-dependent decisions and checked-in migrations.
-See the [family contract](../../../docs/capabilities.md) and the native EF package for
+See the [native EF package](../../../Gloaming.EventSourcing.EntityFrameworkCore/README.md) for
 append/rebuild responsibilities and limits.

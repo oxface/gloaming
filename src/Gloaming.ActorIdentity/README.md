@@ -10,8 +10,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 | [Gloaming.ActorIdentity](Gloaming.ActorIdentity/README.md) | Package-free identity values, single-assignment operation accessor and explicit identified-actor check. |
 | [Gloaming.ActorIdentity.AspNetCore](Gloaming.ActorIdentity.AspNetCore/README.md) | References only the core and native ASP.NET Core; establishes identity after policy authentication and before consumer authorization handlers. |
 
-[Current capabilities, consumer obligations and deferred context](docs/capabilities.md)
-explain composition. Follow the selected package's README for explicit setup and errors.
+Each package README states its setup, errors, consumer obligations and what it does not support.
 The [executable consumer](../../samples/Wholesale/Api/README.md) demonstrates adoption.
 
 See the [native operation recipe](../Gloaming.Tenancy/docs/composition.md) and its
