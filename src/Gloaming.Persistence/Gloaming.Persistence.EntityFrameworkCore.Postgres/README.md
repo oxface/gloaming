@@ -415,7 +415,8 @@ interceptor supplies the current transaction's or connection's tenant, without r
 - A table that a migration creates has no RLS until `ApplyAsync` runs, so data that migration
   seeds is written without a policy. A table that already has its policies keeps them while
   `ApplyAsync` replaces them in its transaction.
-- Forced row security also covers the table owner. A data migration that runs after the
+- Forced row security also covers the table owner, so a runtime login that owns a table stays
+  under the policy even when verification is skipped. A data migration that runs after the
   policies exist needs a role that bypasses row security (superuser or `BYPASSRLS`), a migration
   role declared exempt, or the tenant setting per tenant. Run by the owner without one, `UPDATE`
   and `DELETE` affect no rows and still succeed, and an `INSERT` that writes a row fails.
@@ -490,8 +491,10 @@ custom collation, the login also needs `USAGE` on the collation's schema so the 
 resolve its qualified name. The verifier does not need `CREATE` on any permanent schema.
 
 The runtime login must connect as itself, not switch roles with `SET ROLE`. The verifier rejects
-`SUPERUSER`, `BYPASSRLS`, `CREATEROLE`, `REPLICATION` and the predefined roles
-`pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files`. It checks both the
+`SUPERUSER` and `BYPASSRLS`, which bypass RLS; `REPLICATION`, because physical replication
+operates outside row policies; `CREATEROLE`; and the predefined roles
+`pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files`, which
+PostgreSQL reserves for trusted administrators. It checks both the
 login and every direct or transitive role membership (`pg_has_role(..., 'MEMBER')`), even when a
 membership does not confer `INHERIT` or `SET`. PostgreSQL 16 narrowed `CREATEROLE`, but the
 verifier rejects role administration on every version because the runtime login does not need it.
@@ -523,8 +526,7 @@ functions or views over protected tables.
 
 Some work deliberately crosses tenants: global maintenance, transport relays, a privileged
 transfer. A lane gives that work its own DbContext type and its own login, and its only
-database authority is a deployed policy that names an exempt role. It doesn't rely on
-`BYPASSRLS`, which applies to every table in the database and can't be audited per table.
+database authority is a deployed policy that names an exempt role.
 
 **Declare the exempt role on the tenant context**, which keeps ownership, migrations and
 policies:
