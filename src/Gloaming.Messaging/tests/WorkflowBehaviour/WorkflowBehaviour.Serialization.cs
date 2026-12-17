@@ -1,21 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public sealed class SerializationTests(PostgreSqlFixture fixture)
+public abstract partial class WorkflowBehaviour
 {
     [Fact]
     public async Task MaximumReplyPayloadDepthSurvivesRetainedLedgerAndDuplicateRecovery()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
             "deep-reply",
             1,
@@ -38,11 +34,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using (var database = Context(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            first = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-                database,
-                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-                definition
-            ).StartAsync(key, new("workspace"), Token);
+            first = await Runner(database, definition).StartAsync(key, new("workspace"), Token);
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
@@ -63,11 +55,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         {
             await using var database = Context(connection);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var result = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-                database,
-                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-                definition
-            ).HandleReplyAsync(key, reply, Token);
+            var result = await Runner(database, definition).HandleReplyAsync(key, reply, Token);
 
             Assert.Equal("done", result.State.Phase);
             Assert.Equal(2, result.Version);
@@ -79,7 +67,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task DefinitionFreezesBindingsAndCopiesConsumerJsonOptions()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         var builder = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
             "frozen",
@@ -102,11 +90,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            var frozenRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-                db,
-                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-                frozen
-            );
+            var frozenRunner = Runner(db, frozen);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 frozenRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
             );
@@ -116,11 +100,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         // The failed operation latched its context lease, so the later definition runs in a fresh one.
         await using var fresh = Context(connection);
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
-        var laterRunner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-            fresh,
-            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-            builder.Build()
-        );
+        var laterRunner = Runner(fresh, builder.Build());
         await laterRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
         await fresh.SaveChangesAsync(Token);
         await write.CommitAsync(Token);
@@ -132,7 +112,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task StateSerializationFailureLeavesLoadedProcessAndOutgoingWorkUntouched()
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         json.Converters.Add(new RejectChangedState());
         var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
@@ -164,22 +144,14 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            first = await new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-                db,
-                new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-                definition
-            ).StartAsync(key, new("workspace"), Token);
+            first = await Runner(db, definition).StartAsync(key, new("workspace"), Token);
             await db.SaveChangesAsync(Token);
             await tx.CommitAsync(Token);
         }
 
         await using var fresh = Context(connection);
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
-        var runner = new EfWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
-            fresh,
-            new PostgresOutbox<WorkflowDatabase>(OutboxTable),
-            definition
-        );
+        var runner = Runner(fresh, definition);
         var reply = new IncomingMessage(
             Guid.NewGuid(),
             "resources",
@@ -197,7 +169,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         Assert.Equal(FailedState, await RejectedSave(fresh, asynchronous: true));
         await write.RollbackAsync(Token);
         Assert.Equal(first, await runner.ReadAsync(key, Token));
-        Assert.Equal(1, await fresh.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(fresh));
     }
 
     // Consumer input and state are read back at the admission depth on every database; a
@@ -207,7 +179,7 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
     [InlineData(65)]
     public async Task StoredInputAndStateAreReadToTheAdmissionDepth(int depth)
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         var definition = new WorkflowBuilder<Nested, Nested>(
             "nested",
             1,
@@ -222,13 +194,13 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await NestedRunner(db, definition).StartAsync(key, input, Token);
+            await Runner(db, definition).StartAsync(key, input, Token);
             await db.SaveChangesAsync(Token);
             await tx.CommitAsync(Token);
         }
 
         await using var fresh = Context(connection);
-        var read = () => NestedRunner(fresh, definition).ReadAsync(key, Token);
+        var read = () => Runner(fresh, definition).ReadAsync(key, Token);
         if (depth <= 64)
             Assert.True(JsonElement.DeepEquals(input.Data, (await read())!.State.Data));
         else
@@ -237,11 +209,6 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
                 (await Assert.ThrowsAnyAsync<JsonException>(read)).Message
             );
     }
-
-    private static EfWorkflow<WorkflowDatabase, Nested, Nested> NestedRunner(
-        WorkflowDatabase db,
-        WorkflowDefinition<Nested, Nested> definition
-    ) => new(db, new PostgresOutbox<WorkflowDatabase>(OutboxTable), definition);
 
     private static OutgoingMessage Command(WorkflowContext context, SetupWorkspace input) =>
         OutgoingMessage.FromPayload(

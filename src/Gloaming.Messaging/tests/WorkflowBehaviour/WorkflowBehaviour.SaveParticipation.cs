@@ -1,25 +1,21 @@
 using System.Data.Common;
 using Gloaming.EntityFrameworkCore;
-using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.WorkflowBehaviour;
 
-public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
+public abstract partial class WorkflowBehaviour
 {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OriginalValueChangesCannotOmitTheProposedContinuationState(bool asynchronous)
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
         await using (var db = Context(connection))
@@ -29,27 +25,14 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
             var process = db.ChangeTracker.Entries<WorkflowInstanceRecord>().Single();
             process.Property(row => row.State).OriginalValue = process.Entity.State;
             process.Property(row => row.State).IsModified = false;
-
-            if (asynchronous)
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    db.SaveChangesAsync(Token)
-                );
-            else
-                Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
+            await RejectedSave(db, asynchronous);
         }
 
-        await using (var observer = Context(connection))
-        {
-            Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
-            Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
-        }
-
+        await AssertStored(connection, methods, first.Key, first, 1);
         var recovered = await Continue(connection, methods, first, true);
         Assert.Equal(2, recovered.Version);
         Assert.Equal("activate", recovered.State.Phase);
-        await using var final = Context(connection);
-        Assert.Equal(recovered, await Runner(final, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await final.Set<OutboxRow>().CountAsync(Token));
+        await AssertStored(connection, methods, first.Key, recovered, 2);
     }
 
     [Theory]
@@ -67,7 +50,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         string suppressed
     )
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         var first = continuation ? await Start(connection, methods, key) : null;
@@ -85,26 +68,16 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
                 db.ChangeTracker.Entries<WorkflowInstanceRecord>().Single().State =
                     EntityState.Unchanged;
 
-            if (asynchronous)
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    db.SaveChangesAsync(Token)
-                );
-            else
-                Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
+            await RejectedSave(db, asynchronous);
         }
 
-        await using (var observer = Context(connection))
-        {
-            Assert.Equal(first, await Runner(observer, methods).ReadAsync(key, Token));
-            Assert.Equal(continuation ? 1 : 0, await observer.Set<OutboxRow>().CountAsync(Token));
-        }
-
+        await AssertStored(connection, methods, key, first, continuation ? 1 : 0);
         var recovered = first is null
             ? await Start(connection, methods, key)
             : await Continue(connection, methods, first, true);
         Assert.Equal(continuation ? 2 : 1, recovered.Version);
         await using var committed = Context(connection);
-        Assert.Equal(continuation ? 2 : 1, await committed.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(continuation ? 2 : 1, await Outgoing(committed));
     }
 
     [Theory]
@@ -116,7 +89,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         string save
     )
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         WorkflowSnapshot<WorkspaceState>? previous = null;
@@ -149,7 +122,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         await using var observer = Context(connection);
         Assert.Equal(previous, await Runner(observer, methods).ReadAsync(key, Token));
         Assert.Equal(WorkflowStatus.Completed, previous!.Status);
-        Assert.Equal(2, await observer.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(2, await Outgoing(observer));
     }
 
     [Theory]
@@ -157,7 +130,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
     [InlineData(true)]
     public async Task RolledBackSavepointCannotPassLaterParticipationValidation(bool continuation)
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         var first = continuation ? await Start(connection, methods, key) : null;
@@ -175,9 +148,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
             await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Token));
         }
 
-        await using var observer = Context(connection);
-        Assert.Equal(first, await Runner(observer, methods).ReadAsync(key, Token));
-        Assert.Equal(continuation ? 1 : 0, await observer.Set<OutboxRow>().CountAsync(Token));
+        await AssertStored(connection, methods, key, first, continuation ? 1 : 0);
     }
 
     [Theory]
@@ -187,14 +158,14 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
         bool asynchronous
     )
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         var services = new ServiceCollection();
         services.AddWorkflowValidation<CoordinatedDatabase>();
         services.AddDbContext<CoordinatedDatabase>(
             (provider, options) =>
             {
-                options.UseNpgsql(connection);
+                Provider.Use(options, connection);
                 if (asynchronous)
                     options.AddInterceptors(new RejectSynchronousReads());
 
@@ -207,11 +178,7 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
             await using var scope = provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<CoordinatedDatabase>();
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            var runner = new EfWorkflow<CoordinatedDatabase, SetupWorkspace, WorkspaceState>(
-                db,
-                new PostgresOutbox<CoordinatedDatabase>(OutboxTable),
-                methods.Define()
-            );
+            var runner = Runner(db, methods.Define());
             await runner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
             if (suppressed == "process")
                 db.ChangeTracker.Entries<WorkflowInstanceRecord>().Single().State =
@@ -228,24 +195,24 @@ public sealed class SaveParticipationTests(PostgreSqlFixture fixture)
                 Assert.Equal(0, asynchronous ? await db.SaveChangesAsync(Token) : db.SaveChanges());
                 await tx.CommitAsync(Token);
             }
-            else if (asynchronous)
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    db.SaveChangesAsync(Token)
-                );
             else
-                Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
+                await RejectedSave(db, asynchronous);
         }
 
         await using var observer = Context(connection);
         Assert.Equal(1, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
-        Assert.Equal(1, await observer.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(1, await Outgoing(observer));
     }
 
     private sealed class CoordinatedDatabase(DbContextOptions<CoordinatedDatabase> options)
         : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder model) =>
-            model.ConfigureWorkflows("operations", "processes", "jsonb");
+            model.ConfigureWorkflows(
+                "operations",
+                "processes",
+                WorkflowDatabase.JsonColumnType(Database)
+            );
     }
 
     private sealed class RejectSynchronousReads : DbCommandInterceptor

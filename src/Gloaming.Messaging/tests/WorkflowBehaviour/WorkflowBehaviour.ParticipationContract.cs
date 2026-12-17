@@ -1,26 +1,22 @@
 using System.Transactions;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.WorkflowBehaviour;
 
 // The transaction requirement, pin, latch and stored-read contracts workflows take from the
 // shared staged-participation API (ADR 0047, step 4), through the save coordinator.
 // EntityFrameworkCore.Tests proves those rules once, without a database; these cases prove
 // that workflows take part in each one under their own name, and prove the stored read, which
-// needs a database. The test context registers the workflow guard before the outbox and inbox
-// guards, so the workflow guard judges a save first.
-public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
+// needs a database.
+public abstract partial class WorkflowBehaviour
 {
     [Fact]
     public async Task AFailedOperationRejectsLaterOperationsAndSavesInTheSameTransaction()
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         await using (var db = Context(connection))
@@ -55,7 +51,7 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task ARejectedSaveRejectsEveryLaterSaveInTheLease()
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         await using (var db = Context(connection))
         {
@@ -86,7 +82,7 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     [InlineData(true)]
     public async Task TheFirstOperationPinsItsTransactionForLaterOperations(bool staged)
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         var methods = new WorkspaceMethods();
         var key = new WorkflowKey(Guid.NewGuid());
         if (!staged)
@@ -117,7 +113,7 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     [Fact]
     public async Task ASaveRechecksTheAmbientTransactionRule()
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
@@ -138,14 +134,14 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
     // rejects that transaction at staging and at save. A staging failure latches the scope, which
     // the next save reports; a rejected save faults the save coordinator, which rejects the next
     // save before any guard runs. Workflows are the only capability with the plain Native
-    // requirement, so each Npgsql ending is proven here once, each at a different step.
+    // requirement, so each native ending is proven here once per database, each at a different step.
     [Theory]
     [InlineData("commit", "stage")]
     [InlineData("rollback", "save")]
     [InlineData("dispose", "save-async")]
     public async Task ANativelyEndedTransactionIsRejectedAndLatches(string ending, string step)
     {
-        string connection = await Database(fixture);
+        string connection = await Database();
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
@@ -186,10 +182,10 @@ public sealed class ParticipationContractTests(PostgreSqlFixture fixture)
         await AssertNothingStored(connection);
     }
 
-    private static async Task AssertNothingStored(string connection)
+    private async Task AssertNothingStored(string connection)
     {
         await using var observer = Context(connection);
         Assert.Equal(0, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
-        Assert.Equal(0, await observer.Set<OutboxRow>().CountAsync(Token));
+        Assert.Equal(0, await Outgoing(observer));
     }
 }

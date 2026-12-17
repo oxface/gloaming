@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;

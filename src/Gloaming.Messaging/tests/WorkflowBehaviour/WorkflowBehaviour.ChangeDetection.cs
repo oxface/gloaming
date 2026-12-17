@@ -1,21 +1,19 @@
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using static Gloaming.Messaging.WorkflowPostgres.Tests.WorkflowProof;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.WorkflowBehaviour;
 
 // Diagnostic of what a real composition scans, not a budget: the save coordinator adds one full
 // change-detection pass, and the workflow guard calls DetectChanges itself, so a save on this
-// context scans twice even with automatic detection off. The outbox and inbox stage nothing.
-public sealed class ChangeDetectionTests(PostgreSqlFixture fixture)
+// context scans twice even with automatic detection off. The outbox stages nothing: it inserts at once.
+public abstract partial class WorkflowBehaviour
 {
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task WorkflowSave_ScansOnceInTheCoordinatorAndOnceInTheGuard(bool synchronous)
     {
-        var connection = await Database(fixture);
+        var connection = await Database();
         await using var db = Context(connection);
         db.ChangeTracker.AutoDetectChangesEnabled = false;
         await using var tx = await db.Database.BeginTransactionAsync(Token);
