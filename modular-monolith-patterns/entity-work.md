@@ -8,12 +8,12 @@ waiting, cancellation and release, so a wrapper with the same lifetime and argum
 another supported interface without adding depth. Revisit extraction only when real consumers
 show repeated complexity beyond this composition.
 
-> **Untested example.** The snippet below targets Npgsql 11 and PostgreSQL 18, but the Gloaming
-> repository does not compile or run it. Treat it as a starting point: the application owns its
-> tests. Check stable full-key encoding, same-key exclusion between real worker processes,
-> progress for different keys, and lock release on commit, rollback, rollback to a
-> pre-acquisition savepoint and process death. Test cancellation of a blocked waiter and
-> recovery in a fresh transaction separately. Verify the restricted runtime grants too.
+> **Untested example.** The snippet below targets EF Core 11, Npgsql 11 and PostgreSQL 18, but
+> the Gloaming repository does not compile or run it. Treat it as a starting point: the
+> application owns its tests. Check same-key exclusion between real worker processes, progress
+> for different keys, and lock release on commit, rollback, rollback to a pre-acquisition
+> savepoint and process death. Test cancellation of a blocked waiter and recovery in a fresh
+> transaction separately. Verify the restricted runtime grants too.
 
 Use the owning module's fresh native ReadCommitted transaction. Acquire the lock **before** reading the business
 state used for the decision. Hold it through the selected state/outbox save and native commit.
@@ -28,38 +28,32 @@ fresh decision before doing more protected work. A savepoint is not evidence of 
 
 ## Native composition
 
-All cooperating deployed writers agree on the same versioned key protocol and namespace. This
-example uses UTF-8 byte lengths to frame opaque module, technical scope and complete entity keys.
-Native ID values must be canonically encoded by their consumer; an entity with tenant/partition
-components includes all of them. Module and scope are not inferred from optional message metadata.
-Key comparison is ordinal and case-sensitive. A delimiter-joined ambiguous string, `GetHashCode`
-or a delivery ID is not the same protocol.
+Build the key as text: a namespace naming the module and the kind of work, then every component
+of the complete entity key, including its tenant or partition components. Separate the parts
+with a character no part can contain, or use fixed-format parts such as `Guid` values in `D`
+format, so that two different entities never produce the same text. Key comparison is ordinal
+and case-sensitive; module and scope are not inferred from optional message metadata. A
+delivery ID or `GetHashCode` is not an entity key. PostgreSQL's `hashtextextended(text, 0)`, the
+64-bit text hash its hash partitioning also uses, turns the text into the lock key:
 
 ```csharp
-string[] fields = ["consumer.entity-work.v1", moduleKey, scopeKey, entityKey];
-foreach (string field in fields)
-    ArgumentException.ThrowIfNullOrWhiteSpace(field);
-
-string framed = string.Concat(fields.Select(field =>
-    FormattableString.Invariant($"{Encoding.UTF8.GetByteCount(field)}:{field}")));
-long lockKey = BinaryPrimitives.ReadInt64BigEndian(
-    SHA256.HashData(Encoding.UTF8.GetBytes(framed)));
-
-await using var command = new NpgsqlCommand(
-    "SELECT pg_advisory_xact_lock(@key)", connection, transaction);
-command.Parameters.AddWithValue("key", lockKey);
-await command.ExecuteNonQueryAsync(token);
+await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+string key = $"orders:fulfilment:{tenantId:D}:{orderId:D}";
+await db.Database.ExecuteSqlInterpolatedAsync(
+    $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
 
 // Now load and decide using this transaction. Save selected effects/outbox, then commit.
 ```
 
-Imports are `System.Buffers.Binary`, `System.Security.Cryptography`, `System.Text` and `Npgsql`.
-The application owns `connection`, `transaction`, key admission, bounded execution and cleanup.
-EF consumers may use the current Npgsql connection/transaction from their owning context; don't
-open a separate connection for the lock. Database names are naturally separate PostgreSQL lock
-namespaces. The prefix separates this protocol from logical command receipts and other advisory
-lock conventions. A 64-bit hash collision adds unnecessary contention; it does not admit two
-equal complete keys simultaneously. Advisory locking remains cooperative: raw SQL or other
+The interpolated key is sent as a parameter. The application owns the context, transaction, key
+admission, bounded execution and cleanup. Take the lock on the owning context's transaction;
+don't open a separate connection for it. A non-EF caller runs the same statement with its native
+connection and transaction. Each database is a separate PostgreSQL lock namespace. All
+cooperating writers must build the same text for the same entity: changing the key format
+during a mixed deployment needs a coordinated writer rollout, because old and new keys would not
+exclude each other. A 64-bit hash collision, with another entity's key or with another lock in
+the database such as Gloaming's command-receipt locks, adds unnecessary contention; it never
+admits two equal complete keys at once. Advisory locking remains cooperative: raw SQL or other
 writers that omit it can still change rows. Keep native concurrency predicates/constraints.
 
 ## Guarantees and limits
@@ -79,8 +73,7 @@ already mean success; inspect retained business/receipt evidence, not the existe
 No generic lock table, automatic worker serialization or cleanup scheduler is installed.
 
 Ordinary module credentials need only their selected business-table/schema permissions and
-EXECUTE on the native advisory-lock function. PostgreSQL grants that function to `PUBLIC` by
-default; deployments that revoke it must deliberately grant required execution. No migration,
-retention, superuser or BYPASSRLS authority is needed. Business tables/migrations and reader/writer
-deployment remain application-owned. Changing key encoding/namespaces during mixed deployment
-requires a coordinated writer rollout; old and new lock keys would not exclude each other.
+EXECUTE on the native advisory-lock and hash functions. PostgreSQL grants both to `PUBLIC` by
+default; deployments that revoke them must deliberately grant required execution. No migration,
+retention, superuser or BYPASSRLS authority is needed. Business tables/migrations and
+reader/writer deployment remain application-owned.
