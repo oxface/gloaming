@@ -76,6 +76,72 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(1L, await CountAsync("billing.inbox"));
     }
 
+    // Documented limit: the key-range locks intake holds until commit can deadlock two
+    // transactions that each take intakes of distinct identities in crossing key gaps.
+    [Fact]
+    public async Task IntakesOfDistinctIdentitiesInCrossingKeyGapsCanDeadlock()
+    {
+        // Producer keys order the identities: retained p100 and p200 bound the gaps.
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(Incoming(producer: "p100")));
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(Incoming(producer: "p200")));
+
+        var first = await BeginAsync();
+        var second = await BeginAsync();
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await Inbox.ReceiveAsync(first, Subscription, Incoming(producer: "p050"), Token)
+        );
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await Inbox.ReceiveAsync(second, Subscription, Incoming(producer: "p150"), Token)
+        );
+
+        // Each now intakes into the gap the other holds.
+        var firstWaiting = Inbox.ReceiveAsync(
+            first,
+            Subscription,
+            Incoming(producer: "p160"),
+            Token
+        );
+        await WaitForBlockedSessionAsync();
+        Assert.False(firstWaiting.IsCompleted);
+        var secondWaiting = Inbox.ReceiveAsync(
+            second,
+            Subscription,
+            Incoming(producer: "p060"),
+            Token
+        );
+
+        var outcomes = new List<(DbTransaction Transaction, SqlException? Failure)>();
+        foreach (
+            var (transaction, waiting) in new[] { (first, firstWaiting), (second, secondWaiting) }
+        )
+        {
+            try
+            {
+                Assert.Equal(
+                    InboxReceiveResult.Queued,
+                    await waiting.WaitAsync(TimeSpan.FromSeconds(30), Token)
+                );
+                outcomes.Add((transaction, null));
+            }
+            catch (SqlException failure)
+            {
+                outcomes.Add((transaction, failure));
+            }
+        }
+
+        var victim = Assert.Single(outcomes, outcome => outcome.Failure is not null);
+        Assert.Equal(1205, victim.Failure!.Number);
+        await Assert
+            .Single(outcomes, outcome => outcome.Failure is null)
+            .Transaction.CommitAsync(Token);
+        await victim.Transaction.DisposeAsync();
+
+        // The survivor's two intakes commit beside the retained rows; the victim's roll back.
+        Assert.Equal(4L, await CountAsync("billing.inbox"));
+    }
+
     [Fact]
     public async Task IntakeComparesPayloadsAsJsonValues()
     {

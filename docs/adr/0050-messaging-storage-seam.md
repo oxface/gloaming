@@ -331,18 +331,23 @@ Every package that issues raw SQL follows these rules:
    feed's command helper used to copy. Commands that EF itself issues, such as a projection's
    output save, keep EF's timeout. An EF consumer that sets EF's timeout sets the connection
    string too.
-3. **One quoting function per database**, used by every package on that database and applied
-   to a validated table identity. On PostgreSQL that is `NpgsqlCommandBuilder.QuoteIdentifier`,
-   which RLS and the feed use (`RlsCommands.cs`, `FeedStorage.cs`); on SQL Server brackets
-   with `]` doubled, on SQLite double quotes with `"` doubled. The prototype's table names
-   contain `"` and `]`. It replaces EF's `ISqlGenerationHelper` in Messaging.
+3. **One quoting rule per database**, applied to a validated table identity by every package on
+   that database. On PostgreSQL the rule is `NpgsqlCommandBuilder.QuoteIdentifier`, which every
+   PostgreSQL package calls (RLS and the feed in `RlsCommands.cs` and `FeedStorage.cs`); on SQL
+   Server it is brackets with `]` doubled, on SQLite double quotes with `"` doubled. Each SQL
+   Server and SQLite package implements its rule in one private function
+   (`SqlServerCommandReceipts.Quote`, `SqlServerSql.Quote` in Messaging): the Messaging package
+   references no driver, so it cannot call SqlClient's `SqlCommandBuilder.QuoteIdentifier`, and
+   these packages share no SQL dialect code. The prototype's table names contain `"` and `]`.
+   It replaces EF's `ISqlGenerationHelper` in Messaging.
 4. **One public error classifier per database package that classifies errors** (`PostgresErrors`,
    `SqlServerErrors`, `SqliteErrors`). `DbException.SqlState` identifies a unique violation only
    on Npgsql; it is null on SqlClient (`Number` 2627 or 2601) and Microsoft.Data.Sqlite (code 19,
    extended 1555 or 2067). The command-receipt stores and the Messaging storage packages classify none: they make no
    retry or outcome decision on a database error and let the driver's exception propagate, so
    they have no classifier. Inbox intake avoids the unique violation instead: `ON CONFLICT` on
-   PostgreSQL, an `UPDLOCK, HOLDLOCK` existence check on SQL Server.
+   PostgreSQL, an `UPDLOCK, HOLDLOCK` existence check on SQL Server, whose key-range locks can
+   deadlock intakes of distinct identities (Consequences).
 5. **No EF raw SQL** (`ExecuteSql…`, `FromSql…`, `SqlQuery…`) in storage that serves non-EF
    callers. That removes it from command receipts (`PostgresCommandReceipts.cs:70` and its LINQ
    read). Due intents, contribution sets and recurrence serve only EF callers for now and keep
@@ -496,7 +501,13 @@ contribution sets, recurrence and the event feed on SQL Server, on SQLite and wi
   proof.
 - SQL Server keys compare under a binary collation, but `=` ignores trailing spaces, and the
   key columns are `nvarchar(200)`. Handler errors that end the whole transaction (a deadlock,
-  `XACT_ABORT`) leave no savepoint, so the processing step cannot charge them. The
+  `XACT_ABORT`) leave no savepoint, so the processing step cannot charge them. Intake's
+  `HOLDLOCK` key-range locks last until the caller's transaction ends, so two transactions that
+  each take intakes of distinct identities in crossing key gaps, or that hold other locks, can
+  deadlock, and SQL Server ends one with error 1205; on PostgreSQL such intakes never wait. The
+  alternative, a plain insert that recognizes the unique violation (`Number` 2627 or 2601),
+  would need a `SqlServerErrors` classifier under rule 4; the package keeps the locking check and
+  leaves 1205 to the caller's retry policy. The
   [SQL Server package](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)
   lists these differences.
 
@@ -568,7 +579,8 @@ as the PostgreSQL package on the base ADO.NET types, with no driver reference:
 `UPDLOCK, READPAST, ROWLOCK` claims and processing steps, `OUTPUT`, `SYSDATETIMEOFFSET()` and
 bracket quoting. Intake checks for the identity `WITH (UPDLOCK, HOLDLOCK)` before inserting, so
 a concurrent intake waits instead of raising a unique violation, and there is no
-`SqlServerErrors`. Dead-letter paging shares `DeadLetterPageRequest` with the PostgreSQL package
+`SqlServerErrors`; the cost is that intakes of distinct identities can deadlock (Consequences).
+Dead-letter paging shares `DeadLetterPageRequest` with the PostgreSQL package
 and spells out the keyset predicate. The shared behaviour suite runs with plain SqlClient
 transactions and through an EF context, with `READ_COMMITTED_SNAPSHOT` both on and off, and
 proves that four workers share a backlog through the index in `ORDER BY` order. The suite is a

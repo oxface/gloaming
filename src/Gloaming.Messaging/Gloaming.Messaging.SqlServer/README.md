@@ -103,7 +103,8 @@ waits follow the session's `LOCK_TIMEOUT`.
   rollback. No unique
   violation is raised, and the package classifies no driver error. The lock also keeps retention
   from deleting the retained row before the comparison reads it. Intakes of identities with no
-  row between them in the key order can wait for each other in the same way until one commits.
+  row between them in the key order can wait for each other in the same way until one commits,
+  and can deadlock (see [Differences](#differences-from-postgresql)).
 
 ## Differences from PostgreSQL
 
@@ -124,6 +125,14 @@ waits follow the session's `LOCK_TIMEOUT`.
   reads it, so intake makes one insert-and-compare attempt and throws
   `System.Data.DBConcurrencyException` at once if the comparison finds no row. PostgreSQL
   retries up to three observations.
+- **Intake deadlocks.** The key-range locks are held until the caller's transaction ends, so
+  intakes of distinct identities can deadlock: two transactions that each take an intake, then a
+  second intake in the key gap the other holds, wait for each other, and SQL Server ends one
+  with error 1205 and rolls its transaction back. Other locks a transaction holds, such as its
+  business writes, can close the same cycle. On PostgreSQL, intakes of distinct identities never
+  wait for each other. Take one intake per transaction and keep the transaction short, and retry
+  a 1205 failure with your own policy; the package classifies no driver error. The suite proves
+  the deadlock.
 - **Transaction-ending handler errors.** SQL Server ends the whole transaction for some errors:
   for example a deadlock, an error inside a trigger, or most errors while `XACT_ABORT` is on.
   The savepoint is then gone, so a processing

@@ -10,6 +10,9 @@ namespace Gloaming.Messaging.SqlServer;
 /// and message identity. The caller commits. The object holds only the table identity and opens no
 /// connection, so it can be constructed directly or registered with
 /// <see cref="SqlServerInboxServiceCollectionExtensions.AddSqlServerInbox{TStore}"/>.
+/// Intake locks the identity's key range until the caller's transaction ends, so two
+/// transactions that each take intakes of distinct identities can deadlock; SQL Server then ends
+/// one with error 1205, and the caller decides whether to retry.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>
@@ -46,7 +49,8 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         // UPDLOCK, HOLDLOCK takes a key-range lock on the identity, held until the caller's
         // transaction ends: a concurrent intake of the same identity waits for this one and then
         // sees its row, and retention cannot delete the retained row before the comparison reads
-        // it. No unique violation is raised or classified.
+        // it. No unique violation is raised or classified. Intakes of distinct identities in
+        // crossing key gaps can deadlock (error 1205), which the README documents.
         await using (
             var insert = SqlServerSql.Command(
                 transaction,

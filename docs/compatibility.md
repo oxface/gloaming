@@ -75,6 +75,8 @@ asserts that database's behaviour and the difference is listed below the table.
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption and lifecycle boundaries. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, key configuration and queries, history reads, inline state, rebuilding and its save, regeneration, guards and registration. | PostgreSQL only: the committed feed and projections (`.Postgres`); faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
+| [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | — | PostgreSQL and SQL Server: the outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. Not yet run on SQLite. |
+| [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj) | — | PostgreSQL only: its suite is not yet a shared suite. |
 
 **Messaging storage.** Outbox and inbox storage is one ADO.NET package per database:
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) and
@@ -84,8 +86,9 @@ one with the plain driver and through an EF context, which also proves the
 `Gloaming.Messaging.EntityFrameworkCore` adapter on both databases; on SQL Server it runs with
 `READ_COMMITTED_SNAPSHOT` both on and off. SQLite is not yet proven. Where SQL Server behaves
 differently, its README lists the [differences](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql):
-200-character keys that ignore trailing spaces, payloads compared as JSON values in .NET, and
-handler errors that end the whole transaction going uncharged.
+200-character keys that ignore trailing spaces, payloads compared as JSON values in .NET, intakes
+of distinct identities that can deadlock, and handler errors that end the whole transaction going
+uncharged.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every
