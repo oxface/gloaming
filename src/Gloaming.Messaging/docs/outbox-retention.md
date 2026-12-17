@@ -15,7 +15,7 @@ await transaction.CommitAsync(cancellationToken);
 The example uses the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md);
 `SqlServerOutboxRetention` and `SqliteOutboxRetention` take the same arguments. Consumer code
 authorizes the exact nonblank route, maintenance credential and evidence window. BatchSize is
-1–1000. CompletedBefore accepts a DateTimeOffset, normalizes it to UTC and rejects a cutoff later
+admitted by [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules). CompletedBefore accepts a DateTimeOffset, normalizes it to UTC and rejects a cutoff later
 than the database time checked at operation start. There is no default retention duration or
 automatic scheduler.
 

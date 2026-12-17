@@ -39,10 +39,11 @@ Console.WriteLine(SqlServerMessagingSchema.CreateInboxTableSql(new StorageTable(
 Check and default constraints and the primary key take SQL Server's generated names, and the
 indexes take names that are unique per table (`ix_pending`, `ix_dead_letters`, `ix_dispatched`
 or `ix_processed`), so several outbox and inbox tables can share a schema. The pending index's
-keys are in the claim's `ORDER BY` order. Keep that order if you change the index: with the
-keys reordered, workers stopped sharing the backlog in the suite (one worker claims while the
-others find no work), most likely because a sort in the plan makes `UPDLOCK` hold every row the
-claim reads and `READPAST` hide them from the other workers. Grants stay the consumer's.
+keys are in the claim's `ORDER BY` order; keep that order if you change the index. With the
+keys reordered, competing workers can stop sharing the backlog, one claiming while the others
+find no work. The likely cause is a sort in the claim's plan, under which `UPDLOCK` holds every
+row the claim reads and `READPAST` hides them from the other workers.
+Grants stay the consumer's.
 
 The columns are those of the PostgreSQL tables with SQL Server types: `uniqueidentifier` ids,
 `nvarchar(max)` text with an `ISJSON` check on the payload, `datetimeoffset(7)` times stored in
@@ -99,6 +100,11 @@ waits follow the session's `LOCK_TIMEOUT`.
   from deleting the retained row before the comparison reads it. Intakes of identities with no
   row between them in the key order can wait for each other in the same way until one commits,
   and can deadlock (see [Differences](#differences-from-postgresql)).
+- **Retention** deletes one batch in a single statement: a common table expression selects
+  `TOP (@batch)` eligible rows in the order the retention guides
+  ([outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md)) state, and the
+  `DELETE` removes them. It reads without `READPAST`, so it can wait for rows other transactions
+  lock.
 
 ## Differences from PostgreSQL
 
@@ -117,8 +123,8 @@ waits follow the session's `LOCK_TIMEOUT`.
   difference, as with JSONB equality. Text metadata compares ordinally.
 - **One intake observation.** The key-range lock keeps the retained row until the comparison
   reads it, so intake makes one insert-and-compare attempt and throws
-  `System.Data.DBConcurrencyException` at once if the comparison finds no row. PostgreSQL
-  makes up to three.
+  `System.Data.DBConcurrencyException` at once if the comparison finds no row, unlike
+  [PostgreSQL intake](../Gloaming.Messaging.Postgres/README.md#inbox-intake-and-processing).
 - **Intake deadlocks.** The key-range locks are held until the caller's transaction ends, so
   intakes of distinct identities can deadlock: two transactions that each take an intake, then a
   second intake in the key gap the other holds, wait for each other, and SQL Server ends one

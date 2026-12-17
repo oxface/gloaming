@@ -23,7 +23,6 @@ cover destruction during host construction. Duplicate notifications make one sto
 callbacks signal without awaiting teardown or database work. The package retains the native
 reason and signals once; the consumer callback sets exit status and calls StopApplication.
 
-The finite MessagingJourney adopts the same ownership/cleanup without a host observer.
 Wholesale's WorkflowBroker uses separate publisher channels and per-route intake channels
 through the same ownership helper while retaining native automatic recovery.
 ObserveTerminalShutdown rejects recovery-enabled sessions, so adopting cleanup does not

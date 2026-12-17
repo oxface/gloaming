@@ -51,11 +51,11 @@ before its response is lost. Claims abandoned by death/cancellation, stale publi
 unconfirmed accounting need not increment failures. A consumer budget caps recorded
 observations, not all executions or accepted deliveries.
 
-Dispatch commits an eligible row's fresh token, expiry, Attempts and Revision before rebuilding
-the envelope. If the retained values fail JSON decoding or current OutgoingMessage admission,
-the dispatcher does not call the publisher or publication policy. It uses the same fenced
-accounting transaction to dead-letter the row with `materialization-failed`
-(`MessagingFailureCodes.MaterializationFailed`) and returns `FailureRecorded`. Provider or commit
+[Dispatch](outbox.md#dispatch) commits the claim before rebuilding the envelope. If the retained
+values fail JSON decoding or current OutgoingMessage admission, the dispatcher does not call the
+publisher or publication policy. It uses the same fenced accounting transaction to dead-letter
+the row with `materialization-failed` (`MessagingFailureCodes.MaterializationFailed`) and returns
+`FailureRecorded`. Provider or commit
 faults while claiming are not rebuild failures. Redriving an unrepaired envelope repeats current
 validation and can dead-letter it again; a corrupt route that cannot be selected by the operator
 store requires native repair.
@@ -63,20 +63,16 @@ store requires native repair.
 A publication cancelled by the [publication budget](outbox.md#dispatch) is an ordinary failure,
 so it is charged, the policy decides and the row's availability moves. After a publisher
 exception, a short transaction locks the still-current unexpired claim, reads counts and invokes
-policy. The final UPDATE for either failure path rechecks identity, token,
-undispatched/non-dead-lettered state and database-clock expiry. Lock acquisition does not
-renew the lease. It increments failure counts/revision, records safe code/database time,
-sets delayed availability or dead-letter time, and clears the lease atomically. Lost or
-expired claims make no accounting change. A recorded failure returns `FailureRecorded`, and a
-failure whose fence was already lost returns `ClaimLost`; the dispatcher logs the publication
-failure once either way.
+policy. Its final UPDATE rechecks the [dispatch fence](outbox.md#dispatch) and the row's
+non-dead-lettered state; lock acquisition does not renew the lease. It increments failure
+counts/revision, records safe code/database time, sets delayed availability or dead-letter time,
+and clears the lease atomically. Lost or expired claims make no accounting change. The dispatcher
+logs the publication failure once, whether the result is `FailureRecorded` or `ClaimLost`.
 
-After normal publication return, completion locks the current row and rechecks the same
-fence at its final write. Published requires observed completion commit; zero changed rows
-returns ClaimLost. A lease can expire while waiting for a lock; both completion and accounting
-recheck after that wait. On PostgreSQL and SQL Server competing dispatchers skip locked rows and
-can process unrelated work during accounting; on SQLite every step waits for the database write
-lock ([SQLite limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
+A lease can expire while completion or accounting waits for a row lock; both recheck the fence
+after that wait. On PostgreSQL and SQL Server competing dispatchers skip locked rows and can
+process unrelated work during accounting; on SQLite every step waits for the database write lock
+([SQLite limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
 
 Publication cancellation retains the claim for expiry. Successful acceptance followed by
 uncommitted completion failure can redeliver the same MessageId/envelope after expiry. A missing
@@ -114,9 +110,8 @@ claim. Once the publisher has returned or thrown, completion and failure account
 requested cancellation waits for these bounded writes (each statement is bounded by the command
 timeout; the host's shutdown timeout still ends the process).
 
-The optional outbox worker logs a distinct critical diagnostic and faults without another
-dispatch poll on either exception
-([worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
+For what the optional outbox worker does on either exception, see the
+[worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract).
 Direct dispatcher callers own equivalent supervision: catch `OutboxCompletionException`, record
 its MessageId, suspend that dispatch lane and inspect fresh storage after repair.
 
@@ -160,18 +155,23 @@ Inspection takes no processing claim or row lock; its revision may become stale 
 The reads see the rows the login can see under database grants and row security, where the
 database has them; EF query filters don't apply.
 
+### Dead-letter queries
+
 Dead-letter queries, outbox and inbox alike, take a PageSize of 1–100 (default 50), an optional
-exact FailureCode and an opaque After continuation. Ordering is database dead-letter time then
-message ID (each database's own UUID ordering), and at most PageSize + 1 metadata rows are fetched. NextCursor binds the table's
-schema and name, the exact lane and the code filter; malformed, unsupported or mismatched tokens
-reject before database work. Page size may change between pages. Paging observes live state,
-without a total count or multi-page snapshot: retried rows disappear, re-dead-lettered messages
-may move forward and appear again, and a continuation may return an empty page after concurrent
-changes. In an unchanged result set, tied timestamps page without skipping or repeating rows.
-Cursors are positions, not authorization; the consumer keeps the same admitted credential and
-row-security context across calls. The public
-[`DeadLetterPageRequest`](../Gloaming.Messaging/README.md#shared-storage-rules) validates queries
-and cursors for every storage package; each package keeps its own paging SQL.
+exact FailureCode, which must be a valid [failure code](../Gloaming.Messaging/README.md#failure-codes),
+and an opaque After continuation. Ordering is database dead-letter time then message ID (each
+database's own UUID ordering), and at most PageSize + 1 metadata rows are fetched. NextCursor
+binds the store kind (outbox or inbox), the table's schema and name, the exact lane and the code
+filter; malformed, unsupported or mismatched tokens reject before database work. Page size may
+change between pages. Paging observes live state, without a total count or multi-page snapshot:
+retried rows disappear, re-dead-lettered messages may move forward and appear again, and a
+continuation may return an empty page after concurrent changes. In an unchanged result set, tied
+timestamps page without skipping or repeating rows. Cursors are positions, not authorization;
+the consumer keeps the same admitted credential and row-security context across calls. The public
+[`DeadLetterPageRequest`](../Gloaming.Messaging/README.md#shared-storage-rules) enforces this
+contract for every storage package.
+
+### Operator retry
 
 Retry conditionally updates the route/message at the supplied revision only while
 undispatched, dead-lettered and without a current lease. It clears dead-letter state,

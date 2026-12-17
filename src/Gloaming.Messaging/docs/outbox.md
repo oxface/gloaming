@@ -70,10 +70,8 @@ with a five-second publication deadline.
 | `ClaimLost` | The claim expired or changed before the outcome could be recorded, whether publication returned or failed. It can follow acceptance. |
 | An exception | No durable outcome is known. |
 
-A publisher failure records the consumer policy's delayed retry or dead-letter decision; without
-a policy, `RetryDelay` applies indefinitely. A retained row that current admission rejects is
-dead-lettered without calling the publisher. There is no hidden producer or transport retry.
-[Outbox recovery](outbox-recovery.md) states the policy, the counts, the unconfirmed-outcome
+There is no hidden producer or transport retry. [Outbox recovery](outbox-recovery.md) states how
+publisher and rebuild failures are recorded, the policy, the counts, the unconfirmed-outcome
 exceptions and operator retry. `OutboxDispatchOptions` are admitted by
 [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules).
 

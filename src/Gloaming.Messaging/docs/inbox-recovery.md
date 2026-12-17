@@ -89,10 +89,9 @@ state/eligibility.
 
 ## Supervision when accounting is unconfirmed
 
-The optional inbox worker faults without another handler attempt on
-`InboxFailureAccountingException`, or when its transaction delegate throws after the step returns
-`FailureRecorded`, including a rejected commit and a lost commit response
-([worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
+The optional inbox worker stops instead of attempting the handler again when accounting is
+unconfirmed; the [worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)
+states the exact conditions.
 Repeated handler execution cannot repair a persistently broken accounting path or reliably
 consume its durable failure budget. Direct processor callers own equivalent supervision.
 Alerting, readiness, deployment restart policy and process exit status remain consumer
@@ -133,9 +132,9 @@ SELECT authority suffices for inspection; retry needs UPDATE grants. Authorize e
 and establish admitted tenant context/appropriate credentials before use.
 
 ListAsync returns a detached InboxDeadLetterPage for one exact subscription/producer lane, with an
-optional exact FailureCode. Page size, cursors, ordering and live-state paging follow
-[outbox dead-letter paging](outbox-recovery.md#authorized-inspection-and-retry); inbox cursors
-bind the table, the subscription, the producer and the code filter. After a processed receipt
+optional exact FailureCode. Page size, cursors, ordering and live-state paging follow the
+[dead-letter query contract](outbox-recovery.md#dead-letter-queries); an inbox lane is one
+subscription and producer. After a processed receipt
 expires, a later dead letter under the same delivery key belongs to a new ReceiptId; consumers
 distinguish that observed generation rather than treating MessageId as permanent receipt
 evidence.
