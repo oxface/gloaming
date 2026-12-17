@@ -113,13 +113,13 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("DefinitionVersion").HasColumnType("integer");
 
-                b.Property<JsonElement>("InitialInput").HasColumnType("jsonb");
+                b.Property<string>("InitialInput").IsRequired().HasColumnType("jsonb");
 
                 b.Property<string>("Operations").IsRequired().HasColumnType("jsonb");
 
                 b.Property<Guid?>("PendingCommandId").HasColumnType("uuid");
 
-                b.Property<JsonElement>("State").HasColumnType("jsonb");
+                b.Property<string>("State").IsRequired().HasColumnType("jsonb");
 
                 b.Property<int>("Status").HasColumnType("integer");
 

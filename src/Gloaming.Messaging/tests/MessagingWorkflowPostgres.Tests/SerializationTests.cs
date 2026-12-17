@@ -200,6 +200,49 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         Assert.Equal(1, await fresh.Set<OutboxRow>().CountAsync(Token));
     }
 
+    // Consumer input and state are read back at the admission depth on every database; a
+    // definition whose options write deeper documents stores a process it cannot read.
+    [Theory]
+    [InlineData(64)]
+    [InlineData(65)]
+    public async Task StoredInputAndStateAreReadToTheAdmissionDepth(int depth)
+    {
+        var connection = await Database(fixture);
+        var definition = new WorkflowBuilder<Nested, Nested>(
+            "nested",
+            1,
+            new(JsonSerializerDefaults.Web) { MaxDepth = 128 }
+        )
+            .StartWith((_, input) => WorkflowTurn<Nested>.Complete(input))
+            .Build();
+        var key = new WorkflowKey(Guid.NewGuid());
+        var input = new Nested(
+            JsonElement.Parse(new string('[', depth - 1) + new string(']', depth - 1))
+        );
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            await NestedRunner(db, definition).StartAsync(key, input, Token);
+            await db.SaveChangesAsync(Token);
+            await tx.CommitAsync(Token);
+        }
+
+        await using var fresh = Context(connection);
+        var read = () => NestedRunner(fresh, definition).ReadAsync(key, Token);
+        if (depth <= 64)
+            Assert.True(JsonElement.DeepEquals(input.Data, (await read())!.State.Data));
+        else
+            Assert.Contains(
+                "maximum configured depth of 64",
+                (await Assert.ThrowsAnyAsync<JsonException>(read)).Message
+            );
+    }
+
+    private static EfWorkflow<WorkflowDatabase, Nested, Nested> NestedRunner(
+        WorkflowDatabase db,
+        WorkflowDefinition<Nested, Nested> definition
+    ) => new(db, new PostgresOutbox<WorkflowDatabase>(OutboxTable), definition);
+
     private static OutgoingMessage Command(WorkflowContext context, SetupWorkspace input) =>
         OutgoingMessage.FromPayload(
             context.CommandId,
@@ -212,6 +255,8 @@ public sealed class SerializationTests(PostgreSqlFixture fixture)
         );
 
     private sealed record DeepReply(JsonElement Data);
+
+    public sealed record Nested(JsonElement Data);
 
     private sealed class RejectChangedState : JsonConverter<WorkspaceState>
     {

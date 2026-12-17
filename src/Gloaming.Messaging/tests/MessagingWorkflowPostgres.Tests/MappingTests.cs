@@ -18,6 +18,8 @@ public sealed class MappingTests
     [Theory]
     [InlineData("operations-conversion")]
     [InlineData("replacement-conversion")]
+    [InlineData("input-conversion")]
+    [InlineData("state-conversion")]
     [InlineData("operations-column-type")]
     [InlineData("state-column-type")]
     [InlineData("continuation-length")]
@@ -93,6 +95,17 @@ public sealed class MappingTests
                 case "replacement-conversion":
                     // Same stored text, but the native reader stops at 64 levels (ADR 0034).
                     row.Property(value => value.Operations)
+                        .HasConversion(
+                            value => value.GetRawText(),
+                            text => JsonElement.Parse(text, default)
+                        );
+                    break;
+                case "input-conversion":
+                    // The provider's own JsonElement mapping, which only Npgsql has.
+                    row.Property(value => value.InitialInput).HasConversion((ValueConverter?)null);
+                    break;
+                case "state-conversion":
+                    row.Property(value => value.State)
                         .HasConversion(
                             value => value.GetRawText(),
                             text => JsonElement.Parse(text, default)
