@@ -77,7 +77,7 @@ asserts that database's behaviour and the difference is listed below the table.
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, key configuration and queries, history reads, inline state, rebuilding and its save, regeneration, guards and registration. | PostgreSQL only: the committed feed and projections (`.Postgres`); faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. |
-| [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj) | — | PostgreSQL only: its suite is not yet a shared suite, so SQL Server and SQLite are unproven. |
+| [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/WorkflowBehaviour) | Starts, replies and signals with the database's storage package, retained input and outcomes, the inbox step's atomic turn, rollback and recovery, the save participation and transaction rules, input and state read to 64 levels, and lookups that match a type and tenant only ordinally. | PostgreSQL only: stored rows continued by a replaced deployment, a turn killed before commit, and the mapping check's rejections. PostgreSQL and SQL Server only, since SQLite has one writer: competing turns resolved by optimistic concurrency. |
 
 **Messaging storage.** The Messaging rows don't follow the `TestSupport` pattern above. Outbox
 and inbox storage is one ADO.NET package per database:
@@ -93,7 +93,13 @@ differently, its README lists the [differences](../src/Gloaming.Messaging/Gloami
 200-character keys that ignore trailing spaces, payloads compared as JSON values in .NET, intakes
 of distinct identities that can deadlock, and handler errors that end the whole transaction going
 uncharged. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
-states what one database writer changes.
+states what one database writer changes. The workflow runner has its own
+[behaviour suite](../src/Gloaming.Messaging/tests/WorkflowBehaviour) on the three storage
+packages; `ConfigureWorkflows` maps its JSON columns as text itself, so a consumer passes only
+the column type. On SQL Server, workflow types that differ only in case or trailing spaces share
+a primary key; the
+[package README](../src/Gloaming.Messaging/Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases)
+lists what differs.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every

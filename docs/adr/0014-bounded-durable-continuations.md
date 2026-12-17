@@ -44,8 +44,9 @@ transport wiring explicit. One pending request is supported; intervention requir
 operator signal. Technical execution status is separate from business state.
 
 Definitions use a single persisted version; incompatible changes need explicit migration. JSON
-operations retain history indefinitely and have no throughput/pruning claim. PostgreSQL is the
-first proven database. Parallel joins, scheduling, deadlines, cancellation, durable operator
-signal receipts, replay/graph engines and generic compensation selection remain deferred.
+operations retain history indefinitely and have no throughput/pruning claim. The runner is
+proven on PostgreSQL, SQL Server and SQLite. Parallel joins, scheduling, deadlines,
+cancellation, durable operator signal receipts, replay/graph engines and generic compensation
+selection remain deferred.
 
 See the [package-local contract](../../src/Gloaming.Messaging/docs/workflows.md) and [deployment guidance](../../src/Gloaming.Messaging/docs/workflow-deployments.md).

@@ -26,7 +26,7 @@ the `workflows` save capability: register `AddWorkflowValidation<TDbContext>()` 
 [save coordinator](../../Gloaming.EntityFrameworkCore/README.md) with
 `ConfigureGloamingCapabilities<TDbContext>(provider)`. It does not register a runner or worker.
 Registered async validation awaits native verification reads with the save cancellation token.
-PostgreSQL JSONB is the verified provider.
+The runner is proven on PostgreSQL, SQL Server and SQLite; see [Databases](#databases).
 Constructing the runner rejects a context whose workflow table differs from what
 `ConfigureWorkflows` maps, with the shared
 [provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check).
@@ -49,6 +49,31 @@ transaction, save and commit; in inbox processing an `EfInboxHandler` saves and 
 caller commits. Use fresh scopes.
 
 [Complete setup, guarantees, errors, limitations and code samples](../docs/workflows.md).
+
+## Databases
+
+One [behaviour suite](../tests/WorkflowBehaviour) runs on PostgreSQL, SQL Server and SQLite,
+through EF's provider for each and that database's Messaging storage package. Pass the column
+type the database stores JSON text in, such as `jsonb`, `nvarchar(max)` or `TEXT`. Input and
+state are written and read as JSON text, and read back to 64 levels, the admission depth, on
+every database; a definition whose serializer writes deeper stores a process it cannot read.
+
+The runner compares the type and tenant of a loaded process ordinally, so a key matches only its
+exact spelling, whatever the column's collation. SQL Server ignores trailing spaces in string
+equality under every collation, and its default collation also ignores case. There:
+
+- a type or tenant that differs only in case or trailing spaces finds no workflow: `ReadAsync`
+  returns null, and a reply or signal throws `InvalidDataException`;
+- two types that differ only that way share the primary key `(WorkflowType, Id)`, so starting
+  one with the ID of the other's process fails at save with `DbUpdateException`, as reusing an
+  ID under another tenant does on every database. Give each type one spelling.
+
+On SQLite, EF's `BeginTransaction` begins `IMMEDIATE`, so while a turn's transaction is open
+another writer cannot begin one: it waits for the connection's `Default Timeout`, then fails with
+`SQLITE_BUSY`. Competing turns therefore never reach the optimistic concurrency check there; the
+[SQLite package](../Gloaming.Messaging.Sqlite/README.md) describes deferred transactions. EF's
+SQLite provider ignores the schema passed to `ConfigureWorkflows` and creates the table in the
+connection's main database.
 
 ## Packaging and consumer responsibilities
 
