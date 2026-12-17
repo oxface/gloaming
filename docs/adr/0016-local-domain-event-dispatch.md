@@ -1,12 +1,11 @@
-# ADR 0016: composable event capture and reactions before native save
+# 0016: Composable event capture and reactions before native save
 
-Date: 2026-10-15. Status: Implemented. The EventReactions consolidation supersedes the
-earlier Gloaming.Domain positioning and aggregate-bound collection.
+Date: 2026-10-15. Status: Implemented.
 
 Provide platform-only Gloaming.EventReactions and optional Gloaming.EventReactions.EntityFrameworkCore.
 The useful capability is ordered local capture/dispatch, not a Domain or DDD foundation. Consumers
 compose PendingEvents into any object, use an operation sink or forward facts from a pure model.
-Remove the supplied AggregateRoot and mandatory event marker. Event types remain ordinary consumer
+No AggregateRoot base or mandatory event marker is supplied. Event types remain ordinary consumer
 records, including value records.
 
 EF registration selects tracked buffers through CollectFrom<TEntity>(selector) and other scoped
