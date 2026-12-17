@@ -183,8 +183,8 @@ so numbers count in full positional notation and input whitespace does not count
 anything is tracked, even when the mapping's serializer or parser allowed more. The limits are
 fixed constants, not options.
 
-The [save guard](#model-and-save-boundary), called explicitly or registered as the
-`event-streams` capability, admits again every inserted row of an envelope type that
+The [save guard](#model-and-save-boundary), registered as the `event-streams` capability,
+admits again every inserted row of an envelope type that
 ConfigureRequiredInlineState registers. That covers a row staged directly through EF and a
 payload replaced on the tracked row after `AppendAsync`. A violation throws `JsonException`,
 and a JSON `null` or undefined payload throws InvalidOperationException, before EF sends any

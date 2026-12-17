@@ -121,8 +121,7 @@ exercise live OIDC callbacks with their own topology and trust requirements.
 
 - An OIDC client, user directory or session management. The adapter establishes actor
   attribution through native request authentication and authorization only.
-- Universal claims mapping, a default claim name, provider or email lookup and inferred
-  initiators.
-- Propagation of the HTTP actor to workers or messages
-  ([core limits](../Gloaming.ActorIdentity/README.md#not-supported)).
+- A default claim name. Claims mapping, provider or email lookup, initiator population and
+  propagation of the HTTP actor to workers or messages are excluded by the
+  [core limits](../Gloaming.ActorIdentity/README.md#not-supported).
 - Proxy deployment and principal-mutation topologies are unproven; consumers prove their own.

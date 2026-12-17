@@ -43,8 +43,7 @@ scope.ServiceProvider.GetRequiredService<IActorContextInitializer>()
 ```
 
 Business code injects the read accessor. The consumer supplies trusted canonical keys,
-optional attribution and authorization; there is no implicit initiator population or
-propagation. For OIDC, the sample's
+optional attribution and authorization. For OIDC, the sample's
 [actor resolver](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs)
 maps validated issuer/subject to a globally unique application user in consumer-owned Access
 code.
@@ -57,5 +56,6 @@ See [native operation composition](../../Gloaming.Tenancy/docs/composition.md) a
 - A stable wire or persistence format for the context, and cross-process or automatic message
   propagation. A worker or message handler initializes its own scope; a captured operation
   scope is never transferred.
-- Identity-provider lookup, claims mapping, authentication-scheme registration and
+- Identity-provider or email lookup, claims mapping, authentication-scheme registration and
   authorization. These are consumer policy.
+- Implicit initiator population or propagation.
