@@ -319,7 +319,14 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         {
             await using var control = new NpgsqlConnection(connection);
             await control.OpenAsync(Token);
-            await using var kill = new NpgsqlCommand("SELECT pg_terminate_backend(@pid)", control);
+            // pg_terminate_backend only signals by default and returns before the backend has
+            // exited, while its transaction still holds the delivery's row lock; the successor
+            // would then skip the row and find no work. With a timeout it waits until the
+            // backend has exited, after its transaction has been rolled back.
+            await using var kill = new NpgsqlCommand(
+                "SELECT pg_terminate_backend(@pid, 10000)",
+                control
+            );
             kill.Parameters.AddWithValue("pid", pid);
             Assert.Equal(true, await kill.ExecuteScalarAsync(Token));
             scenario.OnHandle = null;
