@@ -34,6 +34,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<InboxDeadLetterPage> ListAsync(
         DbTransaction transaction,
         string subscriptionKey,
@@ -43,8 +44,8 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        SqlServerSql.RequireKey(subscriptionKey);
+        SqlServerSql.RequireKey(producerKey);
         ArgumentNullException.ThrowIfNull(query);
 
         var request = DeadLetterPageRequest.Admit(
@@ -71,6 +72,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<InboxDeadLetter?> GetAsync(
         DbTransaction transaction,
         string subscriptionKey,
@@ -80,8 +82,8 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        SqlServerSql.RequireKey(subscriptionKey);
+        SqlServerSql.RequireKey(producerKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
@@ -95,6 +97,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<InboxRetryResult> RetryAsync(
         DbTransaction transaction,
         string subscriptionKey,
@@ -106,8 +109,8 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        SqlServerSql.RequireKey(subscriptionKey);
+        SqlServerSql.RequireKey(producerKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);

@@ -108,10 +108,18 @@ waits follow the session's `LOCK_TIMEOUT`.
 
 ## Differences from PostgreSQL
 
-- **Key length.** Route, subscription and producer keys hold at most 200 UTF-16 code units, the
-  index key limits allowing. A longer key fails the statement (error 2628 at database
-  compatibility level 150 and above) and writes nothing, unless the excess is trailing spaces,
-  which SQL Server truncates. PostgreSQL keys are unbounded text.
+- **Key length.** Route, subscription and producer keys hold at most 200 UTF-16 code units, below
+  the 256 that envelope admission accepts: two keys and the message id make the inbox's clustered
+  primary key, which SQL Server limits to 900 bytes. Every operation refuses a longer key,
+  trailing spaces included, with an `ArgumentException` before any SQL, so nothing is written and
+  the caller's transaction stays usable. The parameter name is `message` for an envelope's route
+  or producer key at enqueue and intake, `options` for a route selection (at registration too),
+  and the key's own parameter elsewhere. A refusal named `message` is the message's fault, as an
+  `ArgumentException` from envelope construction is: a receiver can reject the delivery without
+  retrying it, and a failure policy can dead-letter a handler whose enqueue was refused. Other
+  refusals name a key the consumer supplied, such as its subscription. The
+  [key length tests](../tests/MessagingSqlServer.IntegrationTests/KeyLengthTests.cs) prove each
+  entry point. PostgreSQL keys are unbounded text.
 - **Trailing spaces.** Keys compare under a binary collation, so case and every other code point
   count, but SQL Server's `=` ignores trailing spaces under every collation: `orders` and
   `orders ` name one producer, one route or one subscription, and a dead-letter failure-code

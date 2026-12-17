@@ -21,6 +21,7 @@ public static class SqlServerOutboxDiagnostics
     /// <returns>The route's backlog at the statement's database time.</returns>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(
         DbTransaction transaction,
         StorageTable table,
@@ -30,7 +31,7 @@ public static class SqlServerOutboxDiagnostics
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        SqlServerSql.RequireKey(routeKey);
 
         string quoted = SqlServerSql.Quote(table);
         cancellationToken.ThrowIfCancellationRequested();

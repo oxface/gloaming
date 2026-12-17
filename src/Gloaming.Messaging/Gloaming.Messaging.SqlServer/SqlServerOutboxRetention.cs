@@ -24,6 +24,7 @@ public static class SqlServerOutboxRetention
     /// the database's future.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public static async Task<int> DeleteCompletedBatchAsync(
         DbTransaction transaction,
         StorageTable table,
@@ -35,7 +36,7 @@ public static class SqlServerOutboxRetention
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        SqlServerSql.RequireKey(routeKey);
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqlServerSql.Quote(table);

@@ -42,7 +42,7 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 128 characters, or the route
-    /// selection is empty or holds a blank key.</exception>
+    /// selection is empty or holds a blank key or a key longer than 200 characters.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     public SqlServerOutboxDispatcher(
@@ -58,12 +58,25 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
         ArgumentNullException.ThrowIfNull(options);
 
         options = MessagingStorageRules.AdmitDispatchOptions(options);
-        routeKeys = options.RouteKeys?.ToArray();
+        routeKeys = RouteKeys(options);
         this.table = SqlServerSql.Quote(table);
         this.publisher = publisher;
         this.options = options;
         this.logger = logger;
         this.failurePolicy = failurePolicy;
+    }
+
+    // The admitted route selection, or null for every route. Registration calls it too, so a key
+    // the table cannot hold fails there rather than at the first resolution.
+    internal static string[]? RouteKeys(OutboxDispatchOptions options)
+    {
+        if (options.RouteKeys is not { } routes)
+            return null;
+
+        foreach (string route in routes)
+            SqlServerSql.RequireKey(route, nameof(options));
+
+        return [.. routes];
     }
 
     /// <inheritdoc />
