@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
 // The transaction requirement, pin, latch and stored-read contracts workflows take from the
-// shared staged-participation API (ADR 0047, step 4), through the save coordinator.
+// shared staged-participation API (ADR 0047), through the save coordinator.
 // EntityFrameworkCore.Tests proves those rules once, without a database; these cases prove
 // that workflows take part in each one under their own name, and prove the stored read, which
 // needs a database.

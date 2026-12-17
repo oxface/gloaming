@@ -410,18 +410,14 @@ Preserve original fixtures and verify native readers and provider behavior after
 updates, even when the Gloaming implementation is unchanged. Regenerate fixtures only for a
 separately reviewed application contract, never to conceal an incompatible reader.
 
-Messages and contribution values are limited to 64 JSON containers
-([durable JSON depth](adr/0034-durable-json-depth.md)); no data rewrite is supplied. Their
-payloads are also limited to 1 MiB of canonical JSON, counted as PostgreSQL renders the stored
-JSONB value ([canonical payload budget](adr/0040-canonical-message-payload-budget.md)). Event
-store appends apply the same depth and size limits to event payloads
-([event payload admission](adr/0042-event-payload-admission.md)), and audit entries to their
-details ([audit details admission](adr/0045-audit-details-admission.md)). None of these values
-can repeat a property name within an object
-([envelope payload admission](adr/0048-envelope-payload-admission.md)). `Gloaming.Messaging`,
-`Gloaming.EventSourcing.EntityFrameworkCore` and `Gloaming.Auditing.EntityFrameworkCore`
-restore [`Gloaming.Json`](../src/Gloaming.Json/README.md) as a dependency; it implements these
-limits and does not rewrite stored JSON ([ADR 0044](adr/0044-json-admission-package.md)).
+Messages and contribution values are limited to 64 JSON containers; no data rewrite is supplied.
+Their payloads are also limited to 1 MiB of canonical JSON, counted as PostgreSQL renders the
+stored JSONB value. Event store appends apply the same depth and size limits to event payloads,
+and audit entries to their details. None of these values can repeat a property name within an
+object. `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
+`Gloaming.Auditing.EntityFrameworkCore` restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
+as a dependency; it implements these limits and does not rewrite stored JSON
+([durable JSON admission](adr/0034-durable-json-admission.md)).
 No retained-data migration is supplied before
 1.0. Update exact package versions, feed configuration, locks, adoption metadata and
 documentation together.

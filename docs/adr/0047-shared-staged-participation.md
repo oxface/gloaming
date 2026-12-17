@@ -95,7 +95,7 @@ staged evidence:
   transaction at once, and due intents, contributions and workflows enqueue their outgoing
   messages the same way ([0050](0050-messaging-storage-seam.md));
 - aggregate rebuilding saves its own repair inside the caller's transaction
-  ([0008](0008-native-optimistic-aggregate-rebuilding.md));
+  ([0005](0005-aggregate-writes-and-rebuilding.md));
 - tenant ownership, event-stream append and event-reaction guards validate tracked state only
   and read nothing from the database;
 - the agent and conversation stores save their own rows in the call that stages them
@@ -131,7 +131,7 @@ packages reference `Gloaming.EntityFrameworkCore` with ordinary minimum-version 
 an application keeps every Gloaming package on one version
 ([one Gloaming version](../compatibility.md#one-gloaming-version)).
 
-Publishing the API adds no permit framework, which [0008](0008-native-optimistic-aggregate-rebuilding.md)
+Publishing the API adds no permit framework, which [0005](0005-aggregate-writes-and-rebuilding.md)
 excludes. Each capability keeps its `StagedParticipation` instance private, so other code can add
 no proposal to it and present no evidence its guard accepts. Code that builds its own instance
 affects only the saves its own guard checks, and every check can only reject a save.

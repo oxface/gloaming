@@ -24,6 +24,13 @@ The [API composition](../Api/DemoComposition.cs) registers module services expli
 [endpoints](../Api/Endpoints/OrganizationEndpoints.cs) call Contracts. Hosts apply migrations
 and seed demo data only in their explicit setup modes.
 
+Business endpoints and the HTTP identity and admission bridges call Contracts only. Host
+composition, native migration tooling and finite setup may use the modules' public `DbContext`
+types and configuration, which keeps registration, saves and transactions explicit without a
+custom persistence facade. Inventory stores the admitted Organization key without a database
+foreign key into Access. These boundaries are sample policy: they change no Gloaming library and
+do not stop privileged EF or raw SQL access.
+
 ## Inventory
 
 Inventory shows the event-sourcing libraries:

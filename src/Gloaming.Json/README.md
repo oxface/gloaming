@@ -58,9 +58,7 @@ Raw input whitespace is not counted, so consumers still bound raw transport bodi
 sizes and collection counts. Admission assumes a UTF-8 database encoding; another encoding can
 reject escaped characters it cannot represent. Admission checks no other column. Values written
 through native SQL or other sessions are not admitted unless their writer calls it.
-See [ADR 0040](../../docs/adr/0040-canonical-message-payload-budget.md) for the budget,
-[ADR 0044](../../docs/adr/0044-json-admission-package.md) for the package and
-[ADR 0046](../../docs/adr/0046-postgresql-storable-message-admission.md) for the storable values.
+See [ADR 0034](../../docs/adr/0034-durable-json-admission.md) for the decision.
 
 ## Text admission
 
@@ -85,7 +83,7 @@ source, action, subject, outcome, reason and tenant text. A value from a peer, s
 header, is rejected as invalid input before any SQL runs, instead of failing the insert as a
 storage error or making every later read and span carry an unbounded value. Like the JSON rule, it
 assumes a UTF-8 database encoding and checks no other column. See
-[ADR 0046](../../docs/adr/0046-postgresql-storable-message-admission.md).
+[ADR 0034](../../docs/adr/0034-durable-json-admission.md).
 
 ## Repeated property names
 
@@ -95,7 +93,7 @@ repeats a property name at any nesting level. Names are compared ordinally after
 escapes, so `{"a":1,"\u0061":2}` is rejected, while `{"a":1,"A":2}` and the same name in
 separate objects are admitted. The message names the subject but not the property. There is no
 option to allow repeated names: message envelopes, contribution values, event payloads and
-audit details all reject them. See [ADR 0048](../../docs/adr/0048-envelope-payload-admission.md).
+audit details all reject them. See [ADR 0034](../../docs/adr/0034-durable-json-admission.md).
 
 ## Wrapper depth
 

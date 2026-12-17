@@ -2,7 +2,7 @@
 # Release workflow steps that need more than a few lines of shell, run from the workflow's own
 # commit. Each command reads the inputs its step passes in the environment and writes GitHub
 # Actions outputs. Publishing jobs keep their registry commands inline, because they run only
-# SDK and registry tools (ADR 0036).
+# SDK and registry tools (ADR 0035).
 set -euo pipefail
 
 # The release tag this run publishes: the one Release Please created on a main push, or the
