@@ -1,5 +1,8 @@
+using System.Net.Http.Json;
+using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.AspNetCore.TestHost;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
@@ -7,83 +10,63 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 // Protects: finite setup input and runtime credential checks.
 public sealed partial class CompositionTests
 {
+    // Both runtime databases are a listener, so each refusal shows that startup stopped before a
+    // connection; the "none" row is the paired control that reaches it.
     [Theory]
+    [InlineData("none")]
     [InlineData("ConnectionStrings__Setup")]
     [InlineData("ConnectionStrings__Inventory")]
     [InlineData("Parameters__postgres-password")]
     public async Task HttpHostRejectsOtherCredentialsBeforeOpeningRuntimeConnections(string key)
     {
+        using var database = new ConnectionListener();
         var environment = new Dictionary<string, string>
         {
-            ["ConnectionStrings__Access"] =
-                "Host=127.0.0.1;Port=1;Database=unused;Username=runtime",
-            ["ConnectionStrings__Sales"] = "Host=127.0.0.1;Port=1;Database=unused;Username=runtime",
+            ["ConnectionStrings__Access"] = database.Postgres,
+            ["ConnectionStrings__Sales"] = database.Postgres,
             ["ConnectionStrings__Setup"] = "",
             ["Parameters__postgres-password"] = "",
+            ["Oidc__Authority"] = "https://identity.test",
+            ["Oidc__ClientId"] = "configured-demo",
         };
-        environment[key] = "deliberately-forbidden-provisioning-value";
+        if (key != "none")
+            environment[key] = "deliberately-forbidden-provisioning-value";
+
         await using var process = new ChildHost(typeof(DemoComposition).Assembly, environment);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        if (key == "none")
+        {
+            await database.WaitForConnectionAsync(timeout.Token);
+            return;
+        }
 
         Assert.NotEqual(0, await process.WaitForExitAsync(timeout.Token));
-        Assert.Contains(
-            "Keep credentials other than ConnectionStrings:Access, ConnectionStrings:Sales out of the HTTP host.",
-            process.StandardError,
-            StringComparison.Ordinal
-        );
+        Assert.False(database.Reached);
         Assert.DoesNotContain(
             "deliberately-forbidden-provisioning-value",
-            process.StandardError,
+            process.Output,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain("Now listening", process.StandardOutput, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("partial", "Configure a HTTPS DemoIdentity:Issuer")]
-    [InlineData("insecure-issuer", "Configure a HTTPS DemoIdentity:Issuer")]
-    [InlineData("duplicate-subjects", "Configure a HTTPS DemoIdentity:Issuer")]
-    [InlineData(
-        "sales-password",
-        "Give ConnectionStrings:Sales a runtime login name and a nonempty password."
-    )]
-    public async Task InvalidDemoSetupInputsFailBeforeCreatingSchemaOrLogins(
-        string fault,
-        string message
-    )
+    [InlineData("partial")]
+    [InlineData("insecure-issuer")]
+    [InlineData("duplicate-subjects")]
+    [InlineData("sales-password")]
+    public async Task InvalidDemoSetupInputsFailBeforeCreatingSchemaOrLogins(string fault)
     {
         var logins = await NewLoginsAsync();
         await using var process = new ChildHost(
             typeof(DemoComposition).Assembly,
-            new()
-            {
-                ["ConnectionStrings__Setup"] = logins.Owner,
-                ["ConnectionStrings__Access"] = logins.Access,
-                ["ConnectionStrings__Sales"] =
-                    fault == "sales-password"
-                        ? new NpgsqlConnectionStringBuilder(logins.Sales)
-                        {
-                            Password = null,
-                        }.ConnectionString
-                        : logins.Sales,
-                ["DemoIdentity__Issuer"] =
-                    fault == "insecure-issuer" ? "http://identity.test" : "https://identity.test",
-                ["DemoIdentity__AlphaSubject"] = "alpha-subject",
-                ["DemoIdentity__BetaSubject"] =
-                    fault == "partial" ? ""
-                    : fault == "duplicate-subjects" ? "alpha-subject"
-                    : "beta-subject",
-            },
+            DemoSetupEnvironment(logins, fault),
             "--initialize-demo"
         );
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
 
         Assert.NotEqual(0, await process.WaitForExitAsync(timeout.Token));
-        Assert.Contains(message, process.StandardError);
-        Assert.DoesNotContain("demo initialized", process.StandardOutput);
-
         await using var database = new NpgsqlConnection(logins.Owner);
         await database.OpenAsync(Token);
         await using var command = new NpgsqlCommand(
@@ -104,4 +87,77 @@ public sealed partial class CompositionTests
         );
         Assert.Equal(true, await command.ExecuteScalarAsync(Token));
     }
+
+    // The paired control for the invalid inputs above, and the documented handoff: the finite
+    // setup needs no OIDC, and the HTTP host serves the rows it seeded on the two logins it created.
+    [Fact]
+    public async Task FiniteSetupSeedsTheRowsTheHttpHostServesOnItsLogins()
+    {
+        var logins = await NewLoginsAsync();
+        await using (
+            var process = new ChildHost(
+                typeof(DemoComposition).Assembly,
+                DemoSetupEnvironment(logins, fault: null),
+                "--initialize-demo"
+            )
+        )
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            Assert.True(await process.WaitForExitAsync(timeout.Token) == 0, process.Output);
+        }
+
+        await using var app = await StartAsync(logins: logins, initialize: false, provision: false);
+        using var client = app.GetTestClient();
+        using var request = Request(
+            app,
+            "/organizations/north-supply/identity",
+            "https://identity.test"
+        );
+        using var admitted = await client.SendAsync(request, Token);
+        admitted.EnsureSuccessStatusCode();
+        Assert.Equal(
+            new TenantIdentityResponse(ActorKind.Human, "application-alpha", "wholesale-alpha"),
+            await admitted.Content.ReadFromJsonAsync<TenantIdentityResponse>(Token)
+        );
+        Assert.Equal(
+            7,
+            (
+                await client.GetFromJsonAsync<CatalogResponse>(
+                    "/organizations/south-supply/catalog",
+                    Token
+                )
+            )!
+                .Stock
+                .AvailableQuantity
+        );
+    }
+
+    // One input set for the finite setup; each fault changes exactly one of its values.
+    private static Dictionary<string, string> DemoSetupEnvironment(
+        TestLogins logins,
+        string? fault
+    ) =>
+        new()
+        {
+            ["ConnectionStrings__Setup"] = logins.Owner,
+            ["ConnectionStrings__Access"] = logins.Access,
+            ["ConnectionStrings__Sales"] =
+                fault == "sales-password"
+                    ? new NpgsqlConnectionStringBuilder(logins.Sales)
+                    {
+                        Password = null,
+                    }.ConnectionString
+                    : logins.Sales,
+            ["Oidc__Authority"] = "",
+            ["Oidc__ClientId"] = "",
+            ["Oidc__ClientSecret"] = "",
+            ["DemoIdentity__Issuer"] =
+                fault == "insecure-issuer" ? "http://identity.test" : "https://identity.test",
+            ["DemoIdentity__AlphaSubject"] = "shared-subject",
+            ["DemoIdentity__BetaSubject"] =
+                fault == "partial" ? ""
+                : fault == "duplicate-subjects" ? "shared-subject"
+                : "beta-subject",
+        };
 }

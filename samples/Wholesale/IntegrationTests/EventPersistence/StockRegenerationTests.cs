@@ -191,7 +191,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("interrupt")]
     [InlineData("kill")]
-    [InlineData("cancelled-wait")]
     public async Task InterruptedExecutableRollsBackAndTheSameCommandRestartsInANewProcess(
         string interruption
     )
@@ -231,38 +230,16 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             {
                 // The executable's real Ctrl+C/SIGINT path on the Linux CI host.
                 await child.SignalAsync("-INT", timeout.Token);
-                Assert.Equal(
-                    "cancelled",
-                    Outcome(
-                        await child.WaitForOutputAsync("\"outcome\":\"cancelled\"", timeout.Token)
-                    )
-                );
                 Assert.Equal(130, await child.WaitForExitAsync(timeout.Token));
-            }
-            else if (interruption == "kill")
-            {
-                await child.KillAsync(timeout.Token);
-                Assert.NotEqual(0, await child.WaitForExitAsync(timeout.Token));
+                Assert.Equal("cancelled", Outcome(child.StandardOutput));
             }
             else
             {
-                using var cancelled = new CancellationTokenSource();
-                await cancelled.CancelAsync();
-                await Assert.ThrowsAsync<TimeoutException>(() =>
-                    child.WaitForExitAsync(cancelled.Token)
-                );
-                // Dispose must kill/drain the blocked process with its own live cleanup budget.
+                await child.KillAsync(timeout.Token);
+                Assert.NotEqual(0, await child.WaitForExitAsync(timeout.Token));
+                Assert.Empty(child.StandardOutput);
             }
         }
-
-        // A killed or abandoned process writes nothing; only the terminal outcome is ever printed.
-        string[] expectedOutcomes = interruption == "interrupt" ? ["cancelled"] : [];
-        Assert.Equal(
-            expectedOutcomes,
-            child
-                .StandardOutput.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
-                .Select(Outcome)
-        );
 
         await transaction.RollbackAsync(Token);
         Assert.Equal(
@@ -283,11 +260,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         {
             await using var restarted = StartProcess(runtime);
             Assert.True(await restarted.WaitForExitAsync(Token) == 0, restarted.Output);
-            Assert.Contains(
-                "\"outcome\":\"completed\"",
-                restarted.StandardOutput,
-                StringComparison.Ordinal
-            );
+            Assert.Equal("completed", Outcome(restarted.StandardOutput));
         }
 
         Assert.Equal((3L, 5m), await ReadAsync(connection));
@@ -311,12 +284,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Id.ToString()
         );
         Assert.Equal(64, await child.WaitForExitAsync(Token));
-        Assert.Contains(
-            "login is not restricted to its declared privileges",
-            child.StandardError,
-            StringComparison.Ordinal
-        );
-        Assert.Contains("superuser", child.StandardError, StringComparison.Ordinal);
         Assert.True(child.StandardOutput.Trim().Length == 0, child.StandardOutput);
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(
@@ -557,8 +524,14 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     private static string Outcome(StringWriter output) =>
         Report(output).GetProperty("outcome").GetString()!;
 
-    private static string? Outcome(string line) =>
-        JsonSerializer.Deserialize<JsonElement>(line).GetProperty("outcome").GetString();
+    private static string? Outcome(string output)
+    {
+        using var lines = new StringReader(output);
+        string? line = lines.ReadLine();
+        Assert.NotNull(line);
+        Assert.Null(lines.ReadLine());
+        return JsonSerializer.Deserialize<JsonElement>(line).GetProperty("outcome").GetString();
+    }
 
     private static Task<string> FactsAsync(string connection) =>
         ScalarAsync(

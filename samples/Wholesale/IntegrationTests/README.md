@@ -37,8 +37,11 @@ them.
 
 Classes that inspect process-wide telemetry join the `Native telemetry` collection, which runs
 alone. `Scenarios` holds test-owned journeys that call the module Contracts. `TestEntryPoint`
-runs test-owned journeys and crash cuts as child processes through `--scenario`: `history`,
-`schema-evolution`, `receipt-before-commit` and `receipt-after-commit`. They use the database in
+runs the command-receipt crash cuts as child processes through `--scenario`:
+`receipt-before-commit` and `receipt-after-commit`. They use the database in
 `WHOLESALE_SCENARIO_CONNECTION` and have a 60-second deadline. Other process tests launch the
-real Api and Worker. The [Inventory event literals](Fixtures/Inventory/README.md) are
+real Api and Worker. Startup refusal tests that must show no connection was attempted point the
+host at a `ConnectionListener` that never answers; a paired control row with valid input reaches
+it. Other refusal tests assert the exit status and unchanged state. The
+[Inventory event literals](Fixtures/Inventory/README.md) are
 Wholesale-owned payload fixtures.

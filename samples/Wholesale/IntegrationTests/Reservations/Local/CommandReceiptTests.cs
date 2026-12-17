@@ -179,16 +179,19 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
             (await proof.ReadAsync(order.OrderId, Token)).Status
         );
         await AssertCountsAsync(proof, receipts: 1, requests: 4);
-        Assert.Contains(
-            $"\"OrderId\":\"{order.OrderId:D}\"",
-            await OperatorAsync(
-                proof,
-                transport,
-                local ? "read" : "read-order",
-                "--OrderId",
-                order.OrderId.ToString("D")
-            ),
-            StringComparison.Ordinal
+        string orderOutput = await OperatorAsync(
+            proof,
+            transport,
+            local ? "read" : "read-order",
+            "--OrderId",
+            order.OrderId.ToString("D")
+        );
+        Assert.Equal(
+            order.OrderId,
+            JsonSerializer
+                .Deserialize<JsonElement>(orderOutput)
+                .GetProperty(nameof(StockReservationOrder.OrderId))
+                .GetGuid()
         );
         if (local)
             return;
@@ -206,10 +209,19 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
             "--ReplyDeadline",
             DateTimeOffset.UtcNow.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture)
         );
-        Assert.Contains(
-            requestId.ToString("D"),
-            await OperatorAsync(proof, transport, "read", "--RequestId", requestId.ToString("D")),
-            StringComparison.Ordinal
+        string requestOutput = await OperatorAsync(
+            proof,
+            transport,
+            "read",
+            "--RequestId",
+            requestId.ToString("D")
+        );
+        Assert.Equal(
+            requestId,
+            JsonSerializer
+                .Deserialize<JsonElement>(requestOutput)
+                .GetProperty(nameof(StockIssueRequest.RequestId))
+                .GetGuid()
         );
         await AssertCountsAsync(proof, receipts: 1, requests: 5);
     }

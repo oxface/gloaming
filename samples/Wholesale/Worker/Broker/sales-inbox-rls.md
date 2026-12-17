@@ -20,7 +20,8 @@ the host registers no stop policy or operator recovery.
 ## Setup and run
 
 Run the module and queue [setup](README.md#run-the-executable) first. Provision the login with a
-connection that owns the three Sales tables below and can create roles; no broker is needed:
+connection that owns the three Sales tables below and can create roles; no broker is needed. On
+storage without those tables, setup fails without creating a schema or the login:
 
 ```sh
 ConnectionStrings__SalesRepliesSetup='Host=localhost;Database=sales;Username=postgres;Password=***' \
@@ -43,8 +44,8 @@ Organization=wholesale-alpha \
 
 `Organization` is required and must exactly match an
 [admitted Organization](../../modules/Access/README.md#admitted-organizations); otherwise startup
-fails before opening a database connection. Startup also fails on any other nonempty connection
-string, including the setup and broker ones, and on `Parameters__postgres-password`, through the
+fails before opening a database connection. So does any other nonempty connection string,
+including the setup and broker ones, and `Parameters__postgres-password`, through the
 [credential guard](../../ServiceDefaults/HostCredentials.cs) every restricted Wholesale host
 shares. Other secret names are not detected.
 

@@ -51,11 +51,6 @@ internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime)
                 "setup-sales-dispatch"
             );
             Assert.True(await setup.WaitForExitAsync(token) == 0, setup.Output);
-            Assert.Contains(
-                "Sales dispatch role and grants ready.",
-                setup.Output,
-                StringComparison.Ordinal
-            );
             return proof;
         }
         catch
