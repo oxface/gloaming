@@ -10,7 +10,7 @@ public interface IInbox<TStore>
     /// <summary>Inserts or compares retained work. Commit before acknowledging the transport.</summary>
     /// <remarks>
     /// Requires no ambient transaction; the storage package states the isolation it requires
-    /// (ReadCommitted on PostgreSQL). Retained incompatible content throws
+    /// (ReadCommitted on PostgreSQL and SQL Server). Retained incompatible content throws
     /// InboxMessageConflictException. A receipt removed by retention can queue again. Three conflicting-key
     /// observations that find no row throw without acceptance; native SELECT/RLS visibility remains
     /// consumer-owned.

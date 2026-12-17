@@ -9,7 +9,8 @@ workers' delegates.
 
 The adapter references no database provider. The shared
 [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs) runs through a context
-on PostgreSQL ([outbox suite](../tests/MessagingOutboxPostgres.IntegrationTests/EfContextStorageTests.cs))
+on PostgreSQL ([outbox suite](../tests/MessagingOutboxPostgres.IntegrationTests/EfContextStorageTests.cs)),
+SQL Server ([SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/EfContextStorageTests.cs))
 and SQLite ([EF suite](../tests/MessagingEntityFrameworkCoreSqlite.Tests/EfContextStorageTests.cs));
 see [database support](../../../docs/compatibility.md#database-support).
 
@@ -108,6 +109,7 @@ keep running for the handler's writes.
 
 Neither this adapter nor the storage packages
 ([PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
+[SQL Server](../Gloaming.Messaging.SqlServer/README.md),
 [SQLite](../Gloaming.Messaging.Sqlite/README.md)) provide inbox or outbox
 EF mappings. The storage package binds each operation to a
 `StorageTable(schema, name)` and publishes the tables' DDL, which a consumer copies into its own

@@ -184,6 +184,22 @@ back. The [non-EF suite](../tests/MessagingPostgres.Tests/NpgsqlStorageTests.cs)
 shared [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs) this way, with no
 `DbContext` and nothing registered.
 
+### Dapper sample
+
+The [Dapper sample](../samples/Dapper/Billing.cs) compiles the produce and consume paths above:
+one Billing module keyed by the marker type `DapperModule`, its `InvoiceIssuer` writing an
+invoice with Dapper and enqueueing its message on the caller's transaction, and an
+`OrderPlacedHandler` writing the invoice for a consumed order on the delivery's transaction. Its
+[test](../tests/MessagingPostgres.Tests/DapperSampleTests.cs) runs the shared storage behaviour
+suite through that code against PostgreSQL. Commit keeps the invoice and its message, rollback
+leaves neither, and a redelivered order leaves one invoice.
+
+The consumer owns everything around the stores: the
+[migration](../samples/Dapper/BillingMigration.cs), with the outbox and inbox DDL copied in as
+literal text; the connection; the transaction, which it begins, passes to each call and commits
+only when every write in it succeeded; and the choice of Dapper, which no Gloaming package
+references.
+
 ## With EF
 
 The EF examples use `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Storage`

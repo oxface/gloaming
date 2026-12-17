@@ -115,6 +115,8 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["Microsoft.Data.Sqlite"]
         ),
+        // SQL Server storage on the base ADO.NET types; the caller's connection supplies the driver.
+        ["Gloaming.Messaging.SqlServer"] = Declares(projects: ["Gloaming.Messaging"]),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [NpgsqlEf]
@@ -215,6 +217,9 @@ public sealed class PackageDependencyTests
         // The ADO.NET storage names no EF package (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Excludes(prefixes: [Ef, "RabbitMQ"]),
         ["Gloaming.Messaging.Sqlite"] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
+        ["Gloaming.Messaging.SqlServer"] = Excludes(
+            prefixes: [Ef, "Microsoft.Data.SqlClient", "Npgsql", "RabbitMQ"]
+        ),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
             prefixes: ["Npgsql", "RabbitMQ"]
@@ -253,6 +258,7 @@ public sealed class PackageDependencyTests
         "Gloaming.Messaging.Postgres",
         "Gloaming.Messaging.RabbitMQ",
         "Gloaming.Messaging.Sqlite",
+        "Gloaming.Messaging.SqlServer",
         "Gloaming.Messaging.Workflows.EntityFrameworkCore",
         "Gloaming.Persistence.EntityFrameworkCore.Postgres",
     ];
@@ -424,6 +430,16 @@ public sealed class PackageDependencyTests
     {
         foreach (string package in InFamily(Messaging).Where(name => name != Hosting))
             AssertNoDependencyInClosure(package, "Microsoft.Extensions.Hosting");
+    }
+
+    // Dapper is the consumer's choice: the storage takes the caller's ADO.NET transaction, so a
+    // Dapper caller needs no Gloaming package for it (ADR 0050). Only the Messaging Dapper sample
+    // and its test reference it.
+    [Fact]
+    public void NoPackageDependsOnDapper()
+    {
+        foreach (string package in RepositoryProjects.Packages.Keys)
+            AssertNoDependencyInClosure(package, "Dapper");
     }
 
     [Fact]

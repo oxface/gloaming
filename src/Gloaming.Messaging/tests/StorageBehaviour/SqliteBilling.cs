@@ -56,6 +56,9 @@ public static class SqliteBilling
         public override string InboxTable => "\"main\".\"billing_inbox\"";
         public override string InvoiceTable => "\"invoices\"";
 
+        // SQLite has one database writer: a second write transaction waits for the first.
+        public override bool ConcurrentWriters => false;
+
         public override IOutbox<TStore> Outbox { get; } =
             new SqliteOutbox<TStore>(SqliteBilling.Outbox);
 

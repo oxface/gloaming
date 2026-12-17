@@ -40,6 +40,7 @@
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />

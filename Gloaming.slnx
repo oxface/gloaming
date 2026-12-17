@@ -75,6 +75,7 @@
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
+    <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/Benchmarks/">
     <Project Path="src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/MessagingPostgres.PerformanceTests.csproj" />
@@ -93,6 +94,7 @@
     <Project Path="src/Gloaming.Messaging/tests/StorageBehaviour/Messaging.StorageBehaviour.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj" />
   </Folder>
   <Folder Name="/Libraries/" />
   <Folder Name="/Libraries/ActorIdentity/">
@@ -191,6 +193,7 @@
     <Project Path="tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
   </Folder>
   <Folder Name="/Samples/Messaging/">
+    <Project Path="src/Gloaming.Messaging/samples/Dapper/Messaging.Dapper.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Producer/Messaging.Producer.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />

@@ -115,11 +115,12 @@ fields, operation outcomes, timing options and registration responsibilities.
   the caller commits only when every write in the transaction succeeded: a caller that catches a
   failed save and commits anyway commits the message. Each module creates its inbox and outbox
   tables from its storage package's DDL ([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#tables),
+  [SQL Server](../Gloaming.Messaging.SqlServer/README.md#tables),
   [SQLite](../Gloaming.Messaging.Sqlite/README.md#tables)) in its own migrations. Native storage
   operations use SQL and do not require an EF mapping.
-- Constructing or registering a PostgreSQL or SQLite store validates only its table identity and
-  options: no model is inspected, no database is queried, no connection is opened and no
-  migration needs to be applied. Enqueue checks the caller's transaction and
+- Constructing or registering a PostgreSQL, SQL Server or SQLite store validates only its table
+  identity and options: no model is inspected, no database is queried, no connection is opened
+  and no migration needs to be applied. Enqueue checks the caller's transaction and
   dispatch checks for an open connection without an ambient transaction at operation time;
   both discover database/schema availability through their actual SQL.
 
@@ -149,8 +150,8 @@ The inbox is a retained incoming queue with independently selected tables and re
    passes; the optional worker resolves the registered handler in a fresh scope per attempt.
    Local business effects, processing completion and newly produced outbox work
    commit together. The processor holds a native lock through bounded local processing rather
-   than using an expiring claim: a row lock on PostgreSQL, the database write lock on SQLite.
-   External effects are outgoing work.
+   than using an expiring claim: a row lock on PostgreSQL and SQL Server, the database write lock
+   on SQLite. External effects are outgoing work.
 
 The receiving module owns its context and commit independently of the sender. A native
 RabbitMQ two-module sample proves rollback without ack and committed intake before ack
