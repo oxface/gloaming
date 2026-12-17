@@ -97,7 +97,8 @@ the durable retry schedule.
 
 Unconfirmed outbox failure accounting or completion faults the outbox worker without another
 poll. The inbox worker likewise stops on `InboxFailureAccountingException` from the step, or
-if the transaction delegate throws after the step returns `FailureRecorded`. It logs a critical
+if the transaction delegate throws after the step returns `FailureRecorded`, including a rejected
+commit and a lost commit response. It logs a critical
 supervision diagnostic and surfaces the original exception to the native host in either case.
 `HostOptions.BackgroundServiceExceptionBehavior` decides the host's response: `StopHost`, the
 native default, shuts down the whole host; `Ignore` leaves the host running with this worker

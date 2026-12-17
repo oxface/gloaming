@@ -21,12 +21,11 @@ dispatcher takes the same options.
 The options type is in `Gloaming.Messaging`; native claim SQL is in each storage package.
 Neither depends on a transport or sample.
 `IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
-An empty collection, null entry or whitespace entry throws `ArgumentException` during
-registration or when the dispatcher is resolved, before database I/O. Keys are exact and
+[`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules) admits the keys
+during registration or when the dispatcher is resolved, before database I/O. Keys are exact and
 case-sensitive; whitespace is not trimmed (SQL Server ignores trailing spaces in comparisons;
 see its [differences](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
-Each resolved dispatcher copies the supplied collection once. Configuration changes require a
-fresh dispatcher; changing a mutable input cannot retarget a live dispatcher.
+Configuration changes require a fresh dispatcher.
 
 Claims apply a parameterized route predicate before their row locking; on PostgreSQL it is
 `destination COLLATE "C" = ANY(@routeKeys)` before `FOR UPDATE SKIP LOCKED`. The predicate is

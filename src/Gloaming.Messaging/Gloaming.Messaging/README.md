@@ -122,16 +122,16 @@ locking and fences, and the rules never call back into storage.
   values through current admission. A `JsonException` or `ArgumentException` means the retained
   values can no longer be admitted and will fail again on every attempt, so a store can
   dead-letter the row under the hold it already has.
-- `DeadLetterPageRequest.Admit` validates a dead-letter page query before any database work: a
-  page size from 1 through 100, an optional failure code by `IsCode`, and a continuation that
-  must come from the same store kind, table, lane and filter. The store reads at most
-  `ReadLimit` rows in `(dead_lettered_at, message_id)` order after `After`, and `Page` returns
-  the page and its continuation. Continuations are opaque and grant no authority. Each storage
-  package keeps its own paging SQL.
+- `DeadLetterPageRequest.Admit` validates a dead-letter page query and its continuation before
+  any database work, against the
+  [dead-letter query contract](../docs/outbox-recovery.md#dead-letter-queries). The store reads
+  at most `ReadLimit` rows after `After` in that order, and `Page` returns the page and its
+  continuation. Each storage package keeps its own paging SQL.
 - `MessagingStorageRules` admits a store's options before any database work:
-  `AdmitDispatchOptions` (positive lease, nonnegative retry delay, nonblank route keys, copied so
-  later changes to the caller's collection don't change the selection), `AdmitProcessingOptions`
-  (nonnegative retry delay) and `AdmitRetentionBatchSize` (1 through 1000). Invalid options throw
+  `AdmitDispatchOptions` (positive lease, nonnegative retry delay, and route keys that are null
+  or a nonempty collection with no null or blank entry, copied so later changes to the caller's
+  collection can't retarget a live dispatcher), `AdmitProcessingOptions` (nonnegative
+  retry delay) and `AdmitRetentionBatchSize` (1 through 1000). Invalid options throw
   `ArgumentOutOfRangeException`, and an invalid route selection `ArgumentException`.
 
 ### Failure codes

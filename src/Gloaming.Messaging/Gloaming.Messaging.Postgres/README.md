@@ -276,8 +276,8 @@ ends.
 ## Tenancy and row security
 
 The optional `tenant_key` column holds the envelope's TenantKey. Storage does not consult
-EF mappings, ownership filters or save guards. Before enabling tenant-scoped recovery on a
-shared table that previously relied on EF filters, install and verify equivalent PostgreSQL row
+EF mappings, ownership filters or save guards, so EF filters never scope it. Before enabling
+tenant-scoped recovery on a shared table, install and verify equivalent PostgreSQL row
 policies under the actual recovery login, or use separate tenant stores. A route or subscription
 key alone does not restrict an inspection to one tenant. An EF consumer whose policies are
 deployed from its model can map the tenant column read-only and exclude it from migrations, as
