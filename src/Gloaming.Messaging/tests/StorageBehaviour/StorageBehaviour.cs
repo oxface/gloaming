@@ -28,6 +28,7 @@ public abstract class StorageBehaviour<TStore>
         {
             await InvoiceAsync(harness, transaction.Transaction, discarded.MessageId);
             await harness.Outbox.EnqueueAsync(transaction.Transaction, discarded, Token);
+            Assert.Equal(1L, await harness.PendingAsync(transaction.Transaction, Route));
             await transaction.RollbackAsync();
         }
 
@@ -115,8 +116,10 @@ public abstract class StorageBehaviour<TStore>
 
             // Do this before the winner completes: a completed-row predicate alone cannot fence
             // the stale publisher while a new lease is active.
+            var winningClaim = await ReadOutboxStateAsync(harness);
             old.Release();
             Assert.Equal(OutboxDispatchResult.ClaimLost, await staleDispatch);
+            Assert.Equal(winningClaim, await ReadOutboxStateAsync(harness));
             Assert.Equal(
                 OutboxDispatchResult.NoWork,
                 await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
@@ -218,8 +221,19 @@ public abstract class StorageBehaviour<TStore>
                 1,
                 await harness.DeleteCompletedAsync(transaction.Transaction, Route, cutoff)
             );
+            await transaction.RollbackAsync();
+        }
+
+        Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable));
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                1,
+                await harness.DeleteCompletedAsync(transaction.Transaction, Route, cutoff)
+            );
             await transaction.CommitAsync();
         }
+
         Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
     }
 
@@ -441,9 +455,41 @@ public abstract class StorageBehaviour<TStore>
                     cutoff
                 )
             );
+            await transaction.RollbackAsync();
+        }
+
+        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable));
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                1,
+                await harness.DeleteProcessedAsync(
+                    transaction.Transaction,
+                    Subscription,
+                    Producer,
+                    cutoff
+                )
+            );
             await transaction.CommitAsync();
         }
+
         Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
+    }
+
+    private static async Task<object[]> ReadOutboxStateAsync(StorageHarness<TStore> harness)
+    {
+        await using var command = harness.Reads.CreateCommand();
+        command.CommandText = $"""
+            SELECT lease_token, lease_until, attempts, revision, available_at, dispatched_at,
+                dead_lettered_at, failure_count, failures_since_redrive, last_failed_at, last_failure_code
+            FROM {harness.OutboxTable}
+            """;
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        Assert.True(await reader.ReadAsync(Token));
+        var values = new object[reader.FieldCount];
+        reader.GetValues(values);
+        Assert.False(await reader.ReadAsync(Token));
+        return values;
     }
 
     private static async Task InvoiceAsync(
