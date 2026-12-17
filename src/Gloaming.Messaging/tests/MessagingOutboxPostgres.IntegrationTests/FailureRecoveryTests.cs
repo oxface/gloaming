@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -357,6 +357,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         // The configured default retry delay follows the same rule at registration.
         var registration = Record.Exception(() =>
             new ServiceCollection().AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+                Table,
                 new(TimeSpan.FromSeconds(30), delay)
             )
         );

@@ -74,7 +74,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await duplicate);
 
         await using var fresh = InboxProof.Context(connection);
-        var retained = await fresh.Set<InboxMessageRecord>().SingleAsync(InboxProof.Token);
+        var retained = await fresh.Set<InboxRow>().SingleAsync(InboxProof.Token);
         Assert.Equal(Parent, retained.TraceParent);
         Assert.Equal("proof=first", retained.TraceState);
         await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
@@ -130,9 +130,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         await using (var read = InboxProof.Context(connection))
         {
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(InboxProof.Token));
-            Assert.Null(
-                (await read.Set<InboxMessageRecord>().SingleAsync(InboxProof.Token)).ProcessedAt
-            );
+            Assert.Null((await read.Set<InboxRow>().SingleAsync(InboxProof.Token)).ProcessedAt);
         }
 
         var failed = Assert.Single(probe.Spans);
@@ -161,9 +159,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
 
         await using var recovered = InboxProof.Context(connection);
         Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(InboxProof.Token));
-        Assert.NotNull(
-            (await recovered.Set<InboxMessageRecord>().SingleAsync(InboxProof.Token)).ProcessedAt
-        );
+        Assert.NotNull((await recovered.Set<InboxRow>().SingleAsync(InboxProof.Token)).ProcessedAt);
         Assert.Equal(2, probe.Metrics.Count(m => m.Instrument == "gloaming.messaging.attempts"));
         Assert.All(probe.Metrics, measurement => Assert.Equal("process", measurement.Operation));
         Assert.Equal(InboxProcessingResult.NoWork, await InboxProof.ProcessAsync(provider));
@@ -234,7 +230,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             Assert.Equal(InboxProcessingResult.Processed, await InboxProof.ProcessAsync(provider));
 
         await using var read = InboxProof.Context(connection);
-        var rows = read.Set<InboxMessageRecord>();
+        var rows = read.Set<InboxRow>();
         Assert.Equal(
             accountingFails ? 0 : 1,
             (

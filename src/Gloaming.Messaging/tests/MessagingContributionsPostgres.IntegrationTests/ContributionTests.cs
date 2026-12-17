@@ -3,6 +3,8 @@ using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -33,7 +35,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var database = Open(connection))
+        {
             await database.Database.EnsureCreatedAsync(Token);
+            await database.CreateOutboxAsync(OutboxTable, Token);
+        }
 
         string json = new string('[', 64) + "1" + new string(']', 64);
         using var document = JsonDocument.Parse(json);
@@ -47,7 +52,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         var definition = new ContributionSetDefinition(["a"], 1, completion, null);
         await WriteAsync(connection, database =>
         {
-            new PostgresContributionSets<ContributionDatabase>(database).Register(Key, definition);
+            new PostgresContributionSets<ContributionDatabase>(database, Outbox).Register(
+                Key,
+                definition
+            );
             return Task.FromResult(true);
         });
         var value = new ContributionValue("deep", 1, document.RootElement);
@@ -57,7 +65,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         Assert.True(
             JsonElement.DeepEquals(
                 document.RootElement,
-                (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).Payload
+                (await read.Set<OutboxRow>().SingleAsync(Token)).Payload
             )
         );
 
@@ -107,7 +115,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         );
         await ExpectedAsync(connection, ContributionSetState.Completed, 2, 1, timeout);
         await using var read = Open(connection);
-        var message = await read.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var message = await read.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal(CompleteId, message.MessageId);
         Assert.Null(message.TenantKey);
         Assert.Equal("consumer.completed", message.MessageName);
@@ -169,7 +177,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var database = Open(connection))
+        {
             await database.Database.EnsureCreatedAsync(Token);
+            await database.CreateOutboxAsync(OutboxTable, Token);
+        }
 
         var signal = new OutgoingMessage(
             SignalId,
@@ -187,7 +198,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         );
         await WriteAsync(connection, database =>
         {
-            new PostgresContributionSets<ContributionDatabase>(database).Register(Key, definition);
+            new PostgresContributionSets<ContributionDatabase>(database, Outbox).Register(
+                Key,
+                definition
+            );
             return Task.FromResult(true);
         });
 
@@ -234,10 +248,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         );
         await ExpectedAsync(connection, ContributionSetState.TimedOut, 0, 1, true);
         await using var read = Open(connection);
-        Assert.Equal(
-            TimeoutId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
-        );
+        Assert.Equal(TimeoutId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
     [Fact]
@@ -249,12 +260,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 SignalId,
                 Assert.Single(
-                    await new PostgresDueIntents<ContributionDatabase>(database).ReleaseAsync(
-                        Key.ScopeKey,
-                        Due,
-                        1,
-                        Token
-                    )
+                    await new PostgresDueIntents<ContributionDatabase>(
+                        database,
+                        Outbox
+                    ).ReleaseAsync(Key.ScopeKey, Due, 1, Token)
                 )
             );
             return true;
@@ -276,10 +285,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using var read = Open(connection);
         Assert.Equal(
             new[] { CompleteId, SignalId },
-            await read.Set<OutboxMessageRecord>()
-                .Select(row => row.MessageId)
-                .Order()
-                .ToArrayAsync(Token)
+            await read.Set<OutboxRow>().Select(row => row.MessageId).Order().ToArrayAsync(Token)
         );
     }
 
@@ -291,7 +297,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using var transaction = await first.Database.BeginTransactionAsync(Token);
         Assert.Equal(
             ContributionResult.Accepted,
-            await new PostgresContributionSets<ContributionDatabase>(first).AddAsync(
+            await new PostgresContributionSets<ContributionDatabase>(first, Outbox).AddAsync(
                 Key,
                 "a",
                 Value(17),
@@ -315,7 +321,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         await using var first = Open(connection);
         await using var transaction = await first.Database.BeginTransactionAsync(Token);
-        await new PostgresContributionSets<ContributionDatabase>(first).AddAsync(
+        await new PostgresContributionSets<ContributionDatabase>(first, Outbox).AddAsync(
             Key,
             "a",
             Value(17),
@@ -342,7 +348,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await AddAsync(connection, "a", Value(17));
         await using var first = Open(connection);
         await using var transaction = await first.Database.BeginTransactionAsync(Token);
-        var sets = new PostgresContributionSets<ContributionDatabase>(first);
+        var sets = new PostgresContributionSets<ContributionDatabase>(first, Outbox);
         Task<ContributionResult>? arrival = null;
         Task<ContributionTimeoutResult>? timeout = null;
         if (timeoutFirst)
@@ -380,7 +386,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using var read = Open(connection);
         Assert.Equal(
             timeoutFirst ? TimeoutId : CompleteId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
+            (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId
         );
     }
 
@@ -406,7 +412,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await AddAsync(connection, "a", Value(17));
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        await new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+        await new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
             Key,
             "b",
             Value(23),
@@ -456,7 +462,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await AddAsync(connection, "a", Value(17));
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        await new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+        await new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
             Key,
             "b",
             Value(23),
@@ -481,7 +487,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using var database = Open(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await transaction.CreateSavepointAsync("before", Token);
-        await new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+        await new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
             Key,
             "b",
             Value(23),
@@ -506,7 +512,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+            await new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
                 Key,
                 "b",
                 Value(23),
@@ -540,11 +546,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal(
                 ContributionTimeoutResult.TimedOut,
-                await new PostgresContributionSets<ContributionDatabase>(database).TimeoutAsync(
-                    Key,
-                    Due,
-                    Token
-                )
+                await new PostgresContributionSets<ContributionDatabase>(
+                    database,
+                    Outbox
+                ).TimeoutAsync(Key, Due, Token)
             );
             await database.SaveChangesAsync(Token);
             await transaction.RollbackAsync(Token);
@@ -554,10 +559,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         Assert.Equal(ContributionTimeoutResult.TimedOut, await TimeoutAsync(connection, Due));
         await ExpectedAsync(connection, ContributionSetState.TimedOut, 1, 1, true);
         await using var read = Open(connection);
-        Assert.Equal(
-            TimeoutId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
-        );
+        Assert.Equal(TimeoutId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
     [Fact]
@@ -570,7 +572,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal(
                 ContributionResult.Completed,
-                await new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                await new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
                     Key,
                     "b",
                     Value(23),
@@ -584,10 +586,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         Assert.Equal(ContributionResult.Duplicate, await AddAsync(connection, "b", Value(23)));
         await ExpectedAsync(connection, ContributionSetState.Completed, 2, 1, true);
         await using var read = Open(connection);
-        Assert.Equal(
-            CompleteId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
-        );
+        Assert.Equal(CompleteId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
     [Fact]
@@ -620,7 +619,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         }
 
         await using var read = Open(connection);
-        var message = await read.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var message = await read.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal(timeout ? TimeoutId : CompleteId, message.MessageId);
         Assert.Equal("outcome-tenant", message.TenantKey);
         Assert.NotEqual(Key.ScopeKey, message.TenantKey);
@@ -631,11 +630,14 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync(timeout: false);
         await using (var separate = OpenSeparate(connection))
+        {
             await separate.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(Token);
+            await separate.CreateOutboxAsync(SeparateOutboxTable, Token);
+        }
 
         await WriteSeparateAsync(connection, database =>
         {
-            new PostgresContributionSets<SeparateDatabase>(database).Register(
+            new PostgresContributionSets<SeparateDatabase>(database, SeparateOutbox).Register(
                 Key,
                 Definition(false)
             );
@@ -652,12 +654,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 expected,
                 await WriteSeparateAsync(connection, database =>
-                    new PostgresContributionSets<SeparateDatabase>(database).AddAsync(
-                        Key,
-                        contributor,
-                        Value(17),
-                        Token
-                    )
+                    new PostgresContributionSets<SeparateDatabase>(
+                        database,
+                        SeparateOutbox
+                    ).AddAsync(Key, contributor, Value(17), Token)
                 )
             );
 
@@ -668,10 +668,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             (await read.Set<ContributionSetRecord>().SingleAsync(Token)).State
         );
         Assert.Equal(2, await read.Set<ContributionRecord>().CountAsync(Token));
-        Assert.Equal(
-            CompleteId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
-        );
+        Assert.Equal(CompleteId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
     [Theory]
@@ -686,7 +683,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         var rejected = await Assert.ThrowsAsync<JsonException>(() =>
             WriteAsync(connection, database =>
-                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
                     Key,
                     "a",
                     new("consumer.content", 7, ambiguous.RootElement),
@@ -721,7 +718,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
 
         var refused = await Assert.ThrowsAsync<JsonException>(() =>
             WriteAsync(connection, database =>
-                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
                     Key,
                     "a",
                     new("numbers", 1, over.RootElement),
@@ -789,7 +786,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
 
         await Assert.ThrowsAsync<JsonException>(() =>
             WriteAsync(connection, database =>
-                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
                     Key,
                     "a",
                     new("consumer.content", 7, unstorable.RootElement),
@@ -860,7 +857,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         string connection = await SetupAsync();
         await using var first = Open(connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
-        await new PostgresContributionSets<ContributionDatabase>(first).AddAsync(
+        await new PostgresContributionSets<ContributionDatabase>(first, Outbox).AddAsync(
             Key,
             "a",
             Value(17),
@@ -869,7 +866,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using var second = Open(connection);
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var blocked = new PostgresContributionSets<ContributionDatabase>(second).AddAsync(
+        var blocked = new PostgresContributionSets<ContributionDatabase>(second, Outbox).AddAsync(
             Key,
             "b",
             Value(23),
@@ -914,7 +911,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                 : $"Keep the {record} table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    new PostgresContributionSets<FaultyDatabase>(database)
+                    new PostgresContributionSets<FaultyDatabase>(
+                        database,
+                        new PostgresOutbox<FaultyDatabase>(OutboxTable)
+                    )
                 )
                 .Message
         );
@@ -924,7 +924,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     public void SupportedContributionModelNeedsNoNativeConnection()
     {
         using var database = Open("Host=unused;Database=unused;Username=unused");
-        _ = new PostgresContributionSets<ContributionDatabase>(database);
+        _ = new PostgresContributionSets<ContributionDatabase>(database, Outbox);
     }
 
     [Fact]
@@ -942,12 +942,10 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         options.ConfigureGloamingCapabilities<RegisteredDatabase>(provider);
         await using var database = new RegisteredDatabase(options.Options);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        await new PostgresContributionSets<RegisteredDatabase>(database).AddAsync(
-            Key,
-            "b",
-            Value(23),
-            Token
-        );
+        await new PostgresContributionSets<RegisteredDatabase>(
+            database,
+            new PostgresOutbox<RegisteredDatabase>(OutboxTable)
+        ).AddAsync(Key, "b", Value(23), Token);
         await database.SaveChangesAsync(Token);
         int before = interceptor.Reads;
         Assert.Equal(0, await database.SaveChangesAsync(Token));
@@ -970,11 +968,14 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var database = Open(connection))
+        {
             await database.Database.EnsureCreatedAsync(Token);
+            await database.CreateOutboxAsync(OutboxTable, Token);
+        }
 
         await WriteAsync(connection, database =>
         {
-            new PostgresContributionSets<ContributionDatabase>(database).Register(
+            new PostgresContributionSets<ContributionDatabase>(database, Outbox).Register(
                 Key,
                 Definition(timeout, expected, required, tenant)
             );
@@ -1019,6 +1020,14 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static ContributionValue Value(int value) =>
         new("consumer.content", 7, JsonSerializer.SerializeToElement(new { value }));
 
+    // Each schema's outbox, created from the storage DDL beside the EF schema.
+    private static readonly StorageTable OutboxTable = new("joining", "outbox");
+    private static readonly PostgresOutbox<ContributionDatabase> Outbox = new(OutboxTable);
+    private static readonly StorageTable SeparateOutboxTable = new("separate", "outbox");
+    private static readonly PostgresOutbox<SeparateDatabase> SeparateOutbox = new(
+        SeparateOutboxTable
+    );
+
     // The registered guards resolve no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
         .AddPostgresContributions<ContributionDatabase>()
@@ -1053,7 +1062,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         WriteAsync(
             connection,
             database =>
-                new PostgresContributionSets<ContributionDatabase>(database).AddAsync(
+                new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
                     Key,
                     contributor,
                     value,
@@ -1070,7 +1079,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         WriteAsync(
             connection,
             database =>
-                new PostgresContributionSets<ContributionDatabase>(database).TimeoutAsync(
+                new PostgresContributionSets<ContributionDatabase>(database, Outbox).TimeoutAsync(
                     Key,
                     observed,
                     Token
@@ -1113,7 +1122,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         await using var read = Open(connection);
         Assert.Equal(state, (await read.Set<ContributionSetRecord>().SingleAsync(Token)).State);
         Assert.Equal(contributions, await read.Set<ContributionRecord>().CountAsync(Token));
-        Assert.Equal(outgoing, await read.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(outgoing, await read.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(timer ? 1 : 0, await read.Set<DueIntentRecord>().CountAsync(Token));
         if (timer)
             Assert.Equal(
@@ -1172,7 +1181,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("separate", "outbox");
+            model.MapOutboxRows("separate", "outbox");
             model.ConfigurePostgresDueIntents("separate");
             model.ConfigurePostgresContributions("separate");
         }
@@ -1183,7 +1192,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("joining", "outbox");
+            model.MapOutboxRows("joining", "outbox");
             model.ConfigurePostgresDueIntents("joining");
             model.ConfigurePostgresContributions("joining");
             model
@@ -1204,7 +1213,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("joining", "outbox");
             model.ConfigurePostgresDueIntents("joining");
             model.ConfigurePostgresContributions("joining");
         }
@@ -1217,7 +1225,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
 
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("joining", "outbox");
             model.ConfigurePostgresDueIntents("joining");
             model.ConfigurePostgresContributions("joining");
             var set = model.Entity<ContributionSetRecord>();

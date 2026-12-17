@@ -21,8 +21,8 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var fresh = Context(connection);
         Assert.Equal(message.MessageId, (await fresh.Set<HandledItem>().SingleAsync(Token)).Id);
-        Assert.NotNull((await fresh.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
-        var reply = await fresh.Set<OutboxMessageRecord>().SingleAsync(Token);
+        Assert.NotNull((await fresh.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
+        var reply = await fresh.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal(message.CorrelationId, reply.CorrelationId);
         Assert.Equal(message.MessageId.ToString(), reply.CausationId);
         Assert.Equal(message.TenantKey, reply.TenantKey);
@@ -78,7 +78,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(2, await fresh.Set<HandledItem>().CountAsync(Token));
         Assert.Equal(
             2,
-            await fresh.Set<InboxMessageRecord>().CountAsync(row => row.ProcessedAt != null, Token)
+            await fresh.Set<InboxRow>().CountAsync(row => row.ProcessedAt != null, Token)
         );
     }
 
@@ -117,8 +117,8 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         await using (var read = Context(connection))
         {
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
-            Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
-            var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+            Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
+            var row = await read.Set<InboxRow>().SingleAsync(Token);
             Assert.Null(row.ProcessedAt);
             Assert.True(row.AvailableAt > row.ReceivedAt);
             Assert.Equal(1, row.FailureCount);
@@ -144,12 +144,10 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var recovered = Context(connection);
         Assert.Equal(2, await recovered.Set<HandledItem>().CountAsync(Token));
-        Assert.Equal(2, await recovered.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await recovered.Set<OutboxRow>().CountAsync(Token));
         Assert.Equal(
             2,
-            await recovered
-                .Set<InboxMessageRecord>()
-                .CountAsync(row => row.ProcessedAt != null, Token)
+            await recovered.Set<InboxRow>().CountAsync(row => row.ProcessedAt != null, Token)
         );
         Assert.Equal(3, scenario.Contexts.Distinct().Count());
     }
@@ -179,7 +177,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         await using (var observer = Context(connection))
         {
             Assert.Empty(await observer.Set<HandledItem>().ToArrayAsync(Token));
-            Assert.Null((await observer.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+            Assert.Null((await observer.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
         }
         scenario.OnHandle = null;
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
@@ -231,7 +229,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             await unlock.ExecuteNonQueryAsync(Token);
         await using (var observer = Context(connection))
         {
-            var pending = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+            var pending = await observer.Set<InboxRow>().SingleAsync(Token);
             Assert.Null(pending.ProcessedAt);
             Assert.Equal(0, pending.Revision);
             Assert.Equal(0, pending.FailureCount);
@@ -241,10 +239,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var recovered = Context(connection);
         Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Equal(
-            0,
-            (await recovered.Set<InboxMessageRecord>().SingleAsync(Token)).FailureCount
-        );
+        Assert.Equal(0, (await recovered.Set<InboxRow>().SingleAsync(Token)).FailureCount);
     }
 
     [Fact]
@@ -274,22 +269,22 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(0, savesAfterCancellation);
         await using (var observer = Context(connection))
         {
-            var pending = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+            var pending = await observer.Set<InboxRow>().SingleAsync(Token);
             Assert.Null(pending.ProcessedAt);
             Assert.Null(pending.DeadLetteredAt);
             Assert.Equal(0, pending.Revision);
             Assert.Equal(0, pending.FailureCount);
             Assert.Empty(await observer.Set<HandledItem>().ToArrayAsync(Token));
-            Assert.Empty(await observer.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
         }
         scenario.OnHandle = null;
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var recovered = Context(connection);
-        var processed = await recovered.Set<InboxMessageRecord>().SingleAsync(Token);
+        var processed = await recovered.Set<InboxRow>().SingleAsync(Token);
         Assert.NotNull(processed.ProcessedAt);
         Assert.Equal(0, processed.FailureCount);
         Assert.Single(await recovered.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Empty(await recovered.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await recovered.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -317,9 +312,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         await ReceiveAsync(provider, Message());
         DateTimeOffset originalAvailability;
         await using (var initial = Context(connection))
-            originalAvailability = (
-                await initial.Set<InboxMessageRecord>().SingleAsync(Token)
-            ).AvailableAt;
+            originalAvailability = (await initial.Set<InboxRow>().SingleAsync(Token)).AvailableAt;
         var old = ProcessAsync(provider);
         int pid = await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         try
@@ -342,7 +335,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         await Assert.ThrowsAnyAsync<Exception>(() => old);
         await using var fresh = Context(connection);
         Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(Token));
-        var retained = await fresh.Set<InboxMessageRecord>().SingleAsync(Token);
+        var retained = await fresh.Set<InboxRow>().SingleAsync(Token);
         Assert.NotNull(retained.ProcessedAt);
         Assert.Equal(originalAvailability, retained.AvailableAt);
         Assert.Equal(0, retained.FailureCount);
@@ -416,10 +409,10 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.FailureRecorded, await losing);
         await using var fresh = Context(connection);
         Assert.Equal(1, (await fresh.Set<SharedState>().SingleAsync(Token)).Value);
-        Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
         Assert.Equal(
             1,
-            await fresh.Set<InboxMessageRecord>().CountAsync(row => row.ProcessedAt != null, Token)
+            await fresh.Set<InboxRow>().CountAsync(row => row.ProcessedAt != null, Token)
         );
         scenario.OnHandle = async (database, _, token) =>
         {
@@ -431,7 +424,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var recovered = Context(connection);
         Assert.Equal(0, (await recovered.Set<SharedState>().SingleAsync(Token)).Value);
-        Assert.Equal(2, await recovered.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await recovered.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -469,7 +462,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             association.Message
         );
         await using var observer = Context(connection);
-        var row = await observer.Set<InboxMessageRecord>().SingleAsync(Token);
+        var row = await observer.Set<InboxRow>().SingleAsync(Token);
         Assert.Null(row.ProcessedAt);
         Assert.Null(row.DeadLetteredAt);
         Assert.Equal(0, row.Revision);

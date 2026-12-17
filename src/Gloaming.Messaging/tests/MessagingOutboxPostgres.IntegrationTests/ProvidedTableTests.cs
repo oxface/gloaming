@@ -1,65 +1,236 @@
+using System.Data;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Npgsql;
+using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
-public sealed class ProvidedTableTests
+// The provided outbox table is identified by a StorageTable and created from the package DDL; no
+// EF model maps it. The table identity, the DDL and the generic provided-table check of the
+// EF-mapped Messaging tables are proven here.
+public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 {
-    private const string Outbox =
-        "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresOutbox maps; a context may only add indexes, check constraints, annotations and tenant ownership of TenantKey.";
+    private const string DueIntents =
+        "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.";
+
+    // 31 two-byte characters and one one-byte character: 63 UTF-8 bytes.
+    private static readonly string WidestName = new string('é', 31) + "x";
+
+    public static TheoryData<string, string> UnusualTables =>
+        new() { { "Mixed Case.\"Quoted\"", "out;box -- é" }, { WidestName, new string('q', 63) } };
+
+    public static TheoryData<string, string> OverlongTables =>
+        new()
+        {
+            { new string('s', 64), "pending" },
+            { "messages", new string('q', 64) },
+            // 32 characters, but 64 UTF-8 bytes.
+            { "messages", new string('é', 32) },
+        };
 
     [Theory]
-    [InlineData("converter")]
-    [InlineData("shadow-property")]
-    [InlineData("database-time-generation")]
-    [InlineData("route-length")]
-    [InlineData("counter-default")]
-    [InlineData("view")]
-    [InlineData("split")]
-    [InlineData("pending-index")]
-    [InlineData("retention-index")]
-    [InlineData("check-constraint")]
-    [InlineData("nullable-route")]
-    [InlineData("pre-convention-length")]
+    [MemberData(nameof(UnusualTables))]
+    public async Task UnusualIdentifiersAreQuotedInTheDdlAndEveryStatement(
+        string schema,
+        string name
+    )
+    {
+        string connection = await DatabaseAsync(postgres);
+        var table = new StorageTable(schema, name);
+        await MessagingTables.CreateOutboxAsync(connection, table, Token);
+        var message = Message();
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using (var transaction = await database.BeginTransactionAsync(Token))
+        {
+            await new PostgresOutbox<OutboxConsumer>(table).EnqueueAsync(
+                transaction,
+                message,
+                Token
+            );
+            await transaction.CommitAsync(Token);
+        }
+
+        await using (
+            var transaction = await database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+            Assert.Equal(
+                1,
+                (
+                    await PostgresOutboxDiagnostics.ReadBacklogAsync(
+                        transaction,
+                        table,
+                        "exports",
+                        Token
+                    )
+                ).Eligible
+            );
+
+        var publisher = new RecordingPublisher();
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await new PostgresOutboxDispatcher<OutboxConsumer>(
+                table,
+                publisher,
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            ).DispatchNextAsync(database, Token)
+        );
+        Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
+
+        DateTimeOffset completedBefore;
+        await using (var clock = new NpgsqlCommand("SELECT clock_timestamp()", database))
+            completedBefore = new((DateTime)(await clock.ExecuteScalarAsync(Token))!);
+        await using (
+            var transaction = await database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(
+                1,
+                await PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                    transaction,
+                    table,
+                    "exports",
+                    completedBefore,
+                    10,
+                    Token
+                )
+            );
+            await transaction.CommitAsync(Token);
+        }
+
+        // The configured table is distinct from the proofs' own outbox table.
+        await using var proof = Context(connection);
+        Assert.Empty(await proof.Set<OutboxRow>().ToArrayAsync(Token));
+    }
+
+    // PostgreSQL truncates longer identifiers, which would silently alias two configured tables,
+    // so every role rejects them when it binds the table, before it touches a transaction.
+    [Theory]
+    [MemberData(nameof(OverlongTables))]
+    public async Task IdentifiersLongerThan63Utf8BytesFailBeforeAnyDatabaseWork(
+        string schema,
+        string name
+    )
+    {
+        var table = new StorageTable(schema, name);
+        Assert.Throws<ArgumentException>(() => PostgresMessagingSchema.CreateOutboxTableSql(table));
+        Assert.Throws<ArgumentException>(() => new PostgresOutbox<OutboxConsumer>(table));
+        Assert.Throws<ArgumentException>(() =>
+            new PostgresOutboxDeadLetters<OutboxConsumer>(table)
+        );
+        Assert.Throws<ArgumentException>(() =>
+            new PostgresOutboxDispatcher<OutboxConsumer>(
+                table,
+                new RecordingPublisher(),
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            )
+        );
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            PostgresOutboxDiagnostics.ReadBacklogAsync(
+                new UntouchableTransaction(),
+                table,
+                "exports",
+                Token
+            )
+        );
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                table,
+                "exports",
+                DateTimeOffset.UnixEpoch,
+                1,
+                Token
+            )
+        );
+    }
+
+    // The table carries its database-clock and counter defaults, its key and check constraints,
+    // and the partial indexes that pending claims, dead-letter reads and retention rely on.
+    [Fact]
+    public async Task DdlCreatesTheDefaultsKeyChecksAndPartialIndexesTheOperationsRelyOn()
+    {
+        string connection = await DatabaseAsync(postgres);
+        Assert.Equal(
+            [
+                "available_at=clock_timestamp()",
+                "failure_count=0",
+                "failures_since_redrive=0",
+                "queued_at=clock_timestamp()",
+                "redrive_count=0",
+                "revision=0",
+            ],
+            await TextsAsync(
+                connection,
+                "SELECT column_name || '=' || column_default FROM information_schema.columns WHERE table_schema = 'messages' AND table_name = 'pending' AND column_default IS NOT NULL ORDER BY column_name COLLATE \"C\""
+            )
+        );
+        Assert.Equal(
+            [
+                "ck_outbox_attempts",
+                "ck_outbox_failure_metadata",
+                "ck_outbox_lease",
+                "ck_outbox_recovery_counts",
+                "ck_outbox_recovery_state",
+                "ck_outbox_redrive_metadata",
+                "ck_outbox_schema",
+                "PRIMARY KEY (message_id)",
+            ],
+            await TextsAsync(
+                connection,
+                "SELECT CASE contype WHEN 'c' THEN conname ELSE pg_get_constraintdef(oid) END FROM pg_constraint WHERE conrelid = 'messages.pending'::regclass AND contype IN ('c', 'p') ORDER BY contype, conname COLLATE \"C\""
+            )
+        );
+        Assert.Equal(
+            [
+                "ON messages.pending USING btree (available_at, lease_until, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
+                "ON messages.pending USING btree (destination, dead_lettered_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NOT NULL))",
+                "ON messages.pending USING btree (destination, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
+                "ON messages.pending USING btree (message_id)",
+            ],
+            await TextsAsync(
+                connection,
+                "SELECT definition FROM (SELECT substr(indexdef, strpos(indexdef, ' ON ') + 1) AS definition FROM pg_indexes WHERE schemaname = 'messages' AND tablename = 'pending') AS indexes ORDER BY definition COLLATE \"C\""
+            )
+        );
+    }
+
+    // The provided-table check that EF-mapped Messaging tables still run, shown on the
+    // due-intent mapping now that the outbox has no EF mapping. The due-intent and workflow
+    // suites prove the other drift kinds.
+    [Theory]
+    [InlineData("value-generation")]
+    [InlineData("column-default")]
     [InlineData("shared-table")]
+    [InlineData("pre-convention-length")]
     [InlineData("concurrent-route")]
-    public void OutboxMappingDriftFailsBeforeAnyConnection(string fault)
+    public void ProvidedTableDriftFailsBeforeAnyConnection(string fault)
     {
         using var database = Faulty(fault);
         Assert.Equal(
-            Outbox,
+            DueIntents,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    RegisteredDispatcher.Create(
+                    ProvidedTable.RequireMapping<DueIntentRecord>(
                         database,
-                        new RecordingPublisher(),
-                        new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
+                        nameof(PostgresDueIntentConfiguration.ConfigurePostgresDueIntents),
+                        model => model.ConfigurePostgresDueIntents("fixed")
                     )
                 )
                 .Message
         );
-    }
-
-    [Theory]
-    [InlineData("none")]
-    [InlineData("added-index")]
-    [InlineData("renamed-retention-index")]
-    [InlineData("added-check-constraint")]
-    [InlineData("annotation")]
-    [InlineData("required-concurrent-tenant")]
-    [InlineData("outbox-query-filter")]
-    public void ContextAdditionsKeepTheProvidedTables(string addition)
-    {
-        using var database = Faulty(addition);
-        _ = RegisteredDispatcher.Create(
-            database,
-            new RecordingPublisher(),
-            new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
-        );
-        _ = new PostgresOutbox<FaultyDatabase>(database);
-        _ = new PostgresDueIntents<FaultyDatabase>(database);
     }
 
     [Fact]
@@ -67,13 +238,13 @@ public sealed class ProvidedTableTests
     {
         using var database = Faulty("route-length");
         Assert.Equal(
-            "Keep the OutboxMessageRecord table, key, columns, foreign keys, indexes and check constraints that ConfigureExtensionOutbox maps; a context may only add indexes, check constraints and annotations.",
+            "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigureExtensionDueIntents maps; a context may only add indexes, check constraints and annotations.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    ProvidedTable.RequireMapping<OutboxMessageRecord>(
+                    ProvidedTable.RequireMapping<DueIntentRecord>(
                         database,
-                        "ConfigureExtensionOutbox",
-                        model => model.ConfigurePostgresOutbox("fixed", "outbox")
+                        "ConfigureExtensionDueIntents",
+                        model => model.ConfigurePostgresDueIntents("fixed")
                     )
                 )
                 .Message
@@ -84,19 +255,19 @@ public sealed class ProvidedTableTests
     public void TenantOwnershipPassesOnlyWhereTheCallerNamesTheTenantProperty()
     {
         using var database = Faulty("required-concurrent-tenant");
-        ProvidedTable.RequireMapping<OutboxMessageRecord>(
+        ProvidedTable.RequireMapping<DueIntentRecord>(
             database,
-            "ConfigureExtensionOutbox",
-            model => model.ConfigurePostgresOutbox("fixed", "outbox"),
-            nameof(OutboxMessageRecord.TenantKey)
+            "ConfigureExtensionDueIntents",
+            model => model.ConfigurePostgresDueIntents("fixed"),
+            nameof(DueIntentRecord.TenantKey)
         );
 
         // The passing check above is remembered for its tenant property only.
         Assert.Throws<InvalidOperationException>(() =>
-            ProvidedTable.RequireMapping<OutboxMessageRecord>(
+            ProvidedTable.RequireMapping<DueIntentRecord>(
                 database,
-                "ConfigureExtensionOutbox",
-                model => model.ConfigurePostgresOutbox("fixed", "outbox")
+                "ConfigureExtensionDueIntents",
+                model => model.ConfigurePostgresDueIntents("fixed")
             )
         );
     }
@@ -127,14 +298,23 @@ public sealed class ProvidedTableTests
             "configure",
             Assert
                 .Throws<ArgumentException>(() =>
-                    ProvidedTable.RequireMapping<OutboxMessageRecord>(
-                        database,
-                        "ConfigureNothing",
-                        _ => { }
-                    )
+                    ProvidedTable.RequireMapping<DueIntentRecord>(database, "ConfigureNothing", _ =>
+                    { })
                 )
                 .ParamName
         );
+    }
+
+    private static async Task<string[]> TextsAsync(string connection, string sql)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(sql, database);
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var texts = new List<string>();
+        while (await reader.ReadAsync(Token))
+            texts.Add(reader.GetString(0));
+        return [.. texts];
     }
 
     private static FaultyDatabase Faulty(string fault) =>
@@ -159,109 +339,61 @@ public sealed class ProvidedTableTests
 
         protected override void OnModelCreating(ModelBuilder model)
         {
-            var outbox = model.ConfigurePostgresOutbox("fixed", "outbox");
-            // Due intents compose here only as a positive control; their drift cases live in
-            // the due-intent suite.
-            model.ConfigurePostgresDueIntents("fixed");
+            var due = model.ConfigurePostgresDueIntents("fixed");
             switch (fault)
             {
-                case "converter":
-                    outbox.Property(row => row.MessageName).HasConversion(v => v, v => v);
+                case "value-generation":
+                    due.Property(row => row.MessageId).ValueGeneratedOnAdd();
+                    break;
+                case "column-default":
+                    due.Property(row => row.SchemaVersion).HasDefaultValue(1);
                     break;
                 case "shared-table":
-                    model.Entity<OutboxNote>(note =>
+                    model.Entity<DueIntentNote>(note =>
                     {
-                        note.ToTable("outbox", "fixed");
-                        note.HasKey(row => row.MessageId);
-                        note.Property(row => row.MessageId).HasColumnName("message_id");
-                        note.HasOne<OutboxMessageRecord>()
+                        note.ToTable("due_intents", "fixed");
+                        note.HasKey(row => new
+                        {
+                            row.ScopeKey,
+                            row.ScheduleId,
+                            row.OccurrenceId,
+                        });
+                        note.Property(row => row.ScopeKey)
+                            .HasColumnName("scope_key")
+                            .HasMaxLength(256)
+                            .UseCollation("C");
+                        note.Property(row => row.ScheduleId).HasColumnName("schedule_id");
+                        note.Property(row => row.OccurrenceId).HasColumnName("occurrence_id");
+                        note.HasOne<DueIntentRecord>()
                             .WithOne()
-                            .HasForeignKey<OutboxNote>(row => row.MessageId);
+                            .HasForeignKey<DueIntentNote>(row => new
+                            {
+                                row.ScopeKey,
+                                row.ScheduleId,
+                                row.OccurrenceId,
+                            });
                     });
                     break;
-                case "shadow-property":
-                    outbox.Property<string>("Extra");
-                    break;
-                case "database-time-generation":
-                    outbox.Property(row => row.QueuedAt).ValueGeneratedNever();
-                    break;
                 case "route-length":
-                    outbox.Property(row => row.RouteKey).HasMaxLength(64);
-                    break;
-                case "counter-default":
-                    outbox.Property(row => row.Revision).HasDefaultValue(1L);
-                    break;
-                case "view":
-                    outbox.ToView("outbox_view", "fixed");
-                    break;
-                case "split":
-                    outbox.SplitToTable("outbox_trace", "fixed", table =>
-                        table.Property(row => row.TraceState)
-                    );
-                    break;
-                case "pending-index":
-                    outbox
-                        .HasIndex(row => new
-                        {
-                            row.AvailableAt,
-                            row.LeaseUntil,
-                            row.MessageId,
-                        })
-                        .HasFilter(null);
-                    break;
-                case "retention-index":
-                    outbox
-                        .HasIndex(row => new
-                        {
-                            row.RouteKey,
-                            row.DispatchedAt,
-                            row.MessageId,
-                        })
-                        .HasFilter(null);
-                    break;
-                case "check-constraint":
-                    outbox.Metadata.RemoveCheckConstraint("ck_outbox_attempts");
-                    break;
-                case "nullable-route":
-                    outbox.Property(row => row.RouteKey).IsRequired(false);
+                    due.Property(row => row.RouteKey).HasMaxLength(64);
                     break;
                 case "concurrent-route":
-                    outbox.Property(row => row.RouteKey).IsConcurrencyToken();
-                    break;
-                case "added-index":
-                    outbox.HasIndex(row => new { row.RouteKey, row.DispatchedAt });
-                    break;
-                case "renamed-retention-index":
-                    outbox
-                        .HasIndex(row => new
-                        {
-                            row.RouteKey,
-                            row.DispatchedAt,
-                            row.MessageId,
-                        })
-                        .HasDatabaseName("ix_outbox_completed_retention");
-                    break;
-                case "added-check-constraint":
-                    outbox.ToTable(table =>
-                        table.HasCheckConstraint("ck_outbox_route", "length(destination) > 0")
-                    );
-                    break;
-                case "annotation":
-                    outbox.HasAnnotation("Consumer:Note", "retained");
+                    due.Property(row => row.RouteKey).IsConcurrencyToken();
                     break;
                 case "required-concurrent-tenant":
-                    outbox.Property(row => row.TenantKey).IsRequired().IsConcurrencyToken();
-                    break;
-                case "outbox-query-filter":
-                    outbox.HasQueryFilter(row => row.TenantKey != "hidden");
+                    due.Property(row => row.TenantKey).IsRequired().IsConcurrencyToken();
                     break;
             }
         }
     }
 
-    private sealed class OutboxNote
+    private sealed class DueIntentNote
     {
-        public Guid MessageId { get; set; }
+        public string ScopeKey { get; set; } = "";
+
+        public Guid ScheduleId { get; set; }
+
+        public Guid OccurrenceId { get; set; }
 
         public string Note { get; set; } = "";
     }

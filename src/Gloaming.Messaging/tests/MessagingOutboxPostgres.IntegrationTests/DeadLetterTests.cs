@@ -1,6 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -170,9 +169,14 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         Func<OutboxDeadLetterQuery, Task<OutboxDeadLetterPage>>[] tables =
         [
-            query => ListAsync<OutboxConsumer>(connection, query),
-            query => ListAsync<ArchiveSchemaOutbox>(connection, query),
-            query => ListAsync<ArchiveTableOutbox>(connection, query),
+            query => ListAsync<OutboxConsumer>(connection, Table, query),
+            query => ListAsync<ArchiveSchemaOutbox>(connection, new("archive", "pending"), query),
+            query =>
+                ListAsync<ArchiveTableOutbox>(
+                    connection,
+                    new("messages", "pending_archive"),
+                    query
+                ),
         ];
         var firsts = new List<OutboxDeadLetterPage>();
         foreach (var list in tables)
@@ -241,7 +245,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         services.AddDbContext<OutboxConsumer>(options =>
             options.UseNpgsql("Host=unavailable;Database=unused;Username=unused")
         );
-        services.AddPostgresOutboxDeadLetters<OutboxConsumer>();
+        services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
         return services.BuildServiceProvider();
     }
 
@@ -428,13 +432,14 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 
     private static async Task<OutboxDeadLetterPage> ListAsync<TDbContext>(
         string connection,
+        StorageTable table,
         OutboxDeadLetterQuery query
     )
         where TDbContext : DbContext
     {
         var services = new ServiceCollection();
         services.AddDbContext<TDbContext>(options => options.UseNpgsql(connection));
-        services.AddPostgresOutboxDeadLetters<TDbContext>();
+        services.AddPostgresOutboxDeadLetters<TDbContext>(table);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
@@ -444,17 +449,10 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             .ListAsync("exports", query, Token);
     }
 
+    // Further module stores, each keying the dead-letter reader of its own outbox table.
     public sealed class ArchiveSchemaOutbox(DbContextOptions<ArchiveSchemaOutbox> options)
-        : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.ConfigurePostgresOutbox("archive", "pending");
-    }
+        : DbContext(options);
 
     public sealed class ArchiveTableOutbox(DbContextOptions<ArchiveTableOutbox> options)
-        : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-            modelBuilder.ConfigurePostgresOutbox("messages", "pending_archive");
-    }
+        : DbContext(options);
 }

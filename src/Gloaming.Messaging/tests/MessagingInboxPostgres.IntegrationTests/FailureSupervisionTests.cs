@@ -1,8 +1,8 @@
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -43,7 +43,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         var processed = WaitAsync(async () =>
         {
             await using var read = Context(connection);
-            return await read.Set<InboxMessageRecord>()
+            return await read.Set<InboxRow>()
                 .AnyAsync(row => row.ProcessedAt != null, stopObserver.Token);
         });
         try
@@ -53,7 +53,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.True(disconnect.Disconnected);
             Assert.Single(handler.Contexts);
             await using var read = Context(connection);
-            var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+            var row = await read.Set<InboxRow>().SingleAsync(Token);
             Assert.Equal(0, row.FailureCount);
             Assert.Equal(0, row.FailuresSinceRedrive);
             Assert.Equal(1, row.Revision);
@@ -94,7 +94,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             OnHandle = async (database, message, token) =>
             {
                 database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                await new PostgresOutbox<InboxConsumer>(database).EnqueueAsync(
+                await new PostgresOutbox<InboxConsumer>(Outbox).EnqueueAsync(
                     database.Database.CurrentTransaction!.GetDbTransaction(),
                     OutgoingMessage.FromPayload(
                         Guid.NewGuid(),
@@ -159,8 +159,8 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.Single(handler.Contexts);
         await using var read = Context(connection);
         Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
-        var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+        Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
+        var row = await read.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(0, row.FailureCount);
         Assert.Equal(0, row.Revision);
         Assert.Null(row.ProcessedAt);
@@ -250,7 +250,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         // A rejected commit wrote nothing; a lost response wrote the failure and nothing else.
         await using var read = Context(connection);
         Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
-        var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+        var row = await read.Set<InboxRow>().SingleAsync(Token);
         int durable = commit == "rejected" ? 0 : 1;
         Assert.Equal(durable, row.FailureCount);
         Assert.Equal(durable, row.Revision);
@@ -333,7 +333,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         else
             Assert.Single(handler.Contexts);
         await using var read = Context(connection);
-        var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+        var row = await read.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(1, row.FailureCount);
         Assert.Equal(1, row.Revision);
         Assert.Null(row.ProcessedAt);
@@ -368,7 +368,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         Assert.True(cancellation.IsCancellationRequested);
         await using var read = Context(connection);
         Assert.Equal(7, (await read.Set<HandledItem>().SingleAsync(Token)).Value);
-        Assert.NotNull((await read.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.NotNull((await read.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
     }
 
     public sealed class ThrowingPolicy : IInboxFailurePolicy<InboxConsumer>

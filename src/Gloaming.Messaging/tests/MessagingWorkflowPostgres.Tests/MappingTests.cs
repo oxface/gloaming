@@ -1,6 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -12,6 +11,9 @@ public sealed class MappingTests
 {
     private const string Drift =
         "Keep the WorkflowInstanceRecord table, key, columns, foreign keys, indexes and check constraints that ConfigureWorkflows maps; a context may only add indexes, check constraints, annotations and tenant ownership of TenantKey.";
+
+    // The outbox is bound to its table, not to the context's model, so it never sees model drift.
+    private static readonly StorageTable OutboxTable = new("fixed", "outbox");
 
     [Theory]
     [InlineData("operations-conversion")]
@@ -29,7 +31,7 @@ public sealed class MappingTests
     public void WorkflowMappingDriftFailsAtRunnerConstruction(string fault)
     {
         using var database = Faulty(fault);
-        var outbox = new PostgresOutbox<FaultyDatabase>(database);
+        var outbox = new PostgresOutbox<FaultyDatabase>(OutboxTable);
         var definition = new WorkspaceMethods().Define();
         Assert.Equal(
             Drift,
@@ -56,7 +58,7 @@ public sealed class MappingTests
         using var database = Faulty(addition);
         _ = new EfWorkflow<FaultyDatabase, SetupWorkspace, WorkspaceState>(
             database,
-            new PostgresOutbox<FaultyDatabase>(database),
+            new PostgresOutbox<FaultyDatabase>(OutboxTable),
             new WorkspaceMethods().Define()
         );
     }
@@ -77,7 +79,6 @@ public sealed class MappingTests
 
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("fixed", "outbox");
             model.ConfigureWorkflows(
                 "fixed",
                 "processes",

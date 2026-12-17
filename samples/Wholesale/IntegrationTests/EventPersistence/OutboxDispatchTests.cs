@@ -1,8 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -70,7 +69,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
             .Initialize(TenantContext.ForTenant(new TenantId(Organization)));
         var row = await read
             .ServiceProvider.GetRequiredService<InventoryDbContext>()
-            .Set<OutboxMessageRecord>()
+            .OutboxRows(Organization)
             .SingleAsync(Token);
         Assert.NotNull(row.DispatchedAt);
         Assert.Equal(2, row.Attempts);
@@ -184,6 +183,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         var services = DemoComposition.CreateServices(connectionString);
         services.AddScoped(_ => new InventoryRabbitMqPublisher(channel));
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryRabbitMqPublisher>(
+            InventoryDbContext.Outbox,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         return services.BuildServiceProvider();

@@ -1,6 +1,5 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales;
@@ -233,10 +232,7 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
                 .ToArrayAsync(token);
             Assert.Equal(alpha.OrderId, Assert.Single(rows).Id);
             Assert.Equal(WorkflowProof.Alpha, Assert.Single(rows).TenantKey);
-            Assert.Equal(
-                1,
-                await database.Set<InboxMessageRecord>().IgnoreQueryFilters().CountAsync(token)
-            );
+            Assert.Equal(1, await database.InboxRows().CountAsync(token));
             Assert.Equal(
                 0,
                 await database

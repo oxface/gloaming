@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -127,7 +126,7 @@ public static class InboxJourney
             );
         var reply = await read
             .ServiceProvider.GetRequiredService<InventoryDbContext>()
-            .Set<OutboxMessageRecord>()
+            .OutboxRows("wholesale-alpha")
             .SingleAsync(row => row.CausationId == messageId.ToString("D"), cancellationToken);
         output.WriteLine(
             $"command {messageId}: intake={intake}; processing={result}; audit={audit.Action} actor={audit.ActorKey}; reply={reply.MessageId} reply-cause={reply.CausationId}; stock events/state/audit/reply saved together"

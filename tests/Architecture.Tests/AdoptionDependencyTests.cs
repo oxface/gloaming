@@ -11,18 +11,27 @@ public sealed class AdoptionDependencyTests
     {
         Check(
             "src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj",
-            projects: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
-            packages: ["Microsoft.EntityFrameworkCore.Design"]
+            projects: ["Gloaming.Messaging.Postgres"],
+            packages:
+            [
+                "Microsoft.EntityFrameworkCore.Design",
+                "Npgsql.EntityFrameworkCore.PostgreSQL",
+            ]
         );
         Check(
             "src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj",
             projects:
             [
                 "Gloaming.Events.Serialization",
-                "Gloaming.Messaging.EntityFrameworkCore.Postgres",
+                "Gloaming.Messaging.EntityFrameworkCore",
                 "Gloaming.Messaging.Hosting",
+                "Gloaming.Messaging.Postgres",
             ],
-            packages: ["Microsoft.EntityFrameworkCore.Design"]
+            packages:
+            [
+                "Microsoft.EntityFrameworkCore.Design",
+                "Npgsql.EntityFrameworkCore.PostgreSQL",
+            ]
         );
 
         // Only the receiving sample opts into historical payload decoding; Messaging stays codec-free.

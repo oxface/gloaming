@@ -10,9 +10,10 @@ Different modules receive/commit independently, preserving a future service boun
 assuming a distributed or shared cross-module transaction.
 
 The Messaging family has a provider-free envelope/publisher contract with storage-neutral
-outbox/inbox role contracts, an EF adapter with record mapping and worker bodies, optional
-workers in a Hosting package, and PostgreSQL-specific model/enqueue/claim/completion SQL. PostgreSQL uses
-JSONB and its own clock/lease semantics. The EF layer is not a promise of supported dispatch
+outbox/inbox role contracts, an EF adapter with worker bodies, optional workers in a Hosting
+package, and an EF-free PostgreSQL storage package. PostgreSQL uses JSONB and its own clock and
+lease semantics. The module deploys its tables and gives the stores their identities; the EF
+adapter supplies no inbox or outbox mappings. The adapter is not a promise of supported dispatch
 on another DBMS; no public SQL dialect or lease repository is introduced. Transport implementations,
 routes, confirmations and receiving acknowledgements remain consumer source.
 

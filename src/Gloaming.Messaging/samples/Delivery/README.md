@@ -2,8 +2,9 @@
 
 One Exports producer API and one worker executable with separately selected dispatch,
 receive and process roles. Exports and Rendering own separate DbContexts, schemas and
-migration histories. Neither module references the other, a host, a broker client or worker
-hosting.
+migration histories. Each module's migration creates its outbox or inbox table from the
+[storage package's DDL](../../Gloaming.Messaging.Postgres/README.md#tables); neither EF model maps
+it. Neither module references the other, a host, a broker client or worker hosting.
 The producer's dependency graph also excludes the optional Gloaming worker package.
 
 | Code | Consumer responsibility |

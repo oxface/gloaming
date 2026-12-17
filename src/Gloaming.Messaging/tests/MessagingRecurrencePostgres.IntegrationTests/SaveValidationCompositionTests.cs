@@ -3,7 +3,9 @@ using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -51,9 +53,13 @@ public sealed class SaveValidationCompositionTests(PostgreSqlFixture postgres)
         {
             var seed = scope.ServiceProvider.GetRequiredService<CompositionDatabase>();
             await seed.Database.EnsureCreatedAsync(Token);
+            await seed.CreateOutboxAsync(OutboxTable, Token);
             await using var transaction = await seed.Database.BeginTransactionAsync(Token);
-            new PostgresRecurringIntents<CompositionDatabase>(seed).Register(recurring, definition);
-            new PostgresContributionSets<CompositionDatabase>(seed).Register(
+            new PostgresRecurringIntents<CompositionDatabase>(seed, Outbox).Register(
+                recurring,
+                definition
+            );
+            new PostgresContributionSets<CompositionDatabase>(seed, Outbox).Register(
                 set,
                 new(
                     ["contributor"],
@@ -75,7 +81,8 @@ public sealed class SaveValidationCompositionTests(PostgreSqlFixture postgres)
             var database = scope.ServiceProvider.GetRequiredService<CompositionDatabase>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var planned = await new PostgresRecurringIntents<CompositionDatabase>(
-                database
+                database,
+                Outbox
             ).PlanAsync(
                 recurring,
                 definition,
@@ -87,7 +94,7 @@ public sealed class SaveValidationCompositionTests(PostgreSqlFixture postgres)
             Assert.Equal(1, planned.Staged);
             Assert.Equal(
                 ContributionResult.Completed,
-                await new PostgresContributionSets<CompositionDatabase>(database).AddAsync(
+                await new PostgresContributionSets<CompositionDatabase>(database, Outbox).AddAsync(
                     set,
                     "contributor",
                     new(
@@ -129,13 +136,17 @@ public sealed class SaveValidationCompositionTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             completion.MessageId,
-            (await read.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
+            (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId
         );
         Assert.Single(await read.Set<RecurringIntentRecord>().ToArrayAsync(Token));
     }
 
     private static OutgoingMessage Message(Guid id, string name) =>
         new(id, "worker", name, 1, JsonSerializer.SerializeToElement(new { retained = true }));
+
+    // The module's outbox, created from the storage DDL beside the EF schema.
+    private static readonly StorageTable OutboxTable = new("composition", "outbox");
+    private static readonly PostgresOutbox<CompositionDatabase> Outbox = new(OutboxTable);
 
     private static Task<int> SaveAsync(CompositionDatabase database, bool asynchronous) =>
         asynchronous ? database.SaveChangesAsync(Token) : Task.FromResult(database.SaveChanges());
@@ -145,7 +156,7 @@ public sealed class SaveValidationCompositionTests(PostgreSqlFixture postgres)
     {
         protected override void OnModelCreating(ModelBuilder model)
         {
-            model.ConfigurePostgresOutbox("composition", "outbox");
+            model.MapOutboxRows("composition", "outbox");
             model.ConfigurePostgresDueIntents("composition");
             model.ConfigurePostgresRecurrence("composition");
             model.ConfigurePostgresContributions("composition");

@@ -1,12 +1,16 @@
 # Processed-inbox retention and deduplication expiry
 
-Delete one finite batch through the PostgreSQL package, independently of intake, processing
-and dead-letter registration:
+Delete one finite batch through the
+[PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md), independently of
+intake, processing and dead-letter registration, on a transaction the caller begins and commits:
 
 ```csharp
-await using var database = RenderDbContext.Create(maintenanceConnection);
-int deleted = await database.DeleteProcessedPostgresInboxBatchAsync(
-    "rendering.jobs", "exports", processedBefore, batchSize: 100, cancellationToken);
+await using var connection = await maintenanceDataSource.OpenConnectionAsync(cancellationToken);
+await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+int deleted = await PostgresInboxRetention.DeleteProcessedBatchAsync(
+    transaction, RenderDbContext.Inbox, "rendering.jobs", "exports", processedBefore,
+    batchSize: 100, cancellationToken);
+await transaction.CommitAsync(cancellationToken);
 ```
 
 Authorize the exact subscription/producer lane and maintenance credentials in consumer code.
@@ -22,23 +26,26 @@ a handled business refusal. It does not mean a positive business outcome. Pendin
 actively processed, dead-lettered and retried-but-unprocessed work is preserved regardless
 of receipt age.
 
-Require a fresh context without tracked entities or native/ambient/enlisted transactions.
-The operation owns a short ReadCommitted transaction. A materialized selection chooses at most
-the batch size, ordered by processed time and PostgreSQL UUID order, in the exact lane.
-Final DELETE matches the full delivery key and ReceiptId and rechecks lifecycle/cutoff.
+The operation runs in the caller's open ReadCommitted transaction, without an ambient
+transaction, and rejects any other with `InvalidOperationException`. A materialized selection
+chooses at most the batch size, ordered by processed time and PostgreSQL UUID order, in the
+exact lane. Final DELETE matches the full delivery key and ReceiptId and rechecks
+lifecycle/cutoff.
 There is no processing lease predicate: inbox processing retains its native row lock and
 transaction through local work and completion.
 
-Selection takes no row locks; DELETE acquires native locks. No UPDATE grant is required.
+Selection takes no row locks; DELETE acquires native locks, which the caller's transaction holds
+until it ends, so keep it short and dedicated. No UPDATE grant is required.
 Competing cleaners can wait on the same candidates and delete fewer rows or zero after another
 commits. A fixed candidate batch does not refill. Zero is not a global exhaustion guarantee.
 Native errors, lock waits, deadlocks, command timeouts and cancellation propagate. Consumers
 choose deadlines and whole-call repetition. Batch size does not bound scan cost, wait time,
 WAL, vacuum work or disk reclamation; no throughput or online-maintenance guarantee is supplied.
 
-The returned count confirms that call's deletion commit response was observed. A lost response
-can leave deletion committed. Repeating the call may delete another batch; there is no batch
-identity, compensating write or durable cumulative deletion counter. After uncertainty, inspect
+The returned count is the rows deleted in the caller's transaction; deletion takes effect when
+the caller commits. A lost commit response can leave deletion committed. Repeating the call may
+delete another batch; there is no batch identity, compensating write or durable cumulative
+deletion counter. After uncertainty, inspect
 fresh state and decide repetition/reporting in consumer code. Cleanup never removes local business
 effects, outgoing work or another lane's receipts.
 
@@ -70,7 +77,7 @@ mistake the sample's business constraint for permanent inbox delivery suppressio
 Intake handles a receipt disappearing between INSERT ON CONFLICT and envelope comparison by
 repeating insert/compare inside the same caller-owned ReadCommitted transaction. A retained
 incompatible envelope still conflicts. After **three** insert/compare observations that cannot
-observe a conflicting receipt, DbUpdateConcurrencyException propagates without acceptance;
+observe a conflicting receipt, `System.Data.DBConcurrencyException` propagates without acceptance;
 an RLS-hidden key or continuing removal must not create an unlimited loop. A duplicate result
 observes retained evidence at the comparison statement snapshot; it does not pin that receipt
 until transport acknowledgement. Cancellation, native errors and caller commit ownership remain.
@@ -112,8 +119,8 @@ RLS, uses metadata-only credentials and demonstrates that an unrelated EF filter
 maintenance authority. The library installs no policies, roles, bypass or grant reconciler.
 
 Retention relies on the nonnull `receipt_id` with a `gen_random_uuid()` default and a nonempty
-constraint, which `ConfigurePostgresInbox` maps and the Rendering, Inventory and Sales migrations
-create. `ConfigurePostgresInbox` also maps a partial
+constraint, which the package's [inbox DDL](../Gloaming.Messaging.Postgres/README.md#tables)
+creates, as the Rendering, Inventory and Sales migrations do. The DDL also creates a partial
 `(subscription_key, producer_key, processed_at, message_id)` index on processed, not
 dead-lettered rows, which serves the batch's lane, cutoff and order; every processed receipt
 writes it. Migrations take native locks; no online rollout is certified.

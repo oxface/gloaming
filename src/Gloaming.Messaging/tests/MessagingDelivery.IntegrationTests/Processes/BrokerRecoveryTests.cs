@@ -1,4 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Tests.Infrastructure;
@@ -106,21 +106,13 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
         await topology.AssertJobAsync(firstExport, 4, token);
         await topology.AssertJobAsync(secondExport, 7, token);
         await topology.AssertQueueEmptyAsync(token);
-        await using var outgoing = ExportDbContext.Create(topology.Exports);
-        await using var incoming = RenderDbContext.Create(topology.Rendering);
+        await using var outgoing = DeliveryRows.Create(topology.Exports);
+        await using var incoming = DeliveryRows.Create(topology.Rendering);
         Assert.Equal(
             (
-                await outgoing
-                    .Set<OutboxMessageRecord>()
-                    .Select(row => row.MessageId)
-                    .ToListAsync(token)
+                await outgoing.Set<OutboxRow>().Select(row => row.MessageId).ToListAsync(token)
             ).Order(),
-            (
-                await incoming
-                    .Set<InboxMessageRecord>()
-                    .Select(row => row.MessageId)
-                    .ToListAsync(token)
-            ).Order()
+            (await incoming.Set<InboxRow>().Select(row => row.MessageId).ToListAsync(token)).Order()
         );
         Assert.DoesNotContain(
             "Broker session lost",

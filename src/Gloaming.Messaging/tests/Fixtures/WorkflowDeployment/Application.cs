@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
@@ -22,6 +22,8 @@ public static class Application
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string Subscription = "export-replies";
+    internal static readonly StorageTable OutboxTable = new("exports", "outgoing");
+    internal static readonly StorageTable InboxTable = new("exports", "incoming");
 
     public static async Task<int> Main(string[] args)
     {
@@ -62,9 +64,10 @@ public static class Application
                         .UseNpgsql(connection)
                         .ConfigureGloamingCapabilities<DeploymentDatabase>(resolved)
             );
-            services.AddPostgresOutbox<DeploymentDatabase>();
-            services.AddPostgresInbox<DeploymentDatabase>();
+            services.AddPostgresOutbox<DeploymentDatabase>(OutboxTable);
+            services.AddPostgresInbox<DeploymentDatabase>(InboxTable);
             services.AddPostgresInboxProcessor<DeploymentDatabase>(
+                InboxTable,
                 new(TimeSpan.FromMilliseconds(1))
             );
             services.AddWorkflow<DeploymentDatabase, ExportInput, ExportState>(Define(mode));
@@ -81,6 +84,8 @@ public static class Application
             if (action == "setup")
             {
                 await database.Database.EnsureCreatedAsync(token);
+                await database.CreateOutboxAsync(OutboxTable, token);
+                await database.CreateInboxAsync(InboxTable, token);
                 return 0;
             }
 
@@ -277,12 +282,8 @@ internal sealed record SaveCut(bool PauseAfterSave);
 internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> options, SaveCut cut)
     : DbContext(options)
 {
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ConfigureWorkflows("exports", "processes", "jsonb");
-        modelBuilder.ConfigurePostgresOutbox("exports", "outgoing");
-        modelBuilder.ConfigurePostgresInbox("exports", "incoming");
-    }
 
     public override async Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,

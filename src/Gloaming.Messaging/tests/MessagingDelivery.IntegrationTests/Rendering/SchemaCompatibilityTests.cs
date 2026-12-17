@@ -3,8 +3,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
@@ -61,7 +61,8 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await using var read = RenderDbContext.Create(connection);
-        Assert.Empty(await read.Set<InboxMessageRecord>().ToArrayAsync(Token));
+        await using var rows = DeliveryRows.Create(connection);
+        Assert.Empty(await rows.Set<InboxRow>().ToArrayAsync(Token));
         Assert.Empty(await read.Set<RenderJob>().ToArrayAsync(Token));
         await app.StopAsync(Token);
     }
@@ -112,8 +113,9 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         }
 
         await using var read = RenderDbContext.Create(connection);
+        await using var rows = DeliveryRows.Create(connection);
         Assert.Empty(await read.Set<RenderJob>().ToArrayAsync(Token));
-        var retained = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+        var retained = await rows.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(incoming.MessageId, retained.MessageId);
         Assert.Equal(3, retained.SchemaVersion);
         Assert.True(JsonElement.DeepEquals(incoming.Payload, retained.Payload));
@@ -199,8 +201,9 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(upgraded, incoming));
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(upgraded));
         await using var fresh = RenderDbContext.Create(connection);
+        await using var rows = DeliveryRows.Create(connection);
         Assert.Equal(3, (await fresh.Set<RenderJob>().SingleAsync(Token)).Pages);
-        var retained = await fresh.Set<InboxMessageRecord>().SingleAsync(Token);
+        var retained = await rows.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(incoming.MessageId, retained.MessageId);
         Assert.Equal(schema, retained.SchemaVersion);
         Assert.True(JsonElement.DeepEquals(incoming.Payload, retained.Payload));
@@ -237,8 +240,10 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         await publisher.PublishAsync(Message(Guid.NewGuid(), 2, V2), Token);
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
         await using var read = RenderDbContext.Create(connection);
+        await using var stored = DeliveryRows.Create(connection);
         Assert.Single(await read.Set<RenderJob>().ToArrayAsync(Token));
-        var rows = await read.Set<InboxMessageRecord>()
+        var rows = await stored
+            .Set<InboxRow>()
             .OrderBy(row => row.SchemaVersion)
             .ToArrayAsync(Token);
         Assert.Equal(2, rows.Length);
@@ -275,10 +280,11 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
         await using var read = RenderDbContext.Create(connection);
+        await using var rows = DeliveryRows.Create(connection);
         var job = await read.Set<RenderJob>().SingleAsync(Token);
         Assert.Equal(Guid.Parse("5fb412d3-828b-42ca-8f43-ed760517d213"), job.ExportRequestId);
         Assert.Equal(3, job.Pages);
-        var retained = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+        var retained = await rows.Set<InboxRow>().SingleAsync(Token);
         Assert.Equal(id, retained.MessageId);
         Assert.Equal(2, retained.SchemaVersion);
         Assert.Equal("compatibility", retained.CorrelationId);
@@ -312,8 +318,11 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             services.AddDbContext<RenderDbContext>(options =>
                 RenderDbContext.Configure(options, connection)
             );
-            services.AddPostgresInbox<RenderDbContext>();
-            services.AddPostgresInboxProcessor<RenderDbContext>(new(TimeSpan.FromSeconds(1)));
+            services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox);
+            services.AddPostgresInboxProcessor<RenderDbContext>(
+                RenderDbContext.Inbox,
+                new(TimeSpan.FromSeconds(1))
+            );
             services.AddInboxHandler<RenderDbContext, LegacyV1Handler>(
                 RenderExportHandler.Subscription
             );
@@ -324,7 +333,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         else
             InboxTestHost.Register(services, connection);
 
-        services.AddPostgresInboxDeadLetters<RenderDbContext>();
+        services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
         return services.BuildServiceProvider();
     }
 

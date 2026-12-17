@@ -6,18 +6,20 @@ part of that outbox:
 
 ```csharp
 services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, InventoryPublisher>(
+    SalesDbContext.Outbox,
     new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100))
     {
         RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
     });
 ```
 
-A service container holds one dispatcher per context. A second `AddPostgresOutboxDispatcher` for
-the same context throws `InvalidOperationException`, so compose each publisher with its route
-keys in its own container, such as a separate worker process.
+A service container holds one dispatcher per store. A second `AddPostgresOutboxDispatcher` for
+the same store throws `InvalidOperationException`, so compose each publisher with its route
+keys in its own container, such as a separate worker process. A directly constructed
+`PostgresOutboxDispatcher<TStore>` takes the same options.
 
 The options type is in `Gloaming.Messaging`; native claim SQL is in
-`Gloaming.Messaging.EntityFrameworkCore.Postgres`. Neither depends on a transport or sample.
+`Gloaming.Messaging.Postgres`. Neither depends on a transport or sample.
 `IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
 An empty collection, null entry or whitespace entry throws `ArgumentException` during
 registration or when the dispatcher is resolved, before database I/O. Keys are exact and

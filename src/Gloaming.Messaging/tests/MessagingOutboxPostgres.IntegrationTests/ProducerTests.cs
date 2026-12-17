@@ -1,7 +1,6 @@
-using System.Data;
 using System.Transactions;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -39,7 +38,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
                     Amount = 9,
                 }
             );
-            await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+            await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
                 transaction.GetDbTransaction(),
                 Message(),
                 Token
@@ -47,7 +46,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
             await writer.SaveChangesAsync(Token);
             await using var observer = Context(connection);
             Assert.Empty(await observer.Set<BusinessState>().ToArrayAsync(Token));
-            Assert.Empty(await observer.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await observer.Set<OutboxRow>().ToArrayAsync(Token));
             Assert.Equal(isolation, transaction.GetDbTransaction().IsolationLevel);
             await transaction.CommitAsync(Token);
         }
@@ -65,7 +64,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
                     Amount = 10,
                 }
             );
-            await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+            await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
                 transaction.GetDbTransaction(),
                 Message(),
                 Token
@@ -75,7 +74,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         }
         await using var fresh = Context(connection);
         Assert.Equal(id, Assert.Single(await fresh.Set<BusinessState>().ToArrayAsync(Token)).Id);
-        var outgoing = Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        var outgoing = Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
         Assert.Equal("résumé", outgoing.Payload.GetProperty("name").GetString());
         Assert.Equal("tenant-alpha", outgoing.TenantKey);
         Assert.Equal("conversation", outgoing.CorrelationId);
@@ -89,8 +88,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     public async Task ACallerOwnedNativeTransactionCommitsTheMessageWithoutTheContext()
     {
         string connection = await DatabaseAsync(postgres);
-        await using var mapping = Context(connection);
-        var outbox = new PostgresOutbox<OutboxConsumer>(mapping);
+        var outbox = new PostgresOutbox<OutboxConsumer>(Table);
         await using var native = new NpgsqlConnection(connection);
         await native.OpenAsync(Token);
         await using (var transaction = await native.BeginTransactionAsync(Token))
@@ -105,8 +103,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         }
 
         await using var fresh = Context(connection);
-        Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
-        Assert.Equal(ConnectionState.Closed, mapping.Database.GetDbConnection().State);
+        Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -114,7 +111,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     {
         string connection = await DatabaseAsync(postgres);
         await using var writer = Context(connection);
-        var outbox = new PostgresOutbox<OutboxConsumer>(writer);
+        var outbox = new PostgresOutbox<OutboxConsumer>(Table);
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             outbox.EnqueueAsync(null!, Message(), Token)
         );
@@ -140,7 +137,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         }
 
         await using var fresh = Context(connection);
-        Assert.Empty(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -162,7 +159,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
             );
             await writer.SaveChangesAsync(Token);
             var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+                new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
                     transaction.GetDbTransaction(),
                     Message(original.MessageId),
                     Token
@@ -174,7 +171,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
 
         await using var fresh = Context(connection);
         Assert.Empty(await fresh.Set<BusinessState>().ToArrayAsync(Token));
-        Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     // The message is written before the business save, so a caller that commits only after every
@@ -210,12 +207,12 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         losingState.Amount = 0;
         winningState.Version++;
         losingState.Version++;
-        await new PostgresOutbox<OutboxConsumer>(winner).EnqueueAsync(
+        await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
             first.GetDbTransaction(),
             Message(),
             Token
         );
-        await new PostgresOutbox<OutboxConsumer>(loser).EnqueueAsync(
+        await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
             second.GetDbTransaction(),
             Message(),
             Token
@@ -234,6 +231,6 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         await second.RollbackAsync(Token);
         await using var fresh = Context(connection);
         Assert.Equal(1, (await fresh.Set<BusinessState>().SingleAsync(Token)).Amount);
-        Assert.Single(await fresh.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
     }
 }

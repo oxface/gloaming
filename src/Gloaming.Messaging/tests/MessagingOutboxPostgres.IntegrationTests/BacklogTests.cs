@@ -1,13 +1,13 @@
 using System.Text.Json;
 using System.Transactions;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryProof;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
@@ -18,7 +18,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
     {
         string connection = await DatabaseAsync(postgres);
         await using var database = Context(connection);
-        var snapshot = await database.ReadPostgresOutboxBacklogAsync("exports", Token);
+        var snapshot = await database.ReadBacklogAsync("exports", Token);
         Assert.Equal(0, snapshot.Pending);
         Assert.Equal(0, snapshot.Eligible);
         Assert.Equal(0, snapshot.Delayed);
@@ -39,7 +39,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             : await postgres.CreateDatabaseAsync(Token);
         await using var database = Context(connection);
         var error = await Assert.ThrowsAnyAsync<Exception>(() =>
-            database.ReadPostgresOutboxBacklogAsync("exports", Token)
+            database.ReadBacklogAsync("exports", Token)
         );
         if (unreachable)
             // Npgsql 11's default execution strategy no longer wraps transient failures.
@@ -60,7 +60,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             new(Guid.NewGuid(), "exports", "render", 1, Message().Payload, "tenant-alpha")
         );
         await using var database = Context(connection);
-        var snapshot = await database.ReadPostgresOutboxBacklogAsync("exports", Token);
+        var snapshot = await database.ReadBacklogAsync("exports", Token);
         using var json = JsonSerializer.SerializeToDocument(snapshot);
         Assert.Equal(
             [
@@ -109,7 +109,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             """
         );
         await using var database = Context(connection);
-        var snapshot = await database.ReadPostgresOutboxBacklogAsync("exports", Token);
+        var snapshot = await database.ReadBacklogAsync("exports", Token);
         Assert.Equal(5, snapshot.Pending);
         Assert.Equal(2, snapshot.Eligible);
         Assert.Equal(1, snapshot.Delayed);
@@ -120,7 +120,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             snapshot.OldestEligibleAge
         );
         await ExpireAsync(connection);
-        var expired = await database.ReadPostgresOutboxBacklogAsync("exports", Token);
+        var expired = await database.ReadBacklogAsync("exports", Token);
         Assert.Equal(5, expired.Pending);
         Assert.Equal(3, expired.Eligible);
         Assert.Equal(2, expired.Delayed);
@@ -136,26 +136,48 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
         await using var writer = Context(connection);
-        await using var transaction = await writer.Database.BeginTransactionAsync(Token);
+        await using var transaction = await writer.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
         await writer.Database.ExecuteSqlRawAsync(
             "UPDATE messages.pending SET available_at = clock_timestamp() + interval '1 hour'",
             Token
         );
-        await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+        await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
             transaction.GetDbTransaction(),
             Message(),
             Token
         );
-        await writer.SaveChangesAsync(Token);
+
+        var inside = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+            transaction.GetDbTransaction(),
+            Table,
+            "exports",
+            Token
+        );
+        Assert.Equal(2, inside.Pending);
+        Assert.Equal(1, inside.Eligible);
+        Assert.Equal(1, inside.Delayed);
+
         await using var reader = Context(connection);
-        var before = await reader
-            .ReadPostgresOutboxBacklogAsync("exports", Token)
+        await using var readerTransaction = await reader.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
+        var before = await PostgresOutboxDiagnostics
+            .ReadBacklogAsync(readerTransaction.GetDbTransaction(), Table, "exports", Token)
             .WaitAsync(TimeSpan.FromSeconds(5), Token);
         Assert.Equal(1, before.Pending);
         Assert.Equal(1, before.Eligible);
         Assert.Equal(0, before.Delayed);
         await transaction.CommitAsync(Token);
-        var after = await reader.ReadPostgresOutboxBacklogAsync("exports", Token);
+        var after = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+            readerTransaction.GetDbTransaction(),
+            Table,
+            "exports",
+            Token
+        );
         Assert.Equal(2, after.Pending);
         Assert.Equal(1, after.Eligible);
         Assert.Equal(1, after.Delayed);
@@ -188,7 +210,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             Password = "diagnostic-proof",
         }.ConnectionString;
         await using var database = Context(restricted);
-        Assert.Equal(1, (await database.ReadPostgresOutboxBacklogAsync("exports", Token)).Pending);
+        Assert.Equal(1, (await database.ReadBacklogAsync("exports", Token)).Pending);
         await using var denied = new NpgsqlConnection(restricted);
         await denied.OpenAsync(Token);
         foreach (
@@ -207,32 +229,39 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
         }
     }
 
+    // Diagnostics read on the caller's transaction, which must be ReadCommitted so the counts and
+    // age come from one statement snapshot, and must not sit beside an ambient transaction.
     [Theory]
-    [InlineData("tracked")]
-    [InlineData("pending")]
-    [InlineData("transaction")]
+    [InlineData("repeatable-read")]
+    [InlineData("serializable")]
     [InlineData("ambient")]
-    public async Task CallerStateCannotChangeTheIndependentObservationContract(string callerState)
+    public async Task ObservationRequiresTheCallersReadCommittedTransactionWithoutAnAmbientOne(
+        string callerState
+    )
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
         await using var database = Context(connection);
-        if (callerState == "tracked")
-            await database.Set<OutboxMessageRecord>().SingleAsync(Token);
-
-        if (callerState == "pending")
-            database.Set<BusinessState>().Add(new() { Id = Guid.NewGuid() });
-
-        await using var transaction =
-            callerState == "transaction"
-                ? await database.Database.BeginTransactionAsync(Token)
-                : null;
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            callerState switch
+            {
+                "repeatable-read" => IsolationLevel.RepeatableRead,
+                "serializable" => IsolationLevel.Serializable,
+                _ => IsolationLevel.ReadCommitted,
+            },
+            Token
+        );
         using var ambient =
             callerState == "ambient"
                 ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
                 : null;
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            database.ReadPostgresOutboxBacklogAsync("exports", Token)
+            PostgresOutboxDiagnostics.ReadBacklogAsync(
+                transaction.GetDbTransaction(),
+                Table,
+                "exports",
+                Token
+            )
         );
     }
 }

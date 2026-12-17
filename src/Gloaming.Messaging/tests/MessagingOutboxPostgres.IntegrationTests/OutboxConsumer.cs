@@ -1,13 +1,16 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
@@ -20,7 +23,8 @@ public sealed class OutboxConsumer(DbContextOptions<OutboxConsumer> options) : D
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ConfigurePostgresOutbox("messages", "pending");
+        // A read-only view of the outbox table, which the storage DDL creates.
+        modelBuilder.MapOutboxRows(OutboxProof.Table.Schema, OutboxProof.Table.Name);
         var state = modelBuilder.Entity<BusinessState>();
         state.ToTable("business", "messages");
         state.HasKey(row => row.Id);
@@ -51,6 +55,10 @@ public sealed class RecordingPublisher : IMessagePublisher
 internal static class OutboxProof
 {
     private static readonly int[] PayloadItems = [1, 2];
+
+    // The outbox table each proof database creates from the storage DDL.
+    internal static readonly StorageTable Table = new("messages", "pending");
+
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
 
     internal static OutboxConsumer Context(string connection) =>
@@ -91,6 +99,7 @@ internal static class OutboxProof
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var setup = Context(connection);
         await setup.Database.EnsureCreatedAsync(Token);
+        await setup.CreateOutboxAsync(Table, Token);
         return connection;
     }
 
@@ -102,13 +111,67 @@ internal static class OutboxProof
         message ??= Message();
         await using var writer = Context(connection);
         await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-        await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+        await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
             transaction.GetDbTransaction(),
             message,
             Token
         );
         await transaction.CommitAsync(Token);
         return message;
+    }
+
+    // Reads one route's backlog in its own ReadCommitted transaction begun through the context.
+    internal static Task<OutboxBacklogSnapshot> ReadBacklogAsync(
+        this OutboxConsumer database,
+        string routeKey,
+        CancellationToken cancellationToken
+    ) =>
+        database.ReadCommittedAsync(
+            transaction =>
+                PostgresOutboxDiagnostics.ReadBacklogAsync(
+                    transaction,
+                    Table,
+                    routeKey,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+
+    // Deletes one retention batch in its own ReadCommitted transaction begun through the
+    // context, which commits when the batch returns.
+    internal static Task<int> DeleteCompletedBatchAsync(
+        this OutboxConsumer database,
+        string routeKey,
+        DateTimeOffset completedBefore,
+        int batchSize,
+        CancellationToken cancellationToken
+    ) =>
+        database.ReadCommittedAsync(
+            transaction =>
+                PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                    transaction,
+                    Table,
+                    routeKey,
+                    completedBefore,
+                    batchSize,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+
+    private static async Task<T> ReadCommittedAsync<T>(
+        this OutboxConsumer database,
+        Func<DbTransaction, Task<T>> operation,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            cancellationToken
+        );
+        var result = await operation(transaction.GetDbTransaction());
+        await transaction.CommitAsync(cancellationToken);
+        return result;
     }
 
     internal static async Task SqlAsync(string connection, string sql)
@@ -127,7 +190,7 @@ internal static class OutboxProof
 }
 
 // Proofs that dispatch on a particular context and publisher instance resolve the dispatcher that
-// AddPostgresOutboxDispatcher registers, the only way to construct it.
+// AddPostgresOutboxDispatcher registers for the proofs' outbox table.
 internal static class RegisteredDispatcher
 {
     internal static ContextDispatcher<TDbContext> Create<TDbContext, TPublisher>(
@@ -150,7 +213,7 @@ internal static class RegisteredDispatcher
                 .AddSingleton(typeof(ILogger<>), typeof(Logger<>));
         }
 
-        services.AddPostgresOutboxDispatcher<TDbContext, TPublisher>(options);
+        services.AddPostgresOutboxDispatcher<TDbContext, TPublisher>(OutboxProof.Table, options);
         using var provider = services.BuildServiceProvider();
         return new(database, provider.GetRequiredService<IOutboxDispatcher<TDbContext>>());
     }

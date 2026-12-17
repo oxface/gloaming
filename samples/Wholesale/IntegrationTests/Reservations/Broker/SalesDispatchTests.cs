@@ -1,5 +1,4 @@
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tests.Infrastructure;
@@ -21,7 +20,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         new(Guid.NewGuid(), Guid.NewGuid(), 2, 1, DateTimeOffset.UtcNow.AddHours(1));
 
     // The dispatch login delivers committed commands for every tenant through a context that maps
-    // only the outbox. The Routes proof runs the `dispatch-sales` executable itself.
+    // no entities. The Routes proof runs the `dispatch-sales` executable itself.
     [Fact(Timeout = 60_000)]
     public async Task RestrictedDispatchDeliversBothTenantsWithoutBusinessCredentialsOrChanges()
     {
@@ -38,10 +37,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             await using (var scope = services.CreateAsyncScope())
             {
                 var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
-                Assert.Equal(
-                    typeof(OutboxMessageRecord),
-                    Assert.Single(database.Model.GetEntityTypes()).ClrType
-                );
+                Assert.Empty(database.Model.GetEntityTypes());
             }
 
             Assert.Equal(
@@ -111,12 +107,10 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         {
             var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
             var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database
-                    .Set<OutboxMessageRecord>()
-                    .ExecuteUpdateAsync(
-                        setters => setters.SetProperty(row => row.TenantKey, WorkflowProof.Beta),
-                        token
-                    )
+                database.Database.ExecuteSqlAsync(
+                    $"UPDATE sales.outbox_messages SET tenant_key = {WorkflowProof.Beta}",
+                    token
+                )
             );
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
         }

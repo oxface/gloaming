@@ -3,8 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -263,7 +262,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using (var producer = ExportDbContext.Create(connection))
         {
             await using var transaction = await producer.Database.BeginTransactionAsync(Token);
-            await new PostgresOutbox<ExportDbContext>(producer).EnqueueAsync(
+            await new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox).EnqueueAsync(
                 transaction.GetDbTransaction(),
                 message,
                 Token
@@ -291,7 +290,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 services.AddDbContext<ExportDbContext>(options =>
                     ExportDbContext.Configure(options, connection)
                 );
-                services.AddPostgresOutboxDeadLetters<ExportDbContext>();
+                services.AddPostgresOutboxDeadLetters<ExportDbContext>(ExportDbContext.Outbox);
                 await using var provider = services.BuildServiceProvider();
                 await using var scope = provider.CreateAsyncScope();
                 Assert.Equal(
@@ -325,12 +324,12 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             ExportSubmissionResult.Accepted,
             await new ExportRequestCommands(
                 database,
-                new PostgresOutbox<ExportDbContext>(database)
+                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox)
             ).SubmitAsync(id, 1, Token)
         );
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
-        return (await database.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId;
+        return (await ReadAsync(connection)).MessageId;
     }
 
     private static IOutboxDispatcher<ExportDbContext> Dispatch(
@@ -345,16 +344,17 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             .AddSingleton(new HttpCommandPublisher(client, receiver))
             .AddSingleton(policy ?? new ExportOutboxFailurePolicy())
             .AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
+                ExportDbContext.Outbox,
                 new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
             )
             .BuildServiceProvider();
         return services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();
     }
 
-    private static async Task<OutboxMessageRecord> ReadAsync(string connection)
+    private static async Task<OutboxRow> ReadAsync(string connection)
     {
-        await using var database = ExportDbContext.Create(connection);
-        return await database.Set<OutboxMessageRecord>().AsNoTracking().SingleAsync(Token);
+        await using var rows = DeliveryRows.Create(connection);
+        return await rows.Set<OutboxRow>().AsNoTracking().SingleAsync(Token);
     }
 
     private static async Task SqlAsync(string connection, string sql)

@@ -23,7 +23,7 @@ upstream context, which can differ from the producer's original context after tr
 publication. MessageId remains delivery identity; correlation and causation remain business
 metadata. None of these diagnostic fields establishes tenant/producer/actor admission.
 
-Both provided records retain nullable `trace_parent` and `trace_state` text columns; rows
+Both provided tables retain nullable `trace_parent` and `trace_state` text columns; rows
 without captured context remain executable. Library registration does not create tables or
 perform migrations. The inserted row carries the captured context exactly as the envelope holds
 it.
@@ -91,7 +91,8 @@ retain the storage protocol's existing guarantees; a span does not resolve uncer
 
 Callable failure logging uses optional native ILogger dependencies while the attempt
 activity remains current. The registered dispatcher and processor resolve the host's logger
-from DI when one is registered; both types are internal. Hosted workers also log
+from DI when one is registered; a directly constructed `PostgresOutboxDispatcher<TStore>` or
+`PostgresInboxProcessor<TStore>` takes an optional logger argument. Hosted workers also log
 supervision failures outside the callable activity.
 Consumer exceptions may contain sensitive detail: host log filtering/retention remain
 consumer policy. No logging services become mandatory.

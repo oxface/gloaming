@@ -1,11 +1,12 @@
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryProof;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
@@ -17,7 +18,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     public async Task BatchUsesStrictCompletionCutoffAndPreservesOtherLifecycleStatesAndRoutes()
     {
         string connection = await DatabaseAsync(postgres);
-        DateTimeOffset cutoff = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
         var old = await EnqueueAsync(connection);
         var boundary = await EnqueueAsync(connection);
         var pending = await EnqueueAsync(connection);
@@ -44,16 +44,38 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
                 WHERE message_id = '{stopped.MessageId}';
             """
         );
-        await using var database = Context(connection);
-        Assert.Equal(
-            1,
-            await database.DeleteCompletedPostgresOutboxBatchAsync("exports", cutoff, 10, Token)
-        );
-        var rows = await database
-            .Set<OutboxMessageRecord>()
-            .AsNoTracking()
-            .Select(row => row.MessageId)
-            .ToArrayAsync(Token);
+        await using var writer = Context(connection);
+        await using (
+            var transaction = await writer.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(1, await DeleteAsync(transaction));
+            Assert.DoesNotContain(old.MessageId, await ReadIdsAsync(writer));
+            await using (var independent = Context(connection))
+                Assert.Contains(old.MessageId, await ReadIdsAsync(independent));
+
+            await transaction.RollbackAsync(Token);
+        }
+
+        await using (var afterRollback = Context(connection))
+            Assert.Contains(old.MessageId, await ReadIdsAsync(afterRollback));
+
+        await using (
+            var transaction = await writer.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            Assert.Equal(1, await DeleteAsync(transaction));
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var afterCommit = Context(connection);
+        var rows = await ReadIdsAsync(afterCommit);
         Assert.DoesNotContain(old.MessageId, rows);
         Assert.Equal(7, rows.Length);
         Assert.Contains(pending.MessageId, rows);
@@ -63,6 +85,23 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Contains(leased.MessageId, rows);
         Assert.Contains(stopped.MessageId, rows);
         Assert.Contains(other.MessageId, rows);
+
+        static Task<int> DeleteAsync(IDbContextTransaction transaction) =>
+            PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                transaction.GetDbTransaction(),
+                Table,
+                "exports",
+                Cutoff,
+                10,
+                Token
+            );
+
+        static Task<Guid[]> ReadIdsAsync(OutboxConsumer database) =>
+            database
+                .Set<OutboxRow>()
+                .AsNoTracking()
+                .Select(row => row.MessageId)
+                .ToArrayAsync(Token);
     }
 
     [Fact]
@@ -82,7 +121,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         await using var database = Context(connection);
         Assert.Equal(
             2,
-            await database.DeleteCompletedPostgresOutboxBatchAsync(
+            await database.DeleteCompletedBatchAsync(
                 "exports",
                 Cutoff.ToOffset(TimeSpan.FromHours(3)),
                 2,
@@ -91,22 +130,16 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             ids[2],
-            (await database.Set<OutboxMessageRecord>().AsNoTracking().SingleAsync(Token)).MessageId
+            (await database.Set<OutboxRow>().AsNoTracking().SingleAsync(Token)).MessageId
         );
-        Assert.Equal(
-            1,
-            await database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 2, Token)
-        );
-        Assert.Equal(
-            0,
-            await database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 2, Token)
-        );
+        Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token));
+        Assert.Equal(0, await database.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token));
         await EnqueueAsync(connection, Message(ids[0]));
-        Assert.Equal(1, await database.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(1, await database.Set<OutboxRow>().CountAsync(Token));
     }
 
     // The batch filters one route by completion time and takes the oldest rows first.
-    // ConfigurePostgresOutbox maps the partial index that can serve exactly that, so an index
+    // The storage DDL creates the partial index that can serve exactly that, so an index
     // scan returns those rows in order and can stop at the batch limit.
     [Fact]
     public async Task BatchStatementIsServedByTheMappedRetentionIndex()
@@ -124,10 +157,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         );
         using var statements = new PostgresStatements(connection);
         await using (var database = Context(connection))
-            Assert.Equal(
-                1,
-                await database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
-            );
+            Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
 
         var plan = await PostgresStatements.PlanAsync(
             connection,
@@ -181,24 +211,21 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         );
         if (responseLost)
             await Assert.ThrowsAsync<IOException>(() =>
-                database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
+                database.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token)
             );
         else
             await Assert.ThrowsAsync<PostgresException>(() =>
-                database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
+                database.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token)
             );
 
         await using var fresh = Context(connection);
-        Assert.Equal(
-            responseLost ? 0 : 1,
-            await fresh.Set<OutboxMessageRecord>().CountAsync(Token)
-        );
+        Assert.Equal(responseLost ? 0 : 1, await fresh.Set<OutboxRow>().CountAsync(Token));
         if (!responseLost)
             await SqlAsync(connection, "DROP TRIGGER retention_commit ON messages.pending");
 
         Assert.Equal(
             responseLost ? 0 : 1,
-            await fresh.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
+            await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token)
         );
     }
 
@@ -231,7 +258,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
 
         await using var first = Context(Named(connection, "cleaner-one"));
         await using var second = Context(Named(connection, "cleaner-two"));
-        var winner = first.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 2, Token);
+        var winner = first.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token);
         Task<int>? competitor = null;
         try
         {
@@ -239,12 +266,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
                 connection,
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleaner-one' AND wait_event = 'advisory')"
             );
-            competitor = second.DeleteCompletedPostgresOutboxBatchAsync(
-                "exports",
-                Cutoff,
-                2,
-                Token
-            );
+            competitor = second.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token);
             await WaitAsync(
                 connection,
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleaner-two' AND cardinality(pg_blocking_pids(pid)) > 0)"
@@ -267,13 +289,10 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(2, await winner);
         Assert.Equal(0, await competitor!);
         await using var fresh = Context(connection);
-        Assert.Equal(
-            1,
-            await fresh.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 2, Token)
-        );
+        Assert.Equal(1, await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token));
         Assert.Equal(
             pending.MessageId,
-            (await fresh.Set<OutboxMessageRecord>().SingleAsync(Token)).MessageId
+            (await fresh.Set<OutboxRow>().SingleAsync(Token)).MessageId
         );
     }
 
@@ -296,7 +315,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             await command.ExecuteScalarAsync(Token);
         await using var database = Context(Named(connection, "cancel-retention"));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var operation = database.DeleteCompletedPostgresOutboxBatchAsync(
+        var operation = database.DeleteCompletedBatchAsync(
             "exports",
             Cutoff,
             1,
@@ -310,10 +329,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
         await locked.RollbackAsync(Token);
         await using var fresh = Context(connection);
-        Assert.Equal(
-            1,
-            await fresh.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
-        );
+        Assert.Equal(1, await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
     }
 
     [Theory]
@@ -351,16 +367,13 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
                 await Dispatcher(successor, new()).DispatchNextAsync(Token)
             );
             await CompleteAllAsync(connection);
-            Assert.Equal(
-                1,
-                await successor.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
-            );
+            Assert.Equal(1, await successor.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token));
             release.SetResult();
             Assert.Equal(OutboxDispatchResult.ClaimLost, await obsolete);
 
             Assert.True(accepted.Task.IsCompletedSuccessfully);
             Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
-            Assert.Empty(await successor.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await successor.Set<OutboxRow>().ToArrayAsync(Token));
         }
         finally
         {
@@ -373,32 +386,45 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     [InlineData(1001)]
     public async Task InvalidBatchSizeRejectsBeforeDatabaseWork(int batchSize)
     {
-        await using var database = Context("Host=127.0.0.1;Port=1;Database=unused;Username=unused");
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, batchSize, Token)
+            PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                new UntouchableTransaction(),
+                Table,
+                "exports",
+                Cutoff,
+                batchSize,
+                Token
+            )
         );
     }
 
     [Fact]
-    public async Task FutureCutoffCannotDeleteAndCallerTransactionsAreRejected()
+    public async Task FutureCutoffCannotDeleteAndNonReadCommittedTransactionsAreRejected()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
         await CompleteAllAsync(connection);
         await using var database = Context(connection);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            database.DeleteCompletedPostgresOutboxBatchAsync(
-                "exports",
-                DateTimeOffset.MaxValue,
-                1,
+            database.DeleteCompletedBatchAsync("exports", DateTimeOffset.MaxValue, 1, Token)
+        );
+        await using (
+            var transaction = await database.Database.BeginTransactionAsync(
+                IsolationLevel.RepeatableRead,
                 Token
             )
-        );
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 1, Token)
-        );
-        Assert.Equal(1, await database.Set<OutboxMessageRecord>().CountAsync(Token));
+        )
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                PostgresOutboxRetention.DeleteCompletedBatchAsync(
+                    transaction.GetDbTransaction(),
+                    Table,
+                    "exports",
+                    Cutoff,
+                    1,
+                    Token
+                )
+            );
+        Assert.Equal(1, await database.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -432,10 +458,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             Password = "retention-proof",
         }.ConnectionString;
         await using var database = Context(restricted);
-        Assert.Equal(
-            1,
-            await database.DeleteCompletedPostgresOutboxBatchAsync("exports", Cutoff, 10, Token)
-        );
+        Assert.Equal(1, await database.DeleteCompletedBatchAsync("exports", Cutoff, 10, Token));
         await using var native = new NpgsqlConnection(restricted);
         await native.OpenAsync(Token);
         foreach (
@@ -462,7 +485,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         )
             Assert.Equal(0, await bypass.ExecuteNonQueryAsync(Token));
         await using var owner = Context(connection);
-        Assert.Equal(2, await owner.Set<OutboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(2, await owner.Set<OutboxRow>().CountAsync(Token));
     }
 
     private static Task CompleteAllAsync(string connection) =>

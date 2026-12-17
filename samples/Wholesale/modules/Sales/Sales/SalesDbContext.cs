@@ -1,7 +1,6 @@
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventReactions.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
@@ -16,6 +15,11 @@ public sealed class SalesDbContext(
     ITenantContextAccessor tenancy
 ) : DbContext(options)
 {
+    // The inbox and outbox are not in the EF model: the module's migration creates them from the
+    // storage DDL.
+    public static StorageTable Inbox { get; } = new("sales", "inbox_messages");
+    public static StorageTable Outbox { get; } = new("sales", "outbox_messages");
+
     internal DbSet<CustomerRow> Customers => Set<CustomerRow>();
     internal DbSet<AddressRow> Addresses => Set<AddressRow>();
     internal DbSet<DraftOrderRow> DraftOrders => Set<DraftOrderRow>();
@@ -37,20 +41,6 @@ public sealed class SalesDbContext(
             modelBuilder.Entity<StockIssues.StockIssueRequestRow>(),
             () => RequiredOrganizationKey
         );
-        modelBuilder
-            .ConfigurePostgresInbox("sales", "inbox_messages")
-            .HasTenantOwnership(
-                row => row.TenantKey!,
-                () => RequiredOrganizationKey,
-                "OrganizationScope"
-            );
-        modelBuilder
-            .ConfigurePostgresOutbox("sales", "outbox_messages")
-            .HasTenantOwnership(
-                row => row.TenantKey!,
-                () => RequiredOrganizationKey,
-                "OrganizationScope"
-            );
         var audit = modelBuilder.ConfigureAudit("sales", "audit_entries");
         audit.Property(row => row.Details).HasColumnType("jsonb");
         audit.HasTenantOwnership(

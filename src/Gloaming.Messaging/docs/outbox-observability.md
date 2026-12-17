@@ -3,15 +3,17 @@
 Read a route's visible retained work without claiming, publishing or registering recovery:
 
 ```csharp
-await using var scope = services.CreateAsyncScope();
-var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
-OutboxBacklogSnapshot backlog = await database.ReadPostgresOutboxBacklogAsync(
-    "exports.render", cancellationToken);
+await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+OutboxBacklogSnapshot backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+    transaction, ExportDbContext.Outbox, "exports.render", cancellationToken);
+await transaction.CommitAsync(cancellationToken);
 ```
 
-Reference the PostgreSQL package and its namespace. The extension validates the configured
-outbox model and owns a short native ReadCommitted transaction on a fresh context, without
-tracked entities or existing native/enlisted/ambient transactions. It parameterizes one exact
+Reference the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md) and its
+namespace. The read runs one statement in the caller's open ReadCommitted transaction, without
+an ambient transaction, and rejects any other with `InvalidOperationException`; an EF caller can
+pass a transaction it began through a context. It parameterizes one exact
 nonblank route selected by admitted consumer code. No producer, publisher, worker, logging,
 health, metrics or recovery registration is required. SQL/permission/cancellation failures
 throw; they do not fabricate an empty result.
@@ -37,11 +39,14 @@ continuous waiting duration, confirmation of transport acceptance or end-to-end 
 Expired leases move into Eligible or Delayed according to availability. Completed rows are
 excluded. A retained dead letter can still have an obsolete external publisher in flight.
 
-The read takes no row locks or leases and observes committed state through native MVCC.
-It can include a row another transaction currently locks, and its result may become stale
-immediately. Eligible is a state classification, not a promise that a dispatcher can acquire
-that row next. Separate route/host observations have no shared snapshot. NoWork still does
-not mean an empty backlog. Observation changes no Attempts, Revision, failure or retry state.
+The read takes no row locks or leases. PostgreSQL ReadCommitted visibility includes changes
+committed before the statement began and the caller's own earlier writes, even if uncommitted.
+For committed-only monitoring, use a separate ReadCommitted transaction with no pending writes,
+as in the examples here. The read can include a row another transaction currently locks, and
+its result may become stale immediately. Eligible is a state classification, not a promise that
+a dispatcher can acquire that row next. Separate route/host observations have no shared snapshot.
+NoWork still does not mean an empty backlog. Observation changes no Attempts, Revision, failure
+or retry state.
 
 Native SQL grants/RLS define visible rows. EF query filters are **not** applied. Admission
 must authorize both route and credential/RLS context; a route parameter alone grants no
@@ -56,15 +61,15 @@ The package registers no health check, meter or sampler. Call the read from the 
 wiring, for example a native health check whose threshold is the consumer's choice:
 
 ```csharp
-public sealed class ExportOutboxHealthCheck(IServiceScopeFactory scopes) : IHealthCheck
+public sealed class ExportOutboxHealthCheck(NpgsqlDataSource dataSource) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context, CancellationToken cancellationToken)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<ExportDbContext>();
-        var backlog = await database.ReadPostgresOutboxBacklogAsync(
-            "exports.render", cancellationToken);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+            transaction, ExportDbContext.Outbox, "exports.render", cancellationToken);
         return backlog.DeadLetters == 0
             ? HealthCheckResult.Healthy()
             : HealthCheckResult.Degraded();

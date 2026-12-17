@@ -38,9 +38,7 @@ internal sealed class ContributionStorage
                 "Contribution sets and contributions accept no query filters."
             );
 
-        SetsTable = database
-            .GetService<ISqlGenerationHelper>()
-            .DelimitIdentifier(setsTable, schema);
+        SetsTable = PostgresIdentifiers.Quote(schema, setsTable);
     }
 
     private static IEntityType Mapped(DbContext database, Type type)

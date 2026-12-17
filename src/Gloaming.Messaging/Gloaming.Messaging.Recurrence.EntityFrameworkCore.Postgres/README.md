@@ -3,30 +3,36 @@
 An optional bounded recurrence module over
 [finite due intents](../docs/due-intents.md). It concentrates calendar evaluation, retained
 generation/progress, stable occurrence identities and atomic finite-intent staging. It selects
-Cronos 0.13.0 and the PostgreSQL messaging package. Finite scheduling remains independently usable.
+Cronos 0.13.0 and the [PostgreSQL due-intent package](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md).
+Finite scheduling remains independently usable.
 There is no worker or implicit clock, transaction, schema migration, save or commit.
 
-Import `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` for recurrence types and
-`Gloaming.Messaging.EntityFrameworkCore.Postgres` for finite/outbox native mapping. Shared save
-composition uses `Gloaming.EntityFrameworkCore`; native context/migration ownership remains visible.
+Import `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` for recurrence types,
+`Gloaming.Messaging.EntityFrameworkCore.Postgres` for the finite mapping and
+`Gloaming.Messaging.Postgres` for the module's outbox. Shared save composition uses
+`Gloaming.EntityFrameworkCore`; native context/migration ownership remains visible.
 
 ## Composition
 
-The owning native context configures three independent tables and selects required save guards:
+The owning native context maps two independent tables and selects required save guards. The
+outbox operation does not require an EF mapping; the module's migration creates the outbox from
+the [storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables).
 
 ```csharp
-modelBuilder.ConfigurePostgresOutbox("maintenance", "outbox");
 modelBuilder.ConfigurePostgresDueIntents("maintenance");
 modelBuilder.ConfigurePostgresRecurrence("maintenance");
 
+services.AddPostgresOutbox<MaintenanceDatabase>(new StorageTable("maintenance", "outbox"));
 services.AddPostgresRecurrence<MaintenanceDatabase>();
 // On this scoped context's options:
 options.ConfigureGloamingCapabilities<MaintenanceDatabase>(serviceProvider);
 ```
 
-The registration also adds the finite-intent guard, and the save coordinator runs
-them on both native save paths. Consumer-owned
-migrations deploy the fixed model before writers start; never migrate automatically at runtime.
+The registration also adds the finite-intent guard, and the save coordinator runs them on both
+native save paths. The registered operations resolve `IOutbox<TContext>`; a caller that
+constructs `PostgresRecurringIntents<TContext>(database, outbox)` passes it directly.
+Consumer-owned migrations deploy the fixed model and the outbox table before writers start;
+never migrate automatically at runtime.
 
 Each generation has the complete ordinal `(ScopeKey, ScheduleId, GenerationId)` key, exact text
 definition/progress, positive bigint Revision concurrency token and integer State. Default table
@@ -51,7 +57,7 @@ var definition = RecurrenceDefinition.Every(
     "storage-rotation-v1", anchorUtc, TimeSpan.FromMinutes(5), MissedOccurrences.CatchUp(20));
 
 await using var transaction = await database.Database.BeginTransactionAsync(token);
-new PostgresRecurringIntents<MaintenanceDatabase>(database).Register(key, definition);
+new PostgresRecurringIntents<MaintenanceDatabase>(database, outbox).Register(key, definition);
 await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ```

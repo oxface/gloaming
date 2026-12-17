@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
@@ -108,8 +107,7 @@ internal sealed class SalesReplyProof(WorkflowProof workflow, string runtime) : 
         await using var scope = workflow.Scope(organization);
         var row = await scope
             .ServiceProvider.GetRequiredService<SalesDbContext>()
-            .Set<OutboxMessageRecord>()
-            .AsNoTracking()
+            .OutboxRows(organization)
             .SingleAsync(row => row.CorrelationId == order.ToString("D"), token);
         var request = row.Payload.Deserialize<ReserveStockV1>(WorkflowProof.Json)!;
         return new(

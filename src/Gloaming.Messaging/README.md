@@ -5,18 +5,20 @@ selected sequential workers. Transport configuration and business contracts belo
 
 | Package | Responsibility |
 | --- | --- |
-| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface, storage-neutral outbox/inbox role contracts keyed by a store type, public native trace/metric instrumentation for transports and providers, and the storage-neutral continuation runner contract. References only Gloaming.Json for payload admission. |
-| [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | The thin EF adapter: provided outbox/inbox mappings, opening a context's connection for dispatch, an EF inbox handler base and ready-made worker delegate bodies; no worker/Hosting dependency. |
+| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface, storage-neutral outbox/inbox role contracts keyed by a store type, the table identity and failure and envelope-rebuild rules storage packages share, public native trace/metric instrumentation for transports and providers, and the storage-neutral continuation runner contract. References only Gloaming.Json for payload admission. |
+| [Gloaming.Messaging.Postgres](Gloaming.Messaging.Postgres/README.md) | PostgreSQL outbox and inbox storage over the caller's ADO.NET connection and transaction, without EF: enqueue, outbox leases, inbox deduplication, locked local processing, dead letters, retention, backlog diagnostics and table DDL. References Npgsql. |
+| [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | The thin EF adapter: opening a context's connection for dispatch, an EF inbox handler base, ready-made worker delegate bodies and the provided-table mapping check; no Npgsql or worker/Hosting dependency. |
 | [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Optional sequential workers over consumer-supplied connections and transactions, polling options, fresh scopes, keyed handler and failure-policy registration and native host supervision; no EF dependency. |
-| [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | JSONB/database-time mapping, enqueue on the caller's transaction, outbox leases, inbox deduplication, locked local processing, finite due-time handoff and [technical contribution sets](docs/contributions.md). |
+| [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | Finite due-time handoff and [technical contribution sets](docs/contributions.md) for EF contexts, enqueuing through the module's outbox. |
 | [Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres](Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md) | Optional retained recurring generations, bounded forward calendar planning and atomic finite-intent staging. Selects Cronos; no worker. |
 | [Gloaming.Messaging.RabbitMQ](Gloaming.Messaging.RabbitMQ/README.md) | Optional native connection/channel ownership, phase timeouts, terminal observation and cleanup; independent of core/EF/Generic Host. |
 | [Gloaming.Messaging.Workflows.EntityFrameworkCore](Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md) | Optional bounded continuation definitions and native EF execution: provided process table, typed runner, atomic request enqueue and concurrency. |
 
-Each module owns its context, schema/table, publisher and registrations. The family does
-not supply a global bus, shared DbContext or cross-module transaction. Core publisher code
-does not need EF; EF code does not reference Npgsql; PostgreSQL implements its native protocol.
-Only PostgreSQL dispatch/intake/processing is supported. There is no generic provider dialect.
+Each module owns its context or connection, schema/tables, publisher and registrations. The
+family does not supply a global bus, shared DbContext or cross-module transaction. Core
+publisher code does not need EF; the PostgreSQL outbox and inbox need no EF either and serve EF
+and plain ADO.NET callers alike; EF adapter code does not reference Npgsql. Only PostgreSQL
+dispatch/intake/processing is supported. There is no generic provider dialect.
 
 Start with [setup, guarantees and unsupported capabilities](docs/capabilities.md) and the
 [durable delivery example](samples/Delivery/README.md). It keeps module persistence separate,
@@ -50,6 +52,7 @@ Tests run from the repository root:
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingContributionsPostgres.IntegrationTests/MessagingContributionsPostgres.IntegrationTests.csproj
@@ -61,8 +64,11 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-Provider tests require a reachable Docker-compatible runtime. The inbox, outbox, due-intent,
-contribution and recurrence suites each share one PostgreSQL container, with separate databases
+Provider tests require a reachable Docker-compatible runtime. The
+[storage behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox
+behaviours once; the non-EF suite runs it through plain Npgsql and the outbox suite through an
+EF context. The storage, inbox, outbox, due-intent, contribution and recurrence suites each
+share one PostgreSQL container, with separate databases
 and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's Kafka
 proofs start a Kafka broker; that suite shares one container of each kind. Architecture tests
 remain repository-owned.

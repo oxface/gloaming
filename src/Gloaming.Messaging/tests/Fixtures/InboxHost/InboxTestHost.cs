@@ -2,8 +2,8 @@ using System.Data;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Messaging.Rendering;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -41,7 +41,7 @@ public static class InboxTestHost
                         .RequireClaim("permission", RenderOperatorAuthenticationHandler.Permission)
                 )
             );
-            builder.Services.AddPostgresInboxDeadLetters<RenderDbContext>();
+            builder.Services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
         }
 
         if (worker)

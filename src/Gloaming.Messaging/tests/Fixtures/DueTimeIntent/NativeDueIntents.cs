@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -25,8 +26,23 @@ internal enum Acceptance
 // Test composition helpers delegate all occurrence mechanics to the public library.
 internal static class NativeDueIntents
 {
+    // Each module's outbox table, in the schema of its due-intent table.
+    internal const string OutboxName = "outgoing";
+
     internal static void Map(ModelBuilder model, string schema) =>
         model.ConfigurePostgresDueIntents(schema);
+
+    internal static StorageTable OutboxTable(string schema) => new(schema, OutboxName);
+
+    // Release enqueues into the outbox in the same schema as the context's occurrences.
+    internal static PostgresDueIntents<T> Intents<T>(T database)
+        where T : DbContext =>
+        new(
+            database,
+            new PostgresOutbox<T>(
+                OutboxTable(database.Model.FindEntityType(typeof(DueIntent))!.GetSchema()!)
+            )
+        );
 
     internal static void Stage(
         DbContext database,
@@ -35,12 +51,7 @@ internal static class NativeDueIntents
         Guid occurrence,
         DateTimeOffset due,
         OutgoingMessage message
-    ) =>
-        new PostgresDueIntents<DbContext>(database).Stage(
-            new(scope, schedule, occurrence),
-            due,
-            message
-        );
+    ) => Intents(database).Stage(new(scope, schedule, occurrence), due, message);
 
     internal static Task<Suppression> SuppressAsync(
         DbContext database,
@@ -48,11 +59,7 @@ internal static class NativeDueIntents
         Guid schedule,
         Guid occurrence,
         CancellationToken token
-    ) =>
-        new PostgresDueIntents<DbContext>(database).SuppressAsync(
-            new(scope, schedule, occurrence),
-            token
-        );
+    ) => Intents(database).SuppressAsync(new(scope, schedule, occurrence), token);
 
     internal static async Task<Guid[]> ReleaseAsync<T>(
         T database,
@@ -62,9 +69,7 @@ internal static class NativeDueIntents
         CancellationToken token
     )
         where T : DbContext =>
-        (
-            await new PostgresDueIntents<T>(database).ReleaseAsync(scope, cutoff, maximum, token)
-        ).ToArray();
+        (await Intents(database).ReleaseAsync(scope, cutoff, maximum, token)).ToArray();
 
     internal static void RequireTransaction(DbContext database)
     {

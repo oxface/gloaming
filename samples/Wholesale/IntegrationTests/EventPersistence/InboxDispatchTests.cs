@@ -3,7 +3,6 @@ using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -70,7 +69,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         Assert.Equal("proof=inventory", Assert.Single(processed.Links).Context.TraceState);
         await using var read = Scope(provider, Alpha);
         var database = read.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        var reply = await database.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var reply = await database.OutboxRows(Alpha).SingleAsync(Token);
         Assert.Equal(processed.Id, reply.TraceParent);
         Assert.Equal(request.CorrelationId, reply.CorrelationId);
         Assert.Equal(request.MessageId.ToString(), reply.CausationId);
@@ -133,8 +132,8 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
 
         Assert.Equal(accepted ? 3 : 2, state.Version);
         Assert.Equal(accepted ? 3m : 5m, state.OnHand);
-        Assert.NotNull((await database.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
-        var reply = Assert.Single(await database.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.NotNull((await database.InboxRows(Alpha).SingleAsync(Token)).ProcessedAt);
+        var reply = Assert.Single(await database.OutboxRows(Alpha).ToArrayAsync(Token));
         Assert.Equal(Alpha, reply.TenantKey);
         Assert.Equal(request.CorrelationId, reply.CorrelationId);
         Assert.Equal(request.MessageId.ToString(), reply.CausationId);
@@ -196,7 +195,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
                 .ReadCurrentAsync(stock, Token);
             Assert.Equal(2, state!.Version);
             Assert.Equal(5m, state.OnHand);
-            Assert.Empty(await database.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await database.OutboxRows(Alpha).ToArrayAsync(Token));
             Assert.Empty(await database.Set<AuditRecord>().ToArrayAsync(Token));
             Assert.Equal(
                 2L,
@@ -214,7 +213,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
                     )
                     .SingleAsync(Token)
             );
-            Assert.Null((await database.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+            Assert.Null((await database.InboxRows(Alpha).SingleAsync(Token)).ProcessedAt);
         }
         await SqlAsync(
             connection,
@@ -239,13 +238,11 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
                 .Database.SqlQueryRaw<long>("SELECT count(*) AS \"Value\" FROM inventory.events")
                 .SingleAsync(Token)
         );
-        Assert.NotNull(
-            (await recoveredDatabase.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt
-        );
+        Assert.NotNull((await recoveredDatabase.InboxRows(Alpha).SingleAsync(Token)).ProcessedAt);
         Assert.Single(
             await recovered
                 .ServiceProvider.GetRequiredService<InventoryDbContext>()
-                .Set<OutboxMessageRecord>()
+                .OutboxRows(Alpha)
                 .ToArrayAsync(Token)
         );
     }
@@ -266,14 +263,8 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
             await using var scope = Scope(provider, owner);
             var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
             Assert.Equal(owner, (await database.Set<AuditRecord>().SingleAsync(Token)).TenantKey);
-            Assert.Equal(
-                owner,
-                (await database.Set<InboxMessageRecord>().SingleAsync(Token)).TenantKey
-            );
-            Assert.Equal(
-                owner,
-                (await database.Set<OutboxMessageRecord>().SingleAsync(Token)).TenantKey
-            );
+            Assert.Equal(owner, (await database.InboxRows(owner).SingleAsync(Token)).TenantKey);
+            Assert.Equal(owner, (await database.OutboxRows(owner).SingleAsync(Token)).TenantKey);
         }
         var denied = Message(alpha, 3, 1, "unadmitted");
         Assert.Throws<InvalidDataException>(() =>
@@ -305,8 +296,8 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await using var provider = Provider(connection);
         await using var scope = Scope(provider, Alpha);
         var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        var incoming = await database.Set<InboxMessageRecord>().SingleAsync(Token);
-        var reply = await database.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var incoming = await database.InboxRows(Alpha).SingleAsync(Token);
+        var reply = await database.OutboxRows(Alpha).SingleAsync(Token);
         Assert.NotNull(incoming.ProcessedAt);
         Assert.Equal(incoming.MessageId.ToString(), reply.CausationId);
         Assert.Equal(incoming.CorrelationId, reply.CorrelationId);
@@ -369,7 +360,7 @@ public sealed class InboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await using var read = Scope(provider, Alpha);
         var database = read.ServiceProvider.GetRequiredService<InventoryDbContext>();
         Assert.Single(await database.Set<AuditRecord>().ToArrayAsync(Token));
-        Assert.NotNull((await database.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.NotNull((await database.InboxRows(Alpha).SingleAsync(Token)).ProcessedAt);
     }
 
     private async Task<string> DatabaseAsync()

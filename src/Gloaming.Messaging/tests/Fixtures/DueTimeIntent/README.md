@@ -11,7 +11,9 @@ Test-owned consumers of the public finite occurrence operations
   dates and accepts a due occurrence by recording a preparation indication.
 
 Each module owns its context, business tables, due-intent table and outbox in a separate schema,
-and Personnel its receipt table. Their relevance and notification rules are fixture policy.
+and Personnel its receipt table. The contexts map the due-intent tables; each outbox table is
+created from the storage package's DDL and read through a read-only row view. Their relevance and
+notification rules are fixture policy.
 
 The [due-intent suite](../../MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj)
 owns the tests: [provider and composition](../../MessagingDueIntentsPostgres.IntegrationTests/DueTimeIntentTests.cs),

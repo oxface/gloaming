@@ -1,8 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 
@@ -10,9 +8,10 @@ internal sealed class RecurrenceStorage
 {
     internal string Table { get; }
 
+    // The finite-intent model is checked by the finite operations and their own save guard, which
+    // AddPostgresRecurrence registers.
     internal RecurrenceStorage(DbContext database)
     {
-        _ = new PostgresDueIntents<DbContext>(database);
         var entity = database.Model.FindEntityType(typeof(RecurringIntentRecord));
         if (
             entity?.FindAnnotation(PostgresRecurrenceConfiguration.Capability)?.Value is not true
@@ -32,10 +31,11 @@ internal sealed class RecurrenceStorage
             model => model.ConfigurePostgresRecurrence(schema, table)
         );
 
-        // The finite operations constructed above already reject DueIntentRecord filters.
         if (entity.GetDeclaredQueryFilters().Count != 0)
             throw new InvalidOperationException("Recurrence generations accept no query filters.");
 
-        Table = database.GetService<ISqlGenerationHelper>().DelimitIdentifier(table, schema);
+        // Npgsql's quoting function, as every PostgreSQL package uses.
+        using var identifiers = new NpgsqlCommandBuilder();
+        Table = identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
     }
 }

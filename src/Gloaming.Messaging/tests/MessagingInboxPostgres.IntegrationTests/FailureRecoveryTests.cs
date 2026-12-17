@@ -2,9 +2,8 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Transactions;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +41,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var services = Services(connection, handler);
         services.AddSingleton(policy ?? new FailureScenario());
         services.AddInboxFailurePolicy<InboxConsumer, Policy>("render");
-        services.AddPostgresInboxDeadLetters<InboxConsumer>();
+        services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         if (interceptor is not null)
             services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(interceptor));
 
@@ -71,11 +70,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
     }
 
-    private static async Task<InboxMessageRecord> ReadAsync(string connection, Guid messageId)
+    private static async Task<InboxRow> ReadAsync(string connection, Guid messageId)
     {
         await using var database = Context(connection);
         return await database
-            .Set<InboxMessageRecord>()
+            .Set<InboxRow>()
             .AsNoTracking()
             .SingleAsync(row => row.MessageId == messageId, Token);
     }
@@ -93,7 +92,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     )
     {
         database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-        await new PostgresOutbox<InboxConsumer>(database).EnqueueAsync(
+        await new PostgresOutbox<InboxConsumer>(Outbox).EnqueueAsync(
             database.Database.CurrentTransaction!.GetDbTransaction(),
             OutgoingMessage.FromPayload(
                 Guid.NewGuid(),
@@ -208,7 +207,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
         await using var read = Context(connection);
         Assert.Single(await read.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -256,7 +255,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             });
             await using var read = Context(connection);
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
-            Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+            Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
             Assert.Equal(0, (await ReadAsync(connection, message.MessageId)).FailureCount);
             await using var inspection = provider.CreateAsyncScope();
             var deadLetters = inspection.ServiceProvider.InboxDeadLetters<InboxConsumer>();
@@ -414,7 +413,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Null(row.ProcessedAt);
         await using var read = Context(connection);
         Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Empty(await read.Set<OutboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
     [Theory]
@@ -426,7 +425,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var delay = TimeSpan.FromMicroseconds(microseconds);
         // The configured default retry delay follows the same rule at registration.
         var registration = Record.Exception(() =>
-            new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(new(delay))
+            new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(delay))
         );
         if (admitted)
             Assert.Null(registration);
@@ -597,7 +596,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await ReceiveAsync(provider, message);
         var old = ProcessAsync(provider);
         int pid = await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        InboxMessageRecord? successor = null;
+        InboxRow? successor = null;
         try
         {
             await using var control = new NpgsqlConnection(connection);
@@ -794,7 +793,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     {
         await using var database = Context(connection);
         return await database
-            .Set<InboxMessageRecord>()
+            .Set<InboxRow>()
             .AsNoTracking()
             .Where(row => row.MessageId == messageId)
             .Select(row => new Lifecycle(

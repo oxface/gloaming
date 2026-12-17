@@ -2,8 +2,8 @@ using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +19,8 @@ public sealed class InboxConsumer(DbContextOptions<InboxConsumer> options) : DbC
 {
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ConfigurePostgresInbox("receiver", "inbox");
-        modelBuilder.ConfigurePostgresOutbox("receiver", "outbox");
+        modelBuilder.MapInboxRows(InboxProof.Inbox.Schema, InboxProof.Inbox.Name);
+        modelBuilder.MapOutboxRows(InboxProof.Outbox.Schema, InboxProof.Outbox.Name);
         modelBuilder.Entity<HandledItem>().ToTable("handled", "receiver").HasKey(row => row.Id);
         modelBuilder.Entity<SharedState>().ToTable("state", "receiver").HasKey(row => row.Id);
         modelBuilder.Entity<SharedState>().Property(row => row.Version).IsConcurrencyToken();
@@ -87,6 +87,10 @@ internal static class InboxProof
 {
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    // The provided tables, created from the storage DDL after EnsureCreated.
+    internal static StorageTable Inbox { get; } = new("receiver", "inbox");
+    internal static StorageTable Outbox { get; } = new("receiver", "outbox");
+
     internal static InboxConsumer Context(string connection) =>
         new(new DbContextOptionsBuilder<InboxConsumer>().UseNpgsql(connection).Options);
 
@@ -115,9 +119,9 @@ internal static class InboxProof
         services.AddSingleton(scenario ?? new HandlerScenario());
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddDbContext<InboxConsumer>(options => options.UseNpgsql(connection));
-        services.AddPostgresInbox<InboxConsumer>();
-        services.AddPostgresOutbox<InboxConsumer>();
-        services.AddPostgresInboxProcessor<InboxConsumer>(new(TimeSpan.FromSeconds(10)));
+        services.AddPostgresInbox<InboxConsumer>(Inbox);
+        services.AddPostgresOutbox<InboxConsumer>(Outbox);
+        services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(10)));
         services.AddInboxHandler<InboxConsumer, LocalHandler>("render");
         return services;
     }
@@ -133,7 +137,37 @@ internal static class InboxProof
         string connection = await fixture.CreateDatabaseAsync(Token);
         await using var database = Context(connection);
         await database.Database.EnsureCreatedAsync(Token);
+        await database.CreateInboxAsync(Inbox, Token);
+        await database.CreateOutboxAsync(Outbox, Token);
         return connection;
+    }
+
+    // One retention batch in its own committed ReadCommitted transaction begun through the
+    // context, as a maintenance job would run it.
+    internal static async Task<int> DeleteProcessedAsync(
+        this DbContext database,
+        string subscriptionKey,
+        string producerKey,
+        DateTimeOffset processedBefore,
+        int batchSize,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted,
+            cancellationToken
+        );
+        int deleted = await PostgresInboxRetention.DeleteProcessedBatchAsync(
+            transaction.GetDbTransaction(),
+            Inbox,
+            subscriptionKey,
+            producerKey,
+            processedBefore,
+            batchSize,
+            cancellationToken
+        );
+        await transaction.CommitAsync(cancellationToken);
+        return deleted;
     }
 
     internal static async Task<InboxReceiveResult> ReceiveAsync(

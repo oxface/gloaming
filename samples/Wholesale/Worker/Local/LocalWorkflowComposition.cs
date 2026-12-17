@@ -1,7 +1,7 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
@@ -45,12 +45,14 @@ public static class LocalWorkflowComposition
             TimeSpan.FromMilliseconds(100)
         );
         services.AddPostgresOutboxDispatcher<SalesDbContext, ReservationCommandPublisher>(
+            SalesDbContext.Outbox,
             options with
             {
                 RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
             }
         );
         services.AddPostgresOutboxDispatcher<InventoryDbContext, ReservationOutcomePublisher>(
+            InventoryDbContext.Outbox,
             options
         );
         return services;

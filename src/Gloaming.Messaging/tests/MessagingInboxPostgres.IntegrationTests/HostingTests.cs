@@ -42,15 +42,14 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             await WaitAsync(async () =>
             {
                 await using var read = Context(connection);
-                var row = await read.Set<InboxMessageRecord>().SingleAsync(Token);
+                var row = await read.Set<InboxRow>().SingleAsync(Token);
                 return row.AvailableAt > row.ReceivedAt.AddSeconds(5);
             });
             await ReadyAsync(connection);
             await WaitAsync(async () =>
             {
                 await using var read = Context(connection);
-                return await read.Set<InboxMessageRecord>()
-                    .AnyAsync(row => row.ProcessedAt != null, Token);
+                return await read.Set<InboxRow>().AnyAsync(row => row.ProcessedAt != null, Token);
             });
         }
         finally
@@ -99,7 +98,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             {
                 await using var read = Context(connection);
                 if (
-                    await read.Set<InboxMessageRecord>()
+                    await read.Set<InboxRow>()
                         .AnyAsync(
                             row =>
                                 row.MessageId == processable.MessageId && row.ProcessedAt != null,
@@ -118,7 +117,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         Assert.True(Assert.Single(logs.Alerts()).Names(failing.MessageId));
         await using var fresh = Context(connection);
         var row = await fresh
-            .Set<InboxMessageRecord>()
+            .Set<InboxRow>()
             .SingleAsync(item => item.MessageId == failing.MessageId, Token);
         Assert.Equal(1, row.FailureCount);
         Assert.Null(row.ProcessedAt);
@@ -196,6 +195,6 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             await transaction.RollbackAsync(Token);
         }
         await using var fresh = Context(connection);
-        Assert.Null((await fresh.Set<InboxMessageRecord>().SingleAsync(Token)).ProcessedAt);
+        Assert.Null((await fresh.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
     }
 }

@@ -1,6 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +19,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var publisher = new RecordingPublisher();
         await using var writer = Context(connection);
         await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-        await new PostgresOutbox<OutboxConsumer>(writer).EnqueueAsync(
+        await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
             transaction.GetDbTransaction(),
             message,
             Token
@@ -53,10 +52,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             OutboxDispatchResult.NoWork,
             await Dispatcher(dispatcherContext, publisher).DispatchNextAsync(Token)
         );
-        var saved = await dispatcherContext
-            .Set<OutboxMessageRecord>()
-            .AsNoTracking()
-            .SingleAsync(Token);
+        var saved = await dispatcherContext.Set<OutboxRow>().AsNoTracking().SingleAsync(Token);
         Assert.NotNull(saved.DispatchedAt);
         Assert.Null(saved.LeaseToken);
         Assert.Null(saved.LeaseUntil);
@@ -134,7 +130,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         Assert.Equal(message.MessageId, Assert.Single(old.Messages).MessageId);
         Assert.Equal(message.MessageId, Assert.Single(current.Messages).MessageId);
         await using var fresh = Context(connection);
-        var saved = await fresh.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var saved = await fresh.Set<OutboxRow>().SingleAsync(Token);
         Assert.NotNull(saved.DispatchedAt);
         Assert.Null(saved.LeaseToken);
         Assert.Equal(2, saved.Attempts);
@@ -152,7 +148,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             await Dispatcher(context, publisher).DispatchNextAsync(Token)
         );
         await using var fresh = Context(connection);
-        var row = await fresh.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var row = await fresh.Set<OutboxRow>().SingleAsync(Token);
         Assert.Null(row.DispatchedAt);
         Assert.NotNull(row.LeaseToken);
     }
@@ -170,7 +166,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
                 await Dispatcher(context, failed, TimeSpan.FromMinutes(2)).DispatchNextAsync(Token)
             );
         await using var fresh = Context(connection);
-        var row = await fresh.Set<OutboxMessageRecord>().SingleAsync(Token);
+        var row = await fresh.Set<OutboxRow>().SingleAsync(Token);
         Assert.Null(row.DispatchedAt);
         Assert.Null(row.LeaseToken);
         Assert.True(row.AvailableAt > row.QueuedAt.AddMinutes(1));
@@ -251,7 +247,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispatch);
         }
         await using var fresh = Context(connection);
-        var abandoned = await fresh.Set<OutboxMessageRecord>().AsNoTracking().SingleAsync(Token);
+        var abandoned = await fresh.Set<OutboxRow>().AsNoTracking().SingleAsync(Token);
         Assert.NotNull(abandoned.LeaseToken);
         Assert.Null(abandoned.DispatchedAt);
         await ExpireAsync(connection);

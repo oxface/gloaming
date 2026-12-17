@@ -57,7 +57,7 @@ in its error text. See [the complete contract](../docs/capabilities.md).
 
 The outbox and inbox roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace.
 A storage package implements them; the
-[PostgreSQL package](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) is the current
+[PostgreSQL package](../Gloaming.Messaging.Postgres/README.md) is the current
 implementation. Each takes a type parameter `TStore`, the key that names one module's
 registration. EF consumers use their context type by convention; Gloaming never resolves the
 key to a store.
@@ -95,6 +95,26 @@ transaction: it locks one delivery, sets a savepoint, calls the handler, then re
 completion, or rolls back to the savepoint and records the failure. This package registers
 nothing. The optional [hosting package](../Gloaming.Messaging.Hosting/README.md) supplies
 workers and DI registration of handlers and failure policies.
+
+### Shared storage rules
+
+These public rules serve storage package authors; each storage package keeps its own SQL,
+locking and fences, and the rules never call back into storage.
+
+- `StorageTable(schema, name)` is the schema-qualified identity of one outbox or inbox table. It
+  rejects a null or blank name or one containing NUL with `ArgumentException` and keeps both
+  names exactly as given; each database package quotes them with its own rule and may reject
+  names its database cannot hold.
+- `MessagingFailureRules.IsCode` checks only that a failure code is nonblank and at most
+  `MaximumCodeLength` (128) UTF-16 code units. Consumers must supply codes the selected provider
+  can store; for [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#failure-codes), that excludes
+  NUL and unpaired surrogates. `Normalize` turns an inbox or outbox policy's decision into an
+  `AccountedFailure` code and delay, throwing `InvalidOperationException` for a null or unknown
+  decision, an invalid code by `IsCode`, or a negative retry delay.
+- `RetainedEnvelope.Outgoing` and `RetainedEnvelope.Incoming` rebuild an envelope from stored
+  values through current admission. A `JsonException` or `ArgumentException` means the retained
+  values can no longer be admitted and will fail again on every attempt, so a store can
+  dead-letter the row under the hold it already has.
 
 ## Payload admission
 

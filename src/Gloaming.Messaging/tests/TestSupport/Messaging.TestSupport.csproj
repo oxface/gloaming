@@ -13,4 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
   </ItemGroup>
+  <!-- Provided outbox and inbox tables created from the storage DDL, and read-only row views. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+  </ItemGroup>
 </Project>

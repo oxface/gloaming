@@ -1,6 +1,5 @@
 using System.Data.Common;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -20,11 +19,11 @@ internal static class OutboxRecoveryProof
 
     internal static readonly Policy Stop = new(_ => new OutboxFailureDecision.DeadLetter("review"));
 
-    internal static async Task<OutboxMessageRecord> ReadAsync(string connection, Guid id)
+    internal static async Task<OutboxRow> ReadAsync(string connection, Guid id)
     {
         await using var database = Context(connection);
         return await database
-            .Set<OutboxMessageRecord>()
+            .Set<OutboxRow>()
             .AsNoTracking()
             .SingleAsync(row => row.MessageId == id, Token);
     }
@@ -42,7 +41,7 @@ internal static class OutboxRecoveryProof
             if (interceptor is not null)
                 options.AddInterceptors(interceptor);
         });
-        services.AddPostgresOutboxDeadLetters<OutboxConsumer>();
+        services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );

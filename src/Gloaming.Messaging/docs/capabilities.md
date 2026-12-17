@@ -21,7 +21,8 @@ Original-envelope deduplication, conditional retry and the outbox's acceptance u
 
 ## Current composition
 
-[Finite due-time intents](due-intents.md) are independently selected in the PostgreSQL package:
+[Finite due-time intents](due-intents.md) are independently selected in the EF PostgreSQL
+package:
 immutable occurrence/envelope storage, locked suppression and bounded atomic outbox handoff.
 Caller-owned native ReadCommitted transactions, explicit UTC cutoffs and native saves/commits
 remain visible. Scope is independent of optional envelope tenancy. Recurrence/calendar and
@@ -39,8 +40,8 @@ consumer selects participant/quorum policy and separately applies business accep
 relevance. Existing continuation execution remains a single-pending-request model; this technical
 protocol can be composed with its consumer messages without adding a parallel workflow graph.
 
-Each module selects its own typed DbContext, schema/table, business/integration contracts,
-publisher and optional worker. A state-stored adopter needs no event sourcing or context
+Each module selects its own typed DbContext or connection, schema/tables, business/integration
+contracts, publisher and optional worker. A state-stored adopter needs no event sourcing or context
 libraries. An event-sourced adopter enqueues deliberately, alongside facts and the required
 inline aggregate. Rebuild/replay does not publish old effects. Producer SaveChanges and Commit
 remain explicit, and so does the commit of each inbox processing step, which runs in the caller's transaction. Atomicity does not replace concurrency predicates protecting business decisions.
@@ -50,7 +51,8 @@ RepeatableRead/Serializable commit/rollback are exercised separately. Native ser
 errors (including Npgsql's transient-failure wrapper) propagate; consumers retry the whole
 decision in a fresh context when appropriate. No package escalates isolation or introduces
 a universal Gloaming transaction scope. Multiple DbContexts require explicit native shared
-connection/transaction setup to coordinate; the outbox supports one owning producer context.
+connection/transaction setup to coordinate; the outbox enqueues on the one transaction the
+caller passes.
 
 Dispatch commits a lease before transport work and fences completion/retry with its token
 and expiry. It cancels the publisher's token after three quarters of the lease and charges
@@ -67,9 +69,12 @@ adopt Events.Serialization for names, schemas and upcasting. The dispatcher neit
 CLR types nor upgrades queued payloads. Reader-before-writer rollout and payload meaning stay
 consumer-owned; event history and delivery lifecycle remain different records.
 
-Optional TenantKey lets consumers reuse Persistence's ownership/filter/save utilities on inbox
-and outbox records unless a selected module requires them unfiltered. Due-intent occurrences
-accept no EF query filters; restrict their rows with consumer-deployed PostgreSQL RLS policies.
+Optional TenantKey is stored in the inbox and outbox `tenant_key` column. The storage package
+neither provides nor consults EF mappings for those tables. Consumers can map columns for policy
+deployment or their own read models, but native storage operations apply no EF ownership filters
+or save guards. Restrict their rows with consumer-deployed PostgreSQL RLS policies and grants.
+Due-intent occurrences accept no EF query filters; restrict their rows with consumer-deployed
+PostgreSQL RLS policies.
 Tenancy admission is not supplied or mandatory. Carrying an organization in JSON or a header
 does not authorize access; receiver code must validate the trusted producer/tenant mapping.
 Dispatch is a privileged module-table operation, with no per-message tenant rebinding.
@@ -92,7 +97,7 @@ fields, operation outcomes, timing options and registration responsibilities.
   is supplied. MessageName and SchemaVersion identify the wire payload contract independently
   of routing; a CLR class name is not automatically the wire name.
 - TenantKey is optional opaque tenant metadata. Inventory uses its admitted Organization
-  key as a tenant key and composes the existing persistence ownership guard. The independent
+  key as a tenant key; the independent
   HTTP adopter omits it. The messaging package itself does not interpret it, admit tenants,
   bind execution context or include it in the outbox primary key.
 - NoWork means no row was currently claimable, not an empty backlog. Published means transport
@@ -107,12 +112,12 @@ fields, operation outcomes, timing options and registration responsibilities.
 - Enqueue inserts the row at once with SQL on the caller's transaction; no change tracker,
   registry or save guard is involved. The row is written before the caller's business save, so
   the caller commits only when every write in the transaction succeeded: a caller that catches a
-  failed save and commits anyway commits the message. The provided outbox record stays mapped in
-  the EF model for migrations, table naming and dead-letter reads; tracked writes of it are not
-  supported and nothing guards them.
-- Producer construction and dispatcher resolution inspect native EF model metadata; this may
-  build/cache the model but does not query the database, open a connection or require applied
-  migrations. Register/configure the context first. Enqueue checks the caller's transaction and
+  failed save and commits anyway commits the message. Each module creates its inbox and outbox
+  tables from the [storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables) in its
+  own migrations. Native storage operations use SQL and do not require an EF mapping.
+- Constructing or registering a PostgreSQL store validates only its table identity and
+  options: no model is inspected, no database is queried, no connection is opened and no
+  migration needs to be applied. Enqueue checks the caller's transaction and
   dispatch checks for an open connection without an ambient transaction at operation time;
   both discover database/schema availability through their actual SQL.
 

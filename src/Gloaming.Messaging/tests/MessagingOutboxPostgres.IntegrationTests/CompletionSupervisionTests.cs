@@ -1,6 +1,6 @@
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -51,6 +51,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             )
         );
         builder.Services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         builder.Services.AddOutboxWorker<OutboxConsumer>(
@@ -259,6 +260,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         services.AddDbContext<OutboxConsumer>(options => options.UseNpgsql(named));
         services.AddSingleton(publisher);
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         services.AddOutboxWorker<OutboxConsumer>(

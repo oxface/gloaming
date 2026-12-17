@@ -45,6 +45,11 @@ Inventory shows the event-sourcing libraries:
   [intake proofs](../IntegrationTests/Scenarios/EventPersistence/README.md#durable-stock-issue-command-intake)
   and the [inbox contract](../../../src/Gloaming.Messaging/docs/inbox.md).
 
+Sales and Inventory expose their inbox and outbox identities as `StorageTable` properties on
+`SalesDbContext` and `InventoryDbContext`. Their module migrations create the tables from the
+[PostgreSQL storage DDL](../../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tables),
+not from EF entity mappings.
+
 ## Cross-module work
 
 [Broker workers](../Worker/Broker/README.md) and [local workers](../Worker/Local/README.md) run

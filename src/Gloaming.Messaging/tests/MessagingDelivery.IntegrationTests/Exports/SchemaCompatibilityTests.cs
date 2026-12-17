@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -28,7 +28,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             await setup.Database.MigrateAsync(Token);
             await using var transaction = await setup.Database.BeginTransactionAsync(Token);
             setup.Add(ExportRequest.Create(draft, 3));
-            await new PostgresOutbox<ExportDbContext>(setup).EnqueueAsync(
+            await new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox).EnqueueAsync(
                 transaction.GetDbTransaction(),
                 new OutgoingMessage(
                     oldMessage,
@@ -51,7 +51,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
                 ExportSubmissionResult.Accepted,
                 await new ExportRequestCommands(
                     writer,
-                    new PostgresOutbox<ExportDbContext>(writer),
+                    new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
                     renderSchemaVersion: 2
                 ).SubmitAsync(draft, 1, Token)
             );
@@ -60,7 +60,8 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         }
 
         await using var read = ExportDbContext.Create(connection);
-        var row = await read.Set<OutboxMessageRecord>().SingleAsync(Token);
+        await using var rows = DeliveryRows.Create(connection);
+        var row = await rows.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal(oldMessage, row.MessageId);
         Assert.Equal(1, row.SchemaVersion);
         Assert.Equal("historical", row.CorrelationId);
@@ -83,7 +84,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new ExportRequestCommands(
                 database,
-                new PostgresOutbox<ExportDbContext>(database),
+                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
                 schema
             )
         );
@@ -109,7 +110,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             await using var transaction = await writer.Database.BeginTransactionAsync(Token);
             var commands = new ExportRequestCommands(
                 writer,
-                new PostgresOutbox<ExportDbContext>(writer),
+                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
                 schema
             );
             Assert.Equal(ExportSubmissionResult.Accepted, await commands.SubmitAsync(id, 1, Token));
@@ -118,7 +119,8 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         }
 
         await using var read = ExportDbContext.Create(connection);
-        var row = await read.Set<OutboxMessageRecord>().SingleAsync(Token);
+        await using var rows = DeliveryRows.Create(connection);
+        var row = await rows.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal("exports.render", row.MessageName);
         Assert.Equal("exports.render", row.RouteKey);
         Assert.Equal(schema, row.SchemaVersion);

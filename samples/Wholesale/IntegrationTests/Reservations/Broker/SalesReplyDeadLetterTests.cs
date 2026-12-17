@@ -1,6 +1,5 @@
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -36,7 +35,7 @@ public sealed partial class SalesReplyTests
             token
         );
         await using var services = proof.Services(configure: services =>
-            services.AddPostgresInboxDeadLetters<SalesDbContext>()
+            services.AddPostgresInboxDeadLetters<SalesDbContext>(SalesDbContext.Inbox)
         );
         await using var scope = services.CreateAsyncScope();
         var letters = scope.ServiceProvider.InboxDeadLetters<SalesDbContext>();
@@ -46,7 +45,7 @@ public sealed partial class SalesReplyTests
         Assert.Null(page.NextCursor);
         Assert.Null(await letters.GetAsync(subscription, "inventory", betaReply.MessageId, token));
         await using var betaServices = proof.Services(WorkflowProof.Beta, services =>
-            services.AddPostgresInboxDeadLetters<SalesDbContext>()
+            services.AddPostgresInboxDeadLetters<SalesDbContext>(SalesDbContext.Inbox)
         );
         await using var betaScope = betaServices.CreateAsyncScope();
         var betaLetters = betaScope.ServiceProvider.InboxDeadLetters<SalesDbContext>();
@@ -125,7 +124,7 @@ public sealed partial class SalesReplyTests
             token
         );
         await using var services = proof.Services(configure: services =>
-            services.AddPostgresInboxDeadLetters<SalesDbContext>()
+            services.AddPostgresInboxDeadLetters<SalesDbContext>(SalesDbContext.Inbox)
         );
         await using var scope = services.CreateAsyncScope();
         var letters = scope.ServiceProvider.InboxDeadLetters<SalesDbContext>();

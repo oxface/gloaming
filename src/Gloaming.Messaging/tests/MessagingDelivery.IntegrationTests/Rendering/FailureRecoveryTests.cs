@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -310,7 +310,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxProcessingResult.NoWork, await AdoptionTests.ProcessAsync(app.Services));
         await using var read = RenderDbContext.Create(connection);
         Assert.Equal(2, await read.Set<RenderJob>().CountAsync(Token));
-        Assert.Null(read.Model.FindEntityType(typeof(OutboxMessageRecord)));
+        Assert.Equal(0, await DeliveryRows.OutboxTableCountAsync(connection, Token));
         await app.StopAsync(Token);
     }
 
@@ -498,12 +498,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Timeout = TimeSpan.FromSeconds(10),
         };
 
-    private static async Task<InboxMessageRecord> ReadAsync(string connection, Guid id)
+    private static async Task<InboxRow> ReadAsync(string connection, Guid id)
     {
-        await using var database = RenderDbContext.Create(connection);
-        return await database
-            .Set<InboxMessageRecord>()
-            .SingleAsync(row => row.MessageId == id, Token);
+        await using var rows = DeliveryRows.Create(connection);
+        return await rows.Set<InboxRow>().SingleAsync(row => row.MessageId == id, Token);
     }
 
     private static async Task<HttpStatusCode> RetryAsync(

@@ -1,5 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -7,6 +6,9 @@ namespace Gloaming.Samples.Messaging.Exports;
 
 public sealed class ExportDbContext(DbContextOptions<ExportDbContext> options) : DbContext(options)
 {
+    // The outbox is not in the EF model: the initial migration creates it from the storage DDL.
+    public static StorageTable Outbox { get; } = new("exports", "outgoing_work");
+
     public static void Configure(DbContextOptionsBuilder options, string connection) =>
         options.UseNpgsql(connection, postgres =>
             postgres.MigrationsHistoryTable("__EFMigrationsHistory", "exports")
@@ -21,8 +23,6 @@ public sealed class ExportDbContext(DbContextOptions<ExportDbContext> options) :
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ConfigurePostgresOutbox("exports", "outgoing_work");
-
         var request = modelBuilder.Entity<ExportRequest>();
         request.ToTable("requests", "exports");
         request.HasKey(row => row.Id);

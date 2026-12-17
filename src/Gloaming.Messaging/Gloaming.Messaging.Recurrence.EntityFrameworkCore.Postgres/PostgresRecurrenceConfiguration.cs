@@ -13,7 +13,7 @@ public static class PostgresRecurrenceConfiguration
 {
     internal const string Capability = "recurrence.postgres.v1";
 
-    /// <summary>Maps retained immutable generations. ConfigurePostgresDueIntents and ConfigurePostgresOutbox are also required.</summary>
+    /// <summary>Maps retained immutable generations. ConfigurePostgresDueIntents and a module outbox are also required.</summary>
     public static EntityTypeBuilder<RecurringIntentRecord> ConfigurePostgresRecurrence(
         this ModelBuilder model,
         string schema,

@@ -1,5 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -38,14 +37,14 @@ public sealed partial class RetentionTests
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+        await Assert.ThrowsAsync<System.Data.DBConcurrencyException>(() =>
             scope
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
                 .ReceiveAsync(transaction.GetDbTransaction(), "render", message, deadline.Token)
         );
         await transaction.RollbackAsync(Token);
         await using var fresh = Context(connection);
-        Assert.Single(await fresh.Set<InboxMessageRecord>().ToArrayAsync(Token));
+        Assert.Single(await fresh.Set<InboxRow>().ToArrayAsync(Token));
     }
 
     [Fact]
@@ -88,16 +87,10 @@ public sealed partial class RetentionTests
             new DbContextOptionsBuilder<FilteredInbox>().UseNpgsql(runtime).Options
         );
         // This consumer filter hides the lane. Raw maintenance deliberately relies on native authority instead.
-        Assert.Equal(0, await database.Set<InboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(0, await database.Set<InboxRow>().CountAsync(Token));
         Assert.Equal(
             1,
-            await database.DeleteProcessedPostgresInboxBatchAsync(
-                "render",
-                "exports",
-                Cutoff,
-                10,
-                Token
-            )
+            await database.DeleteProcessedAsync("render", "exports", Cutoff, 10, Token)
         );
         Assert.Equal(
             0,
@@ -120,12 +113,9 @@ public sealed partial class RetentionTests
             );
 
         await using var fresh = Context(connection);
-        Assert.Equal(3, await fresh.Set<InboxMessageRecord>().CountAsync(Token));
+        Assert.Equal(3, await fresh.Set<InboxRow>().CountAsync(Token));
         Assert.Single(
-            await fresh
-                .Set<InboxMessageRecord>()
-                .Where(row => row.ProcessedAt == null)
-                .ToArrayAsync(Token)
+            await fresh.Set<InboxRow>().Where(row => row.ProcessedAt == null).ToArrayAsync(Token)
         );
     }
 
@@ -197,7 +187,7 @@ public sealed partial class RetentionTests
             """
         );
         var services = Services(RoleConnection(connection, role));
-        services.AddPostgresInboxDeadLetters<InboxConsumer>();
+        services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
@@ -242,7 +232,8 @@ public sealed partial class RetentionTests
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
             modelBuilder
-                .ConfigurePostgresInbox("receiver", "inbox")
+                .MapInboxRows(Inbox.Schema, Inbox.Name)
+                .Entity<InboxRow>()
                 .HasQueryFilter(row => row.SubscriptionKey == "hidden");
     }
 }

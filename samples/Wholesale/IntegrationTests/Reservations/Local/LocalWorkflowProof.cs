@@ -1,7 +1,6 @@
 using System.Data;
 using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -159,9 +158,7 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
         await using var scope = Scope();
         var row = await scope
             .ServiceProvider.GetRequiredService<TContext>()
-            .Set<OutboxMessageRecord>()
-            .IgnoreQueryFilters()
-            .AsNoTracking()
+            .OutboxRows()
             .SingleAsync(row => row.DispatchedAt == null, token);
         return new(
             row.MessageId,

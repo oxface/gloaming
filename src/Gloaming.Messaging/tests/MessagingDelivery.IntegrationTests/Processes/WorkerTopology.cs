@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Producer;
 using Gloaming.Samples.Messaging.Rendering;
@@ -126,11 +126,8 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
 
     internal async Task<Guid> MessageIdAsync(CancellationToken cancellation)
     {
-        await using var database = ExportDbContext.Create(exports);
-        return await database
-            .Set<OutboxMessageRecord>()
-            .Select(row => row.MessageId)
-            .SingleAsync(cancellation);
+        await using var rows = DeliveryRows.Create(exports);
+        return await rows.Set<OutboxRow>().Select(row => row.MessageId).SingleAsync(cancellation);
     }
 
     internal async Task WaitForJobsAsync(int count, CancellationToken cancellation) =>
@@ -138,9 +135,9 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
             async () =>
             {
                 await using var database = RenderDbContext.Create(rendering);
+                await using var rows = DeliveryRows.Create(rendering);
                 return await database.Set<RenderJob>().CountAsync(cancellation) == count
-                    && await database
-                        .Set<InboxMessageRecord>()
+                    && await rows.Set<InboxRow>()
                         .CountAsync(row => row.ProcessedAt != null, cancellation) == count;
             },
             cancellation
@@ -154,12 +151,11 @@ internal sealed class WorkerTopology(string exports, string rendering, string br
     )
     {
         await using var database = RenderDbContext.Create(rendering);
-        Assert.Equal(retained, await database.Set<InboxMessageRecord>().CountAsync(cancellation));
+        await using var rows = DeliveryRows.Create(rendering);
+        Assert.Equal(retained, await rows.Set<InboxRow>().CountAsync(cancellation));
         Assert.Equal(
             completed,
-            await database
-                .Set<InboxMessageRecord>()
-                .CountAsync(row => row.ProcessedAt != null, cancellation)
+            await rows.Set<InboxRow>().CountAsync(row => row.ProcessedAt != null, cancellation)
         );
         Assert.Equal(jobs, await database.Set<RenderJob>().CountAsync(cancellation));
     }
