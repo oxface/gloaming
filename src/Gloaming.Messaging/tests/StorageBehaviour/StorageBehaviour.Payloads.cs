@@ -1,0 +1,124 @@
+using System.Text.Json;
+
+namespace Gloaming.Messaging.StorageBehaviour;
+
+// Payloads: the envelopes admit any JSON value except null, so every store keeps a number, a
+// string, a boolean, an object and an array through enqueue, dispatch, intake and processing.
+public abstract partial class StorageBehaviour<TStore>
+{
+    [Theory]
+    [InlineData("7")]
+    [InlineData("\"text\"")]
+    [InlineData("true")]
+    [InlineData("""{"amount":7}""")]
+    [InlineData("[7]")]
+    public async Task EveryAdmittedJsonValueIsEnqueuedAndDispatched(string json)
+    {
+        await using var harness = await HarnessAsync();
+        JsonElement payload = Json(json);
+
+        var outgoing = new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, payload);
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Outbox.EnqueueAsync(transaction.Transaction, outgoing, Token);
+            await transaction.CommitAsync();
+        }
+
+        var publisher = new RecordingPublisher();
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await harness
+                .Dispatcher(publisher)
+                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+        );
+        var published = Assert.Single(publisher.Messages);
+        Assert.Equal(outgoing.MessageId, published.MessageId);
+        Assert.True(
+            JsonElement.DeepEquals(payload, published.Payload),
+            published.Payload.GetRawText()
+        );
+    }
+
+    // A redelivery of the same value is already received; a different value of the same kind
+    // conflicts and leaves the retained envelope to be processed.
+    [Theory]
+    [InlineData("7", "8")]
+    [InlineData("\"text\"", "\"other\"")]
+    [InlineData("true", "false")]
+    [InlineData("""{"amount":7}""", """{"amount":8}""")]
+    [InlineData("[7]", "[8]")]
+    public async Task EveryAdmittedJsonValueIsReceivedComparedAndProcessed(
+        string json,
+        string differentJson
+    )
+    {
+        await using var harness = await HarnessAsync();
+        JsonElement payload = Json(json);
+
+        var incoming = new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, payload);
+        var changed = new IncomingMessage(
+            incoming.MessageId,
+            Producer,
+            incoming.MessageName,
+            incoming.SchemaVersion,
+            Json(differentJson)
+        );
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(incoming));
+        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(incoming));
+        await using (var transaction = await harness.BeginAsync())
+        {
+            var conflict = await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
+                harness.Inbox.ReceiveAsync(transaction.Transaction, Subscription, changed, Token)
+            );
+            Assert.Equal(incoming.MessageId, conflict.MessageId);
+            await transaction.CommitAsync();
+        }
+
+        // A storage-only handler: the harness's business handler reads its own payload shape.
+        var handler = new RecordingHandler();
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await harness
+                    .Processor()
+                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+            );
+            await transaction.CommitAsync();
+        }
+
+        var handled = Assert.Single(handler.Handled);
+        Assert.Equal(incoming.MessageId, handled.MessageId);
+        Assert.True(JsonElement.DeepEquals(payload, handled.Payload), handled.Payload.GetRawText());
+
+        async Task<InboxReceiveResult> ReceiveAsync(IncomingMessage message)
+        {
+            await using var transaction = await harness.BeginAsync();
+            var result = await harness.Inbox.ReceiveAsync(
+                transaction.Transaction,
+                Subscription,
+                message,
+                Token
+            );
+            await transaction.CommitAsync();
+            return result;
+        }
+    }
+
+    private static JsonElement Json(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private sealed class RecordingHandler : IInboxHandler<TStore>
+    {
+        public List<IncomingMessage> Handled { get; } = [];
+
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
+        {
+            Handled.Add(delivery.Message);
+            return Task.CompletedTask;
+        }
+    }
+}

@@ -51,6 +51,11 @@ UTC from `SYSDATETIMEOFFSET()`, and `bigint` counts. The route, subscription and
 are `nvarchar(200)` and failure codes `nvarchar(128)`, all under the binary collation
 `Latin1_General_100_BIN2`.
 
+The payload check is `ISJSON(payload, VALUE) = 1`, so the tables store every payload the
+envelopes admit: a number, string or boolean as well as an object or array. Without the `VALUE`
+argument `ISJSON` accepts only an object or array. The argument arrived in SQL Server 2022 (16.x)
+and works there at every database compatibility level; SQL Server 2019 and earlier reject the DDL.
+
 ## Identifiers
 
 `StorageTable` keeps both names exactly as given. This package quotes each name in brackets
