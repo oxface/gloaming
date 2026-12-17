@@ -7,7 +7,7 @@ Date: 2026-10-24. Status: Implemented.
 Recurring technical work repeats more than next-date calculation: stable occurrence identities,
 atomic progress and finite handoff, bounded backlog recovery and cancellation must survive
 concurrent planners and process failure. The owner selected explicit calendars and time zones and
-missed-occurrence policies. Finite due-time intents ([0024](0024-finite-due-intent-handoff.md))
+missed-occurrence policies. Finite due intents ([0024](0024-finite-due-intent-handoff.md))
 remain independently usable. Business calendars and relevance stay with the consuming application.
 
 ## Decision

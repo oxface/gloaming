@@ -1,6 +1,6 @@
 # PostgreSQL recurring intents
 
-An optional bounded recurrence module over
+An optional bounded recurrence package over
 [finite due intents](../docs/due-intents.md). It concentrates calendar evaluation, retained
 generation/progress, stable occurrence identities and atomic finite-intent staging. It selects
 Cronos 0.13.0 and the [PostgreSQL due-intent package](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md).
@@ -9,8 +9,9 @@ There is no worker or implicit clock, transaction, schema migration, save or com
 
 Import `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` for recurrence types,
 `Gloaming.Messaging.EntityFrameworkCore.Postgres` for the finite mapping and
-`Gloaming.Messaging.Postgres` for the module's outbox. Shared save composition uses
-`Gloaming.EntityFrameworkCore`; native context/migration ownership remains visible.
+`Gloaming.Messaging.Postgres` for the module's outbox. The
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md) in `Gloaming.EntityFrameworkCore`
+runs its save guards; native context/migration ownership remains visible.
 
 ## Composition
 

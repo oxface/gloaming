@@ -314,5 +314,5 @@ custom tenant setting.
 PostgreSQL tenant setup belongs to the
 [RLS adapter](../Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)'s interceptor.
 The base ownership package generates no policies and binds no tenant context; provider-specific
-setup belongs to the selected optional package. The shared save coordinator retains its own
+setup belongs to the selected optional package. The save coordinator retains its own
 dependencies and does not perform transaction setup.

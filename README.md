@@ -17,7 +17,7 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 | [ActorIdentity](src/Gloaming.ActorIdentity/README.md) | Executing actor/initiator context and optional native ASP.NET Core integration. |
 | [Tenancy](src/Gloaming.Tenancy/README.md) | Selected-tenant/tenantless context and optional HTTP admission. |
 | [Persistence](src/Gloaming.Persistence/README.md) | EF ownership filtering/protected writes and optional PostgreSQL RLS. |
-| [EntityFrameworkCore](src/Gloaming.EntityFrameworkCore/README.md) | Explicit preparation/validation composition through native EF saving. |
+| [EntityFrameworkCore](src/Gloaming.EntityFrameworkCore/README.md) | The save coordinator: explicit preparation and validation through native EF saving. |
 | [CommandReceipts](src/Gloaming.CommandReceipts/README.md) | Logical action/result retention and cooperating-writer serialization on the caller's PostgreSQL, SQL Server or SQLite transaction. |
 | [Events](src/Gloaming.Events/README.md) | Independent JSON serialization/upcasting and event-history utilities. |
 | [EventReactions](src/Gloaming.EventReactions/README.md) | Local event buffers, ordered reactions and optional EF preparation. |

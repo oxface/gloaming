@@ -9,7 +9,7 @@ over multiple streams. Allocated identities, timestamps and transaction-start or
 late commit or reverse actual stream publication. Two native consumers need retained history,
 atomic projection progress, restart and a separately selected visible generation.
 
-Add an optional `Gloaming.EventSourcing.EntityFrameworkCore.Postgres` module, independent of the
+Add an optional `Gloaming.EventSourcing.EntityFrameworkCore.Postgres` package, independent of the
 provider-free aggregate/store packages. The owner explicitly selected strict feed ordering with
 its transaction writer-lock cost. Consumer-reviewed migration SQL locks a fixed source set,
 copies a synthetic baseline and installs capture triggers. A transactional head row serializes

@@ -25,14 +25,46 @@ Documents describing a preferred consumer-owned application structure and implem
 tasks, adapted to the target repository and selected capabilities.
 _Avoid_: Application runtime
 
-**Reference sample**:
+**Reference application**:
 A working application used to prove behavior and demonstrate how selected capabilities
 compose together.
-_Avoid_: Complete product
+_Avoid_: Reference sample, complete product
 
 **Consumer**:
 An application adopting selected library capabilities and its own application structure.
 _Avoid_: Sample, business customer
+
+**Capability**:
+A behavior a package supplies for a consumer to select, such as the outbox, audit staging or
+tenant ownership. A save capability is one the save coordinator runs: the context's model
+declares it and the consumer registers it for that context.
+_Avoid_: Plugin, feature flag, module
+
+**Save coordinator**:
+The role of `Gloaming.EntityFrameworkCore`: one native EF interceptor that the consumer installs
+per context with `ConfigureGloamingCapabilities`. On each save it runs the preparation and save
+guards of the capabilities the context's model declares, and refuses the save when one has no
+registration. Save capabilities take part in a save only through it; it never begins, commits or
+rolls back a transaction.
+_Avoid_: Shared save composition, shared save integration, EF capability composition or
+integration, unit of work
+
+**Save guard**:
+A capability's check that the save coordinator runs before EF writes. It can only reject the
+save, and it sees tracked entries, not raw SQL or bulk writes.
+_Avoid_: Validation middleware, authorization check
+
+**Staged participation**:
+Rows that a capability stages in the caller's native transaction for the caller to save and
+commit, and the evidence its save guard uses to accept only those rows, in the same context
+lease and transaction. Capability authors use the API in
+`Gloaming.EntityFrameworkCore.CapabilityAuthoring`.
+_Avoid_: Ambient unit of work, deferred write
+
+**Context lease**:
+One use of a `DbContext` instance, identified by `DbContext.ContextId`. A pooled instance starts
+a new lease each time it is rented. Staged participation belongs to one lease.
+_Avoid_: Connection lease, outbox lease
 
 **EventReactions**:
 The Gloaming library family for local event capture and reactions, independent of an application's
@@ -48,10 +80,6 @@ _Avoid_: Allocated global identity, timestamp watermark, message delivery order
 One retained reducer compatibility identity, checkpoint and generation-qualified secondary output.
 The consumer separately selects which generation its readers observe.
 _Avoid_: Command aggregate, automatic reader deployment
-
-**Access model**:
-The product's model of users, Organizations, memberships, invitations, roles and permissions.
-_Avoid_: Execution context, authentication provider
 
 **Dead letter**:
 A retained inbox delivery or outbox message excluded from automatic selection, either by the
@@ -80,7 +108,7 @@ _Avoid_: Inbox receipt, entity identity, current business state
 A retained finite occurrence and the original message to hand off when it becomes eligible.
 Its occurrence identity is distinct from delivery identity; handoff does not prove the work
 is still relevant or that its external effect completed.
-_Avoid_: Retry delay, business deadline, recurring schedule
+_Avoid_: Due-time intent, retry delay, business deadline, recurring schedule
 
 **Recurring generation**:
 One immutable version of a recurring schedule, with retained planning progress and stable nominal
@@ -93,32 +121,40 @@ consumer-selected distinct count for technical completion. That completion is se
 business acceptance, permission and approval.
 _Avoid_: Human approval workflow, business quorum policy, delivery receipt
 
-**Application user**:
-A person represented by a stable product identity, independently of their login provider
-or tenant memberships.
-_Avoid_: External identity, actor
-
-**External identity**:
-A login account at an authentication provider, associated with an application user.
-_Avoid_: Application user, email address
+**Durable continuation**:
+A retained process instance that runs a consumer's saved, typed methods one at a time. It has at
+most one pending request; a reply or signal invokes only the continuation saved with it, and the
+next request is enqueued in the same transaction. Its package and types use the code name
+Workflow (the `Gloaming.Messaging.Workflows.EntityFrameworkCore` package and the
+`Gloaming.Messaging.Workflows` namespace, with `IWorkflow<TStart,TState>`), so
+"workflow table" and "workflow type" name its parts.
+_Avoid_: Workflow engine, saga orchestrator, agent workflow (the `Gloaming.Agents.Workflows`
+packages start, resume and checkpoint Microsoft Agent Framework workflows, a different thing)
 
 **Tenant**:
 The boundary within which an application's data and operations are isolated.
 _Avoid_: Organization, membership
 
-**Organization**:
-The sample's business grouping of users, memberships and resources, corresponding to a
-technical tenant boundary in this sample.
-_Avoid_: Universal tenant model, authentication-provider tenant
-
-**Membership**:
-An application user's relationship to an Organization; one user can belong to multiple
-Organizations.
-_Avoid_: Actor identity, tenant selection, permission
-
 **Tenantless execution**:
 Work deliberately performed outside a tenant boundary.
 _Avoid_: Missing tenant, unrestricted access
+
+**Policy-only table**:
+A table that only a deployed PostgreSQL row security policy on its tenant column protects,
+selected with `WithRlsPolicy`, without EF tenant ownership, query filter or save validation.
+Gloaming's audit, agent and conversation tables are the usual examples.
+_Avoid_: Tenant-owned table, unprotected table
+
+**Tenantless lane**:
+A separate DbContext type and login for deliberate cross-tenant work under PostgreSQL row
+security, whose only database authority is a deployed policy that names an exempt role.
+_Avoid_: BYPASSRLS session, missing tenant
+
+**Exempt role**:
+A PostgreSQL role that a tenant context's model declares for a table; the deployed exempt policy
+lets sessions holding it read and write every row of that table. The runtime tenant login must
+not hold it.
+_Avoid_: Superuser, BYPASSRLS, privileged role in general
 
 **Actor**:
 The human or system identity performing the current operation, or its explicit anonymous
@@ -132,3 +168,6 @@ _Avoid_: Missing actor, tenantless execution
 **Initiator**:
 The identity that originally caused work to begin, which may differ from its current actor.
 _Avoid_: Executing actor, authority
+
+The reference application's own domain terms (Access model, application user, external identity,
+Organization, membership) are defined in the [Wholesale README](samples/Wholesale/README.md#vocabulary).

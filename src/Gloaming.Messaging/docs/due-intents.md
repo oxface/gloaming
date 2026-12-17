@@ -1,4 +1,4 @@
-# Finite durable due-time intents
+# Finite durable due intents
 
 `PostgresDueIntents<TContext>` retains a finite occurrence and its original outgoing envelope,
 suppresses pending work, and stages bounded eligible handoff to the module's outbox.
@@ -198,7 +198,7 @@ cover progress past invalid envelopes, cancellation by key and transaction rollb
 Before 1.0, a release may change this protocol without reading rows stored by an earlier
 Gloaming version; the changelog's breaking changes then state the consumer's migration or drain.
 
-The optional [recurrence module](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
+The optional [recurrence package](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
 adds calendar planning over this finite mechanism. Calendar/recipient policy, supplied scheduling
 workers, workflow deadlines, automatic retention and external exactly-once effects are separate capabilities. This finite
 mechanism does not make source/business predicates atomic across independent module commits.

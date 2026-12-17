@@ -2,7 +2,7 @@
 
 `FeedConsumer` owns ordinary ledger and tenant-qualified review journals plus generation-qualified
 output tables. Its ledger reducer sums signed amounts; its review reducer counts named facts with
-complete case-sensitive ownership keys. Both call only the public feed module. Migrations and
+complete case-sensitive ownership keys. Both call only the public feed package. Migrations and
 business readers remain consumer-owned. This is a disposable library proof.
 
 Native writers without Gloaming are plain Npgsql sessions inside the tests: their unchanged

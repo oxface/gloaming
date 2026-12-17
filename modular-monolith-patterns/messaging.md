@@ -80,12 +80,12 @@ and human-workflow assignment remain module decisions; no parallel workflow grap
 
 A due-time signal is an invitation to reconsider current business state, not authority to
 complete a task. Generation/current-state checks remain necessary after cancellation or reassignment.
-Select [finite due-time intents](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/due-intents.md) when a module
+Select [finite due intents](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/due-intents.md) when a module
 needs retained occurrence identity, suppression and bounded outbox handoff. The module still
 owns its clock, source rules, transaction/save/commit and polling. This finite mechanism does
 not supply a calendar, human assignment or workflow deadline policy.
 
-Select the optional [recurrence module](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
+Select the optional [recurrence package](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
 when repeated technical work needs retained planning progress. Pin and verify calendar inputs,
 choose Skip/Coalesce/bounded CatchUp explicitly, and keep current-generation relevance in the
 module. The module invokes planning/stopping in fresh native transactions; recurrence does not

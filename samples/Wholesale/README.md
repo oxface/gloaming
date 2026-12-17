@@ -13,6 +13,34 @@ migrations.
 | [IntegrationTests](IntegrationTests/README.md) | Application integration and capability scenarios. |
 | SystemTests | Aspire, Keycloak and Chromium runtime and browser tests. |
 
+## Vocabulary
+
+These terms are Wholesale's own policy; the repository [glossary](../../CONTEXT.md) holds the
+library terms.
+
+**Access model**:
+The product's model of users, Organizations, memberships, invitations, roles and permissions.
+_Avoid_: Execution context, authentication provider
+
+**Application user**:
+A person represented by a stable product identity, independently of their login provider
+or tenant memberships.
+_Avoid_: External identity, actor
+
+**External identity**:
+A login account at an authentication provider, associated with an application user.
+_Avoid_: Application user, email address
+
+**Organization**:
+The sample's business grouping of users, memberships and resources, corresponding to a
+technical tenant boundary in this sample.
+_Avoid_: Universal tenant model, authentication-provider tenant
+
+**Membership**:
+An application user's relationship to an Organization; one user can belong to multiple
+Organizations.
+_Avoid_: Actor identity, tenant selection, permission
+
 ## Run
 
 Start with the [AppHost](AppHost/README.md), or run the API on its own against a disposable
