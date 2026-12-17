@@ -140,8 +140,12 @@ waits follow the session's `LOCK_TIMEOUT`.
   recorded, and the delivery is selected again by the next step. Keep `XACT_ABORT` off in inbox
   handlers, and bound handlers that can deadlock with your own retry policy. The suite proves the
   `XACT_ABORT` case.
-- **Times.** Times keep SQL Server's 100 ns precision, where PostgreSQL keeps microseconds. A
-  lease or retry delay that would move a time past the year 9999 fails the statement.
+- **Times.** Times keep SQL Server's 100 ns precision, where PostgreSQL keeps microseconds, but
+  `SYSDATETIMEOFFSET()` advances in steps of the host clock (about 4 ms in the Linux image the
+  suite runs), so work completed within one step shares a time. Retention deletes work
+  completed strictly before its cutoff, so a cutoff read from the database clock just after a
+  completion can equal that completion's time and keep the row. A lease or retry delay that
+  would move a time past the year 9999 fails the statement.
 - **Row security.** This package neither supports nor proves SQL Server row-level security;
   reads see what the login's permissions allow.
 
