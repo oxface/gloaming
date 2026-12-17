@@ -27,14 +27,13 @@ readable history and action/version admission remain module-owned. Snapshot copy
 storage for direct restoration; pruning/incremental history and durable hosting are deferred.
 See the [contracts and proof owners](../../src/Gloaming.Agents/README.md).
 
-## Amendment 2026-12-10: save coordinator registration
+## Save coordinator registration
 
-Like the other packages with save coordinator registrations, each of the three EF packages declares
-a save capability in its mapping, and `Add…Validation<TContext>(partitionKey)` registers its
-tracked-save guard with the [save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md).
-The save coordinator is their only save integration; they expose no manual validator. Each package
-depends on `Gloaming.EntityFrameworkCore`, which brings no AI, provider or other feature
-dependency.
+Each of the three EF packages declares a save capability in its mapping, and
+`Add…Validation<TContext>(partitionKey)` registers its tracked-save guard with the
+[save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md). The save coordinator is
+their only save integration; they expose no manual validator. Each package depends on
+`Gloaming.EntityFrameworkCore`, which brings no AI, provider or other feature dependency.
 
 The 200-character key bound and the retained-record rules that the three packages' mappings,
 stores and registrations use are one public rule, `PartitionedRecords` in

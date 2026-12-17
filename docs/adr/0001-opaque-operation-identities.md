@@ -1,4 +1,4 @@
-# Use opaque application keys for operation context
+# 0001: Opaque application keys for operation context
 
 Date: 2026-10-03. Status: Implemented.
 

@@ -1,8 +1,6 @@
 # 0023: Explicit logical command receipts on the caller's transaction
 
 Date: 2026-10-23. Status: Implemented.
-The [family contract](../../src/Gloaming.CommandReceipts/README.md) owns exact setup, the
-supported table, failure and deployment obligations.
 
 ## Context
 
@@ -72,3 +70,6 @@ one lock for every spelling of a table. The suites kill no process: the database
 releases a dead session's lock and rolls back its transaction. Unknown result formats must
 never cause re-execution. This does not supply HTTP response replay, safe pruning with
 permanent protection, cross-database atomicity or exactly-once external effects.
+
+The [family contract](../../src/Gloaming.CommandReceipts/README.md) owns exact setup, the
+supported table, failure and deployment obligations.

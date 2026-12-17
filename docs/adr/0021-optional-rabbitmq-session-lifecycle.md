@@ -1,7 +1,6 @@
 # 0021: Optional native RabbitMQ session lifecycle
 
-Date: 2026-10-22. Status: Implemented. Current setup and limits are
-[in the package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).
+Date: 2026-10-22. Status: Implemented.
 
 ## Context
 
@@ -45,3 +44,6 @@ lease fencing/expiry, identity-preserving retries and receipt lifetime remain un
 phase timeouts do not promise arbitrary publisher/exporter or process shutdown deadlines.
 Native automatic-recovery compatibility is tested for live broker application restart; every
 network blackhole, permanent topology failure and whole-workflow outage is not certified.
+
+Current setup and limits are in the
+[package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).

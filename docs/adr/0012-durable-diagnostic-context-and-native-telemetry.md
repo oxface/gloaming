@@ -1,4 +1,4 @@
-# ADR 0012: durable diagnostic context and native telemetry
+# 0012: Durable diagnostic context and native telemetry
 
 Date: 2026-10-10. Status: Implemented.
 
@@ -13,28 +13,30 @@ on each publication, including repeated delivery of the same retained message.
 
 Retain explicitly supplied optional W3C TraceParent/TraceState on incoming/outgoing envelopes
 and provided durable rows. These are diagnostic metadata, separate from business identities
-and admission. Core remains BCL-only; no ambient capture or mandatory OTel runtime is added.
+and admission. Core references only the BCL and `Gloaming.Json`; no ambient capture or mandatory
+OTel runtime is added.
 Malformed diagnostic parents cannot reject otherwise valid business work.
-[0034](0034-durable-json-admission.md) narrows retention to trace context that
-native diagnostics can use and PostgreSQL can store; other values are omitted.
+Only trace context that native diagnostics can use and the database can store is retained;
+other values are omitted ([0034](0034-durable-json-admission.md)).
 
 Exclude diagnostic context from inbox duplicate comparison and keep the first committed
-intake's context. Include it in immutable outgoing-envelope validation. Consumers apply
-additive nullable-column migrations; library registration does not migrate databases.
+intake's context. Include it in immutable outgoing-envelope validation. The retained columns
+are nullable, and library registration does not migrate databases.
 
-Instrument existing callable PostgreSQL dispatch/processing with native ActivitySource and
-Meter. Link retained context at activity creation; use distinct attempts while preserving a
+Instrument callable dispatch and processing in each storage package with native ActivitySource
+and Meter. Link retained context at activity creation; use distinct attempts while preserving a
 local ambient parent. Record observed completion outcomes and bounded operation/result
 metrics. Optional native ILogger logging occurs while the attempt activity remains current.
 SDKs, subscriptions, exporters, sampling, transport headers and monitoring policy belong to
 editable hosts/adapters. No shared Gloaming host/telemetry framework is selected.
 
-The trace and metric mechanism is public in the package-free messaging core
-(`MessagingInstrumentation`), for transports and providers; the PostgreSQL inbox processor and
-outbox dispatcher use it ([0049](0049-package-boundaries-without-friend-access.md)). The
-operation implementations own generated failure logging and the placement of attempt
-boundaries. ILogger dependencies stay with those operations/hosted workers rather than the core.
-Operation failures and native Npgsql/EF database diagnostics are distinct.
+The trace and metric mechanism is public in the messaging core
+(`MessagingInstrumentation`), for transports and providers; the inbox processors and outbox
+dispatchers of the PostgreSQL, SQL Server and SQLite storage packages use it
+([0049](0049-package-boundaries-without-friend-access.md)). The operation implementations own
+generated failure logging and the placement of attempt boundaries. ILogger dependencies stay
+with those operations/hosted workers rather than the core.
+Operation failures and native driver and EF database diagnostics are distinct.
 
 Consumers subscribe with native AddSource("Gloaming.Messaging") and AddMeter("Gloaming.Messaging")
 calls. SDKs, exporters and sampling remain host configuration.
@@ -43,8 +45,7 @@ calls. SDKs, exporters and sampling remain host configuration.
 
 Fresh processes can recover diagnostic relationships without changing transaction ownership,
 at-least-once publication or delivery/business idempotency semantics. Trace context can differ
-across retries without becoming an inbox conflict. Compiled consumers rebuild for the optional
-constructor additions, and existing databases migrate before using the updated model.
+across retries without becoming an inbox conflict.
 
 [Outbox backlog observation](../../src/Gloaming.Messaging/docs/outbox-observability.md) is a
 separate callable capability. Alert policy/dashboard UX, baggage, automatic tenant/actor

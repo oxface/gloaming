@@ -1,9 +1,8 @@
 # 0039: Test suites and CI layers
 
-Date: 2026-12-08. Status: Implemented. Workflow and suite selection are in effect on `main`,
-and every Fast project shares at most one PostgreSQL container; the
-[suite tests](../../eng/repository/test-suites.test.ts) reject a Fast project that declares a
-fixture type more than once.
+Date: 2026-12-08. Status: Implemented.
+
+## Context
 
 CI had grown layers by appending: a path map and scope job choosing among `off`, `fast`,
 `affected` and `full` native modes, smoke and full Wholesale modes, package proof modes, a
@@ -23,11 +22,18 @@ A test project's name selects its suite:
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
 | `.PerformanceTests` | Performance | BenchmarkDotNet suites. Reports only, no threshold. | Manual nightly run. |
 
+A suite name also shows its owner. A family's test project is named `<Family>[Area].<Suite>`,
+for example `PersistencePostgres.Tests` under `src/Gloaming.Persistence/tests`, and its
+namespaces start with `Gloaming.<Family>[.<Area>].<Suite>`; Wholesale's are `Wholesale.<Suite>`
+and `Gloaming.Samples.Wholesale.<Suite>`. Root cross-family suites name no family.
+
 On every ready PR and `main` push, and in the release run before publishing, every library is
 packed once and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the
 archives from a fresh package cache. npm scripts call Nx directly with these name patterns.
-One repository test checks that every test project in the solution is an Nx project with a
-`test` target in exactly one suite.
+The [suite tests](../../eng/repository/test-suites.test.ts) check that every test project in
+the solution is an Nx project with a `test` target in exactly one suite, that family suites
+follow the naming and namespace rules, and that no Fast project declares a fixture type more
+than once.
 
 There are five workflows:
 
@@ -38,11 +44,10 @@ There are five workflows:
   `release-please--` branch) also runs the Wholesale suite. The required `Repository integrity`
   job passes only when the checks, the tests and the package smoke passed; for any
   `release-please--` branch, including a fork's, the Wholesale suite must have passed as well.
-  Drafts and closed
-  PRs (which still receive `edited`) allocate no runners, and their skipped gate never reports
-  under that name, because a skipped job counts as passing for branch protection. GitHub shows
-  a skipped job's `name` expression unevaluated; evaluated, it would read
-  `Repository integrity (deferred)`.
+  Drafts and closed PRs (which still receive `edited`) allocate no runners, and their skipped
+  gate never reports under that name, because a skipped job counts as passing for branch
+  protection. GitHub shows a skipped job's `name` expression unevaluated; evaluated, it would
+  read `Repository integrity (deferred)`.
 - [`wholesale.yml`](../../.github/workflows/wholesale.yml), reusable: the Wholesale suite. An
   input adds performance suites and uploads their reports.
 - [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual Wholesale runs;
@@ -52,23 +57,23 @@ There are five workflows:
   package and its symbols, uploads them as an artifact and, when asked, runs PackageSmoke
   against that artifact. `ci.yml` and `release.yml` both ask; `release.yml` packs the
   release tag.
-- [`release.yml`](../../.github/workflows/release.yml) publishes releases; see
-  [publish on release PR merge](0035-release-pipeline.md).
+- [`release.yml`](../../.github/workflows/release.yml) publishes releases; see the
+  [release pipeline](0035-release-pipeline.md).
 
 Configuration replaces scripts. Every validated run tests every Fast and Library project, so
 no test declares the files it reads, and no change can leave out a Fast or Library test it
-affects.
+affects. The release workflow's tag selection and announcement run a
+[script](../../eng/release/release.sh) whose tests call it directly.
 
-## Removed
+### Not used
 
-The path map, scope job and selection modes, including Nx affected selection; the release
-version-only classifier; the fast
-project list; Nx selection proofs, replaced by the suite membership test; performance run
-wrappers and report verifiers; host-smoke and separate system/browser runs; and
-workflow-shell regression tests, except those of the NuGet pack and publishing steps, the
-`Repository integrity` gate and the pull-request title check. The release workflow's tag
-selection and announcement run a [script](../../eng/release/release.sh) whose tests call it
-directly.
+- A path map, scope job or selection modes, including Nx affected selection.
+- A release version-only classifier or a hard-coded fast project list.
+- Nx selection proofs; the suite membership test covers selection.
+- Performance run wrappers or report verifiers.
+- Host-smoke runs or system/browser runs separate from the Wholesale suite.
+- Workflow-shell regression tests, except those of the NuGet pack and publishing steps, the
+  `Repository integrity` gate and the pull-request title check.
 
 ## Consequences
 
@@ -76,17 +81,7 @@ Every ready PR and `main` push runs every Fast and Library test and the package 
 costs a few minutes compared with selecting affected tests, and in exchange no run can pass
 without the Fast and Library tests a change reaches, and a change that breaks packing or the
 smoke consumer fails its own PR. The pack and smoke run beside the tests, which take longer.
-Ordinary PRs do not run Wholesale. Breakage there
-surfaces on the release PR or nightly; maintainers can dispatch the nightly workflow before
-merging a risky change. A test placed in the wrong suite runs at the wrong time, so suite
-names are reviewed like code. Coverage can grow again by adding projects to a suite rather
-than adding modes.
-
-## Amendment 2026-12-12: family-qualified suite names
-
-A suite name also shows its owner. A family's test project is named `<Family>[Area].<Suite>`,
-for example `PersistencePostgres.Tests` under `src/Gloaming.Persistence/tests`, and its
-namespaces start with `Gloaming.<Family>[.<Area>].<Suite>`; Wholesale's are `Wholesale.<Suite>`
-and `Gloaming.Samples.Wholesale.<Suite>`. Root cross-family suites name no family. The suite
-membership tests in [`test-suites.test.ts`](../../eng/repository/test-suites.test.ts) check
-both rules.
+Ordinary PRs do not run Wholesale. Breakage there surfaces on the release PR or nightly;
+maintainers can dispatch the nightly workflow before merging a risky change. A test placed in
+the wrong suite runs at the wrong time, so suite names are reviewed like code. Coverage can
+grow by adding projects to a suite rather than adding modes.

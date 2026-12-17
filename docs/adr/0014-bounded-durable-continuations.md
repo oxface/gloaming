@@ -1,4 +1,4 @@
-# ADR 0014: bounded explicit durable continuations
+# 0014: Bounded explicit durable continuations
 
 Date: 2026-10-12. Status: Implemented.
 
