@@ -47,13 +47,14 @@ A stream registered for aggregate writes has exactly one main inline state, carr
 it represents. Accepted events, the header and that state advance to the same version in one
 consumer-owned native transaction; any failure rolls back all three. The registration declares
 the `event-streams` capability, whose guard, run by the
-[save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md), checks keys, the active
-transaction, header, inserted event range and state metadata before SQL, from tracked values
-only. Loading for writing reads the filtered header and its state in one statement and requires
-the state to match the head exactly; it never catches up, replays, repairs or republishes
-historical effects. Raw streams and history utilities need no registration. Secondary inline,
-asynchronous and multi-stream projections need their own contract; the committed feed is a
-separate record ([0028](0028-committed-feed-and-projection-generations.md)).
+[save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md), checks keys, that the
+context has a current EF transaction (`CurrentTransaction`, not whether its native transaction
+is still active), header, inserted event range and state metadata before SQL, from tracked
+values only. Loading for writing reads the filtered header and its state in one statement and
+requires the state to match the head exactly; it never catches up, replays, repairs or
+republishes historical effects. Raw streams and history utilities need no registration.
+Secondary inline, asynchronous and multi-stream projections need their own contract; the
+committed feed is a separate record ([0028](0028-committed-feed-and-projection-generations.md)).
 
 ### Optimistic conflicts through a header stamp
 

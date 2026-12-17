@@ -4,8 +4,9 @@ Date: 2026-11-28. Status: Implemented.
 
 Retained native payloads can contain assembly-qualified Gloaming types. Keep the compatible
 package line's CLR `AssemblyVersion` explicitly at 1.0.0.0, matching the consumed archives,
-while NuGet, file and informational versions identify releases independently. This prevents
-an SDK-derived package-version change from accidentally changing persisted type identity.
+while the NuGet and informational versions identify releases. The file version is not set and
+follows `AssemblyVersion` (1.0.0.0), so it identifies no release. This prevents an SDK-derived
+package-version change from accidentally changing persisted type identity.
 
 The [package smoke consumer](../../tests/PackageSmoke/README.md) checks that every restored
 Gloaming assembly keeps `AssemblyVersion` 1.0.0.0. Symbol matching, Source Link and

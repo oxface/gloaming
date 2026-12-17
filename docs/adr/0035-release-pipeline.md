@@ -30,8 +30,10 @@ The same-repository Release Please PR runs every check an ordinary PR runs, incl
 Fast and Library suites and the NuGet pack with PackageSmoke, plus the Wholesale system/browser
 suite; [test suites and CI layers](0039-test-suites-and-ci-layers.md) owns the workflows and
 the `Repository integrity` gate. Squash-merging that green PR is the maintainer's publication
-decision. Publication does not wait for the merge commit's `main`-push validation, and there
-is no per-release environment approval: the release PR is the only review gate.
+decision, after confirming that the successful run validated the current `main` and the current
+PR head ([release operations](../releases.md#from-pr-to-publish)). Publication does not wait for
+the merge commit's `main`-push validation, and there is no per-release environment approval: the
+release PR is the only review gate.
 
 ### Tag, pack, smoke, publish, announce
 
