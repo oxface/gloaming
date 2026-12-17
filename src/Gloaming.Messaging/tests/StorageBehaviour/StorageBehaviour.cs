@@ -214,7 +214,7 @@ public abstract partial class StorageBehaviour<TStore>
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
 
-        DateTimeOffset cutoff = await harness.DatabaseNowAsync();
+        DateTimeOffset cutoff = await CutoffAfterCompletedWorkAsync(harness);
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -443,7 +443,7 @@ public abstract partial class StorageBehaviour<TStore>
         }
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
 
-        DateTimeOffset cutoff = await harness.DatabaseNowAsync();
+        DateTimeOffset cutoff = await CutoffAfterCompletedWorkAsync(harness);
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -490,6 +490,23 @@ public abstract partial class StorageBehaviour<TStore>
         reader.GetValues(values);
         Assert.False(await reader.ReadAsync(Token));
         return values;
+    }
+
+    // A retention cutoff strictly after every completion committed before the call. Retention
+    // deletes only work completed strictly before its cutoff, and a database clock advances in
+    // steps (SQL Server's SYSDATETIMEOFFSET() by about 4 ms): read straight after a completion,
+    // it can still return the completion's own time. So wait on the database clock until it
+    // passes the first reading, which no completion before the call can be later than.
+    private static async Task<DateTimeOffset> CutoffAfterCompletedWorkAsync(
+        StorageHarness<TStore> harness
+    )
+    {
+        DateTimeOffset completedBy = await harness.DatabaseNowAsync();
+        DateTimeOffset cutoff;
+        do cutoff = await harness.DatabaseNowAsync();
+        while (cutoff <= completedBy);
+
+        return cutoff;
     }
 
     // Only the harness's quoted table names and this file's fixed predicates are concatenated.
