@@ -29,11 +29,11 @@ Friend access between shipped packages has three costs:
   ([0033](0033-compatible-library-assembly-identities.md)). A friend from one release therefore
   binds to its grantor from another. It can fail with `MissingMethodException` or
   `TypeLoadException`, or run the other release's rules. Exact pins and a friend-side release
-  check would refuse some of those installs; the
-  [first 2026-12-12 amendment of 0047](0047-shared-staged-participation.md#amendment-2026-12-12-one-gloaming-version-without-pins)
-  removed both in favor of [one Gloaming version](../compatibility.md#one-gloaming-version)
-  kept by the consumer. A public member instead changes in review and in the release notes,
-  and an incompatible change carries a breaking-change entry.
+  check would refuse only some of those installs
+  ([0047](0047-shared-staged-participation.md#rejected-alternatives)); Gloaming instead requires
+  [one Gloaming version](../compatibility.md#one-gloaming-version), kept by the consumer. A
+  public member changes in review and in the release notes, and an incompatible change carries
+  a breaking-change entry.
 - **Outside tests, it is a design smell.** Shared code reached through a grant has no single
   owner: the grantor can't change it freely, and the friend can't rely on it. A test assembly
   is different: it builds from the same commit as its package and is never installed beside
