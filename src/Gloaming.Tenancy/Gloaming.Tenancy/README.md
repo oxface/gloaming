@@ -45,12 +45,11 @@ is introduced. Separate operations use separate scopes.
 See [native operation composition](../docs/composition.md), optional
 [HTTP admission utilities](../Gloaming.Tenancy.AspNetCore/README.md) and
 [ownership validation](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md).
-The core establishes no stable wire or persistence format.
 
-## Deferred direction
+## Not supported
 
-HTTP tenant selection/admission composition is implemented in the optional sibling adapter;
-EF ownership filtering/write validation is implemented in Persistence.EntityFrameworkCore.
-Neither becomes a dependency of this core. No cross-process context format or database
-isolation mechanism is supplied here. Future worker/message integration needs its own explicit
-selection/admission and compatibility contract; membership remains consumer policy.
+- A stable wire or persistence format for the context, and worker or message propagation. Each
+  worker or message operation selects and admits its own tenant in a fresh scope.
+- Database isolation. EF ownership filtering and PostgreSQL row security are separate opt-in
+  Persistence packages; neither is a dependency of this core.
+- Membership, admission and permission checks.

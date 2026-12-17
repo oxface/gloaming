@@ -56,7 +56,7 @@ This call configures a non-null, consumer-populated property with `ValueGenerate
 before-save behavior `Save`, a named equality filter, ownership annotations and a native
 concurrency token. It returns the native builder. Filter names, entity registration, keys,
 relationships and schema stay
-consumer choices. Ownership is not filled or corrected by the utility.
+consumer choices.
 
 ## Save wiring
 
@@ -230,14 +230,14 @@ that a referenced parent has the same owner.
 When ownership participates in a native EF key, key immutability can reject a change during
 change detection before a typed ownership failure is produced. The utility does not translate
 native key/relationship failures. Same-owner detached customer edits are proven with the
-Sales alternate key; no general tenant-transfer operation is supplied.
+Sales alternate key.
 
 Consumers keep the supported model intact. Validation is a save-time check, not a query
 interceptor; an altered/bypassed filter cannot be assumed to protect reads. Changing/removing
 ownership annotations deliberately is outside supported wiring. Unregistered entities are
 not inferred from names; consumer model tests classify all expected tables.
 
-Raw SQL, bulk writes, `IgnoreQueryFilters`, foreign tracked entities/identity-map lookups,
+`IgnoreQueryFilters`, foreign tracked entities/identity-map lookups,
 privileged maintenance and arbitrary same-process code remain consumer responsibilities.
 The proofs compare owners under each database's default collation. PostgreSQL and SQLite compare
 text exactly. SQL Server's default collation ignores case and its `=` ignores trailing spaces, so
@@ -253,16 +253,19 @@ Custom collations, key comparers
 and storage strategies need their own proofs of consistent identity semantics. The library
 neither opens transactions, saves, commits nor retries. Registration is explicit: register the guard
 with the save coordinator as above. Native
-saves/transactions remain visible; no ambient scope, base DbContext or automatic stamping is introduced.
+saves/transactions remain visible; no ambient scope or base DbContext is introduced.
 
-See the [ownership consumer](../samples/PersistenceDemo/README.md) and [family capabilities](../docs/capabilities.md) for executable usage and supported mappings.
+See the [ownership consumer](../samples/PersistenceDemo/README.md) for executable usage.
 
-## Deferred direction
+## Not supported
 
-Automatic trusted-owner assignment is not implemented; the current mechanism rejects absent,
-foreign or changed ownership rather than filling it. Raw/bulk writes remain outside this
-provider-independent adapter's tracked-save validation. Tenant transfer, additional providers
-and shared/inherited/split entity mapping shapes need their own proofs.
+- Automatic ownership stamping. The guard rejects absent, foreign or changed ownership and never
+  fills or corrects it.
+- Tenant transfer: no operation moves a row to another owner.
+- Raw SQL, bulk writes and direct ADO.NET commands, which bypass tracked-save validation.
+- The excluded mapping shapes listed under
+  [supported configuration and limits](#supported-configuration-and-limits).
+- Providers other than PostgreSQL, SQL Server and SQLite are unproven.
 
 ## Optional PostgreSQL row security
 

@@ -148,7 +148,7 @@ capability entry points for calls that bypass HTTP.
 
 Use `AddSubdomainTenancy<OrganizationTenantResolver>(baseDomain)` instead of route registration
 to choose one-label subdomain selection at startup. Invalid base-domain configuration fails
-registration. There is no live strategy switch. Both presets use the same middleware and
+registration. Both presets use the same middleware and
 consumer resolver; choose exactly one registration path.
 
 Host filtering is a separate, explicit native call:
@@ -175,23 +175,23 @@ preserved exactly, without trimming, case conversion or slug/GUID rules.
 accepts one ASCII DNS label beneath an explicitly configured ASCII DNS base domain, comparing
 DNS case insensitively and allowing a terminal dot. It preserves label case. The apex means
 absence; wrong suffixes, nested prefixes, malformed labels and IP hosts throw the typed
-resolution failure. Invalid base-domain configuration throws an argument error. Unicode/IDN
-conversion, custom domains and multiple base domains require consumer resolvers.
+resolution failure. Invalid base-domain configuration throws an argument error.
 
 Neither candidate utility performs admission or chooses a strategy. Native host filtering and trusted
 forwarded-header configuration belong to the consumer before selection. Raw `X-Forwarded-Host`
 is never read. Native filtering may reject a host before candidate extraction; the opt-in
-host-options utility supplies both terminal-dot variants. There is no route/host/claim
-fallback chain. A user-to-tenant resolver can use neither helper.
+host-options utility supplies both terminal-dot variants. A user-to-tenant resolver can use
+neither helper.
 
 [Standalone HTTP tests](../tests/TenancyAspNetCore.Tests/HttpTenantTests.cs) exercise the
 adapter without an actor dependency. [Wholesale HTTP](../../../samples/Wholesale/Api/README.md)
 composes both adapters with Organization admission and guarded Inventory reads.
 
-## Deferred direction
+## Not supported
 
-The current route/subdomain/custom resolver choices and overrides are defined above. Unicode/
-IDN/custom domains and alternative authorization ordering require explicit consumer choices and
-new proofs; no fallback strategy or rebinding is selected. Database RLS,
-tenant-value stamping and worker/message propagation belong to separate capabilities and do
-not follow from successful HTTP admission.
+- Establishing the tenant before native authorization; see
+  [explicit composition](#explicit-composition).
+- A route/host/claim fallback chain or a live strategy switch.
+- Unicode/IDN host conversion, custom domains and multiple base domains; supply a custom resolver.
+- Database row security, tenant-value stamping and worker or message propagation: successful
+  HTTP admission implies none of them ([core limits](../Gloaming.Tenancy/README.md#not-supported)).

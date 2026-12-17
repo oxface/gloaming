@@ -12,8 +12,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 | [Gloaming.EventSourcing.EntityFrameworkCore](Gloaming.EventSourcing.EntityFrameworkCore/README.md) | References the core, Events.History, Gloaming.Json, Gloaming.EntityFrameworkCore, EF Core Relational and DI abstractions; EventStore implementing the core's IEventStore, bounded EventHistoryReader, independent AggregateRebuilder, optional complete AggregateRegenerator, scoped role registration, stream/envelope mapping, ordered append and one required inline aggregate state/save validation. |
 | [Gloaming.EventSourcing.EntityFrameworkCore.Postgres](Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md) | Optional native committed feed, bounded transactional secondary/multi-stream projections and conditional generation cutover. References Gloaming.EntityFrameworkCore, Npgsql EF and DI abstractions; consumer-owned source/output schemas, deployment and reducers. |
 
-[Current capabilities, consumer obligations and deferred context](docs/capabilities.md)
-explain composition. Follow the selected package's README for explicit setup and errors.
+Each package README states its setup, errors, consumer obligations and what it does not support.
 The [executable consumer](../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/README.md) demonstrates adoption.
 Its separate [regeneration command](../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md)
 demonstrates finite consumer maintenance, native conflicts, cancellation and restart.

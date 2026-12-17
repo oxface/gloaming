@@ -2,8 +2,8 @@
 
 Gloaming is the primary product: independently selectable .NET libraries for native APIs
 and workers. Consumers retain application composition and business authority. This guide
-records cross-family ownership; each family's README and capability records define its
-current public contracts, setup, limitations and deferred work.
+records cross-family ownership; each family's package READMEs and guides define its current
+public contracts, setup and limitations.
 
 See [library design conventions](conventions/library-design.md) for new capabilities,
 [architecture decisions](adr/README.md) for accepted trade-offs, and the
@@ -22,12 +22,12 @@ pass. Each concern below states its current contract and boundary.
 | --- | --- |
 | Actor and tenant context | [ActorIdentity](../src/Gloaming.ActorIdentity/README.md) and [Tenancy](../src/Gloaming.Tenancy/README.md) are independent. Context attributes work; it grants no authority. Authentication, identity mapping, admission and permissions stay consumer-owned. |
 | HTTP establishment | The actor adapter wraps native policy evaluation after scheme-specific authentication. Tenancy resolves after native authorization and actor completion, before endpoint work. Native authorization handlers cannot assume established tenancy. See [actor setup](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md) and [tenancy setup](../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md). |
-| Persistence | [Ownership filtering and protected saves](../src/Gloaming.Persistence/docs/capabilities.md) cover the documented ordinary single-table model. Same-tenant relationships and business concurrency remain native consumer mappings. Optional PostgreSQL RLS also requires deployed policies, restricted credentials and a caller-owned transaction for protected writes; protected reads need one too unless the context opts in to connection scope. |
+| Persistence | [Ownership filtering and protected saves](../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md) cover the documented ordinary single-table model. Same-tenant relationships and business concurrency remain native consumer mappings. Optional PostgreSQL RLS also requires deployed policies, restricted credentials and a caller-owned transaction for protected writes; protected reads need one too unless the context opts in to connection scope. |
 | Save preparation | The [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md), installed per context, orders selected preparation/change detection/validation through native saving and fails closed on an unregistered capability. It is the only place Gloaming takes part in a save; no middleware silently commits. Raw SQL/bulk paths need their own enforcement. Capability authors bind staged rows to a context lease and native transaction with its public staged-participation API ([ADR 0047](adr/0047-shared-staged-participation.md)). |
 | Logical command receipts | [CommandReceipts](../src/Gloaming.CommandReceipts/README.md) serializes cooperating attempts and inserts immutable results on the caller's PostgreSQL, SQL Server or SQLite transaction, from EF or plain ADO.NET. The caller owns admission, logical identity, comparison/reader semantics, schema and migrations. Retain for module lifetime; explicit removal ends protection. No serializer, handler runtime or automatic expiry is selected. |
 | Local facts and reactions | [EventReactions](../src/Gloaming.EventReactions/docs/local-dispatch.md) provides explicit sources, ordered bounded waves and typed reactions. The caller owns the transaction and save/commit; complex dependency ordering belongs in explicit application orchestration. Replay emits no historical external effects. |
-| Event payloads and history | [Events](../src/Gloaming.Events/docs/capabilities.md) supplies independent JSON identity/upcasting and range validation. Consumers own payload semantics, queries, temporal selection and reader-before-writer rollout. Range integrity alone does not certify excluded rows or a database snapshot. |
-| Event-sourced writes and repair | [EventSourcing](../src/Gloaming.EventSourcing/docs/capabilities.md) stages append plus one required inline aggregate. Ordinary loads never repair. Full replay is explicit maintenance; the separately selected PostgreSQL feed owns serialized capture, bounded secondary projection turns and conditional generation cutover. |
+| Event payloads and history | [Events](../src/Gloaming.Events/README.md) supplies independent JSON identity/upcasting and range validation. Consumers own payload semantics, queries, temporal selection and reader-before-writer rollout. Range integrity alone does not certify excluded rows or a database snapshot. |
+| Event-sourced writes and repair | [EventSourcing](../src/Gloaming.EventSourcing/README.md) stages append plus one required inline aggregate. Ordinary loads never repair. Full replay is explicit maintenance; the separately selected PostgreSQL feed owns serialized capture, bounded secondary projection turns and conditional generation cutover. |
 | Durable JSON admission | [Json](../src/Gloaming.Json/README.md) bounds a JSON value's depth and PostgreSQL JSONB rendering and returns an owned copy. Messaging envelopes, event store appends and audit entries apply it; other writers to the same tables apply it explicitly. Its text rule bounds identity text to 256 UTF-16 code units that PostgreSQL text can store; message envelopes and audit entries apply it. It depends on no other Gloaming package. |
 | Accepted-change audit | [Auditing](../src/Gloaming.Auditing/docs/transactional-audit.md) stages explicitly selected attribution and JSON in the owning transaction. Business selection, action vocabulary, visibility and retention remain consumer policy. Native PostgreSQL JSONB configuration needs no separate adapter package. |
 | Durable delivery | [Messaging](../src/Gloaming.Messaging/docs/capabilities.md) separates retained intake, bounded local processing and external publication. Its [PostgreSQL](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) and [SQL Server](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) storage uses ADO.NET with EF or the plain driver and publishes DDL for consumer-owned migrations; [SQLite storage](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) does the same under SQLite's single writer. Consumer transport adapters acknowledge after intake commit. Outbox lease fencing protects database completion; it cannot ensure external exactly-once effects. |
@@ -83,12 +83,13 @@ admission, model calls and external-effect recovery remain consumer responsibili
 packages acquire no AI dependencies. See [ADR 0031](adr/0031-native-agent-persistence.md) for the
 decision.
 
-A family's package READMEs, with its capability guide where it has one, form its contract. A
-package README specifies public types, explicit integration steps, errors and unsupported
-configuration.
+A family's package READMEs, with the guides under its `docs/` where it has them, form its
+contract. A package README specifies public types, explicit integration steps, errors and
+unsupported configuration.
 Copying or referencing one package does not automatically install another family's context or
-policy; consumers keep DI lifetimes, host wiring and native dependency selection visible. A
-deferred feature needs executable contract proofs before support can be claimed.
+policy; consumers keep DI lifetimes, host wiring and native dependency selection visible.
+Support is claimed only for behavior with executable contract proofs; each package README lists
+what it does not support.
 
 Select only the documented package closure. ActorIdentity and Tenancy cores are independent
 and package-free. Persistence ownership requires neither context family. Event sourcing needs

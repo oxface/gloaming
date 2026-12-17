@@ -59,30 +59,32 @@ versions; recorded time is not a claim about wall-clock commit order or business
 
 Validation enumerates the metadata once, using O(n) work and O(1) validation state, without
 counting, copying or retaining rows. This is an implementation property; no allocation benchmark
-is claimed. The caller owns stable materialized rows during validation and hydration. There
-is no snapshot, immutable-history wrapper or automatic fallback.
+is claimed. The caller owns stable materialized rows during validation and hydration.
 
 Selection by version/time stays in consumer queries. For a time read, the sample first finds
 the highest qualifying version within the supplied head, then reads the complete prefix through
 that version. Filtering rows by time alone could omit intermediate positions.
 
 Successful validation certifies only the supplied range. Selected reads do not certify
-corruption elsewhere, tenant scoping, stream metadata or a committed captured head. The utility
-does not append, save, transact, retry or publish. Wholesale's native PostgreSQL suites exercise
-queries, captured-head races and persistence beyond this range validator.
+corruption elsewhere, tenant scoping, stream metadata or a committed captured head.
+Wholesale's native PostgreSQL suites exercise queries, captured-head races and persistence
+beyond this range validator.
 
-## Event-store composition and remaining limits
+## Event-store composition
 
 The EF adapter's EventHistoryReader applies this validator after fetching the selected range
 and before consumer-owned decoding. Wholesale's history reader derives from it and its rebuilder
 uses that reader; both decode through Events.Serialization and run their own reducers. The
 [counter history reader](../../Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterHistoryReader.cs)
 inherits it and decodes direct JSON. Required inline aggregate rebuilding and complete
-regeneration are also supplied by the EventSourcing adapter; they remain explicit maintenance.
+regeneration are supplied by the EventSourcing adapter as explicit maintenance.
 
-Snapshot-plus-tail loading remains unsupported. This provider-free range validator supplies no
-secondary projector or committed feed: range success cannot establish excluded history or global
-progress. The separately selected [PostgreSQL feed module](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
-supplies both and states their scope and writer cost. Current metadata validation
-remains independently adoptable; see the [event-store capability record](../../Gloaming.EventSourcing/docs/capabilities.md)
-for the remaining limits.
+## Not supported
+
+- Row selection or loading, snapshots, snapshot-plus-tail loading, an immutable-history wrapper
+  and automatic fallback.
+- Appending, saving, transactions, retry and publication.
+- A committed feed or secondary projector: range success establishes neither excluded history
+  nor global progress. The separately selected
+  [PostgreSQL feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+  supplies both.

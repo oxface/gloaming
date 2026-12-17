@@ -47,17 +47,15 @@ optional attribution and authorization; there is no implicit initiator populatio
 propagation. For OIDC, the sample's
 [actor resolver](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs)
 maps validated issuer/subject to a globally unique application user in consumer-owned Access
-code. The core performs no provider lookup.
+code.
 
 See [native operation composition](../../Gloaming.Tenancy/docs/composition.md) and optional
-[ASP.NET Core integration](../Gloaming.ActorIdentity.AspNetCore/README.md). The core remains
-independent; it establishes no stable wire or persistence format.
+[ASP.NET Core integration](../Gloaming.ActorIdentity.AspNetCore/README.md).
 
-## Deferred direction
+## Not supported
 
-Current capabilities and consumer obligations are defined above. HTTP establishment is an
-optional separate package; identity-provider lookup and authorization remain consumer policy.
-No cross-process propagation or stable serialized context format is supported. A future
-message/worker integration would need explicit trust, attribution and compatibility proofs
-rather than automatically transferring a captured operation scope. No new core interface
-is selected for that work.
+- A stable wire or persistence format for the context, and cross-process or automatic message
+  propagation. A worker or message handler initializes its own scope; a captured operation
+  scope is never transferred.
+- Identity-provider lookup, claims mapping, authentication-scheme registration and
+  authorization. These are consumer policy.

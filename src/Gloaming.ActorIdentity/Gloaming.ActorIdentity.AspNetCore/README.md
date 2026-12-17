@@ -49,7 +49,6 @@ nor insert authentication/authorization middleware or choose failure responses.
 An evaluator alone misses policy-free requests; middleware alone establishes too late for
 authorization handlers. Mapping before policy authentication can capture a different scheme.
 Authentication handlers must finish before consuming established actor context.
-Business code uses the existing injected `IActorContextAccessor`.
 
 The private request feature records successful establishment: the published actor and, for
 each holder it was published to, the principal that scope presented. Business code reads the
@@ -77,16 +76,14 @@ schemes or turn native challenge/forbid results into library HTTP responses.
 
 The host chooses presentation for `HttpActorResolutionException`; no status/body is built
 into the adapter. Consumers validate external identity and decide how to map multiple
-authenticated identities, application accounts and attribution. There is no default claim
-name, provider lookup, email mapping or inferred initiator.
+authenticated identities, application accounts and attribution.
 
 Use one scoped holder per request scope and establish before parallel business work. A fresh
 error scope has its own holder, which receives the first actor. Initialize holders through
 this adapter rather than pre-initializing them elsewhere in the same request.
 Do not mutate the principal in place, rebind identity, or introduce nested authentication
 after publication; error-path re-execution, described below, is the supported exception.
-Principal replacement is detected by reference; claim mutation is not inspected. Worker and
-message operations continue using their own core initialization directly.
+Principal replacement is detected by reference; claim mutation is not inspected.
 
 Re-executing middleware registered before `UseRouting()`, such as `UseExceptionHandler()` or
 `UseStatusCodePagesWithReExecute()`, runs establishment again in the same request. When the
@@ -120,10 +117,12 @@ protected cookies and a secondary scheme without sample, EF or tenancy dependenc
 The sample's [browser tests](../../../samples/Wholesale/SystemTests/BrowserTests.cs)
 exercise live OIDC callbacks with their own topology and trust requirements.
 
-## Deferred direction
+## Not supported
 
-The adapter establishes canonical actor attribution through native request authentication/
-authorization; it does not implement an OIDC client, user directory or session management.
-Provider/proxy deployment and principal mutation topologies need consumer-specific proofs.
-No universal claims mapping, nested context rebinding or transport propagation is
-selected. The interface, ordering constraints and limits above are the local supported contract.
+- An OIDC client, user directory or session management. The adapter establishes actor
+  attribution through native request authentication and authorization only.
+- Universal claims mapping, a default claim name, provider or email lookup and inferred
+  initiators.
+- Propagation of the HTTP actor to workers or messages
+  ([core limits](../Gloaming.ActorIdentity/README.md#not-supported)).
+- Proxy deployment and principal-mutation topologies are unproven; consumers prove their own.
