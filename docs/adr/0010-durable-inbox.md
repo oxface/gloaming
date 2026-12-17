@@ -47,8 +47,9 @@ delivery of the subscription and holds it through bounded handler work, completi
 caller's commit. On PostgreSQL and SQL Server that is a row lock, and other processors skip the
 held delivery. On SQLite it is the database write lock: every other writer, a competing step
 included, waits until the caller's transaction ends, up to its connection string's
-`Default Timeout`, then fails with `SQLITE_BUSY`. A default transaction already waits at `BEGIN`,
-and a deferred caller that has read first fails at once with `SQLITE_BUSY_SNAPSHOT`
+`Default Timeout`, then fails with `SQLITE_BUSY`. A default transaction already waits at `BEGIN`.
+A deferred caller that read before another connection committed cannot upgrade its read: it fails
+with `SQLITE_BUSY_SNAPSHOT` once the same timeout has passed, since waiting cannot help
 ([0050](0050-messaging-storage-seam.md#sqlite-limits)). Local effects and optional outgoing work
 share the transaction; external effects belong in the outbox. The handler receives the delivery
 and the transaction, so an EF handler uses the context that began it without adopting a
