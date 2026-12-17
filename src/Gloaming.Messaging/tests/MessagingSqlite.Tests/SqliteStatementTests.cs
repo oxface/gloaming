@@ -103,10 +103,33 @@ public sealed class SqliteStatementTests : IAsyncLifetime
         await transaction.CommitAsync(Token);
     }
 
-    // Pages continue after the last (dead_lettered_at, message_id) position, filter by failure
-    // code and stay inside the route.
+    // An inbox failure with a retry delay moves available_at into the future, and the processing
+    // step's claim skips the delivery until then; without a delay the next step takes it again.
+    [Theory]
+    [InlineData(0, InboxProcessingResult.FailureRecorded)]
+    [InlineData(3600, InboxProcessingResult.NoWork)]
+    public async Task AnInboxRetryDelayDefersTheDelivery(int seconds, InboxProcessingResult next)
+    {
+        var session = await OpenAsync();
+        await ReceiveAsync(session, Incoming());
+        var processor = new SqliteInboxProcessor<SqliteStatementTests>(
+            InboxTable,
+            new(TimeSpan.FromSeconds(seconds))
+        );
+
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await StepAsync(session, processor, new FailingHandler())
+        );
+        Assert.Equal(next, await StepAsync(session, processor, new FailingHandler()));
+    }
+
+    // Pages follow (dead_lettered_at, message_id), not the message id alone: the three code.x
+    // letters are dead-lettered in the reverse of their id order, and a page of one walks them in
+    // dead-letter order. Paging also selects by failure code and stays inside the route; the shared
+    // suite proves the continuation itself.
     [Fact]
-    public async Task DeadLetterPagesContinueAndFilterByFailureCode()
+    public async Task DeadLetterPagesFollowDeadLetterTimeAndStayInTheirCodeAndRoute()
     {
         var coded = Enumerable.Range(0, 3).Select(_ => Outgoing("route.a")).ToArray();
         await EnqueueAsync(coded);
@@ -115,23 +138,35 @@ public sealed class SqliteStatementTests : IAsyncLifetime
         var other = Outgoing("route.a");
         await EnqueueAsync(other);
         await DeadLetterAsync(session, "code.y", 1);
+
+        // Ids are stored as lowercase text; the highest one is dead-lettered first.
+        Guid[] expected =
+        [
+            .. coded
+                .Select(message => message.MessageId)
+                .OrderByDescending(id => id.ToString("D"), StringComparer.Ordinal),
+        ];
+        long first = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeMilliseconds();
+        for (int index = 0; index < expected.Length; index++)
+            await SetDeadLetteredAtAsync(session, expected[index], first + index);
         var store = new SqliteOutboxDeadLetters<SqliteStatementTests>(OutboxTable);
 
         await using var transaction = session.BeginTransaction(deferred: true);
-        var first = await store.ListAsync(transaction, "route.a", new(2, "code.x"), Token);
-        Assert.Equal(2, first.Items.Count);
-        Assert.NotNull(first.NextCursor);
-        var second = await store.ListAsync(
-            transaction,
-            "route.a",
-            new(2, "code.x", first.NextCursor),
-            Token
-        );
-        Assert.Null(second.NextCursor);
-        Assert.Equal(
-            coded.Select(m => m.MessageId).Order(),
-            first.Items.Concat(second.Items).Select(item => item.MessageId).Order()
-        );
+        List<Guid> walked = [];
+        string? cursor = null;
+        do
+        {
+            var page = await store.ListAsync(
+                transaction,
+                "route.a",
+                new(1, "code.x", cursor),
+                Token
+            );
+            walked.AddRange(page.Items.Select(item => item.MessageId));
+            cursor = page.NextCursor;
+        } while (cursor is not null && walked.Count <= expected.Length);
+        Assert.Equal(expected, walked);
+
         var codeY = await store.ListAsync(transaction, "route.a", new(10, "code.y"), Token);
         Assert.Equal(other.MessageId, Assert.Single(codeY.Items).MessageId);
         Assert.Empty((await store.ListAsync(transaction, "route.b", new(10), Token)).Items);
@@ -378,8 +413,9 @@ public sealed class SqliteStatementTests : IAsyncLifetime
         await transaction.CommitAsync(Token);
     }
 
-    // The README's documented difference from PostgreSQL: intake compares json()-minified text, so
-    // whitespace is equal and a different property order is a conflict.
+    // The README's documented difference from PostgreSQL: intake stores and compares
+    // json()-minified text, so whitespace is equal and a different property order is a conflict.
+    // The first intake is not minified, so storing its text unchanged would fail the replays.
     [Fact]
     public async Task IntakeTreatsWhitespaceAsEqualAndPropertyOrderAsAConflict()
     {
@@ -393,6 +429,15 @@ public sealed class SqliteStatementTests : IAsyncLifetime
             await inbox.ReceiveAsync(
                 transaction,
                 Subscription,
+                Incoming(id, """{ "b" : 2 ,  "a" : 1 }"""),
+                Token
+            )
+        );
+        Assert.Equal(
+            InboxReceiveResult.AlreadyReceived,
+            await inbox.ReceiveAsync(
+                transaction,
+                Subscription,
                 Incoming(id, """{"b":2,"a":1}"""),
                 Token
             )
@@ -402,7 +447,7 @@ public sealed class SqliteStatementTests : IAsyncLifetime
             await inbox.ReceiveAsync(
                 transaction,
                 Subscription,
-                Incoming(id, """{ "b" : 2 ,  "a" : 1 }"""),
+                Incoming(id, """{"b": 2, "a": 1}"""),
                 Token
             )
         );
@@ -459,6 +504,21 @@ public sealed class SqliteStatementTests : IAsyncLifetime
             );
     }
 
+    // Stored times are Unix milliseconds and ids lowercase D text.
+    private static async Task SetDeadLetteredAtAsync(
+        SqliteConnection session,
+        Guid messageId,
+        long milliseconds
+    )
+    {
+        await using var command = session.CreateCommand();
+        command.CommandText =
+            "UPDATE \"main\".\"billing\"\"outbox\" SET dead_lettered_at = @at WHERE message_id = @id";
+        command.Parameters.AddWithValue("at", milliseconds);
+        command.Parameters.AddWithValue("id", messageId.ToString("D"));
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
+    }
+
     private static async Task ReceiveAsync(SqliteConnection session, IncomingMessage message)
     {
         await using var transaction = session.BeginTransaction(deferred: true);
@@ -484,15 +544,24 @@ public sealed class SqliteStatementTests : IAsyncLifetime
             new(TimeSpan.Zero),
             _ => new DeadLetterInbox()
         );
-        await using var transaction = session.BeginTransaction(deferred: true);
-        var result = await processor.ProcessNextAsync(transaction, Subscription, handler, Token);
         Assert.Equal(
             handler is FailingHandler
                 ? InboxProcessingResult.FailureRecorded
                 : InboxProcessingResult.Processed,
-            result
+            await StepAsync(session, processor, handler)
         );
+    }
+
+    private static async Task<InboxProcessingResult> StepAsync(
+        SqliteConnection session,
+        SqliteInboxProcessor<SqliteStatementTests> processor,
+        IInboxHandler<SqliteStatementTests> handler
+    )
+    {
+        await using var transaction = session.BeginTransaction(deferred: true);
+        var result = await processor.ProcessNextAsync(transaction, Subscription, handler, Token);
         await transaction.CommitAsync(Token);
+        return result;
     }
 
     private sealed class RecordingPublisher(bool fail = false) : IMessagePublisher
