@@ -162,5 +162,5 @@ an addition renders at most 101 MiB of them.
 Contracts: [message payload admission](../../src/Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
 [contributions](../../src/Gloaming.Messaging/docs/contributions.md),
 [event store](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission),
-[audit details](../../src/Gloaming.Auditing/docs/transactional-audit.md#details-admission) and
+[audit details](../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#details-admission) and
 [workflows](../../src/Gloaming.Messaging/docs/workflows.md).

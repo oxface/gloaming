@@ -6,7 +6,7 @@ Use an independently adoptable `Gloaming.Auditing.EntityFrameworkCore` package. 
 explicitly construct AuditEntry and call typed IAudit<TDbContext>.Stage within the native
 transaction that owns the selected business effect. The library captures owned JSON and
 immutable ActorIdentity attribution, maps one provided row and validates exact context/
-transaction association in explicitly installed native save guards.
+transaction association in a save guard that the consumer registers and the save coordinator runs.
 
 Native EF owns atomicity; the library does not create transactions, save, commit, retry or
 publish. Consumer code decides which accepted change requires audit and supplies trusted
@@ -20,10 +20,11 @@ optional initiator without an audit-specific identity model. The package depends
 and EF Relational. Native DI wiring belongs to consumers. PostgreSQL consumers select JSONB with
 native EF mapping; no separate provider convenience package is required.
 
-Guarded inserts retain the staged envelope and active native transaction; tracked edits/deletes
-are rejected. The guard cannot detect omitted Stage calls or protect raw/bulk SQL. Selected
-consumer workflows prove required participation with independent test-only deferred commit
-constraints. Privileged retention and database grants remain separate consumer concerns.
+The guard binds each staged row to its staged envelope and transaction and rejects tracked
+edits/deletes. It cannot detect omitted Stage calls or protect raw/bulk SQL, so consumer workflows
+prove required participation with independent test-only deferred commit constraints. Privileged
+retention and database grants remain separate consumer concerns. The shared staged-participation
+mechanics the guard uses are decided in [0047](0047-shared-staged-participation.md).
 
 Consumer-owned scoped wrappers gather established attribution/tenant, generated entry ID
 and clock. Correlation, causation and trace IDs remain separate diagnostic metadata rather than
@@ -31,15 +32,15 @@ required business-audit fields. Audit wrappers need neither Activity nor incomin
 Nullable SubjectKey permits entries without an individual item/aggregate; SubjectType remains
 meaningful. ConfigureAudit includes a native item-timeline index, with customization left to the
 consumer. Payload records and schema identities live in consumer wrappers.
-TenantKey is optional. AuditRecord is a reference-identity EF class; the pending guard compares
-exact JSON text rather than structural value equality.
+TenantKey is optional.
 
-Sales profile mutations and Inventory inbox stock issues exercise the capability, alongside an
+The Wholesale Sales, Inventory and Access modules exercise the capability, alongside an
 ordinary tenantless independent EF consumer. The save coordinator validates staged
 audit without automatically choosing business changes. No auditing middleware, shared transaction
 runtime or template preset is supplied. The guard is proven on PostgreSQL, SQL Server and SQLite
 ([database support](../compatibility.md#database-support)); any further provider needs its own
 proof before it is claimed. Denial audit, initiator propagation, tamper evidence and
-retention/query services remain separate review/proof gates.
+retention/query services are outside this decision.
 
-See the [library-local contract](../../src/Gloaming.Auditing/docs/transactional-audit.md) for supported composition and limits.
+The [package README](../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md)
+states the supported composition, errors and limits.

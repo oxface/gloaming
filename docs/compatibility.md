@@ -253,11 +253,9 @@ reading can miss:
    Messaging outbox and inbox, don't reach this check: compare the selected release's DDL with
    the table your migration created.
 5. Compare each context's capability registrations, runtime grants and transaction lifetimes
-   with the owning package README. Guards can start reading stored rows.
-   The
+   with the owning package README. Guards can start reading stored rows; the
    [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
-   checks a saved audit only while the transaction that staged it is current, so a later save
-   in another transaction, or none, neither reads nor rejects it.
+   states which transaction's saved audits it reads and rejects.
 6. Run the application's integration tests on the new version before deploying.
 
 ### Command receipts move to ADO.NET stores
