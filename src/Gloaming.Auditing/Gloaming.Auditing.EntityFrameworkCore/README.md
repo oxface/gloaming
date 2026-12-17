@@ -81,7 +81,7 @@ or replace the transaction around staged entries.
 
 | Parameter | Rule |
 | --- | --- |
-| `id` | Nonempty. Unique per table; `Stage` is not idempotent. |
+| `id` | Nonempty. Unique per table; `Stage` is not idempotent, so deduplicating redelivered or repeated business operations stays the consumer's job. |
 | `occurredAt` | Normalized to UTC. The caller's observation time, not commit time or a total order. PostgreSQL stores whole microseconds. |
 | `attribution` | Required `ActorContext`: the executing actor and an optional initiator. |
 | `source`, `action`, `subjectType`, `outcome` | Required and nonblank. |
@@ -206,8 +206,10 @@ before EF writes anything:
 
 Stored values must read back as tracked. JSON compares structurally, ignoring the member order
 JSONB stores. Times compare by instant; under Npgsql the value cut to the whole microsecond that
-PostgreSQL stores also matches, while SQL Server and SQLite compare the exact tick, so a
-lower-precision column such as `datetimeoffset(3)` rejects the next save. Columns you map onto
+PostgreSQL stores also matches, while SQL Server and SQLite compare the exact tick. On a
+lower-precision column such as `datetimeoffset(3)`, a time the column can't hold exactly therefore
+reads back changed and, while the staging transaction is current, rejects the next save. Columns
+you map onto
 `AuditRecord` beyond the envelope, such as shadow properties added through the `ConfigureAudit`
 builder, are compared too. A value the database generates at insert reads back as tracked; a value
 it stores differently, such as a `numeric` rounded to its scale, padded `char(n)` text or a value a
