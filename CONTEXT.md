@@ -42,16 +42,14 @@ _Avoid_: Plugin, feature flag, module
 
 **Save coordinator**:
 The role of `Gloaming.EntityFrameworkCore`: one native EF interceptor that the consumer installs
-per context with `ConfigureGloamingCapabilities`. On each save it runs the preparation and save
-guards of the capabilities the context's model declares, and refuses the save when one has no
-registration. Save capabilities take part in a save only through it; it never begins, commits or
-rolls back a transaction.
+per context, which runs the save capabilities the context's model declares
+([contract](src/Gloaming.EntityFrameworkCore/README.md)).
 _Avoid_: Shared save composition, shared save integration, EF capability composition or
 integration, unit of work
 
 **Save guard**:
-A capability's check that the save coordinator runs before EF writes. It can only reject the
-save, and it sees tracked entries, not raw SQL or bulk writes.
+A capability's check that the save coordinator runs before EF writes
+([contract](src/Gloaming.EntityFrameworkCore/README.md#execution-and-extension)).
 _Avoid_: Validation middleware, authorization check
 
 **Staged participation**:
@@ -122,9 +120,8 @@ business acceptance, permission and approval.
 _Avoid_: Human approval workflow, business quorum policy, delivery receipt
 
 **Durable continuation**:
-A retained process instance that runs a consumer's saved, typed methods one at a time. It has at
-most one pending request; a reply or signal invokes only the continuation saved with it, and the
-next request is enqueued in the same transaction. Its package and types use the code name
+A retained process instance that runs a consumer's saved, typed methods one at a time
+([contract](src/Gloaming.Messaging/docs/workflows.md)). Its package and types use the code name
 Workflow (the `Gloaming.Messaging.Workflows.EntityFrameworkCore` package and the
 `Gloaming.Messaging.Workflows` namespace, with `IWorkflow<TStart,TState>`), so
 "workflow table" and "workflow type" name its parts.
@@ -151,9 +148,9 @@ security, whose only database authority is a deployed policy that names an exemp
 _Avoid_: BYPASSRLS session, missing tenant
 
 **Exempt role**:
-A PostgreSQL role that a tenant context's model declares for a table; the deployed exempt policy
-lets sessions holding it read and write every row of that table. The runtime tenant login must
-not hold it.
+A PostgreSQL role that a tenant context's model declares for a table, whose deployed exempt
+policy lets it read and write every row of that table
+([contract](src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)).
 _Avoid_: Superuser, BYPASSRLS, privileged role in general
 
 **Actor**:

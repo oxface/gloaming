@@ -65,7 +65,7 @@ The schedule identifies the consumer's source; a replacement uses a new occurren
 MessageId independently identifies delivery. Stage inserts a new occurrence; it does not infer
 duplicate input equality or recover an earlier business result. Native uniqueness rejects reused
 retained keys/delivery IDs during ordinary saving. A separately selected logical command receipt
-can preserve the outcome of an uncertain reschedule; this module takes no receipt dependency.
+can preserve the outcome of an uncertain reschedule; this package takes no receipt dependency.
 
 Scope selects technical work. Optional envelope TenantKey is retained independently and can be
 null for tenantless work. Neither grants authority, selects an Organization or establishes an
