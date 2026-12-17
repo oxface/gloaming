@@ -31,6 +31,9 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">The subscription key or the message's producer key is
+    /// longer than 200 characters; the parameter name is <c>subscriptionKey</c> or
+    /// <c>message</c>.</exception>
     /// <exception cref="DBConcurrencyException">The insert found a retained row that the following
     /// read could not see.</exception>
     public async Task<InboxReceiveResult> ReceiveAsync(
@@ -41,8 +44,9 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
+        SqlServerSql.RequireKey(subscriptionKey);
         ArgumentNullException.ThrowIfNull(message);
+        SqlServerSql.RequireKey(message.ProducerKey, nameof(message));
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 

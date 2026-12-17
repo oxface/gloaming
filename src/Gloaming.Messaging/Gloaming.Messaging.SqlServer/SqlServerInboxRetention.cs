@@ -25,6 +25,7 @@ public static class SqlServerInboxRetention
     /// the database's future.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public static async Task<int> DeleteProcessedBatchAsync(
         DbTransaction transaction,
         StorageTable table,
@@ -37,8 +38,8 @@ public static class SqlServerInboxRetention
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        SqlServerSql.RequireKey(subscriptionKey);
+        SqlServerSql.RequireKey(producerKey);
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqlServerSql.Quote(table);

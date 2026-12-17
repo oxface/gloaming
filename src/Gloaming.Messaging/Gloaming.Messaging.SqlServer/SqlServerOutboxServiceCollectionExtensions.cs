@@ -62,6 +62,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <param name="table">The outbox table.</param>
     /// <param name="options">The lease, default retry delay and optional route selection.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException">The route selection is empty or holds a blank key or a key
+    /// longer than 200 characters.</exception>
     /// <exception cref="InvalidOperationException">A dispatcher is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerOutboxDispatcher<TStore, TPublisher>(
@@ -76,7 +78,9 @@ public static class SqlServerOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(options);
 
         _ = SqlServerSql.Quote(table);
-        MessagingStorageRules.AdmitDispatchOptions(options);
+        _ = SqlServerOutboxDispatcher<TStore>.RouteKeys(
+            MessagingStorageRules.AdmitDispatchOptions(options)
+        );
         if (
             services.Any(item =>
                 item.ServiceType == typeof(IOutboxDispatcher<TStore>) && !item.IsKeyedService

@@ -27,6 +27,8 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">The message's route key is longer than 200 characters; the
+    /// parameter name is <c>message</c>.</exception>
     public async Task EnqueueAsync(
         DbTransaction transaction,
         OutgoingMessage message,
@@ -35,6 +37,7 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
+        SqlServerSql.RequireKey(message.RouteKey, nameof(message));
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
 

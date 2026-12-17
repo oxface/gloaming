@@ -154,8 +154,9 @@ an addition renders at most 101 MiB of them.
   have no size budget. Admission does not classify sensitive audit fields. The subscription key
   is consumer configuration and is not admitted.
 - On SQL Server, route, subscription and producer keys hold at most 200 UTF-16 code units, below
-  the text rule's 256, so a longer admitted key fails the statement there
-  ([SQL Server tables](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#tables)).
+  the text rule's 256. The SQL Server stores refuse a longer key with `ArgumentException` before
+  any SQL, as admission refuses an envelope, instead of failing the insert as a storage error
+  ([SQL Server key length](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
   A non-UTF-8 PostgreSQL database can reject escaped characters it cannot represent; consumers
   using one bound their payloads themselves.
 

@@ -34,6 +34,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<OutboxDeadLetterPage> ListAsync(
         DbTransaction transaction,
         string routeKey,
@@ -42,7 +43,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        SqlServerSql.RequireKey(routeKey);
         ArgumentNullException.ThrowIfNull(query);
 
         var request = DeadLetterPageRequest.Admit(
@@ -69,6 +70,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<OutboxDeadLetter?> GetAsync(
         DbTransaction transaction,
         string routeKey,
@@ -77,7 +79,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        SqlServerSql.RequireKey(routeKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
@@ -91,6 +93,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<OutboxRetryResult> RetryAsync(
         DbTransaction transaction,
         string routeKey,
@@ -100,7 +103,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        SqlServerSql.RequireKey(routeKey);
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         cancellationToken.ThrowIfCancellationRequested();

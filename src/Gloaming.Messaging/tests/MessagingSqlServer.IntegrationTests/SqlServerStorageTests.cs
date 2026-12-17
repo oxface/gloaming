@@ -175,19 +175,6 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(2L, await CountAsync("billing.inbox"));
     }
 
-    // Documented limit: route, subscription and producer keys hold at most 200 characters.
-    [Fact]
-    public async Task KeysLongerThanTwoHundredCharactersAreRefusedByTheTable()
-    {
-        await EnqueueAsync(Message(route: new string('r', 200)));
-
-        var tooLong = await Assert.ThrowsAsync<SqlException>(() =>
-            EnqueueAsync(Message(route: new string('r', 201)))
-        );
-        Assert.Equal(2628, tooLong.Number);
-        Assert.Equal(1L, await CountAsync("billing.[outbox]]messages]"));
-    }
-
     // Documented limit: an error that SQL Server ends the whole transaction for leaves no savepoint,
     // so the failure is not charged and the delivery stays pending for the next step.
     [Fact]

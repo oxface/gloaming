@@ -47,6 +47,7 @@ public sealed partial class SqlServerInboxProcessor<TStore> : IInboxProcessor<TS
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<InboxProcessingResult> ProcessNextAsync(
         DbTransaction transaction,
         string subscriptionKey,
@@ -55,7 +56,7 @@ public sealed partial class SqlServerInboxProcessor<TStore> : IInboxProcessor<TS
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
+        SqlServerSql.RequireKey(subscriptionKey);
         ArgumentNullException.ThrowIfNull(handler);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
