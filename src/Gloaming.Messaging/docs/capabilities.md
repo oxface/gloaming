@@ -72,8 +72,9 @@ consumer-owned; event history and delivery lifecycle remain different records.
 Optional TenantKey is stored in the inbox and outbox `tenant_key` column. The storage package
 neither provides nor consults EF mappings for those tables. Consumers can map columns for policy
 deployment or their own read models, but native storage operations apply no EF ownership filters
-or save guards. Restrict their rows with consumer-deployed PostgreSQL RLS policies and grants;
-SQLite has neither, so authorize each call in consumer code there.
+or save guards. Restrict their rows with consumer-deployed PostgreSQL RLS policies and grants; on
+SQL Server use grants (the package neither supports nor proves row-level security there); SQLite
+has neither, so authorize each call in consumer code there.
 Due-intent occurrences accept no EF query filters; restrict their rows with consumer-deployed
 PostgreSQL RLS policies.
 Tenancy admission is not supplied or mandatory. Carrying an organization in JSON or a header

@@ -7,10 +7,10 @@ operations remain independently usable without this package.
 
 Retain incoming delivery before acknowledging its transport, then process it separately.
 Inbox-only use needs neither an outbox table/publisher nor event sourcing or context libraries.
-PostgreSQL through [Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md), from EF
-or plain ADO.NET, SQL Server through
-[Gloaming.Messaging.SqlServer](../Gloaming.Messaging.SqlServer/README.md) and SQLite through
-[Gloaming.Messaging.Sqlite](../Gloaming.Messaging.Sqlite/README.md) are the supported storage.
+PostgreSQL ([Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md)), SQL Server
+([Gloaming.Messaging.SqlServer](../Gloaming.Messaging.SqlServer/README.md)) and SQLite
+([Gloaming.Messaging.Sqlite](../Gloaming.Messaging.Sqlite/README.md)) are the supported storage,
+each from EF or plain ADO.NET.
 This page describes the PostgreSQL package. The SQL Server and SQLite packages register the same
 roles (`AddSqlServerInbox` and `AddSqlServerInboxProcessor`, `AddSqliteInbox` and
 `AddSqliteInboxProcessor`), and each README states where it differs. On SQLite there is one

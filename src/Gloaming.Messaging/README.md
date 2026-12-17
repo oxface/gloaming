@@ -60,6 +60,7 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tes
 dotnet test --project src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingContributionsPostgres.IntegrationTests/MessagingContributionsPostgres.IntegrationTests.csproj
@@ -73,8 +74,9 @@ dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTe
 
 Provider tests require a reachable Docker-compatible runtime; the SQLite suites need none. The
 [storage behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox
-behaviours once; the non-EF suites run it through plain Npgsql and plain Microsoft.Data.Sqlite,
-and the outbox suite and the SQLite EF suite through an EF context. The storage, inbox, outbox,
+behaviours once; the non-EF suites run it through plain Npgsql, plain SqlClient and plain
+Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite EF suite through
+an EF context. The storage, inbox, outbox,
 due-intent, contribution and recurrence suites each share one PostgreSQL container, with separate
 databases
 and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's Kafka

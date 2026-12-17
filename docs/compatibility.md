@@ -79,7 +79,8 @@ asserts that database's behaviour and the difference is listed below the table.
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. |
 | [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj) | — | PostgreSQL only: its suite is not yet a shared suite, so SQL Server and SQLite are unproven. |
 
-**Messaging storage.** Outbox and inbox storage is one ADO.NET package per database:
+**Messaging storage.** The Messaging rows don't follow the `TestSupport` pattern above. Outbox
+and inbox storage is one ADO.NET package per database:
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md),
 [`Gloaming.Messaging.SqlServer`](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) and
 [`Gloaming.Messaging.Sqlite`](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md). The same

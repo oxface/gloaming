@@ -601,15 +601,16 @@ driver, with deferred and with `IMMEDIATE` caller transactions, and through an E
 also runs the Messaging EF adapter there. The harness declares one writer, so the suite skips
 its three cases that need two open writers (dispatch beside an open producer, racing intakes and
 racing processing steps) and doesn't require concurrent dispatchers to share the backlog; no
-other case is excluded. Mutations of the write lock, the
-lease fences and the intake comparison each turn a proof red. Two departures from the brief:
+other case is excluded. Mutations of the write lock, the lease fences and the intake comparison
+each turn a proof red (`SingleWriterTests`, the shared lease cases and `SqliteStatementTests`).
+Three departures from the brief:
 there is no `SqliteErrors`, because no storage decision classifies a driver error (intake uses
-`ON CONFLICT DO NOTHING`, and a `SQLITE_BUSY` propagates to the caller), and keys or codes with
+`ON CONFLICT DO NOTHING`, and a `SQLITE_BUSY` propagates to the caller); keys or codes with
 an unpaired UTF-16 surrogate are refused, because Microsoft.Data.Sqlite would store them as
-U+FFFD. Dead-letter paging and the shared input rules use `DeadLetterPageRequest` and
+U+FFFD; and Messaging.Workflows still runs only on PostgreSQL, because its suite is not yet a
+shared suite, and a separate step extracts it once for SQL Server and SQLite together.
+Dead-letter paging and the shared input rules use `DeadLetterPageRequest` and
 `MessagingStorageRules`, as on the other two databases.
-Messaging.Workflows still runs only on PostgreSQL: its suite is not yet a shared suite, and a
-separate step extracts it once for SQL Server and SQLite together.
 
 **Provider-neutral EF suites.** In effect on `main` for `Gloaming.EntityFrameworkCore`,
 Persistence ownership filtering, Auditing, Agents with Agents.Workflows, Conversations,
