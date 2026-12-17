@@ -77,7 +77,7 @@ public static class PostgresInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(options);
 
         _ = PostgresSql.Quote(table);
-        PostgresInboxProcessor<TStore>.ValidateOptions(options);
+        MessagingStorageRules.AdmitProcessingOptions(options);
         if (
             services.Any(item =>
                 item.ServiceType == typeof(IInboxProcessor<TStore>) && !item.IsKeyedService

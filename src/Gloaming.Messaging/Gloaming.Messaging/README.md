@@ -120,6 +120,10 @@ locking and fences, and the rules never call back into storage.
   must come from the same store kind, table, lane and filter. The store reads at most
   `ReadLimit` rows in `(dead_lettered_at, message_id)` order after `After`, and `Page` returns
   the page and its continuation. Continuations are opaque and grant no authority.
+- `MessagingStorageRules` admits a store's options before any database work:
+  `AdmitDispatchOptions` (positive lease, nonnegative retry delay, nonblank route keys, copied so
+  later changes to the caller's collection don't change the selection), `AdmitProcessingOptions`
+  (nonnegative retry delay) and `AdmitRetentionBatchSize` (1 through 1000).
 
 ## Payload admission
 

@@ -39,11 +39,7 @@ public static class PostgresInboxRetention
         ArgumentNullException.ThrowIfNull(table);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
-        if (batchSize is < 1 or > 1000)
-            throw new ArgumentOutOfRangeException(
-                nameof(batchSize),
-                "Use a batch size from 1 through 1000."
-            );
+        MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = PostgresSql.Quote(table);
         cancellationToken.ThrowIfCancellationRequested();
