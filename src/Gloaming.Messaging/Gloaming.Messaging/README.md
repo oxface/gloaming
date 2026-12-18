@@ -146,8 +146,9 @@ never exception text, payload or credentials.
 ## Payload admission
 
 Both constructors and `FromPayload` admit the payload through the
-[Gloaming.Json admission rule](../../Gloaming.Json/README.md#admission-rule), which bounds depth
-and JSONB storability ([ADR 0034](../../../docs/adr/0034-durable-json-admission.md)),
+[Gloaming.Json admission rule](../../Gloaming.Json/README.md#admission-rule), which bounds depth,
+JSONB storability and how much longer a number renders than its JSON text
+([ADR 0034](../../../docs/adr/0034-durable-json-admission.md)),
 and reject any violation with `JsonException`, before inbox intake or outbox enqueue, even when
 producer serializer/parser options allow more. These limits are fixed constants, not options.
 
@@ -175,17 +176,29 @@ transaction or receipt-conflict reasons; SQL Server keys hold fewer code units
 ([SQL Server differences](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
 The subscription key is the consumer's configuration and is not admitted.
 
+### Payload size across a hop
+
+SQL Server and SQLite stores keep the payload text as given and hand it on as stored. PostgreSQL
+stores JSONB, which renders a space after every `,` and `:` and every number in positional form.
+The PostgreSQL outbox dispatcher, before the publisher receives the envelope, and the inbox
+processor, before the handler does, remove that whitespace with
+[`JsonbRendering.Compact`](../../Gloaming.Json/README.md#jsonb-rendering). A payload without
+exponent numbers is therefore handed on no longer than its store measured it, and a receiving
+inbox with the same budget accepts it. Each number written with an exponent, however, arrives up
+to 32 characters longer ([number expansion](../../Gloaming.Json/README.md#admission-rule)), so a
+receiver with the same budget can refuse such a payload after the producer committed. Give a
+receiving inbox fed by a PostgreSQL outbox a budget that allows for that expansion, or lower the
+producer's budget, and keep the transport's own record limit above both.
+
 Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
 constructed, and so admitted, before any SQL runs, and contribution values are admitted when
 they are constructed, so the storage packages write only admitted payloads. Each also checks the
 payload's size before any SQL: the outbox and inbox stores against their budget, due-intent
 staging and contribution additions and registration against the default 1 MiB. Due-intent
 release and contribution completion enqueue the payload as PostgreSQL renders it, without the
-whitespace that rendering adds, and the outbox measures that text against its budget. Numbers
-written with an exponent render in positional form, at most 32 characters longer each
-([number expansion](../../Gloaming.Json/README.md#admission-rule)). Release leaves an occurrence
-whose payload the outbox refuses Pending and releases the rest of its scope; a completing
-addition or timeout whose notice it refuses fails. Inbox
+whitespace that rendering adds, and the outbox measures that text against its budget. Release
+leaves an occurrence whose payload the outbox refuses Pending and releases the rest of its scope;
+a completing addition or timeout whose notice it refuses fails. Inbox
 processing, outbox dispatch, due-intent release and contribution additions and timeouts admit
 an envelope again when they rebuild it from a stored row, without the size check; only the
 outbox measures what the relays enqueue. That readback admission

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -30,6 +31,27 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // The same tables' stores configured with another payload budget.
     public abstract IOutbox<TStore> BudgetedOutbox(int maximumPayloadBytes);
     public abstract IInbox<TStore> BudgetedInbox(int maximumPayloadBytes);
+
+    // The same tables' store registrations with another payload budget, and the stores they
+    // resolve.
+    public abstract void RegisterOutbox(IServiceCollection services, int maximumPayloadBytes);
+    public abstract void RegisterInbox(IServiceCollection services, int maximumPayloadBytes);
+
+    public IOutbox<TStore> RegisteredOutbox(int maximumPayloadBytes) =>
+        Registered<IOutbox<TStore>>(services => RegisterOutbox(services, maximumPayloadBytes));
+
+    public IInbox<TStore> RegisteredInbox(int maximumPayloadBytes) =>
+        Registered<IInbox<TStore>>(services => RegisterInbox(services, maximumPayloadBytes));
+
+    private static TService Registered<TService>(Action<IServiceCollection> register)
+        where TService : notnull
+    {
+        var services = new ServiceCollection();
+        register(services);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<TService>();
+    }
 
     public abstract IOutboxDeadLetters<TStore> OutboxDeadLetters { get; }
     public abstract IInboxDeadLetters<TStore> InboxDeadLetters { get; }

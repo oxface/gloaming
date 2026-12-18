@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -109,20 +111,31 @@ public abstract partial class StorageBehaviour<TStore>
     // Each store bounds a payload by the UTF-8 bytes of its JSON text as given, so the measure is
     // the same on every database: whitespace and escapes count as written. A payload of exactly
     // the budget is written; one more byte is refused before any SQL, so the caller's
-    // transaction stays usable and commits only the admitted rows.
+    // transaction stays usable and commits only the admitted rows. A configured budget reaches
+    // the store through its constructor and through its registration.
     [Theory]
-    [InlineData(null)]
-    [InlineData(64)]
-    public async Task EachStoreWritesAPayloadAtItsBudgetAndRefusesOneMoreByte(int? configured)
+    [InlineData(null, false)]
+    [InlineData(64, false)]
+    [InlineData(64, true)]
+    public async Task EachStoreWritesAPayloadAtItsBudgetAndRefusesOneMoreByte(
+        int? configured,
+        bool registered
+    )
     {
         await using var harness = await HarnessAsync();
         int budget = configured ?? JsonAdmission.DefaultMaximumBytes;
-        var outbox = configured is { } outboxBudget
-            ? harness.BudgetedOutbox(outboxBudget)
-            : harness.Outbox;
-        var inbox = configured is { } inboxBudget
-            ? harness.BudgetedInbox(inboxBudget)
-            : harness.Inbox;
+        var outbox = configured switch
+        {
+            null => harness.Outbox,
+            int bytes when registered => harness.RegisteredOutbox(bytes),
+            int bytes => harness.BudgetedOutbox(bytes),
+        };
+        var inbox = configured switch
+        {
+            null => harness.Inbox,
+            int bytes when registered => harness.RegisteredInbox(bytes),
+            int bytes => harness.BudgetedInbox(bytes),
+        };
 
         await using (var transaction = await harness.BeginAsync())
         {
@@ -165,6 +178,86 @@ public abstract partial class StorageBehaviour<TStore>
             new(Guid.NewGuid(), Producer, "orders.placed", 1, Sized(bytes));
     }
 
+    // PostgreSQL renders a stored payload with a space after every ',' and ':', and its outbox
+    // dispatcher and inbox processor hand the payload on without that whitespace. So on every
+    // database a separator-heavy payload of exactly the budget is published at that length, an
+    // inbox with the same budget receives it, and its handler gets text that an outbox with the
+    // same budget accepts again.
+    [Fact]
+    public async Task APayloadAtTheBudgetIsHandedOnWithinTheSameBudget()
+    {
+        await using var harness = await HarnessAsync();
+        int budget = JsonAdmission.DefaultMaximumBytes;
+        JsonElement payload = SeparatorHeavy(budget);
+        Assert.Equal(budget, JsonMarshal.GetRawUtf8Value(payload).Length);
+
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Outbox.EnqueueAsync(
+                transaction.Transaction,
+                new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, payload),
+                Token
+            );
+            await transaction.CommitAsync();
+        }
+
+        var publisher = new RecordingPublisher();
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await harness
+                .Dispatcher(publisher)
+                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+        );
+        var published = Assert.Single(publisher.Messages);
+        Assert.Equal(budget, JsonMarshal.GetRawUtf8Value(published.Payload).Length);
+        Assert.True(JsonElement.DeepEquals(payload, published.Payload));
+
+        var handler = new RecordingHandler();
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxReceiveResult.Queued,
+                await harness.Inbox.ReceiveAsync(
+                    transaction.Transaction,
+                    Subscription,
+                    new IncomingMessage(
+                        published.MessageId,
+                        Producer,
+                        "orders.placed",
+                        1,
+                        published.Payload
+                    ),
+                    Token
+                )
+            );
+            await transaction.CommitAsync();
+        }
+
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await harness
+                    .Processor()
+                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+            );
+            await transaction.CommitAsync();
+        }
+
+        var handled = Assert.Single(handler.Handled).Payload;
+        Assert.Equal(budget, JsonMarshal.GetRawUtf8Value(handled).Length);
+        Assert.True(JsonElement.DeepEquals(payload, handled));
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Outbox.EnqueueAsync(
+                transaction.Transaction,
+                new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, handled),
+                Token
+            );
+            await transaction.CommitAsync();
+        }
+    }
+
     [Fact]
     public async Task AStoreBudgetMustBePositive()
     {
@@ -172,6 +265,13 @@ public abstract partial class StorageBehaviour<TStore>
 
         Assert.Throws<ArgumentOutOfRangeException>(() => harness.BudgetedOutbox(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => harness.BudgetedInbox(0));
+        // Registration refuses it before anything resolves the store.
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            harness.RegisterOutbox(new ServiceCollection(), 0)
+        );
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            harness.RegisterInbox(new ServiceCollection(), 0)
+        );
     }
 
     // A store measures a payload as written, and PostgreSQL renders every number positionally.
@@ -252,6 +352,19 @@ public abstract partial class StorageBehaviour<TStore>
 
         var handled = Assert.Single(handler.Handled).Payload;
         Assert.True(JsonElement.DeepEquals(bound, handled), handled.GetRawText());
+    }
+
+    // A JSON value of exactly the given UTF-8 length: about a quarter of it separators, then a
+    // string holding ", " and ": " between two escaped quotes and an escaped backslash.
+    private static JsonElement SeparatorHeavy(int bytes)
+    {
+        const string Prefix = "{\"items\":[";
+        const string Middle = "],\"note\":\"a, b: \\\"c d\\\" \\\\ e";
+        const string Suffix = "\"}";
+        int items = bytes / 4;
+        string list = string.Join(',', Enumerable.Repeat("0", items));
+        int pad = bytes - Prefix.Length - list.Length - Middle.Length - Suffix.Length;
+        return Json(Prefix + list + Middle + new string('x', pad) + Suffix);
     }
 
     // A JSON value of exactly the given UTF-8 length, with whitespace and an escape.

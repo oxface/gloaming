@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -33,7 +34,7 @@ internal sealed class InboxRows(StorageTable table)
                 ProducerKey,
                 MessageName,
                 SchemaVersion,
-                Json,
+                JsonbRendering.Compact(Json),
                 TenantKey,
                 CorrelationId,
                 CausationId,

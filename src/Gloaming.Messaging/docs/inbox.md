@@ -65,6 +65,17 @@ Both Queued and AlreadyReceived are provisional until that transaction commits. 
 transport only after that commit: a failure between commit and acknowledgement redelivers, and
 intake recognizes the retained identity without queueing duplicate work.
 
+ReceiveAsync refuses, with `JsonException` and before it touches the transaction, a payload whose
+JSON text is longer than the inbox's budget (`maximumPayloadBytes`, 1 MiB unless set); classify
+it as an invalid envelope, which redelivery cannot fix. A delivery from a PostgreSQL outbox whose
+publisher sends the dispatched payload text arrives without the whitespace JSONB renders, but
+each number its producer wrote with an exponent arrives in positional form, up to 32 characters
+longer. An inbox with the producer's budget can therefore refuse it after the producer
+committed: give an inbox fed by a PostgreSQL outbox a budget that allows for that expansion, or
+lower the producer's
+([payload size across a hop](../Gloaming.Messaging/README.md#payload-size-across-a-hop)). A
+PostgreSQL inbox hands its handler the payload the same way, without the rendering's whitespace.
+
 The primary key is (SubscriptionKey, ProducerKey, MessageId). Subscription is a stable receiving
 registration, selected from trusted configuration rather than the wire body. Multiple subscriptions
 can independently retain a fan-out delivery; producer namespaces are independent. Renaming either

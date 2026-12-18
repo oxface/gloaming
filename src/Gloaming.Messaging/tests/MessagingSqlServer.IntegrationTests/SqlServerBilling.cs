@@ -2,6 +2,7 @@ using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
@@ -66,6 +67,12 @@ public static class SqlServerBilling
 
         public override IInbox<TStore> BudgetedInbox(int maximumPayloadBytes) =>
             new SqlServerInbox<TStore>(SqlServerBilling.Inbox, maximumPayloadBytes);
+
+        public override void RegisterOutbox(IServiceCollection services, int maximumPayloadBytes) =>
+            services.AddSqlServerOutbox<TStore>(SqlServerBilling.Outbox, maximumPayloadBytes);
+
+        public override void RegisterInbox(IServiceCollection services, int maximumPayloadBytes) =>
+            services.AddSqlServerInbox<TStore>(SqlServerBilling.Inbox, maximumPayloadBytes);
 
         public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
             new SqlServerOutboxDeadLetters<TStore>(SqlServerBilling.Outbox);

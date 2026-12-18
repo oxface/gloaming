@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.Messaging.Sqlite;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -70,6 +71,12 @@ public static class SqliteBilling
 
         public override IInbox<TStore> BudgetedInbox(int maximumPayloadBytes) =>
             new SqliteInbox<TStore>(SqliteBilling.Inbox, maximumPayloadBytes);
+
+        public override void RegisterOutbox(IServiceCollection services, int maximumPayloadBytes) =>
+            services.AddSqliteOutbox<TStore>(SqliteBilling.Outbox, maximumPayloadBytes);
+
+        public override void RegisterInbox(IServiceCollection services, int maximumPayloadBytes) =>
+            services.AddSqliteInbox<TStore>(SqliteBilling.Inbox, maximumPayloadBytes);
 
         public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
             new SqliteOutboxDeadLetters<TStore>(SqliteBilling.Outbox);

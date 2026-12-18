@@ -209,7 +209,7 @@ public sealed partial class PostgresDueIntents<TContext>
 
             if (released.Count == 0 && invalid is not null)
                 throw new InvalidDataException(
-                    $"Occurrence {invalid.ScheduleId}/{invalid.OccurrenceId} in the selected scope cannot be released: its retained key, time or envelope is invalid, or the outbox refuses its payload's size. Suppress it by key or repair it."
+                    $"Occurrence {invalid.ScheduleId}/{invalid.OccurrenceId} in the selected scope cannot be released: its retained key, time or envelope is invalid, or the outbox refuses its payload's size. Suppress it by key, repair it or raise the outbox's payload budget."
                 );
 
             return released;

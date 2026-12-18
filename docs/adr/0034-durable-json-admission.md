@@ -89,8 +89,8 @@ admitted JSON calls it before any SQL with its own budget, `JsonAdmission.Defaul
 
 The measure must be the same on every database. A count of the text PostgreSQL renders from
 JSONB does not bound what SQL Server and SQLite store, the JSON text, which can be far longer in
-whitespace or escapes. The UTF-8 length of the given text is what those mappings store, what
-PostgreSQL parses and what a transport delivered, and costs a length read. The budget is a
+whitespace or escapes. The given text is what those mappings store, what PostgreSQL parses and
+what a transport delivered, and its UTF-8 length costs a length read. The budget is a
 setting of the store, not of the
 rule, because what a deployment can store and transport is a property of the store; the rule's
 other limits stay fixed because they are what JSONB and the retained readers accept. Each setting
@@ -127,15 +127,26 @@ bytes renders at most about 7.6 times its text (a large array of `1e35`; a lone 
 9 times). Admitting every `double`, down to `double.Epsilon` (320 characters longer), would
 allow about 55 times. Values beyond the bound can be written as strings.
 
-### Relays of retained payloads
+### Handing on retained payloads
 
-Due-intent release and contribution completion read a retained payload back from JSONB and
-enqueue it into the outbox, which measures it against its own budget. They remove the whitespace
-PostgreSQL's rendering adds outside strings before enqueueing, so a payload staged within the
-budget is enqueued at about its staged length: numbers written with an exponent can still be up
-to 32 characters longer each. Release treats an outbox size refusal like an occurrence it cannot
-rebuild: it logs a warning, leaves the occurrence Pending and releases the rest of its scope. A
-completing addition or timeout whose notice the outbox refuses fails that call.
+PostgreSQL renders a stored JSONB value with a space after every `,` and `:`, so a payload read
+back is longer than the text its store measured. Every Gloaming PostgreSQL Messaging reader that
+hands a retained payload on removes that whitespace outside strings first, with the public
+`JsonbRendering.Compact` in `Gloaming.Json`: outbox dispatch, before the publisher receives the
+envelope; inbox processing, before the handler does; and due-intent release and contribution
+completion, before they enqueue into the outbox, which measures what they enqueue against its own
+budget. JSONB renders a string no longer than it was written (it decodes escapes such as
+`\u00e9` and escapes only `"`, `\` and control characters, which JSON requires escaped anyway), and
+compaction copies strings unchanged, so a payload without exponent numbers is handed on no
+longer than it was measured; each number written with an exponent can still be up to 32
+characters longer. SQL Server and SQLite store the given
+text and hand it on as stored. The helper is public in `Gloaming.Json` because two packages use
+it, the PostgreSQL Messaging stores and the PostgreSQL EF Messaging package, and 0049 rules out
+copies and friend access; `Gloaming.Json` already owns the JSONB rules.
+
+Release treats an outbox size refusal like an occurrence it cannot rebuild: it logs a warning,
+leaves the occurrence Pending and releases the rest of its scope. A completing addition or
+timeout whose notice the outbox refuses fails that call.
 
 ### Where it applies
 
@@ -148,8 +159,8 @@ completing addition or timeout whose notice the outbox refuses fails that call.
 | `AuditEntry` | `Details`, at construction, before anything is staged | source, action, subject type, subject key, outcome, reason code, tenant key |
 
 Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
-constructed, and so admitted, before any SQL runs; due intents and contribution terminal templates
-add only the size check. Transport adapters that classify `JsonException` and
+constructed, and so admitted, before any SQL runs, and each of them, like contribution additions,
+adds only the size check. Transport adapters that classify `JsonException` and
 `ArgumentException` from envelope construction as an invalid envelope reject the delivery without
 retrying it; that classification is the adapter's.
 On PostgreSQL in a UTF-8 database, an admitted envelope's inbox insert therefore fails only for
@@ -211,9 +222,9 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   separator, and an admitted event's envelope adds the row's other columns, so a projection over
   an `EventStore` journal needs a page byte limit above the events table's budget. For payloads
   without exponent notation, one and a half times the budget plus 2 KiB covers the supplied
-  `StoredEventRecord`, plus any consumer columns; a budget above about 10 MiB can admit events
-  that no page holds, and with exponent notation, which renders up to about 7.6 times as long,
-  a budget above about 2 MiB
+  `StoredEventRecord`, plus any consumer columns, so a budget above about 10 MiB can admit
+  events that no page holds. With exponent notation, which renders up to about 7.6 times as
+  long, that threshold falls to about 2 MiB
   ([feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns)).
 - On PostgreSQL the budget bounds the text written, and the expansion bound limits what every
   read renders from it: at most about 7.6 times the text. A store budget above about 134 MiB can
@@ -225,6 +236,13 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   are written with exponents or the outbox's budget is lower. An occurrence the outbox refuses
   stays Pending until it is suppressed or repaired or the outbox's budget is raised; a
   completing addition or timeout the outbox refuses fails on every attempt until then.
+- A receiver fed by a PostgreSQL outbox, through a publisher that sends the payload text as
+  dispatched, gets it without the rendering's whitespace, but each number written with an
+  exponent arrives in positional form, up to 32 characters longer.
+  An inbox with the same budget as the producer's outbox can therefore refuse a payload whose
+  numbers use exponents, after the producer committed; give the receiving inbox a budget that
+  allows for that expansion, or lower the producer's. The same holds for what a PostgreSQL inbox
+  hands its handler.
 - Consumers still bound raw transport bodies, request sizes, collection counts and their own
   decoder limits before parsing; the store's budget applies only to the parsed value it writes.
   Workflow input, state and ledgers have no size budget. Admission does not classify sensitive
