@@ -52,6 +52,27 @@ public abstract class OwnershipTests(TestDatabase provider)
         Assert.Equal(Beta, row.WorkspaceKey);
     }
 
+    // A rejected save changes nothing, so the same context can repeat it, as in native EF: the
+    // guard rejects the foreign owner again, and accepts once the row is fixed.
+    [Fact]
+    public void ARejectedOwnerCanBeFixedAndSavedOnTheSameContext()
+    {
+        using var context = new GuidConsumerContext(Options(), Alpha);
+        AccountReference row = Row(Beta);
+        context.Accounts.Add(row);
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var failure = Assert.Throws<TenantOwnershipException>(() =>
+                context.ValidateDetectedTenantChanges()
+            );
+            Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
+        }
+
+        row.WorkspaceKey = Alpha;
+        context.ValidateDetectedTenantChanges();
+        Assert.Equal(EntityState.Added, context.Entry(row).State);
+    }
+
     // With automatic detection off the guard reads the states the tracker holds. A removal is
     // Deleted without detection, and its changed owner is still rejected; an undetected edit is
     // left Unchanged until the consumer detects it.

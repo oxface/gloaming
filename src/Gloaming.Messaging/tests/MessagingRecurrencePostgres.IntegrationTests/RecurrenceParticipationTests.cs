@@ -21,8 +21,8 @@ public sealed class RecurrenceParticipationTests(PostgreSqlFixture postgres)
     protected override string Capability => "recurrence";
 
     // EF's wrapper stays current when its native transaction ends underneath it. An asynchronous
-    // save rejects a natively disposed transaction with this capability's message, and the save
-    // coordinator then rejects the next save before any guard runs.
+    // save rejects a natively disposed transaction with this capability's message and latches its
+    // scope, which the next save reports.
     [Fact]
     public async Task ANativelyDisposedTransactionIsRejectedAtSaveAndLatches()
     {
@@ -37,7 +37,7 @@ public sealed class RecurrenceParticipationTests(PostgreSqlFixture postgres)
             await RejectedAsync(database, asynchronous: true)
         );
         Assert.Equal(
-            "Discard a failed capability operation; nested saving is unsupported.",
+            $"Dispose failed {Capability} operation state before recovery.",
             await RejectedAsync(database, asynchronous: true)
         );
         Assert.Equal(0, await CountAsync(connection));

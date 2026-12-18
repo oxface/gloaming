@@ -407,13 +407,17 @@ each context:
    `ConfigureDbContext` configuration of a context in registration order, so a later
    registration that only adds interceptors, as integration tests often do, keeps the save
    coordinator that the module's registration installed.
-4. Continue with a fresh context after a save fails in the save coordinator: a guard's
-   exception, a missing registration, cancellation, or a nested or suppressed save. The failure
-   faults the context's operation: every later save of that context instance, or of its pooled
-   lease, fails with `Discard a failed capability operation; nested saving is unsupported.`, also
-   after `ChangeTracker.Clear()` or once the offending change is undone. A test that asserts a
-   second guard failure, or saves again after an expected one, needs a new context too, for
-   example from a new scope. A failed native write or commit doesn't fault the operation.
+4. Don't save the context being saved from inside a capability, for example from an event
+   reaction handler that injects it. That nested save fails with
+   `Nested saving during a capability is unsupported.`; the outer save then fails too, and every
+   later save in that context lease fails with the same message, even when the capability
+   swallowed the error, so continue with a fresh context. Any other failure in the save
+   coordinator no longer faults the context: after a guard's rejection or a cancellation, the
+   same context can save again once the cause is fixed, and a test can assert a second guard
+   failure on it. Capabilities that keep state still latch it after their own failure: due
+   intents, contributions, recurrence and workflows reject every later save in the lease with
+   `Dispose failed <capability> operation state before recovery.`, and event reactions ask for a
+   fresh scope after any error.
 
 The installed save coordinator reads a context's declared capabilities from its current model:
 the `Gloaming:Requires:` annotations. The model snapshot shows them too, but it is only a clue,

@@ -259,11 +259,6 @@ public static class CapabilityConfiguration
 
                 return result;
             }
-            catch
-            {
-                operation.Failed = true;
-                throw;
-            }
             finally
             {
                 operation.Executing = false;
@@ -315,11 +310,6 @@ public static class CapabilityConfiguration
                 }
 
                 return result;
-            }
-            catch
-            {
-                operation.Failed = true;
-                throw;
             }
             finally
             {
@@ -379,7 +369,11 @@ public static class CapabilityConfiguration
             return plan.Items;
         }
 
-        // A pooled instance starts each lease with a new operation.
+        // A pooled instance starts each lease with a new operation. A save that enters while the
+        // save coordinator runs for the same lease is nested: it fails, and so do the outer save
+        // and every later save of the lease, even when a capability swallowed the nested failure.
+        // Any other failure leaves the operation reusable, as in native EF; a capability that
+        // keeps state guards it itself.
         private Operation Enter(DbContext context)
         {
             int lease = context.ContextId.Lease;
@@ -393,7 +387,7 @@ public static class CapabilityConfiguration
             {
                 operation.Failed = true;
                 throw new InvalidOperationException(
-                    "Discard a failed capability operation; nested saving is unsupported."
+                    "Nested saving during a capability is unsupported."
                 );
             }
 

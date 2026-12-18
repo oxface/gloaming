@@ -119,12 +119,20 @@ as separate bindings. Each selected protocol validates once per save.
 This is a two-phase save coordinator. Validators inspect completed candidates and should not introduce
 new domain decisions. External context overrides/events/interceptors retain their native order.
 Gloaming cannot reorder them. Earlier suppression is rejected for required capabilities; later
-suppression is unsupported. Nested saving during capability execution is rejected even if its inner error is swallowed.
-A capability error, a missing registration, cancellation or a nested or suppressed save faults the
-operation: every later save of that context instance, or of its pooled lease, fails with
-`Discard a failed capability operation; nested saving is unsupported.`, also after
-`ChangeTracker.Clear()`, so continue with a fresh context. Native write/commit failures have no
-universal reuse guard.
+suppression is unsupported.
+
+A save that fails in the save coordinator doesn't fault the context, as in native EF: after a
+rejected validation or a cancellation, the same context can save again once the cause is fixed.
+Capabilities that keep state guard it themselves: a staged-participation guard that fails
+latches that capability's state for the rest of the lease, and a failed event reaction dispatch
+faults the scope's dispatcher. A dispatch that succeeded before a later binding failed has
+consumed its facts, and the event reactions contract asks for a fresh scope after any error.
+Don't save the context being saved from inside a capability, for example from an event reaction
+handler that injects it: that nested save fails with
+`Nested saving during a capability is unsupported.`. The outer save then fails too, with
+`A nested save invalidated the capability operation.` if the capability swallowed the error, and
+every later save in that context lease fails with the nested-save message, so continue with a
+fresh context.
 
 ## Staged participation for capability authors
 
