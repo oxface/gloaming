@@ -81,7 +81,8 @@ its agent review passed on the exact head. Each package contains:
 2. **A draft PR** with its exact head commit.
 3. **Evidence** for every new or affected behavior, produced on that exact head:
    - failing-then-passing test runs for the changed behavior;
-   - a consumer usage example and the public API diff;
+   - a consumer usage example and the public API diff: the change to each touched package's
+     [`PublicAPI.Unshipped.txt`](../conventions/dotnet.md#public-api-files);
    - when the [Wholesale sample](../../samples/Wholesale/) changes visibly, Playwright screenshots or
      a short video recorded against its isolated AppHost, using seeded test data only.
 

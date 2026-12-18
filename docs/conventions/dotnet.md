@@ -24,6 +24,22 @@ undefined value. Validate enum values at external-input and persistence boundari
 accepting them as valid application state. The context factories expose named actor
 construction rather than accepting a caller-supplied enum value.
 
+## Public API files
+
+Each shipping package lists its public API in the `PublicAPI.Unshipped.txt` beside its project
+file. [PublicApiAnalyzers](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md)
+fails the build when a public or protected symbol is missing from the file (RS0016) or a listed
+entry no longer exists (RS0017). Update the file in the same commit as the API: add entries
+with `dotnet format analyzers <project> --diagnostics RS0016`, or the IDE's code fix, and delete
+the entries of removed or changed symbols. Signatures carry nullability (`string!`, `string?`).
+The file's diff is the public API diff that a pull request presents for review.
+
+Until 1.0 every entry stays in the unshipped file, so a removal deletes its line and a release
+moves nothing. The analyzer also requires a shipped file; all packages share the empty
+[`src/PublicAPI.Shipped.txt`](../../src/PublicAPI.Shipped.txt). RS0026 and RS0027, which keep a
+shipped API binary compatible when optional parameters are added, are off until then. At 1.0
+each package moves its entries into its own shipped file and the two rules are turned on.
+
 ## Positional parameters
 
 Give every positional parameter of a public record in a shipping package a `<param>` tag on the
