@@ -199,9 +199,6 @@
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/Consumers/">
     <Project Path="src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/InboxHost/Messaging.InboxHost.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/OutboxHost/Messaging.OutboxHost.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj" />
   </Folder>
