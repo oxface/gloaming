@@ -124,7 +124,7 @@ completion with lease expiry and deduplicated redelivery, live broker loss follo
 roles, and an accounting fault that stops the process until repair. They exercise this
 composition, not external exactly-once effects, throughput or an external deployment
 supervisor. The Kafka proofs run in process against PostgreSQL and an `apache/kafka` container.
-Set `DOCKER_HOST` to the user socket for rootless Podman. Tests use private databases, queues
+They need Docker Engine. Tests use private databases, queues
 and topics and terminate only their own processes.
 
 HTTP/operator hosts and the finite broker journey are

@@ -93,7 +93,7 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-Provider tests require a reachable Docker-compatible runtime; the SQLite suites need none. The
+Provider tests require a reachable Docker Engine; the SQLite suites need none. The
 [storage behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox
 behaviours once; the non-EF suites run it through plain Npgsql, plain SqlClient and plain
 Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite EF suite through

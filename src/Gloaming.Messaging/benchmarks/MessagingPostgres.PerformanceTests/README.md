@@ -1,7 +1,7 @@
 # PostgreSQL delivery benchmarks
 
 From the repository root, run `npm run perf:messaging`. It requires the pinned .NET
-SDK and a Docker-compatible container engine.
+SDK and Docker Engine.
 
 BenchmarkDotNet measures the time to drain a batch of 512 messages through real
 PostgreSQL outbox dispatch, transactional inbox intake and durable handler

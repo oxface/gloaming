@@ -4,8 +4,7 @@ This Aspire AppHost runs PostgreSQL 18.6 with a `wholesale` database, the [API](
 and a `demo-setup` resource that runs the API's finite setup. Both start only when started
 explicitly. It needs the Aspire CLI version of the AppHost's `Aspire.Hosting.AppHost` package
 (the CLI's bundle supplies the dashboard and orchestrator), .NET from root
-`global.json`, a Docker-compatible engine and an HTTPS development certificate. For Podman set
-`ASPIRE_CONTAINER_RUNTIME=podman` and `DOCKER_HOST` to its socket. Root `aspire.config.json`
+`global.json`, Docker Engine and an HTTPS development certificate. Root `aspire.config.json`
 selects this AppHost, so run the commands below from the repository root. The AppHost adds the
 API by project path and builds it when the graph starts; `api` and `demo-setup` wait for that
 build, and `--no-build` skips only the AppHost's own build.
