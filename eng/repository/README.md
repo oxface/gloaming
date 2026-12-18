@@ -56,47 +56,58 @@ Run relevant checks before review using the
 
 ## Dependency updates
 
-Dependabot updates the .NET release train in one `dotnet` group, majors included: EF Core,
-`dotnet-ef`, the Npgsql driver, provider and telemetry, Microsoft.Extensions, ASP.NET Core and
-Microsoft.Bcl, together with the Microsoft Agent Framework and AI Evaluation packages. EF patch
-releases raise their minimum Microsoft.Extensions versions, and an Agent Framework or AI
+Renovate proposes dependency updates and the maintainer merges every one of them; nothing merges
+automatically. [`.github/renovate.json`](../../.github/renovate.json) extends the shared
+[oxface preset](https://github.com/oxface/workflows/blob/main/docs/renovate.md), which sets the
+policy: latest stable versions, new branches on Mondays, a release age of 7 days (30 for majors,
+actions and reusable workflows), three open pull requests at a time and `chore(deps):` commit
+messages. Updates that wait are listed in Renovate's Dependency Dashboard issue. Security fixes
+come from the repository's Dependabot alerts, which stay on; Renovate opens them at once.
+Dependabot opens no version updates.
+
+The .NET release train moves in one `dotnet` group: EF Core, `dotnet-ef`, the Npgsql driver,
+provider and telemetry, Microsoft.Extensions, ASP.NET Core and Microsoft.Bcl, together with the
+Microsoft Agent Framework and AI Evaluation packages, which this repository adds to the group.
+EF patch releases raise their minimum Microsoft.Extensions versions, and an Agent Framework or AI
 Evaluation release can raise the Microsoft.Extensions major (Workflows 1.29.0 needs 11.0), so
 any of them updated alone would fail restore. Agent Framework packages also cannot raise
 Workflows' Agents dependency above a consumer's central pin this way.
 
-A new .NET major is one manual retarget PR. Dependabot proposes only package versions with
-assets for the current target framework, and EF Core and ASP.NET Core packages target only their
-own .NET major, so their new major never appears in the group; a group PR that brings only part
-of a new train (an Agent Framework release that needs the next Microsoft.Extensions major, say)
-fails restore and is closed in favour of the retarget. That PR moves everything together:
-`TargetFramework` in `Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, the
-SDK major in `global.json` (the dotnet-sdk entry ignores SDK majors for this reason), every
-release-train pin and `dotnet-ef`, references that the new shared framework contains, and the
-code changes the new majors need. The `dotnet` group still takes the minor, patch and major
-updates Dependabot can offer for the current target. SDK feature-band and patch updates,
-Aspire, telemetry and Testcontainers updates retain their own groups.
+A group's majors arrive in a second pull request of their own (branch `renovate/major-<group>`),
+so minor and patch updates never wait for them. A new .NET major arrives in the `dotnet` major
+pull request with the SDK major in `global.json`, because the net11.0 tests run on the runtime
+the SDK installs. Renovate changes no target framework or code, so that pull request is where
+the manual retarget is added: `TargetFramework` in `Directory.Build.props` and
+`tests/PackageSmoke/PackageSmoke.csproj`, references that the new shared framework contains, and
+the code changes the new majors need. SDK feature-band and patch updates arrive in their own
+pull request; Aspire, OpenTelemetry and Testcontainers have their own groups.
 
 The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` depends on exact
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support
 libraries reference those two directly, so all three central pins must move as one.
 
-One npm update entry covers the root Nx manifest and the repository tool package. Nx
-packages update together; other minor and patch updates share one PR, and
-`@types/node` stays on the supported Node 24 line.
+Nx packages update together. Minor and patch updates of the other npm packages, in the root
+manifest and the repository tool package, share one `npm tools` pull request; majors arrive
+individually. Renovate also proposes the Node.js version in `.node-version` and the `engines`
+ranges, while `@types/node` majors are not proposed: they move with a deliberate Node.js runtime
+upgrade. Actions move in one `github-actions` pull request for minor, patch and digest updates,
+pinned to full commit SHAs.
 
-Dependabot ignores CSharpier. A formatter version bump reformats sources, so upgrade it
+Renovate does not update CSharpier. A formatter version bump reformats sources, so upgrade it
 deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
 
-Dependabot does not update container images, so one rule covers every image that the workflows
-and tests name: it keeps its readable tag with the image index digest, and the runtime pulls
-the same image even if the tag moves. Workflow `container` and `services` images and
-Testcontainers builder arguments are written as `name:tag@sha256:digest`; an Aspire resource
-that sets `WithImageTag` follows it with `WithImageSHA256`. The check reads literal arguments
-only; a resource left on Aspire's default image would pass unchecked, so set its tag. The
-workflows and Testcontainers builders use one reference per image name; Aspire digests are
-updated by hand. The Testcontainers package pins its own Ryuk image by digest. To move an
-image, choose the tag, take the `Digest` line from the following command, and replace the tag
+One rule covers every container image that the workflows and tests name: it keeps its readable
+tag with the image index digest, and the runtime pulls the same image even if the tag moves.
+Workflow `container` and `services` images and Testcontainers builder arguments are written as
+`name:tag@sha256:digest`; an Aspire resource that sets `WithImageTag` follows it with
+`WithImageSHA256`. The check reads literal arguments only; a resource left on Aspire's default
+image would pass unchecked, so set its tag. The workflows and Testcontainers builders use one
+reference per image name. Renovate updates them: besides the workflow images, a custom manager
+in `.github/renovate.json` reads each quoted `name:tag@sha256:digest` literal in C# sources, so
+one pull request moves the tag and digest in every file that names the image. Aspire digests are
+updated by hand. The Testcontainers package pins its own Ryuk image by digest. To move an image
+by hand, choose the tag, take the `Digest` line from the following command, and replace the tag
 and digest together in every file that names the image:
 
 ```sh
@@ -132,8 +143,8 @@ a missing solution project, the build fails on a missing `Import`, and the root
 Commitlint uses `commitlint.config.mjs` and Conventional Commits: a recognized lowercase type,
 optional scope and nonempty subject. Subject capitalization and header length are
 unrestricted, so both `chore: bump dependencies` and `chore: Bump dependencies` pass, as do
-Dependabot titles that name several packages, paths and a group. Body and footer lines keep
-`@commitlint/config-conventional`'s 100-character limit, and its other rules remain enabled.
+dependency-update titles that name several packages, paths and a group. Body and footer lines
+keep `@commitlint/config-conventional`'s 100-character limit, and its other rules remain enabled.
 CI and the commit hook use the same configuration; dependency bots receive no validation
 bypass.
 

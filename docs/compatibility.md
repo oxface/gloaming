@@ -181,12 +181,14 @@ a sibling's internal members; the
 
 Restore does not enforce the rule: a minimum-version sibling dependency accepts any newer
 sibling. Keep the versions aligned with one version source, such as one MSBuild property used
-by every Gloaming `PackageVersion`, or update them together with one Dependabot group:
+by every Gloaming `PackageVersion`, or update them together in one dependency-update group, such
+as this Renovate package rule:
 
-```yaml
-groups:
-  gloaming:
-    patterns: ["Gloaming.*"]
+```json
+{
+  "matchPackageNames": ["Gloaming.*"],
+  "groupName": "gloaming"
+}
 ```
 
 ## Four separate obligations
