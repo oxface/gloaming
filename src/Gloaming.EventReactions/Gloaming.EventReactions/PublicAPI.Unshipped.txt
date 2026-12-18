@@ -1,0 +1,21 @@
+#nullable enable
+Gloaming.EventReactions.EventReactionDispatcher<TModule>
+Gloaming.EventReactions.EventReactionDispatcher<TModule>.Dispatch(System.Func<System.Collections.Generic.IEnumerable<Gloaming.EventReactions.PendingEvents!>!>! collectSources) -> void
+Gloaming.EventReactions.EventReactionDispatcher<TModule>.DispatchAsync(System.Func<System.Collections.Generic.IEnumerable<Gloaming.EventReactions.PendingEvents!>!>! collectSources, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.EventReactions.EventReactionDispatcher<TModule>.EventReactionDispatcher(Gloaming.EventReactions.EventReactionRegistry<TModule>! registry, Gloaming.EventReactions.PendingEvents! sink, int maxReactionInvocations = 128) -> void
+Gloaming.EventReactions.EventReactionDispatcher<TModule>.PendingCount.get -> int
+Gloaming.EventReactions.EventReactionDispatcher<TModule>.Sink.get -> Gloaming.EventReactions.IEventSink!
+Gloaming.EventReactions.EventReactionRegistry<TModule>
+Gloaming.EventReactions.EventReactionRegistry<TModule>.Add<TEvent>(Gloaming.EventReactions.IEventReaction<TEvent>! handler) -> void
+Gloaming.EventReactions.EventReactionRegistry<TModule>.EventReactionRegistry() -> void
+Gloaming.EventReactions.IEventReaction<TEvent>
+Gloaming.EventReactions.IEventReaction<TEvent>.HandleAsync(TEvent fact, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Gloaming.EventReactions.IEventSink
+Gloaming.EventReactions.IEventSink.Raise(object! fact) -> void
+Gloaming.EventReactions.IEventSink<TModule>
+Gloaming.EventReactions.ISynchronousEventReaction<TEvent>
+Gloaming.EventReactions.ISynchronousEventReaction<TEvent>.Handle(TEvent fact) -> void
+Gloaming.EventReactions.PendingEvents
+Gloaming.EventReactions.PendingEvents.Count.get -> int
+Gloaming.EventReactions.PendingEvents.PendingEvents() -> void
+Gloaming.EventReactions.PendingEvents.Raise(object! fact) -> void

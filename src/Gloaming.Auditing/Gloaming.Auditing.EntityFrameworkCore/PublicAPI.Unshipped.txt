@@ -1,0 +1,40 @@
+#nullable enable
+Gloaming.Auditing.EntityFrameworkCore.AuditCapabilityRegistration
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Action.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Attribution.get -> Gloaming.ActorIdentity.ActorContext!
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.AuditEntry(System.Guid id, System.DateTimeOffset occurredAt, Gloaming.ActorIdentity.ActorContext! attribution, string! source, string! action, string! subjectType, string? subjectKey, string! outcome, int schemaVersion, System.Text.Json.JsonElement details, string? reasonCode = null, string? tenantKey = null) -> void
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Details.get -> System.Text.Json.JsonElement
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Id.get -> System.Guid
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.OccurredAt.get -> System.DateTimeOffset
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Outcome.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.ReasonCode.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.SchemaVersion.get -> int
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Source.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.SubjectKey.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.SubjectType.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.TenantKey.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.AuditModelExtensions
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.Action.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.ActorKey.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.ActorKind.get -> Gloaming.ActorIdentity.ActorKind
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.Details.get -> System.Text.Json.JsonElement
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.Id.get -> System.Guid
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.InitiatorKey.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.InitiatorKind.get -> Gloaming.ActorIdentity.ActorKind?
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.OccurredAt.get -> System.DateTimeOffset
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.Outcome.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.ReasonCode.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.SchemaVersion.get -> int
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.Source.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.SubjectKey.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.SubjectType.get -> string!
+Gloaming.Auditing.EntityFrameworkCore.AuditRecord.TenantKey.get -> string?
+Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>
+Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>.EfAudit(TDbContext! database, int maximumDetailsBytes = 1048576) -> void
+Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
+Gloaming.Auditing.EntityFrameworkCore.IAudit<TDbContext>
+Gloaming.Auditing.EntityFrameworkCore.IAudit<TDbContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
+static Gloaming.Auditing.EntityFrameworkCore.AuditCapabilityRegistration.AddAuditValidation<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Auditing.EntityFrameworkCore.AuditModelExtensions.ConfigureAudit(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Auditing.EntityFrameworkCore.AuditRecord!>!

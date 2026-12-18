@@ -1,0 +1,20 @@
+#nullable enable
+Gloaming.Messaging.RabbitMQ.RabbitMqSession
+Gloaming.Messaging.RabbitMQ.RabbitMqSession.CreateChannelAsync(RabbitMQ.Client.CreateChannelOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RabbitMQ.Client.IChannel!>!
+Gloaming.Messaging.RabbitMQ.RabbitMqSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Gloaming.Messaging.RabbitMQ.RabbitMqSession.ObserveTerminalShutdown(System.Threading.CancellationToken intentionalStop, System.Action<RabbitMQ.Client.Events.ShutdownEventArgs!>! onUnexpectedShutdown, Microsoft.Extensions.Logging.ILogger? logger = null) -> System.IDisposable!
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.<Clone>$() -> Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions!
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.ConnectionCloseTimeout.get -> System.TimeSpan
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.ConnectionCloseTimeout.init -> void
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.Deconstruct(out System.TimeSpan ProtocolTimeout, out System.TimeSpan ConnectionCloseTimeout) -> void
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.Equals(Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions? other) -> bool
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.ProtocolTimeout.get -> System.TimeSpan
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.ProtocolTimeout.init -> void
+Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.RabbitMqSessionOptions(System.TimeSpan ProtocolTimeout, System.TimeSpan ConnectionCloseTimeout) -> void
+override Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.Equals(object? obj) -> bool
+override Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.GetHashCode() -> int
+override Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.ToString() -> string!
+static Gloaming.Messaging.RabbitMQ.RabbitMqSession.OpenAsync(System.Action<RabbitMQ.Client.ConnectionFactory!>! configure, Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.RabbitMQ.RabbitMqSession!>!
+static Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.operator !=(Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions? left, Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions? right) -> bool
+static Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions.operator ==(Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions? left, Gloaming.Messaging.RabbitMQ.RabbitMqSessionOptions? right) -> bool

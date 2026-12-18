@@ -1,0 +1,16 @@
+#nullable enable
+Gloaming.ActorIdentity.AspNetCore.ActorContextMiddleware
+Gloaming.ActorIdentity.AspNetCore.ActorContextMiddleware.ActorContextMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next) -> void
+Gloaming.ActorIdentity.AspNetCore.ActorContextMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
+Gloaming.ActorIdentity.AspNetCore.ActorContextPolicyEvaluator
+Gloaming.ActorIdentity.AspNetCore.ActorContextPolicyEvaluator.ActorContextPolicyEvaluator(Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator! inner, Gloaming.ActorIdentity.AspNetCore.IHttpActorContextResolver! resolver, Gloaming.ActorIdentity.IActorContextInitializer! initializer) -> void
+Gloaming.ActorIdentity.AspNetCore.ActorContextPolicyEvaluator.AuthenticateAsync(Microsoft.AspNetCore.Authorization.AuthorizationPolicy! policy, Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Authentication.AuthenticateResult!>!
+Gloaming.ActorIdentity.AspNetCore.ActorContextPolicyEvaluator.AuthorizeAsync(Microsoft.AspNetCore.Authorization.AuthorizationPolicy! policy, Microsoft.AspNetCore.Authentication.AuthenticateResult! authenticationResult, Microsoft.AspNetCore.Http.HttpContext! context, object? resource) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Authorization.Policy.PolicyAuthorizationResult!>!
+Gloaming.ActorIdentity.AspNetCore.HttpActorContextExtensions
+Gloaming.ActorIdentity.AspNetCore.HttpActorResolutionException
+Gloaming.ActorIdentity.AspNetCore.HttpActorResolutionException.HttpActorResolutionException(string! message) -> void
+Gloaming.ActorIdentity.AspNetCore.IHttpActorContextResolver
+Gloaming.ActorIdentity.AspNetCore.IHttpActorContextResolver.ResolveAsync(Microsoft.AspNetCore.Http.HttpContext! httpContext, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Gloaming.ActorIdentity.ActorContext?>
+static Gloaming.ActorIdentity.AspNetCore.HttpActorContextExtensions.AddHttpActorContext<TResolver>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.ActorIdentity.AspNetCore.HttpActorContextExtensions.AddHttpActorContext<TResolver>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, Microsoft.AspNetCore.Authorization.Policy.IPolicyEvaluator!>! innerEvaluatorFactory) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.ActorIdentity.AspNetCore.HttpActorContextExtensions.UseHttpActorContext(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
