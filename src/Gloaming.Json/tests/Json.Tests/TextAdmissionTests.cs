@@ -5,12 +5,6 @@ namespace Gloaming.Json.Tests;
 // The Messaging and Auditing provider suites check the admitted limits against a server.
 public sealed class TextAdmissionTests
 {
-    [Fact]
-    public void TheBoundIs256CodeUnits()
-    {
-        Assert.Equal(256, TextAdmission.MaximumLength);
-    }
-
     [Theory]
     [InlineData(1)]
     [InlineData(255)]
