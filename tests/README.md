@@ -16,7 +16,6 @@ do not start with `Gloaming.`, the prefix that makes a project under `src/` a pa
 | [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18.6 container with a fresh database per call. | PostgreSQL provider suites. |
 | [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
 | [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill; runs each executable from its own complete output. | Process and deployment suites. |
-| [`TestSupport.Benchmarks`](Support/Benchmarks/BenchmarkProgram.cs) | BenchmarkDotNet entry point that fails on missing or failed reports. | `*.PerformanceTests` consoles. |
 
 A family fixture that several of its suites use is its own project under the family's
 `tests/Fixtures` (consumer proofs) or `tests/TestSupport` (test helpers). A data fixture
@@ -52,7 +51,6 @@ second container.
 | `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Every ready PR and `main` push. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, SQL Server, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:wholesale` | Release PR and nightly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites, currently only Messaging PostgreSQL; reports only, no threshold. | `npm run perf` | Manual nightly run. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
 packed archives on every ready PR and `main` push, and before a release publishes. Run one
@@ -126,15 +124,6 @@ The [package guide](../eng/release/README.md) packs candidates with the native S
 provisioning PostgreSQL connection. The Delivery suite proves the
 [Kafka recipe](../modular-monolith-patterns/kafka.md)'s adapters against a real broker.
 
-## Opt-in performance baselines
-
-The root `perf` script asks Nx to run every `performance` target serially with fresh
-measurements; `perf:messaging` runs one.
-
-| Suite | Command | Execution after Nx selects the target |
-| --- | --- | --- |
-| [Messaging PostgreSQL](../src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/README.md) | `npm run perf:messaging` | `dotnet run` → BenchmarkDotNet → disposable PostgreSQL via Testcontainers → inbox and outbox batch drain. |
-
 ## Reports
 
 The local `.artifacts/` directory is ignored by Git. For regular .NET runs,
@@ -142,20 +131,12 @@ append `--results-directory=<absolute-path> --report-xunit-trx --report-xunit-ma
 to save the console run's results. For Wholesale runtime diagnostics, set
 `WHOLESALE_RUNTIME_RESULTS` to the same absolute path before running the tests.
 
-Each performance suite writes to its own directory under `.artifacts/performance/`, and a new
-run replaces that suite's earlier reports.
-
-| Performance suite | Local reports |
-| --- | --- |
-| Messaging PostgreSQL | `messaging-postgres/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
-
 CI jobs upload their reports from the run's **Artifacts** section for seven days.
 
 | CI job | Uploaded artifact | Contents |
 | --- | --- | --- |
 | Fast and Library tests | `test-reports-<attempt>` | TRX and Markdown for every Fast and Library project. |
 | Wholesale system tests | `wholesale-runtime-diagnostics-<attempt>` | TRX, test log, browser startup milestones, AppHost diagnostics and Playwright traces. |
-| Manual nightly run with a `performance` selection | `performance-reports-<attempt>` | `.artifacts/performance/` from the selected suites. |
 
 ## Repository tooling
 

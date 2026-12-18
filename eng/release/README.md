@@ -17,7 +17,7 @@ dotnet pack @eng/release/pack.rsp --output .artifacts/packages
 
 Projects are not packable by default ([`Directory.Build.props`](../../Directory.Build.props)).
 [`src/Directory.Build.props`](../../src/Directory.Build.props) opts in each project under `src/`
-whose name starts with `Gloaming.`; test, sample, benchmark and support projects need no
+whose name starts with `Gloaming.`; test, sample and support projects need no
 setting. A library added to the solution under
 `src/Gloaming.<Family>/Gloaming.<Package>/` with a matching `Gloaming.<Package>.csproj`
 (such as [`Gloaming.Json`](../../src/Gloaming.Json/README.md)) joins the same NuGet train

@@ -49,11 +49,10 @@ name; the [test guide](../tests/README.md#suites) lists them.
 | Run the Wholesale system and browser suite | `npm run test:wholesale` |
 | Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
 | Run the Fast suite and tooling checks | `npm run verify` |
-| Run the performance suites | `npm run perf` |
 | Start Wholesale with the configured AppHost | `aspire start` |
 
-`npm run nx -- show projects -t test` and `npm run nx -- show projects -t performance`
-list the selectable projects. Nx builds a selected project's dependencies before its tests.
+`npm run nx -- show projects -t test` lists the selectable projects. Nx builds a selected
+project's dependencies before its tests.
 
 [Validate pull requests and main](../.github/workflows/ci.yml) runs on ready PRs and pushes
 to `main`. It runs the repository checks, every Fast and Library test, and the NuGet pack
@@ -72,8 +71,7 @@ and runs PackageSmoke on those archives before publishing them. See
 
 [Nightly validation](../.github/workflows/nightly.yml) runs the Wholesale suite on `main`
 every night. To run it on demand, open that workflow in **Actions** and select
-**Run workflow**. Its `performance` option also runs the performance suites (currently only
-Messaging) and uploads their reports without a pass/fail threshold.
+**Run workflow**.
 
 PostgreSQL-backed Fast projects and the Library suite need Docker Engine; Wholesale
 also needs the browser prerequisites below. The package smoke has its own prerequisites; see
