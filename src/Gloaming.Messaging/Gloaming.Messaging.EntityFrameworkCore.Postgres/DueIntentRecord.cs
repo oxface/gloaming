@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Postgres;
 
@@ -85,7 +86,7 @@ public sealed class DueIntentRecord
             RouteKey,
             MessageName,
             SchemaVersion,
-            JsonElement.Parse(RenderedJson.Compact(Payload)),
+            JsonElement.Parse(JsonbRendering.Compact(Payload)),
             TenantKey,
             CorrelationId,
             CausationId,
