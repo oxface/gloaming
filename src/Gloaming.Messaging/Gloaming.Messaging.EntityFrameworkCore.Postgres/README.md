@@ -69,7 +69,8 @@ release, additions and timeouts admit a rebuilt envelope again.
 
 ## Observability
 
-Release logs a warning for an occurrence whose envelope cannot be rebuilt, through the context's
+Release logs a warning for an occurrence whose envelope cannot be rebuilt, or whose payload the
+outbox refuses as longer than its budget, through the context's
 logger factory and with its schedule and occurrence IDs only. See
 [durable message observability](../docs/observability.md) for the signals of the outbox
 dispatch that follows the handoff.

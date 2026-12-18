@@ -85,10 +85,16 @@ containers, only values JSONB can store and no repeated property names. A violat
 `JsonException` before staging, and so does a value whose JSON text is longer than 1 MiB
 (1,048,576 bytes) of UTF-8, counted as given
 ([size budget](../../Gloaming.Json/README.md#size-budget)); registration applies the same size
-check to the completion and timeout notices. Each later addition, including an equal
+check to the completion and timeout notices. The completing addition and the timeout enqueue
+their notice without the whitespace PostgreSQL adds when it renders the retained envelope; an
+outbox that refuses it as longer than its budget fails that call. The timeout signal is a
+[due intent](due-intents.md): an outbox that refuses it at release leaves it Pending. Each later
+addition,
+including an equal
 retry, reads up to 101 retained values under the generation lock and admits each again, without
 the size check. The size check bounds the text written, not the text PostgreSQL renders when
-the values are read back, which separators and numbers in exponent notation can make larger. A
+the values are read back, which separators and numbers in exponent notation, at most 32
+characters longer each, can make larger. A
 value another writer stored outside the rule is rendered in full before that readback admission
 rejects it,
 and every later addition to the generation then fails with `InvalidDataException`, with the

@@ -85,7 +85,7 @@ public sealed class DueIntentRecord
             RouteKey,
             MessageName,
             SchemaVersion,
-            JsonElement.Parse(Payload),
+            JsonElement.Parse(RenderedJson.Compact(Payload)),
             TenantKey,
             CorrelationId,
             CausationId,
