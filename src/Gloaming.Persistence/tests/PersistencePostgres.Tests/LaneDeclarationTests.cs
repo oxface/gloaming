@@ -26,7 +26,7 @@ public sealed class LaneDeclarationTests
 
     [Theory]
     [MemberData(nameof(UnsupportedRoles))]
-    public void EveryDeclarationRejectsAnUnsupportedExemptRole(string role)
+    public async Task EveryDeclarationRejectsAnUnsupportedExemptRole(string role)
     {
         var model = new ModelBuilder();
         var entity = Account.Map(model);
@@ -38,6 +38,14 @@ public sealed class LaneDeclarationTests
             services.AddPostgresRowSecurityLane<AccountsLane>(role)
         );
         Assert.Empty(services);
+        // The lane verifier refuses it before connecting.
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            TenantRowSecurityInventory.VerifyLaneAsync(
+                "Host=127.0.0.1;Port=1;Database=unused",
+                role,
+                TestContext.Current.CancellationToken
+            )
+        );
         Assert.Null(entity.Metadata.FindAnnotation("Gloaming:PostgresTenantRls"));
     }
 

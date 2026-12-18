@@ -19,7 +19,7 @@ and rejected alternatives behind this contract.
 | [Same-tenant adoption](#same-tenant-adoption) | `Database.UseTransaction` on a `UseRls` context | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
 | [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync` | After every migration, as the migration authority | Policies are not in migration scripts; a migration that retypes or drops a policy column drops its policy first |
 | [Deployment verifier](#verify-the-deployment) | `TenantRowSecurityInventory.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
-| [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `AddPostgresRowSecurityLane`, `UseRlsLane` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership itself |
+| [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `AddPostgresRowSecurityLane`, `UseRlsLane`, `TenantRowSecurityInventory.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership itself |
 
 Every option shares the [limits and consumer obligations](#limits-and-consumer-obligations).
 [Consumer and proofs](#consumer-and-proofs) links the executable usage and PostgreSQL tests.
@@ -615,6 +615,23 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON workspace.accounts TO accounts_lane;
 CREATE ROLE accounts_lane_login LOGIN PASSWORD '...' INHERIT;
 GRANT accounts_lane TO accounts_lane_login;
 ```
+
+**Verify the lane login** at deployment or startup, with the connection string the lane
+context uses, beside [`VerifyAsync`](#verify-the-deployment) for the tenant context:
+
+```csharp
+await TenantRowSecurityInventory.VerifyLaneAsync(laneConnection, "accounts_lane", cancellationToken);
+```
+
+It refuses an unsupported role name with `ArgumentException` before connecting. It connects
+as the lane login and collects every violation in one `InvalidOperationException`:
+
+- the login is a superuser or has `BYPASSRLS`. Either skips row security on every table, so the
+  exempt policy wouldn't be the lane's authority;
+- the exempt role doesn't exist;
+- the login doesn't hold the role's privileges (`pg_has_role(current_user, role, 'USAGE')`,
+  which is how PostgreSQL applies `TO <role>` policies), for example because it was granted the
+  role without `INHERIT` or not at all.
 
 The ordinary runtime login must not be an exempt role or a member of one in any way; a login
 that isn't a member can't `SET ROLE` to it. The [verifier](#verify-the-deployment) checks only

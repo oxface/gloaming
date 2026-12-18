@@ -21,6 +21,12 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     public async Task TheLaneReadsAndWritesAcrossTenantsThroughItsOwnContextAndLogin()
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        // The deployment check the host runs with the lane's connection string.
+        await TenantRowSecurityInventory.VerifyLaneAsync(
+            proof.Lane,
+            AccountsDatabase.LaneRole,
+            Token
+        );
         await using (var lane = Lane(proof.Lane))
         {
             Assert.Equal(
@@ -271,6 +277,88 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             failure.Message,
             StringComparison.Ordinal
         );
+    }
+
+    public static TheoryData<string, string[]> LaneLoginFaults =>
+        new()
+        {
+            {
+                "ALTER ROLE {login} SUPERUSER",
+                ["role {login}: is a superuser, which bypasses row security."]
+            },
+            {
+                "ALTER ROLE {login} BYPASSRLS",
+                ["role {login}: has BYPASSRLS, which bypasses row security."]
+            },
+            // A membership without INHERIT doesn't confer the role's privileges, so PostgreSQL
+            // wouldn't apply the TO accounts_lane policy to this login.
+            {
+                "REVOKE accounts_lane FROM {login}; GRANT accounts_lane TO {login} WITH INHERIT FALSE",
+                [NotHeld]
+            },
+            { "REVOKE accounts_lane FROM {login}", [NotHeld] },
+            // Every violation is reported, not only the first.
+            {
+                "ALTER ROLE {login} BYPASSRLS; REVOKE accounts_lane FROM {login}",
+                ["role {login}: has BYPASSRLS, which bypasses row security.", NotHeld]
+            },
+        };
+
+    private const string NotHeld =
+        "role {login}: does not hold the privileges of exempt role accounts_lane; grant the role to the lane login with INHERIT.";
+
+    [Theory]
+    [MemberData(nameof(LaneLoginFaults))]
+    public async Task LaneVerificationRejectsALoginThatDoesNotDependOnTheExemptPolicy(
+        string fault,
+        string[] expected
+    )
+    {
+        await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        await proof.Database.AdminSqlAsync(
+            fault.Replace("{login}", $"\"{proof.LaneLogin}\"", StringComparison.Ordinal),
+            Token
+        );
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token)
+        );
+        Assert.Equal(
+            LaneFailure([
+                .. expected.Select(violation =>
+                    violation.Replace("{login}", proof.LaneLogin, StringComparison.Ordinal)
+                ),
+            ]),
+            failure.Message
+        );
+    }
+
+    // The misconfiguration the deployment check exists for: a lane bound to the ordinary runtime
+    // login, which isn't a member of the exempt role.
+    [Fact]
+    public async Task LaneVerificationRejectsTheOrdinaryRuntimeLogin()
+    {
+        await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyLaneAsync(
+                proof.Runtime,
+                AccountsDatabase.LaneRole,
+                Token
+            )
+        );
+        Assert.Equal(
+            LaneFailure(NotHeld.Replace("{login}", proof.Role, StringComparison.Ordinal)),
+            failure.Message
+        );
+    }
+
+    [Fact]
+    public async Task LaneVerificationRejectsAnExemptRoleThatDoesNotExist()
+    {
+        await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, "missing_lane", Token)
+        );
+        Assert.Equal(LaneFailure("exempt role missing_lane does not exist."), failure.Message);
     }
 
     public static TheoryData<string, string> LoginFaults =>
@@ -532,6 +620,10 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             new DbContextOptionsBuilder<AccountsDatabase>().UseNpgsql(proof.Database.Admin).Options,
             new TenantContextAccessor()
         );
+
+    private static string LaneFailure(params string[] violations) =>
+        "PostgreSQL row security lane verification failed:"
+        + string.Concat(violations.Select(violation => "\n- " + violation));
 
     private static string Exempt(string definition) => $"""
         DROP POLICY gloaming_tenant_exempt ON {Accounts};
