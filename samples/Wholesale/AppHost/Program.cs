@@ -31,7 +31,9 @@ var sales = builder.AddConnectionString(
 
 // Startup verifies both logins and the Sales policies, so the API starts after setup has run.
 var api = builder
-    .AddProject("api", "../Api/Wholesale.Api.csproj", launchProfileName: null)
+    .AddDotnetProject("api", "../Api/Wholesale.Api.csproj", options =>
+        options.ExcludeLaunchProfile = true
+    )
     .WithReference(access, connectionName: "Access")
     .WithReference(sales, connectionName: "Sales")
     .WithEnvironment("RuntimePasswords__Access", accessPassword)
@@ -44,7 +46,9 @@ var api = builder
 
 // Optional finite command, not a startup dependency or seed reconciliation worker.
 var setup = builder
-    .AddProject("demo-setup", "../Api/Wholesale.Api.csproj", launchProfileName: null)
+    .AddDotnetProject("demo-setup", "../Api/Wholesale.Api.csproj", options =>
+        options.ExcludeLaunchProfile = true
+    )
     .WithReference(database, connectionName: "Setup")
     .WithReference(access, connectionName: "Access")
     .WithReference(sales, connectionName: "Sales")

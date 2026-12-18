@@ -2,11 +2,13 @@
 
 This Aspire AppHost runs PostgreSQL 18.6 with a `wholesale` database, the [API](../Api/README.md)
 and a `demo-setup` resource that runs the API's finite setup. Both start only when started
-explicitly. It needs the Aspire CLI version pinned by the AppHost SDK, .NET from root
+explicitly. It needs the Aspire CLI version of the AppHost's `Aspire.Hosting.AppHost` package
+(the CLI's bundle supplies the dashboard and orchestrator), .NET from root
 `global.json`, a Docker-compatible engine and an HTTPS development certificate. For Podman set
 `ASPIRE_CONTAINER_RUNTIME=podman` and `DOCKER_HOST` to its socket. Root `aspire.config.json`
-selects this AppHost, so run the commands below from the repository root. The AppHost
-references the API by project path, so build the solution before using `--no-build`.
+selects this AppHost, so run the commands below from the repository root. The AppHost adds the
+API by project path and builds it when the graph starts; `api` and `demo-setup` wait for that
+build, and `--no-build` skips only the AppHost's own build.
 
 ```bash
 aspire_version="$(DOTNET_NOLOGO=true dotnet msbuild samples/Wholesale/AppHost/Wholesale.AppHost.csproj -getProperty:AspireHostingSDKVersion -nologo)"
@@ -17,7 +19,9 @@ dotnet build Gloaming.slnx
 
 ## Configure
 
-Set these with `dotnet user-secrets` on the AppHost project or another configuration provider.
+Set these with `aspire secret set <key> <value>` or another configuration provider. The AppHost
+reads `~/.aspire/secrets/<UserSecretsId>/Development.json`. On first use Aspire copies the
+project's `dotnet user-secrets` there once; later user-secrets edits to a copied key have no effect.
 
 | Key | Purpose |
 | --- | --- |
