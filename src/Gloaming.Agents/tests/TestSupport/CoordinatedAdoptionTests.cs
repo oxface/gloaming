@@ -18,23 +18,15 @@ public abstract partial class PersistenceTests
 {
     private static readonly string[] Records = ["history", "checkpoint", "entry"];
 
-    public static TheoryData<string, RetainedChange, bool> CoordinatedRejections()
+    // The partition rule itself (modify, delete, foreign insert, key bounds) is proven without a
+    // database in PartitionedRecordsTests, and the coordinator's two save paths in
+    // DatabaseBehaviourTests. Here each registration only has to wire its own record type.
+    public static TheoryData<string, bool> CoordinatedRejections()
     {
-        var data = new TheoryData<string, RetainedChange, bool>();
+        var data = new TheoryData<string, bool>();
         foreach (string record in Records)
-        foreach (var change in Enum.GetValues<RetainedChange>())
-        foreach (bool synchronous in new[] { false, true })
-            data.Add(record, change, synchronous);
-
-        return data;
-    }
-
-    public static TheoryData<string, int> InvalidResolvedPartitions()
-    {
-        var data = new TheoryData<string, int>();
-        foreach (string record in Records)
-        foreach (int length in new[] { 0, 201 })
-            data.Add(record, length);
+        foreach (bool foreignInsert in new[] { false, true })
+            data.Add(record, foreignInsert);
 
         return data;
     }
@@ -82,10 +74,9 @@ public abstract partial class PersistenceTests
 
     [Theory]
     [MemberData(nameof(CoordinatedRejections))]
-    public async Task Coordinated_RetainedChangeOrForeignInsert_RejectsBeforeSaving(
+    public async Task Coordinated_RetainedDeleteOrForeignInsert_RejectsBeforeSaving(
         string record,
-        RetainedChange change,
-        bool synchronous
+        bool foreignInsert
     )
     {
         await using var services = await CoordinatedServicesAsync();
@@ -93,20 +84,17 @@ public abstract partial class PersistenceTests
         await using var scope = services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<CoordinatedContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        if (change == RetainedChange.ForeignInsert)
+        if (foreignInsert)
             database.Add(Record(record, "foreign"));
         else
-            database.Entry(await RetainedAsync(database, record)).State =
-                change == RetainedChange.Modify ? EntityState.Modified : EntityState.Deleted;
+            database.Entry(await RetainedAsync(database, record)).State = EntityState.Deleted;
 
-        var failure = synchronous
-            ? Assert.Throws<InvalidOperationException>(() => database.SaveChanges())
-            : await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.SaveChangesAsync(Token)
-            );
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            database.SaveChangesAsync(Token)
+        );
 
         Assert.Equal(
-            change == RetainedChange.ForeignInsert
+            foreignInsert
                 ? "The record belongs to another partition."
                 : "Retained records are immutable.",
             failure.Message
@@ -170,10 +158,12 @@ public abstract partial class PersistenceTests
     }
 
     [Theory]
-    [MemberData(nameof(InvalidResolvedPartitions))]
-    public async Task Coordinated_InvalidResolvedPartition_RejectsInsert(string record, int length)
+    [InlineData("history")]
+    [InlineData("checkpoint")]
+    [InlineData("entry")]
+    public async Task Coordinated_InvalidResolvedPartition_RejectsInsert(string record)
     {
-        string key = length == 0 ? " " : new string('p', length);
+        string key = new('p', 201);
         await using var services = await CoordinatedServicesAsync();
         await using var scope = services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<AdmittedPartition>().Key = key;
@@ -599,13 +589,6 @@ public abstract partial class PersistenceTests
                 Payload = "{}",
             },
         };
-
-    public enum RetainedChange
-    {
-        Modify = 1,
-        Delete = 2,
-        ForeignInsert = 3,
-    }
 }
 
 // The consumer's operation scope admits one partition before its context saves.
