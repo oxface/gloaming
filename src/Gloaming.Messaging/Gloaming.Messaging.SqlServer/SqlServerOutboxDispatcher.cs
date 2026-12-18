@@ -360,7 +360,7 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
         );
         SqlServerSql.Parameter(command, "id", claim.Message.MessageId);
         SqlServerSql.Parameter(command, "token", claim.Token);
-        int changed = await command.ExecuteNonQueryAsync(CancellationToken.None);
+        int changed = await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None);
         // A missing commit response is ambiguous; never classify it as a publication failure.
         await transaction.CommitAsync(CancellationToken.None);
         return changed == 1;
@@ -435,7 +435,7 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
             """;
         SqlServerSql.Parameter(command, "id", messageId);
         SqlServerSql.Parameter(command, "token", token);
-        int changed = await command.ExecuteNonQueryAsync(CancellationToken.None);
+        int changed = await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None);
         // Do not issue compensating accounting after a missing commit response.
         await transaction.CommitAsync(CancellationToken.None);
         return changed == 1;

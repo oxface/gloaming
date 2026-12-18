@@ -96,7 +96,7 @@ internal sealed class InboxRows(StorageTable table)
             """
         );
         IdentityParameters(command, subscriptionKey, message);
-        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+        if (await SqlServerSql.ExecuteCountAsync(command, cancellationToken) != 1)
             throw new DBConcurrencyException(
                 "The locked inbox delivery disappeared or completed outside its supported lifecycle."
             );
@@ -124,7 +124,7 @@ internal sealed class InboxRows(StorageTable table)
                 AND processed_at IS NULL AND dead_lettered_at IS NULL
             """;
         IdentityParameters(command, subscriptionKey, delivery.ProducerKey, delivery.MessageId);
-        if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+        if (await SqlServerSql.ExecuteCountAsync(command, cancellationToken) != 1)
             throw new DBConcurrencyException(
                 "The locked inbox delivery left its supported lifecycle before failure accounting."
             );
