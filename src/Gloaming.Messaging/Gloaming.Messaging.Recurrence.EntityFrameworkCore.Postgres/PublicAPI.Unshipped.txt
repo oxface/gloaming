@@ -1,0 +1,89 @@
+#nullable enable
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurrenceConfiguration
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PlanAsync(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey! key, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceDefinition! definition, System.DateTimeOffset observedAt, int maximumExamined, System.Func<Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence!, Gloaming.Messaging.OutgoingMessage!>! envelope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan!>!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PostgresRecurringIntents(TContext! database, Gloaming.Messaging.IOutbox<TContext!>! outbox) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.Register(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey! key, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceDefinition! definition) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.StopAsync(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey! key, int maximum, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop!>!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceCronFormat
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceCronFormat.FiveFields = 1 -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceCronFormat
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceCronFormat.SixFields = 2 -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceCronFormat
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceDefinition
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.<Clone>$() -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.Deconstruct(out int Staged, out int Examined, out bool MoreWork) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.Equals(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan? other) -> bool
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.Examined.get -> int
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.Examined.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.MoreWork.get -> bool
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.MoreWork.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.RecurrencePlan(int Staged, int Examined, bool MoreWork) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.Staged.get -> int
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.Staged.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.<Clone>$() -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.Deconstruct(out int Suppressed, out bool MoreWork) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.Equals(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop? other) -> bool
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.MoreWork.get -> bool
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.MoreWork.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.RecurrenceStop(int Suppressed, bool MoreWork) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.Suppressed.get -> int
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.Suppressed.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.<Clone>$() -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.Equals(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey? other) -> bool
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.GenerationId.get -> System.Guid
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.RecurringIntentKey(string! scopeKey, System.Guid scheduleId, System.Guid generationId) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.ScheduleId.get -> System.Guid
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.ScopeKey.get -> string!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord.Definition.get -> string!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord.GenerationId.get -> System.Guid
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord.Progress.get -> string!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord.Revision.get -> long
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord.ScheduleId.get -> System.Guid
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord.ScopeKey.get -> string!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord.State.get -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState.Active = 1 -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState.Stopped = 3 -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState.Stopping = 2 -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentState
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.<Clone>$() -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence!
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.Deconstruct(out System.Guid MessageId, out System.Guid OccurrenceId, out System.DateTimeOffset DueAt) -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.DueAt.get -> System.DateTimeOffset
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.DueAt.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.Equals(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence? other) -> bool
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.MessageId.get -> System.Guid
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.MessageId.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.OccurrenceId.get -> System.Guid
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.OccurrenceId.init -> void
+Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.RecurringOccurrence(System.Guid MessageId, System.Guid OccurrenceId, System.DateTimeOffset DueAt) -> void
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.Equals(object? obj) -> bool
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.GetHashCode() -> int
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.ToString() -> string!
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.Equals(object? obj) -> bool
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.GetHashCode() -> int
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.ToString() -> string!
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.Equals(object? obj) -> bool
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.GetHashCode() -> int
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.ToString() -> string!
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.Equals(object? obj) -> bool
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.GetHashCode() -> int
+override Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.ToString() -> string!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences.CatchUp(int maximum) -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences.Coalesce.get -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences.Skip.get -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurrenceConfiguration.AddPostgresRecurrence<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "recurring_intents") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentRecord!>!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceDefinition.Cron(string! version, System.DateTimeOffset anchor, string! expression, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceCronFormat format, System.TimeZoneInfo! zone, string! rulesVersion, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences! missed) -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceDefinition!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceDefinition.Every(string! version, System.DateTimeOffset anchor, System.TimeSpan interval, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.MissedOccurrences! missed) -> Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceDefinition!
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.operator !=(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan? right) -> bool
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan.operator ==(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrencePlan? right) -> bool
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.operator !=(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop? right) -> bool
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop.operator ==(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurrenceStop? right) -> bool
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.operator !=(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey? right) -> bool
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey.operator ==(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringIntentKey? right) -> bool
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.operator !=(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence? right) -> bool
+static Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence.operator ==(Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence? left, Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.RecurringOccurrence? right) -> bool

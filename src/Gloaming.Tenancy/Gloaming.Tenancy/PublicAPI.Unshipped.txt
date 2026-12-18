@@ -1,0 +1,34 @@
+#nullable enable
+Gloaming.Tenancy.ITenantContextAccessor
+Gloaming.Tenancy.ITenantContextAccessor.Current.get -> Gloaming.Tenancy.TenantContext!
+Gloaming.Tenancy.ITenantContextInitializer
+Gloaming.Tenancy.ITenantContextInitializer.Initialize(Gloaming.Tenancy.TenantContext! context) -> void
+Gloaming.Tenancy.TenantContext
+Gloaming.Tenancy.TenantContext.<Clone>$() -> Gloaming.Tenancy.TenantContext!
+Gloaming.Tenancy.TenantContext.Equals(Gloaming.Tenancy.TenantContext? other) -> bool
+Gloaming.Tenancy.TenantContext.Tenant.get -> Gloaming.Tenancy.TenantId?
+Gloaming.Tenancy.TenantContextAccessor
+Gloaming.Tenancy.TenantContextAccessor.Current.get -> Gloaming.Tenancy.TenantContext!
+Gloaming.Tenancy.TenantContextAccessor.Dispose() -> void
+Gloaming.Tenancy.TenantContextAccessor.Initialize(Gloaming.Tenancy.TenantContext! context) -> void
+Gloaming.Tenancy.TenantContextAccessor.TenantContextAccessor() -> void
+Gloaming.Tenancy.TenantContextRequirements
+Gloaming.Tenancy.TenantId
+Gloaming.Tenancy.TenantId.<Clone>$() -> Gloaming.Tenancy.TenantId!
+Gloaming.Tenancy.TenantId.Equals(Gloaming.Tenancy.TenantId? other) -> bool
+Gloaming.Tenancy.TenantId.TenantId(string! value) -> void
+Gloaming.Tenancy.TenantId.Value.get -> string!
+Gloaming.Tenancy.TenantRequiredException
+override Gloaming.Tenancy.TenantContext.Equals(object? obj) -> bool
+override Gloaming.Tenancy.TenantContext.GetHashCode() -> int
+override Gloaming.Tenancy.TenantContext.ToString() -> string!
+override Gloaming.Tenancy.TenantId.Equals(object? obj) -> bool
+override Gloaming.Tenancy.TenantId.GetHashCode() -> int
+override Gloaming.Tenancy.TenantId.ToString() -> string!
+static Gloaming.Tenancy.TenantContext.ForTenant(Gloaming.Tenancy.TenantId! tenant) -> Gloaming.Tenancy.TenantContext!
+static Gloaming.Tenancy.TenantContext.operator !=(Gloaming.Tenancy.TenantContext? left, Gloaming.Tenancy.TenantContext? right) -> bool
+static Gloaming.Tenancy.TenantContext.operator ==(Gloaming.Tenancy.TenantContext? left, Gloaming.Tenancy.TenantContext? right) -> bool
+static Gloaming.Tenancy.TenantContext.Tenantless() -> Gloaming.Tenancy.TenantContext!
+static Gloaming.Tenancy.TenantContextRequirements.RequireTenant(this Gloaming.Tenancy.TenantContext! context) -> Gloaming.Tenancy.TenantId!
+static Gloaming.Tenancy.TenantId.operator !=(Gloaming.Tenancy.TenantId? left, Gloaming.Tenancy.TenantId? right) -> bool
+static Gloaming.Tenancy.TenantId.operator ==(Gloaming.Tenancy.TenantId? left, Gloaming.Tenancy.TenantId? right) -> bool
