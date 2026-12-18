@@ -563,6 +563,26 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(334, error.Number);
     }
 
+    // Text parameters are declared nvarchar(4000), or nvarchar(max) past 4,000 characters, never
+    // with the value's own length, so enqueues of different lengths share a cached plan.
+    [Fact]
+    public async Task EnqueuesOfDifferentLengthsShareOneCachedPlanUpTo4000Characters()
+    {
+        var table = new StorageTable("billing", "plans_" + Guid.NewGuid().ToString("N"));
+        await DefineAsync(SqlServerMessagingSchema.CreateOutboxTableSql(table));
+        var outbox = new SqlServerOutbox<Billing>(table);
+
+        foreach (int length in new[] { 3, 39, 4000 })
+            await EnqueueAsync(outbox, length);
+        Assert.Equal(1, await CachedInsertPlansAsync(table));
+
+        // The payload declares nvarchar(max) past 4,000 characters: one more plan, whatever the
+        // length.
+        foreach (int length in new[] { 4001, 9000 })
+            await EnqueueAsync(outbox, length);
+        Assert.Equal(2, await CachedInsertPlansAsync(table));
+    }
+
     [Fact]
     public void IdentifiersLongerThanSqlServerHoldsAreRefusedBeforeAnyDatabaseWork()
     {
@@ -754,6 +774,42 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         while (cutoff <= completedBy);
 
         return cutoff;
+    }
+
+    // Enqueues a message whose payload text has the given length, with a route key and metadata
+    // whose lengths vary too.
+    private async Task EnqueueAsync(SqlServerOutbox<Billing> outbox, int payloadLength)
+    {
+        string suffix = new('x', payloadLength % 50);
+        var message = new OutgoingMessage(
+            Guid.NewGuid(),
+            Route + suffix,
+            Route + suffix,
+            1,
+            JsonSerializer.SerializeToElement(new string('a', payloadLength - 2)),
+            "tenant" + suffix,
+            "correlation" + suffix
+        );
+        Assert.Equal(payloadLength, message.Payload.GetRawText().Length);
+
+        var transaction = await BeginAsync();
+        await outbox.EnqueueAsync(transaction, message, Token);
+        await transaction.CommitAsync(Token);
+    }
+
+    // The cached plans of the INSERT into this test's own table; each declaration of the
+    // statement's parameters is a separate entry.
+    private async Task<int> CachedInsertPlansAsync(StorageTable table)
+    {
+        var session = await OpenAsync();
+        await using var command = session.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sys.dm_exec_query_stats AS stats
+            CROSS APPLY sys.dm_exec_sql_text(stats.sql_handle) AS statement
+            WHERE CHARINDEX(@insert, statement.text) > 0
+            """;
+        command.Parameters.AddWithValue("insert", $"INSERT INTO [{table.Schema}].[{table.Name}]");
+        return (int)(await command.ExecuteScalarAsync(Token))!;
     }
 
     private async Task<DbTransaction> BeginAsync() =>

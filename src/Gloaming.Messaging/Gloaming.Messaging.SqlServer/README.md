@@ -95,6 +95,11 @@ processing steps and dispatch, `RetryAsync` and the retention counts. `SET NOCOU
 a pooled session kept it or the server's `user options` set it, and statements inside triggers
 therefore don't change them.
 
+Text parameters are declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than 4,000
+characters, never with the value's own length, so values of different lengths reuse a
+statement's cached plan. Only a payload can be that long, so a statement has at most two
+parameter declarations.
+
 ## Locking
 
 - **Claims** select the next eligible row `WITH (UPDLOCK, READPAST, ROWLOCK)` through the
