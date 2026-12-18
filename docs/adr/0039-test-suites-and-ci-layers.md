@@ -20,7 +20,6 @@ A test project's name selects its suite:
 | `.Tests` | Fast | Unit, application and in-process integration; the fixture rule is at most one shared PostgreSQL container per project. | Every ready PR and `main` push. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ and Kafka brokers, timing races, deployment compatibility or anything slow. | Same as Fast. |
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Release PR and nightly. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites. Reports only, no threshold. | Manual nightly run. |
 
 A suite name also shows its owner. A family's test project is named `<Family>[Area].<Suite>`,
 for example `PersistencePostgres.Tests` under `src/Gloaming.Persistence/tests`, and its
@@ -48,10 +47,8 @@ There are five workflows:
   gate never reports under that name, because a skipped job counts as passing for branch
   protection. GitHub shows a skipped job's `name` expression unevaluated; evaluated, it would
   read `Repository integrity (deferred)`.
-- [`wholesale.yml`](../../.github/workflows/wholesale.yml), reusable: the Wholesale suite. An
-  input adds performance suites and uploads their reports.
-- [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual Wholesale runs;
-  a manual run can select performance suites.
+- [`wholesale.yml`](../../.github/workflows/wholesale.yml), reusable: the Wholesale suite.
+- [`nightly.yml`](../../.github/workflows/nightly.yml): scheduled and manual Wholesale runs.
 - [`nuget-packages.yml`](../../.github/workflows/nuget-packages.yml), reusable: packs every
   library from one source, requires exactly each `src/Gloaming.<Family>/Gloaming.<Package>`
   package and its symbols, uploads them as an artifact and, when asked, runs PackageSmoke
@@ -70,7 +67,8 @@ affects. The release workflow's tag selection and announcement run a
 - A path map, scope job or selection modes, including Nx affected selection.
 - A release version-only classifier or a hard-coded fast project list.
 - Nx selection proofs; the suite membership test covers selection.
-- Performance run wrappers or report verifiers.
+- Performance suites, run wrappers or report verifiers: no threshold or reader consumed the
+  reports.
 - Host-smoke runs or system/browser runs separate from the Wholesale suite.
 - Workflow-shell regression tests, except those of the NuGet pack and publishing steps, the
   `Repository integrity` gate and the pull-request title check.

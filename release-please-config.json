@@ -33,7 +33,6 @@
         "src/Gloaming.EventSourcing/tests",
         "src/Gloaming.Events/tests",
         "src/Gloaming.Json/tests",
-        "src/Gloaming.Messaging/benchmarks",
         "src/Gloaming.Messaging/samples",
         "src/Gloaming.Messaging/tests",
         "src/Gloaming.Persistence/samples",

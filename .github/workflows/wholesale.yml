@@ -2,11 +2,6 @@ name: 'Reusable: Wholesale system tests'
 
 on:
   workflow_call:
-    inputs:
-      performance:
-        description: Performance suites to run and upload (off, all or messaging)
-        type: string
-        default: 'off'
 
 permissions:
   contents: read
@@ -15,7 +10,7 @@ jobs:
   wholesale:
     name: Wholesale system tests
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.performance != 'off' && 60 || 30 }}
+    timeout-minutes: 30
     env:
       NX_DAEMON: 'false'
       # Docker is the only supported runtime; pin it so Aspire probes no other runtime on the runner.
@@ -75,23 +70,4 @@ jobs:
           name: wholesale-runtime-diagnostics-${{ github.run_attempt }}
           path: ${{ runner.temp }}/wholesale-runtime
           if-no-files-found: ignore
-          retention-days: 7
-      - name: Run performance suites
-        if: inputs.performance != 'off'
-        env:
-          PERFORMANCE: ${{ inputs.performance }}
-        run: |
-          if [[ "$PERFORMANCE" == all ]]; then
-            npm run perf -- --outputStyle=static
-          else
-            npm run "perf:$PERFORMANCE" -- --outputStyle=static
-          fi
-      - name: Retain performance reports
-        if: ${{ !cancelled() && inputs.performance != 'off' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: performance-reports-${{ github.run_attempt }}
-          path: .artifacts/performance
-          include-hidden-files: true
-          if-no-files-found: warn
           retention-days: 7

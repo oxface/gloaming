@@ -82,8 +82,7 @@ test("every family suite names its family and declares its root namespace", () =
   const problems = solutionProjectPaths().flatMap((path) => {
     const owner = /^(?:src\/Gloaming\.([^/]+)|samples\/([^/]+))\//.exec(path);
     const name = basename(path, ".csproj");
-    const suite =
-      /\.(Tests|IntegrationTests|SystemTests|PerformanceTests)$/.exec(name);
+    const suite = /\.(Tests|IntegrationTests|SystemTests)$/.exec(name);
     if (owner === null || suite === null) return [];
 
     const family = owner[1] ?? owner[2]!;
@@ -139,7 +138,7 @@ test("every Fast suite declares each fixture type once", () => {
 });
 
 // docs/releases.md: the package changelog leaves out each family's tracked directories other
-// than its packages and docs, such as samples, tests and benchmarks.
+// than its packages and docs, such as samples and tests.
 test("Release Please excludes every family directory that holds no package", () => {
   const config = JSON.parse(
     readFileSync(resolve(root, "release-please-config.json"), "utf8"),

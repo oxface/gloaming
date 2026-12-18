@@ -4,12 +4,6 @@ on:
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
-    inputs:
-      performance:
-        description: Performance suites to run and upload after the Wholesale system tests
-        type: choice
-        options: ['off', all, messaging]
-        default: 'off'
 
 permissions:
   contents: read
@@ -18,5 +12,3 @@ jobs:
   wholesale:
     name: Wholesale system tests
     uses: ./.github/workflows/wholesale.yml
-    with:
-      performance: ${{ inputs.performance || 'off' }}
