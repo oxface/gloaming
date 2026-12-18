@@ -38,6 +38,10 @@ rejects any other isolation level, because a `Snapshot` transaction could read f
 previous holder's commit. Both settings of `READ_COMMITTED_SNAPSHOT` are supported; with it on,
 the read after the lock still uses a new statement snapshot.
 
+Text parameters are declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than 4,000
+characters, never with the value's own length, so keys, inputs and results of different lengths
+reuse the read's and the insert's cached plans.
+
 ## V1 application lock
 
 `AcquireAsync` calls `sp_getapplock` with `@LockMode = 'Exclusive'` and
@@ -65,7 +69,8 @@ disposes the transaction.
 
 The [SQL Server suite](../tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
 runs the shared behaviour suite twice, with `READ_COMMITTED_SNAPSHOT` off and on, and checks the
-isolation and identifier rules. It also holds an acquisition that has inserted nothing and
+isolation and identifier rules and the cached plans that receipts of different lengths share.
+It also holds an acquisition that has inserted nothing and
 checks that a second caller using `[Results]`, `[results]` or `[Results ]` times out on the same
 lock, and that the alias replays the holder's receipt after the commit. It starts one
 `mssql/server:2022` container, which needs about 2 GB of memory, so it is a Library suite.
