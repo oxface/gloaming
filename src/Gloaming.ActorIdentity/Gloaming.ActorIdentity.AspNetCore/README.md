@@ -16,8 +16,7 @@ sample Access, transport or Aspire dependency. The foundation core remains packa
   where no policy invoked the evaluator. Both integration points share successful request
   establishment, so the resolver runs once rather than publishing twice.
 - `AddHttpActorContext<TResolver>()`: registers the scoped holder and both aliases, a scoped
-  consumer resolver and a transient wrapper around the native `PolicyEvaluator`. An overload
-  accepts an explicit inner-evaluator factory for custom native evaluators.
+  consumer resolver and a transient wrapper around the native `PolicyEvaluator`.
 - `UseHttpActorContext()`: adds completion middleware at the consumer-selected pipeline position.
 
 Consumers register native authentication/authorization, then opt into actor establishment:
@@ -33,17 +32,20 @@ app.UseHttpActorContext();
 
 Call registration and pipeline setup once. The helper registers its own holder, resolver and
 `IPolicyEvaluator`; native DI selects these for single-service resolution over earlier
-registrations. It does not capture an existing evaluator. Supply a custom inner explicitly:
+registrations. It does not capture an existing evaluator. To wrap a custom inner evaluator,
+register the public wrapper after the helper; the last `IPolicyEvaluator` registration wins:
 
 ```csharp
-services.AddTransient<CustomPolicyEvaluator>();
-services.AddHttpActorContext<ApplicationActorResolver>(provider =>
-    provider.GetRequiredService<CustomPolicyEvaluator>());
+services.AddHttpActorContext<ApplicationActorResolver>();
+services.AddTransient<IPolicyEvaluator>(provider => new ActorContextPolicyEvaluator(
+    new CustomPolicyEvaluator(provider.GetRequiredService<IAuthorizationService>()),
+    provider.GetRequiredService<IHttpActorContextResolver>(),
+    provider.GetRequiredService<IActorContextInitializer>()));
 ```
 
-Do not resolve `IPolicyEvaluator` inside that factory: it would recursively resolve the wrapper.
-Consumers can instead wire the public holder, wrapper and middleware directly when they need
-different service construction. No automatic descriptor decoration, authentication-scheme
+Do not resolve `IPolicyEvaluator` for the inner evaluator: it would recursively resolve the
+wrapper. Consumers can also wire the public holder, wrapper and middleware directly when they
+need different service construction. No automatic descriptor decoration, authentication-scheme
 registration or new actor policy is introduced. The helpers neither call `AddAuthorization`
 nor insert authentication/authorization middleware or choose failure responses.
 An evaluator alone misses policy-free requests; middleware alone establishes too late for

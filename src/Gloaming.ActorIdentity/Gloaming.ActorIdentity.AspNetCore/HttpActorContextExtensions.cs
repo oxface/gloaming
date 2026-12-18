@@ -15,23 +15,9 @@ public static class HttpActorContextExtensions
     public static IServiceCollection AddHttpActorContext<TResolver>(
         this IServiceCollection services
     )
-        where TResolver : class, IHttpActorContextResolver =>
-        services.AddHttpActorContext<TResolver>(static provider => new PolicyEvaluator(
-            provider.GetRequiredService<IAuthorizationService>()
-        ));
-
-    /// <summary>
-    /// Registers HTTP actor establishment around an explicitly supplied inner evaluator.
-    /// The factory must not resolve IPolicyEvaluator, which is the wrapper being registered.
-    /// </summary>
-    public static IServiceCollection AddHttpActorContext<TResolver>(
-        this IServiceCollection services,
-        Func<IServiceProvider, IPolicyEvaluator> innerEvaluatorFactory
-    )
         where TResolver : class, IHttpActorContextResolver
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(innerEvaluatorFactory);
 
         services.AddScoped<ActorContextAccessor>();
         services.AddScoped<IActorContextAccessor>(provider =>
@@ -42,7 +28,7 @@ public static class HttpActorContextExtensions
         );
         services.AddScoped<IHttpActorContextResolver, TResolver>();
         services.AddTransient<IPolicyEvaluator>(provider => new ActorContextPolicyEvaluator(
-            innerEvaluatorFactory(provider),
+            new PolicyEvaluator(provider.GetRequiredService<IAuthorizationService>()),
             provider.GetRequiredService<IHttpActorContextResolver>(),
             provider.GetRequiredService<IActorContextInitializer>()
         ));

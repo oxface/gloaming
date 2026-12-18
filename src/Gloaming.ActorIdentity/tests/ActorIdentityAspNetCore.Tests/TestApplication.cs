@@ -68,12 +68,16 @@ internal static class TestApplication
         builder.Services.AddControllers().AddApplicationPart(typeof(SelectedController).Assembly);
         builder.Services.AddSingleton(observations);
         builder.Services.AddScoped<IAuthorizationHandler, ObserveActorHandler>();
-        builder.Services.AddHttpActorContext<FixtureResolver>(
-            provider => new ObservingPolicyEvaluator(
+        builder.Services.AddHttpActorContext<FixtureResolver>();
+        // Wrap an observing inner evaluator the native way: the last registration wins.
+        builder.Services.AddTransient<IPolicyEvaluator>(provider => new ActorContextPolicyEvaluator(
+            new ObservingPolicyEvaluator(
                 provider.GetRequiredService<IAuthorizationService>(),
                 observations
-            )
-        );
+            ),
+            provider.GetRequiredService<IHttpActorContextResolver>(),
+            provider.GetRequiredService<IActorContextInitializer>()
+        ));
         var app = builder.Build();
         switch (reExecution)
         {
