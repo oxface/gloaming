@@ -46,8 +46,9 @@ Verify the registry versions and that the GitHub Release is no longer a draft. T
 PR is labeled `autorelease: tagged` as soon as its tag exists.
 
 Release Please updates the [manifest](../.release-please-manifest.json), `VersionPrefix` in
-[src/Version.props](../src/Version.props) and the marked install command in the root
-[README](../README.md).
+[src/Version.props](../src/Version.props), the marked install command in the root
+[README](../README.md) and the marked copy command in the
+[patterns README](../modular-monolith-patterns/README.md).
 The PR title names the release branch (`chore: release main`); the PR body lists
 the selected version.
 The .NET version marker preserves XML formatting and the independent CLR AssemblyVersion.

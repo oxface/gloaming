@@ -49,6 +49,10 @@
         {
           "type": "generic",
           "path": "README.md"
+        },
+        {
+          "type": "generic",
+          "path": "modular-monolith-patterns/README.md"
         }
       ]
     }
