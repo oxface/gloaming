@@ -98,9 +98,11 @@ public sealed class ParticipationScope<TProposal>
     /// stored values must match.
     /// </param>
     /// <remarks>
-    /// Detects changes; checks the latch, then the lease, the pinned transaction and the requirement
-    /// when proposals exist; runs <paramref name="inspect"/>; then reads each returned participant by
-    /// key and compares every selected value with its current value. Returned participants without
+    /// Checks the latch, then the lease, the pinned transaction and the requirement when proposals
+    /// exist; runs <paramref name="inspect"/>; then reads each returned participant by key and
+    /// compares every selected value with its current value. It detects no changes: the rules read
+    /// the entry states that the save coordinator, the staging operations or the consumer detected,
+    /// and the entities' current values. Returned participants without
     /// proposals also need a transaction that meets the requirement. A missing row fails. Any failure
     /// latches the state.
     /// </remarks>
@@ -152,7 +154,6 @@ public sealed class ParticipationScope<TProposal>
         Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect
     )
     {
-        database.ChangeTracker.DetectChanges();
         if (failed)
             throw new InvalidOperationException(
                 $"Dispose failed {name} operation state before recovery."

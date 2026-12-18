@@ -30,6 +30,7 @@ internal sealed class WorkflowScope
     internal void Record(DbContext database, WorkflowInstanceRecord row)
     {
         var process = database.Entry(row);
+        process.DetectChanges();
         scope.Add(new(row, process.CurrentValues.Clone(), process.OriginalValues.Clone()));
     }
 

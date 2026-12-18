@@ -21,7 +21,6 @@ public sealed class RelationalRowSecurityTests(PostgreSqlFixture postgres)
             );
             var row = await alpha.Database.Notes.IgnoreQueryFilters().SingleAsync(Token);
             Assert.Equal(proof.AlphaId, row.Id);
-            alpha.Database.ChangeTracker.AutoDetectChangesEnabled = false;
             row.Review.Notes.Text = "Changed nested inline leaf";
             await Save(alpha.Database);
             await transaction.CommitAsync(Token);
@@ -34,7 +33,6 @@ public sealed class RelationalRowSecurityTests(PostgreSqlFixture postgres)
             );
             var foreign = new Note { Id = proof.BetaId, Partition = ProofDatabase.Beta };
             alpha.Database.Attach(foreign);
-            alpha.Database.ChangeTracker.AutoDetectChangesEnabled = false;
             foreign.Review.Notes.Text = "Foreign nested inline edit";
             var failure = await Assert.ThrowsAsync<TenantOwnershipException>(() =>
                 Save(alpha.Database)

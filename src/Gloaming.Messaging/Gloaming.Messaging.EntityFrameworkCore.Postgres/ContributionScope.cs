@@ -25,13 +25,14 @@ internal sealed class ContributionScope
 
     internal void Record(DbContext database, object entity, bool inserted)
     {
-        database.ChangeTracker.DetectChanges();
+        var entry = database.Entry(entity);
+        entry.DetectChanges();
         scope.Add(
             new(
                 entity,
                 inserted,
-                database.Entry(entity).CurrentValues.Clone(),
-                inserted ? null : database.Entry(entity).OriginalValues.Clone()
+                entry.CurrentValues.Clone(),
+                inserted ? null : entry.OriginalValues.Clone()
             )
         );
     }

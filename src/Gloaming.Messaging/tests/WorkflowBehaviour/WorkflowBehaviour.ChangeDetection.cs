@@ -1,41 +1,56 @@
+using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// Diagnostic of what a real composition scans, not a budget: the save coordinator adds one full
-// change-detection pass, and the workflow guard calls DetectChanges itself, so a save on this
-// context scans twice even with automatic detection off. The outbox stages nothing: it inserts at once.
+// Diagnostic of what a real composition scans, not a budget. With automatic detection on, the
+// save coordinator scans once for the validators and EF once more; the workflow guard adds none.
+// With it off nothing scans the tracker: the runner detects only the process row its turn
+// changed, so the turn is still saved. The outbox stages nothing: it inserts at once.
 public abstract partial class WorkflowBehaviour
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task WorkflowSave_ScansOnceInTheCoordinatorAndOnceInTheGuard(bool synchronous)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task WorkflowSave_ScansTheTrackerOnlyWithAutomaticDetection(
+        bool synchronous,
+        bool autoDetect
+    )
     {
         var connection = await Database();
-        await using var db = Context(connection);
-        db.ChangeTracker.AutoDetectChangesEnabled = false;
-        await using var tx = await db.Database.BeginTransactionAsync(Token);
-        await Runner(db, new WorkspaceMethods())
-            .StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
-
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        WorkflowSnapshot<WorkspaceState> next;
         int scans = 0;
-        void Record(object? sender, DetectChangesEventArgs args) => scans++;
-        db.ChangeTracker.DetectingAllChanges += Record;
-        try
+        await using (var db = Context(connection))
         {
-            if (synchronous)
-                db.SaveChanges();
-            else
-                await db.SaveChangesAsync(Token);
-        }
-        finally
-        {
-            db.ChangeTracker.DetectingAllChanges -= Record;
+            db.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            next = await Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token);
+
+            void Record(object? sender, DetectChangesEventArgs args) => scans++;
+            db.ChangeTracker.DetectingAllChanges += Record;
+            try
+            {
+                if (synchronous)
+                    db.SaveChanges();
+                else
+                    await db.SaveChangesAsync(Token);
+            }
+            finally
+            {
+                db.ChangeTracker.DetectingAllChanges -= Record;
+            }
+
+            await tx.CommitAsync(Token);
         }
 
-        await tx.CommitAsync(Token);
-        Assert.Equal(2, scans);
+        Assert.Equal(autoDetect ? 2 : 0, scans);
+        Assert.Equal(first.Version + 1, next.Version);
+        await using var fresh = Context(connection);
+        Assert.Equal(next, await Runner(fresh, methods).ReadAsync(first.Key, Token));
     }
 }

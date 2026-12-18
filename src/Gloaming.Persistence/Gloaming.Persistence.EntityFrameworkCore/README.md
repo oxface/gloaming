@@ -77,7 +77,11 @@ Keep the operation key fixed for the DbContext lifetime. Use the same key source
 filtering and validation; the library cannot prove that two arbitrary consumer getters
 describe the same operation.
 
-The save coordinator detects changes once, even when automatic detection is disabled. For protected
+With automatic detection on, the save coordinator detects changes once before the guard runs.
+With it off, the guard reads the states the tracker holds, as EF's save does: an undetected edit
+to an `Unchanged` entry is neither checked nor written, so call `ChangeTracker.DetectChanges()`
+before saving. An entry marked `Added`, `Modified` or `Deleted` without detection is still
+checked, because the guard reads the owner's current value from the entity. For protected
 Added rows the supplied owner must match; for Modified/Deleted rows current and original
 owner must match and ownership cannot change. Comparison uses EF property equality semantics.
 An unchanged owner marked modified by native detached `Update` is permitted. Resolve the
@@ -170,10 +174,11 @@ which made complex types fully supported, including JSON mapping.
 
 The [independent relational consumer](../tests/Fixtures/RelationalOwnership/README.md) proves
 explicit column names/facets, null scalar leaves, replacement, nested-only updates, optional
-transitions and mixed JSON values with automatic change detection disabled through both
-native save paths. PostgreSQL proofs verify the actual columns, tenant guard failures and
-stored-owner concurrency refusal for detached nested-only updates/deletes. Registration
-ordering, filter/token tampering and unsupported entity shapes have separate model proofs.
+transitions and mixed JSON values with automatic change detection disabled and changes detected
+before each save, through both native save paths. PostgreSQL proofs verify the actual columns,
+tenant guard failures and stored-owner concurrency refusal for detached nested-only
+updates/deletes. Registration ordering, filter/token tampering and unsupported entity shapes have
+separate model proofs.
 
 Applications own the persisted CLR property, native mapping, schema and migrations. Replacing
 a flattened projection requires a real persisted value; merely changing `Ignore` to
@@ -198,8 +203,10 @@ Configure member names, enum conversion and column types through native EF/Npgsq
 The [independent consumer](../tests/Fixtures/JsonOwnership/README.md) proves multiple JSON columns,
 init-only record values, collection replacement/in-place edits after reload, optional selection
 transitions, root collections and explicit nullable string-enum conversion with EF 11.0.1,
-Npgsql 11.0.0 and PostgreSQL 18.6. Both native save paths detect foreign JSON-only changes even
-with automatic change detection disabled. The optional RLS adapter accepts the same JSON shape
+Npgsql 11.0.0 and PostgreSQL 18.6. Both native save paths reject foreign JSON-only changes once
+they are detected; the [JSON ownership suites](../tests/TestSupport/JsonOwnershipTests.cs) also
+show that, with automatic change detection disabled, an undetected one is neither checked nor
+written. The optional RLS adapter accepts the same JSON shape
 under its ownership mappings (unconverted `string` on `text` or `varchar`, or unconverted
 `Guid` on `uuid`) and deployed policy requirements; its RLS JSON proof uses `string`
 ownership.

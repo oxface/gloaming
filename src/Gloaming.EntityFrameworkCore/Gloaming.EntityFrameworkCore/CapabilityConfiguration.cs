@@ -11,10 +11,16 @@ namespace Gloaming.EntityFrameworkCore;
 /// <summary>Selects preparation before change detection or validation before native saving.</summary>
 public enum CapabilityPhase
 {
-    /// <summary>Runs selected preparation before the shared change-detection pass.</summary>
+    /// <summary>
+    /// Runs selected preparation before the save coordinator's change-detection pass, which runs
+    /// only when a Validate binding is selected and automatic detection is on.
+    /// </summary>
     Prepare = 1,
 
-    /// <summary>Checks the detected native proposal before EF executes the save.</summary>
+    /// <summary>
+    /// Checks the native proposal before EF executes the save: the detected one with automatic
+    /// detection on, otherwise the states the tracker holds.
+    /// </summary>
     Validate = 2,
 }
 
@@ -234,6 +240,9 @@ public static class CapabilityConfiguration
                     operation.CheckHealthy();
                 }
 
+                if (prepared == plan.Length)
+                    return result;
+
                 bool autoDetect = Detect(tracker);
                 try
                 {
@@ -287,6 +296,9 @@ public static class CapabilityConfiguration
                     operation.CheckHealthy();
                 }
 
+                if (prepared == plan.Length)
+                    return result;
+
                 bool autoDetect = Detect(tracker);
                 try
                 {
@@ -315,15 +327,19 @@ public static class CapabilityConfiguration
             }
         }
 
-        // The save coordinator's one full scan. Validators then read the detected proposal with
-        // automatic detection suspended, so Entries() adds none; a guard that calls DetectChanges
-        // itself still scans. EF's own pass runs after the interceptor as usual.
+        // With automatic detection on, the validators' one full scan: they then read the detected
+        // proposal with detection suspended, so Entries() adds none, and EF's own pass runs after
+        // the interceptor as usual. With it off, nothing is detected, as in native EF: validators
+        // and the save see only the states already in the tracker, which the consumer or a
+        // staging operation detected or set.
         private static bool Detect(ChangeTracker tracker)
         {
-            bool autoDetect = tracker.AutoDetectChangesEnabled;
+            if (!tracker.AutoDetectChangesEnabled)
+                return false;
+
             tracker.DetectChanges();
             tracker.AutoDetectChangesEnabled = false;
-            return autoDetect;
+            return true;
         }
 
         private Capability<TContext>[] Select(TContext context, InterceptionResult<int> result)

@@ -135,6 +135,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         // A same-version repair must invalidate writers which observed the old state.
         database.Set<TStreamRecord>().Attach(observedStream);
         observedStream.ConcurrencyStamp = Guid.NewGuid();
+        database.Entry(observedStream).DetectChanges();
         var state = writer.AddOrUpdate(persistedStateRow, candidate);
         await RebuildSave.SaveAsync(database, observedStream, state, cancellationToken);
         database.Entry(observedStream).State = EntityState.Detached;

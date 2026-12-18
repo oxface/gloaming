@@ -31,7 +31,6 @@ public static class JsonOwnershipJourney
             await using (var context = Open("alpha"))
             {
                 var row = await context.Documents.SingleAsync(token);
-                context.ChangeTracker.AutoDetectChangesEnabled = false;
                 row.Content = row.Content with
                 {
                     Name = label,

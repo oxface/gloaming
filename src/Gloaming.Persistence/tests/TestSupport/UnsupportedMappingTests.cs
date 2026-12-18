@@ -77,7 +77,6 @@ public abstract class UnsupportedMappingTests(TestDatabase provider)
             Defaults = [new("basic", "Basic")],
         };
         context.Attach(row);
-        context.ChangeTracker.AutoDetectChangesEnabled = false;
         row.Defaults[0] = row.Defaults[0] with { Label = "Foreign edit" };
         row.Defaults.Add(new("advanced", "Advanced"));
         var error = Assert.Throws<TenantOwnershipException>(() =>
