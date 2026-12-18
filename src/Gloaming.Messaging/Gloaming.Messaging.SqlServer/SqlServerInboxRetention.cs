@@ -69,6 +69,6 @@ public static class SqlServerInboxRetention
         SqlServerSql.Parameter(command, "producer", producerKey);
         SqlServerSql.Parameter(command, "cutoff", processedBefore);
         SqlServerSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await SqlServerSql.ExecuteCountAsync(command, cancellationToken);
     }
 }

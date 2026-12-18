@@ -129,7 +129,10 @@ public sealed class ParticipationScope<TProposal>
     /// <param name="cancellationToken">Cancels the stored reads; cancellation also latches the state.</param>
     /// <returns>A task that completes when the save is accepted.</returns>
     /// <exception cref="InvalidOperationException">The save is rejected.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before or between reads; a provider may instead report a read it
+    /// cancels while the command runs with its own exception.
+    /// </exception>
     public async Task VerifyAsync(
         Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect,
         CancellationToken cancellationToken = default

@@ -506,6 +506,83 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         await transaction.RollbackAsync(Token);
     }
 
+    // SET NOCOUNT ON, left on a pooled session or set by the server's user options, makes
+    // ExecuteNonQuery report -1 rows. Every result decided on a changed-row count still holds.
+    [Fact]
+    public async Task EveryRowCountHoldsOnASessionWithNoCountOn()
+    {
+        var session = await OpenAsync();
+        await using (var noCount = session.CreateCommand())
+        {
+            noCount.CommandText = "SET NOCOUNT ON";
+            await noCount.ExecuteNonQueryAsync(Token);
+        }
+
+        await AssertInboxRowCountsAsync(session);
+        await AssertOutboxRowCountsAsync(session);
+    }
+
+    // A trigger's statements add to ExecuteNonQuery's count unless the trigger sets NOCOUNT ON;
+    // the inbox's results count the statement alone. The outbox refuses triggers (below).
+    [Fact]
+    public async Task InboxRowCountsLeaveOutATriggersStatements()
+    {
+        await DefineAsync("CREATE TABLE billing.inbox_audit (step int)");
+        await DefineAsync(
+            """
+            CREATE TRIGGER billing.inbox_audit_trigger ON billing.inbox
+            AFTER INSERT, UPDATE, DELETE AS
+            BEGIN
+                INSERT INTO billing.inbox_audit (step) VALUES (1);
+                INSERT INTO billing.inbox_audit (step) VALUES (2);
+            END
+            """
+        );
+
+        await AssertInboxRowCountsAsync(await OpenAsync());
+        Assert.NotEqual(0L, await CountAsync("billing.inbox_audit"));
+    }
+
+    // Documented limit: the claim returns the claimed row with OUTPUT, which SQL Server refuses
+    // with error 334 on a table that has an enabled trigger.
+    [Fact]
+    public async Task ATriggerOnTheOutboxTableFailsTheClaim()
+    {
+        await DefineAsync(
+            "CREATE TRIGGER billing.outbox_trigger ON billing.[outbox]]messages] AFTER UPDATE AS SET NOCOUNT ON"
+        );
+        await EnqueueAsync(Message());
+
+        var error = await Assert.ThrowsAsync<SqlException>(async () =>
+            await new SqlServerOutboxDispatcher<Billing>(
+                SqlServerBilling.Outbox,
+                new Publisher(),
+                Dispatch
+            ).DispatchNextAsync(await OpenAsync(), Token)
+        );
+        Assert.Equal(334, error.Number);
+    }
+
+    // Text parameters are declared nvarchar(4000), or nvarchar(max) past 4,000 characters, never
+    // with the value's own length, so enqueues of different lengths share a cached plan.
+    [Fact]
+    public async Task EnqueuesOfDifferentLengthsShareOneCachedPlanUpTo4000Characters()
+    {
+        var table = new StorageTable("billing", "plans_" + Guid.NewGuid().ToString("N"));
+        await DefineAsync(SqlServerMessagingSchema.CreateOutboxTableSql(table));
+        var outbox = new SqlServerOutbox<Billing>(table);
+
+        foreach (int length in new[] { 3, 39, 4000 })
+            await EnqueueAsync(outbox, length);
+        Assert.Equal(1, await CachedInsertPlansAsync(table));
+
+        // The payload declares nvarchar(max) past 4,000 characters: one more plan, whatever the
+        // length.
+        foreach (int length in new[] { 4001, 9000 })
+            await EnqueueAsync(outbox, length);
+        Assert.Equal(2, await CachedInsertPlansAsync(table));
+    }
+
     [Fact]
     public void IdentifiersLongerThanSqlServerHoldsAreRefusedBeforeAnyDatabaseWork()
     {
@@ -530,6 +607,209 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         opened.Add(session);
         await session.OpenAsync(Token);
         return session;
+    }
+
+    private async Task DefineAsync(string ddl)
+    {
+        var session = await OpenAsync();
+        await using var command = session.CreateCommand();
+        command.CommandText = ddl;
+        await command.ExecuteNonQueryAsync(Token);
+    }
+
+    // Every inbox result decided on a changed-row count, on one session: intake, failure
+    // accounting, retry, completion and retention.
+    private async Task AssertInboxRowCountsAsync(SqlConnection session)
+    {
+        var message = Incoming();
+        var processor = new SqlServerInboxProcessor<Billing>(
+            SqlServerBilling.Inbox,
+            new(TimeSpan.Zero),
+            _ => new DeadLetterInboxFailure()
+        );
+
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await InTransactionAsync(session, transaction =>
+                Inbox.ReceiveAsync(transaction, Subscription, message, Token)
+            )
+        );
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await InTransactionAsync(session, transaction =>
+                processor.ProcessNextAsync(transaction, Subscription, new Handler(true), Token)
+            )
+        );
+
+        var receipt = await ScalarAsync<Guid>(
+            "SELECT receipt_id FROM billing.inbox WHERE message_id = @id",
+            message.MessageId
+        );
+        long revision = await ScalarAsync<long>(
+            "SELECT revision FROM billing.inbox WHERE message_id = @id",
+            message.MessageId
+        );
+        Assert.Equal(
+            InboxRetryResult.Retried,
+            await InTransactionAsync(session, transaction =>
+                new SqlServerInboxDeadLetters<Billing>(SqlServerBilling.Inbox).RetryAsync(
+                    transaction,
+                    Subscription,
+                    message.ProducerKey,
+                    message.MessageId,
+                    receipt,
+                    revision,
+                    Token
+                )
+            )
+        );
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await InTransactionAsync(session, transaction =>
+                processor.ProcessNextAsync(transaction, Subscription, new Handler(false), Token)
+            )
+        );
+
+        var cutoff = await CutoffAfterCompletedWorkAsync();
+        Assert.Equal(
+            1,
+            await InTransactionAsync(session, transaction =>
+                SqlServerInboxRetention.DeleteProcessedBatchAsync(
+                    transaction,
+                    SqlServerBilling.Inbox,
+                    Subscription,
+                    message.ProducerKey,
+                    cutoff,
+                    10,
+                    Token
+                )
+            )
+        );
+    }
+
+    // Every outbox result decided on a changed-row count, on one session: failure accounting,
+    // retry, completion and retention.
+    private async Task AssertOutboxRowCountsAsync(SqlConnection session)
+    {
+        var message = Message();
+        await InTransactionAsync(session, async transaction =>
+        {
+            await Outbox.EnqueueAsync(transaction, message, Token);
+            return true;
+        });
+
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await new SqlServerOutboxDispatcher<Billing>(
+                SqlServerBilling.Outbox,
+                new Publisher { Failing = true },
+                Dispatch,
+                new FixedPolicy(new OutboxFailureDecision.DeadLetter("billing.refused"))
+            ).DispatchNextAsync(session, Token)
+        );
+
+        long revision = await ScalarAsync<long>(
+            "SELECT revision FROM billing.[outbox]]messages] WHERE message_id = @id",
+            message.MessageId
+        );
+        Assert.Equal(
+            OutboxRetryResult.Retried,
+            await InTransactionAsync(session, transaction =>
+                new SqlServerOutboxDeadLetters<Billing>(SqlServerBilling.Outbox).RetryAsync(
+                    transaction,
+                    Route,
+                    message.MessageId,
+                    revision,
+                    Token
+                )
+            )
+        );
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await new SqlServerOutboxDispatcher<Billing>(
+                SqlServerBilling.Outbox,
+                new Publisher(),
+                Dispatch
+            ).DispatchNextAsync(session, Token)
+        );
+
+        var cutoff = await CutoffAfterCompletedWorkAsync();
+        Assert.Equal(
+            1,
+            await InTransactionAsync(session, transaction =>
+                SqlServerOutboxRetention.DeleteCompletedBatchAsync(
+                    transaction,
+                    SqlServerBilling.Outbox,
+                    Route,
+                    cutoff,
+                    10,
+                    Token
+                )
+            )
+        );
+    }
+
+    private static async Task<T> InTransactionAsync<T>(
+        SqlConnection session,
+        Func<DbTransaction, Task<T>> operation
+    )
+    {
+        await using var transaction = await session.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
+        var result = await operation(transaction);
+        await transaction.CommitAsync(Token);
+        return result;
+    }
+
+    // A cutoff strictly after every completion so far: SYSDATETIMEOFFSET() advances in steps, so
+    // a reading straight after a completion can equal its time.
+    private async Task<DateTimeOffset> CutoffAfterCompletedWorkAsync()
+    {
+        const string now = "SELECT SYSDATETIMEOFFSET()";
+        var completedBy = await ScalarAsync<DateTimeOffset>(now, null);
+        DateTimeOffset cutoff;
+        do cutoff = await ScalarAsync<DateTimeOffset>(now, null);
+        while (cutoff <= completedBy);
+
+        return cutoff;
+    }
+
+    // Enqueues a message whose payload text has the given length, with a route key and metadata
+    // whose lengths vary too.
+    private async Task EnqueueAsync(SqlServerOutbox<Billing> outbox, int payloadLength)
+    {
+        string suffix = new('x', payloadLength % 50);
+        var message = new OutgoingMessage(
+            Guid.NewGuid(),
+            Route + suffix,
+            Route + suffix,
+            1,
+            JsonSerializer.SerializeToElement(new string('a', payloadLength - 2)),
+            "tenant" + suffix,
+            "correlation" + suffix
+        );
+        Assert.Equal(payloadLength, message.Payload.GetRawText().Length);
+
+        var transaction = await BeginAsync();
+        await outbox.EnqueueAsync(transaction, message, Token);
+        await transaction.CommitAsync(Token);
+    }
+
+    // The cached plans of the INSERT into this test's own table; each declaration of the
+    // statement's parameters is a separate entry.
+    private async Task<int> CachedInsertPlansAsync(StorageTable table)
+    {
+        var session = await OpenAsync();
+        await using var command = session.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM sys.dm_exec_query_stats AS stats
+            CROSS APPLY sys.dm_exec_sql_text(stats.sql_handle) AS statement
+            WHERE CHARINDEX(@insert, statement.text) > 0
+            """;
+        command.Parameters.AddWithValue("insert", $"INSERT INTO [{table.Schema}].[{table.Name}]");
+        return (int)(await command.ExecuteScalarAsync(Token))!;
     }
 
     private async Task<DbTransaction> BeginAsync() =>
@@ -645,6 +925,22 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
     private sealed class FixedPolicy(OutboxFailureDecision decision) : IOutboxFailurePolicy<Billing>
     {
         public OutboxFailureDecision Decide(OutboxFailure failure) => decision;
+    }
+
+    private sealed class DeadLetterInboxFailure : IInboxFailurePolicy<Billing>
+    {
+        public InboxFailureDecision Decide(InboxFailure failure) =>
+            new InboxFailureDecision.DeadLetter("billing.refused");
+    }
+
+    private sealed class Handler(bool failing) : IInboxHandler<Billing>
+    {
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            failing
+                ? Task.FromException(
+                    new InvalidOperationException("The invoice could not be issued.")
+                )
+                : Task.CompletedTask;
     }
 
     // Runs the test's hold, then returns or fails as a transport would.

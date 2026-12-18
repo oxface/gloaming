@@ -58,7 +58,10 @@ public static class StoredParticipants
     /// undefined <see cref="StoredParticipant.Read"/>. Nothing is read.
     /// </exception>
     /// <exception cref="InvalidOperationException">A stored row is missing or doesn't match.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The token was cancelled before or between reads; a provider may instead report a read it
+    /// cancels while the command runs with its own exception.
+    /// </exception>
     public static async Task VerifyAsync(
         string name,
         IEnumerable<StoredParticipant> unchanged,

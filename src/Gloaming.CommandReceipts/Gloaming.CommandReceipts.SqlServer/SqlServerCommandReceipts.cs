@@ -162,11 +162,19 @@ public sealed class SqlServerCommandReceipts
         Add(command, "id", key.OperationId);
     }
 
+    // Text is declared nvarchar(4000), or nvarchar(max) past 4,000 UTF-16 code units, never the
+    // value's own length, so a statement doesn't compile a cached plan per combination of lengths.
     private static void Add(DbCommand command, string name, object value)
     {
         var parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.Value = value;
+        if (value is string text)
+        {
+            parameter.DbType = DbType.String;
+            parameter.Size = text.Length <= 4000 ? 4000 : -1;
+        }
+
         command.Parameters.Add(parameter);
     }
 

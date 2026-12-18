@@ -89,6 +89,17 @@ Commands set no `CommandTimeout`, so each inherits the connection string's `Comm
 (SqlClient's default is 30 seconds). EF's command timeout setting doesn't apply to them. Lock
 waits follow the session's `LOCK_TIMEOUT`.
 
+Results that depend on how many rows a statement changed read `@@ROWCOUNT` in the statement's
+own batch, not the driver's count: intake's `Queued`, completion and failure accounting in
+processing steps and dispatch, `RetryAsync` and the retention counts. `SET NOCOUNT ON`, whether
+a pooled session kept it or the server's `user options` set it, and statements inside triggers
+therefore don't change them.
+
+Text parameters are declared `nvarchar(4000)`, or `nvarchar(max)` for a value longer than 4,000
+characters, never with the value's own length, so values of different lengths reuse a
+statement's cached plan. Only a payload can be that long, so a statement has at most two
+parameter declarations.
+
 ## Locking
 
 - **Claims** select the next eligible row `WITH (UPDLOCK, READPAST, ROWLOCK)` through the
@@ -163,6 +174,11 @@ waits follow the session's `LOCK_TIMEOUT`.
   completed strictly before its cutoff, so a cutoff read from the database clock just after a
   completion can equal that completion's time and keep the row. A lease or retry delay that
   would move a time past the year 9999 fails the statement.
+- **Triggers.** Don't add a trigger to an outbox table. The claim returns the leased row with
+  `UPDATE … OUTPUT`, which SQL Server refuses with error 334 while the table has an enabled
+  trigger, so every dispatch fails; PostgreSQL's `RETURNING` has no such rule. The rows a
+  trigger on an inbox table writes don't change any result, because results count rows with
+  `@@ROWCOUNT` ([above](#transactions-and-isolation)). The suite proves both.
 - **Row security.** This package neither supports nor proves SQL Server row-level security;
   reads see what the login's permissions allow. Restrict access with grants, and authorize
   every dead-letter, retention and diagnostics call in consumer code.

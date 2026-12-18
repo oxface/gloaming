@@ -114,6 +114,69 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     public static TheoryData<string> RejectedNames =>
         [new string('a', 129), "receipts\0shadow", "", "   "];
 
+    // Text parameters are declared nvarchar(4000), or nvarchar(max) past 4,000 characters, never
+    // with the value's own length, so keys, inputs and results of different lengths share the
+    // read's and the insert's cached plans.
+    [Fact]
+    public async Task ReceiptsOfDifferentLengthsShareOneCachedPlanPerStatementUpTo4000Characters()
+    {
+        var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot: false);
+        await harness.CreateDatabaseAsync(Token);
+        string table = "plans_" + Guid.NewGuid().ToString("N");
+        var store = new SqlServerCommandReceipts("dbo", table);
+        await using var connection = await harness.OpenAsync(Token);
+        await using (var create = connection.CreateCommand())
+        {
+            create.CommandText = store.CreateTableSql();
+            await create.ExecuteNonQueryAsync(Token);
+        }
+
+        async Task RetainAsync(int length)
+        {
+            string suffix = new('x', length % 50);
+            var key = new CommandReceiptKey("tenant" + suffix, "publish" + suffix, Guid.NewGuid());
+            await using var transaction = await connection.BeginTransactionAsync(Token);
+            Assert.Null(await store.AcquireAsync(transaction, key, new string('i', length), Token));
+            await store.RetainAsync(
+                transaction,
+                key,
+                new string('i', length),
+                new(1, new string('r', length)),
+                Token
+            );
+            await transaction.CommitAsync(Token);
+        }
+
+        async Task<(int Reads, int Inserts)> CachedPlansAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT COUNT(CASE WHEN CHARINDEX(N'SELECT format_version', statement.text) > 0 THEN 1 END),
+                       COUNT(CASE WHEN CHARINDEX(N'INSERT INTO', statement.text) > 0 THEN 1 END)
+                FROM sys.dm_exec_query_stats AS stats
+                CROSS APPLY sys.dm_exec_sql_text(stats.sql_handle) AS statement
+                WHERE CHARINDEX(@table, statement.text) > 0
+                """;
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "table";
+            parameter.Value = $"[dbo].[{table}]";
+            command.Parameters.Add(parameter);
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            Assert.True(await reader.ReadAsync(Token));
+            return (reader.GetInt32(0), reader.GetInt32(1));
+        }
+
+        foreach (int length in new[] { 1, 37, 4000 })
+            await RetainAsync(length);
+        Assert.Equal((1, 1), await CachedPlansAsync());
+
+        // Input and result declare nvarchar(max) past 4,000 characters: one more insert plan,
+        // whatever the length.
+        foreach (int length in new[] { 4001, 9000 })
+            await RetainAsync(length);
+        Assert.Equal((1, 2), await CachedPlansAsync());
+    }
+
     [Theory]
     [MemberData(nameof(RejectedNames))]
     public void StoreRejectsInvalidNamesWithTheRuleForThatParameter(string name)
