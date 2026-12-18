@@ -379,8 +379,8 @@ it. Each builds every command it issues through one internal helper that sets no
 `CommandTimeout` (`RlsCommands.Command`, `FeedStorage.Command`) and quotes through one function
 (`RlsCommands.Quote`, `FeedStorage.Quote`). RLS policy deployment
 (`TenantRowSecurityInventory.ApplyAsync`) runs its DDL through that helper, not EF raw SQL, so
-EF's command interceptors and logging don't see it. The feed's reads, checkpoint statements and
-projection output verification take the driver's timeout, which matters to a consumer who sets
+EF's command interceptors and logging don't see it. The feed's reads and checkpoint statements
+take the driver's timeout, which matters to a consumer who sets
 only EF's timeout; a projection's output save through `SaveChanges` and any EF work in the
 consumer's callback keep EF's. Neither package classifies database errors. The `DbCommand`
 parameters in RLS belong to EF command-interceptor overrides; the package constructs none.

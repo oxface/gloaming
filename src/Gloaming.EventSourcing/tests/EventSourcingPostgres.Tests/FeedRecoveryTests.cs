@@ -793,21 +793,11 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("suppress")]
-    [InlineData("accept")]
     [InlineData("detach")]
-    [InlineData("original")]
-    [InlineData("savepoint")]
     public async Task SuppressedProjectionSaveCannotAdvanceCheckpoint(string omission)
     {
         string connection = await SetupAsync();
         await LedgerAsync(connection, 1, 10, Token);
-        if (omission == "original")
-        {
-            await using var before = Services(connection);
-            await Feed(before).ProjectNextAsync(Ledger(), Limits, Token);
-            await LedgerAsync(connection, 2, 5, Token);
-        }
-
         await using (var suppressed = Services(connection, new SuppressProjectionSave(omission)))
             Assert.Equal(
                 ProjectionStatus.Failed,
@@ -821,7 +811,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         );
         await using var scope = fresh.CreateAsyncScope();
         Assert.Equal(
-            omission == "original" ? 15 : 10,
+            10,
             (
                 await scope
                     .ServiceProvider.GetRequiredService<Views>()
@@ -831,52 +821,23 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
+    // The turn trusts the context's save. It refuses only one that returns with the staged writes
+    // still pending or detached; an interceptor that accepts changes or rolls a savepoint back is
+    // the consumer's own code and is not detected.
     private sealed class SuppressProjectionSave(string omission) : SaveChangesInterceptor
     {
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData,
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default
         )
         {
-            var database = eventData.Context!;
             if (omission == "suppress")
-                return InterceptionResult<int>.SuppressWithResult(0);
+                return ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
 
-            if (omission == "accept")
-                database.ChangeTracker.AcceptAllChanges();
-            else if (omission == "detach")
-                database.ChangeTracker.Clear();
-            else if (omission == "savepoint")
-                await database.Database.CurrentTransaction!.CreateSavepointAsync(
-                    "output_guard",
-                    cancellationToken
-                );
-            else
-                foreach (var entry in database.ChangeTracker.Entries<LedgerView>())
-                {
-                    entry.Property(x => x.Amount).OriginalValue = entry
-                        .Property(x => x.Amount)
-                        .CurrentValue;
-                    entry.Property(x => x.Amount).IsModified = false;
-                }
-
-            return result;
-        }
-
-        public override async ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData,
-            int result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (omission == "savepoint")
-                await eventData.Context!.Database.CurrentTransaction!.RollbackToSavepointAsync(
-                    "output_guard",
-                    cancellationToken
-                );
-
-            return result;
+            foreach (var entry in eventData.Context!.ChangeTracker.Entries().ToArray())
+                entry.State = EntityState.Detached;
+            return ValueTask.FromResult(result);
         }
     }
 
@@ -925,7 +886,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task NativeProjectionDeletionIsVerifiedBeforeItsCheckpointCommits()
+    public async Task NativeProjectionDeletionCommitsWithItsCheckpoint()
     {
         string connection = await SetupAsync();
         await LedgerAsync(connection, 1, 10, Token);
@@ -938,6 +899,13 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             "ledger-v1",
             async (db, _, _, ct) => db.Remove(await db.Set<LedgerView>().SingleAsync(ct))
         );
+        // A suppressed save leaves the deletion pending, so it cannot advance the checkpoint.
+        await using (var suppressed = Services(connection, new SuppressProjectionSave("suppress")))
+            Assert.Equal(
+                ProjectionStatus.Failed,
+                (await Feed(suppressed).ProjectNextAsync(remove, Limits, Token)).Status
+            );
+
         Assert.Equal(
             ProjectionStatus.Applied,
             (await Feed(services).ProjectNextAsync(remove, Limits, Token)).Status

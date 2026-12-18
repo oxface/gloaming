@@ -64,7 +64,8 @@ disable, source mutation or feed retention rights. These credentials and trusted
 are part of the contract, not an authorization model supplied by copied tenant keys.
 
 Projection credentials need source-independent feed head/entries SELECT, checkpoint SELECT/INSERT/
-UPDATE, pointer SELECT/INSERT/UPDATE and their selected output rights. Activation additionally needs
+UPDATE, pointer SELECT/INSERT/UPDATE and the output rights their reducers' writes need.
+Activation additionally needs
 `UPDATE(singleton)` on `feed_head` for native `FOR UPDATE`; grant no update rights on position,
 identity, protocol or transaction columns. The singleton check permits only `true`. Projection
 credentials can change technical progress and must be trusted for that role. Runtime readers need
@@ -105,14 +106,14 @@ var generation = new ProjectionGeneration<ReportingDatabase>(
     async (db, selectedGeneration, facts, cancellation) =>
     {
         // Decode consumer-owned aliases/schema/body, select complete ownership keys,
-        // and stage only rows qualified by selectedGeneration. No SaveChanges here.
+        // and write only rows qualified by selectedGeneration; the turn saves staged rows.
         await ApplyBalancesAsync(db, selectedGeneration, facts.Events, cancellation);
     });
 var turn = await feed.ProjectNextAsync(generation, limits, token);
 ```
 
-The feed's own SQL (`ReadAsync`, the checkpoint statements of `ProjectNextAsync` and
-`ActivateAsync`, and the projection output verification) runs on the resolved context's Npgsql
+The feed's own SQL (`ReadAsync` and the checkpoint statements of `ProjectNextAsync` and
+`ActivateAsync`) runs on the resolved context's Npgsql
 connection and takes that connection string's `Command Timeout`; EF's command timeout doesn't
 apply to it. The output rows a callback stages are saved by EF's `SaveChanges`, so that save, and
 any EF query a callback runs, still takes EF's command timeout. A consumer that bounds both sets
@@ -163,48 +164,35 @@ identity fails before callback; the identity is a consumer compatibility asserti
 hash or proof of business meaning.
 
 A cooperative transaction advisory lock excludes competing turns for the same feed/projection/
-generation; a hash collision can cause extra `Busy` results. There is no FIFO. The callback stages
-selected output changes; the operation saves them, advances the exact checkpoint and commits both
-together. It may run again after rollback. Callbacks must not save, clear/disconnect staged changes,
-replace/commit transactions, append source facts, mutate technical progress, independently commit
-or perform external effects. Ordinary EF saves during callback are rejected. A callback that
+generation; a hash collision can cause extra `Busy` results. There is no FIFO. The callback
+writes generation-qualified output in the turn's transaction: it can stage EF changes, save them
+itself or run SQL on the context's connection. The operation then saves what is still staged,
+advances the exact checkpoint and commits both together. It may run again after rollback.
+Callbacks must not replace, commit or roll back the transaction, append source facts, mutate
+technical progress or perform external effects. A callback that
 replaces the transaction, commits, rolls back or disposes it through EF or natively, or closes the
-connection fails the turn afterward with `The callback replaced or completed the owning
-transaction.` The check is [`ParticipationTransactions.Current`](../../Gloaming.EntityFrameworkCore/README.md)
+connection fails the turn with `The callback replaced or completed the owning transaction.`; the
+turn checks this after the callback and again after the owned save, before its checkpoint
+statement. The check is [`ParticipationTransactions.Current`](../../Gloaming.EntityFrameworkCore/README.md)
 at `Pinned`, plus the connection identity, and shares that check's limit: Npgsql reuses a native
 transaction object for the next transaction begun natively on the connection, so a callback that
 ends the transaction and natively begins another passes. The module cannot undo effects from
 unsupported callback behavior or enforce arbitrary consumer output schemas. Consumer
 reducers/readers own aliases, upcasting and admission.
 
-The owned save detects pending/suppressed writes and verifies each selected row/deletion against
-native stored values before checkpoint advancement. Selected scalar values must survive the save
-composition; native store-generated values may be assigned during save. Verification adds one
-native read to a turn that stages output, split into further reads only when the selected values
-need more than 32,767 parameters. Each selected value is bound as the save binds it and cast by
-PostgreSQL to its mapped column type, and its JSON form (`to_jsonb`) is compared with that of the
-stored value. A value therefore matches as its column stores it, such as a timestamp at
-microsecond precision or a `numeric(p,s)` value at its scale. Numbers compare by value (floating
-point at the default `extra_float_digits`) and JSON by content; strings and other values compare
-exactly, so a nondeterministic column collation does not make two different strings match. A
-selected key that matches more than one stored row fails. A deployed column that rounds further
-than its mapped type, such as `timestamptz(3)` mapped as `timestamptz`, fails verification for
-values it rounds. Projection credentials require output SELECT as well as selected write rights.
-That SELECT must have unfiltered native visibility for every selected output key; output RLS or
-other security filtering is unsupported. A hidden row cannot serve as evidence that a selected
-deletion reached storage. Consumers own and review these native visibility/grant assumptions.
-Reducers must bound their own fan-out; event-page limits do not bound how many output rows consumer
-code stages. Other save preparers may add effects but must preserve these projected values.
-
-Selected output supports ordinary single-table EF entities with primitive numeric/boolean/character
-values, enums, strings, Guid, decimal, native date/time values, byte arrays and JsonElement. Bytea
-snapshots are independent and compare by content. Insert defaults exempt only unspecified/temporary
-or ignored values; explicit values and existing-row updates remain protected. Identity keys and
-computed columns receive their operation-specific native generation rules. Owned/complex/inherited/
-split/shared or alternate view/query/function read mappings, arbitrary CLR objects, other arrays and
-conditional update-generation modes are rejected before the owned save. Consumers may use simpler
-scalar outputs or prove a separate adapter rather than treating an unsupported mapping as
-successful progress.
+The turn trusts the context's save, as the event store does, and reads no output back. After
+the owned save it checks only the change tracker: a staged insert or update left pending, as when
+an interceptor suppresses the save, or detached, and a staged deletion left pending, fail the turn
+before the checkpoint advances. A save interceptor that accepts changes without writing them,
+detaches a deletion or rolls a savepoint back, and a trigger that rewrites an output row, are the
+consumer's own code and schema; the turn does not detect them, and it does not check output the
+callback writes with SQL. Any entity type EF can save can be an output; the turn adds no mapping
+rule of its own. It issues no output read and sets no rule for output grants or row-level
+security, though EF's own statements still need column `SELECT` where PostgreSQL requires it:
+keys and concurrency tokens in an UPDATE or DELETE predicate, and store-generated values read
+back with `RETURNING`. A page can hold events of several owners, so the projection's credentials
+must be able to write every row a page produces. Reducers must bound their own fan-out;
+event-page limits do not bound how many output rows consumer code stages.
 
 Poison input, native constraint/checkpoint/save failures or cancellation stop progress and dispose
 the scope. Once commit starts, missing acknowledgment returns `Indeterminate`;
