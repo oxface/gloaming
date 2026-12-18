@@ -28,15 +28,12 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
     // Each defect passes the retained envelope protocol and reader; only OutgoingMessage admission
     // refuses it.
     [Theory]
-    [InlineData("budget")]
+    [InlineData("payload")]
     [InlineData("name")]
     public Task CompletionRebuildsItsRetainedEnvelopeThroughAdmission(string defect) =>
         defect == "name"
             ? CompletionRefusesAsync<ArgumentException>("{Message,MessageName}", "\"\"")
-            : CompletionRefusesAsync<JsonException>(
-                "{Message,Payload}",
-                $"[{string.Join(",", Enumerable.Repeat("1e131000", 9))}]"
-            );
+            : CompletionRefusesAsync<ArgumentException>("{Message,Payload}", "null");
 
     // The retained reader's depth bound refuses this payload before admission runs.
     [Fact]

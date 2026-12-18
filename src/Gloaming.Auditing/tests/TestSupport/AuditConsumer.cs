@@ -138,9 +138,9 @@ public static class AuditConsumer
         return document.RootElement.Clone();
     }
 
-    // PostgreSQL renders {"text": "x…x"} as the text plus 12 bytes of punctuation and name.
-    public static JsonElement CanonicalBytes(int bytes) =>
-        JsonSerializer.SerializeToElement(new { text = new string('x', bytes - 12) });
+    // {"text":"x…x"}: exactly the given number of UTF-8 bytes of JSON text, at least 11.
+    public static JsonElement Sized(int bytes) =>
+        JsonSerializer.SerializeToElement(new { text = new string('x', bytes - 11) });
 
     // Rewrites one stored audit's details behind EF, as another writer could. Only fixed
     // identifiers and the harness's literal are composed into the statement.

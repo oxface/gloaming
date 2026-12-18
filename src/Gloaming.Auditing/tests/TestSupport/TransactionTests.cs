@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.Json;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -227,7 +228,7 @@ public abstract class TransactionTests(TestDatabase provider)
         var details =
             limit == "depth"
                 ? AuditConsumer.NestedArrays(64)
-                : AuditConsumer.CanonicalBytes(1024 * 1024);
+                : AuditConsumer.Sized(JsonAdmission.DefaultMaximumBytes);
         await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -241,6 +242,42 @@ public abstract class TransactionTests(TestDatabase provider)
         await using var read = AuditDatabase.Open(provider, connection);
         var stored = await read.Set<AuditRecord>().SingleAsync(Token);
         Assert.True(JsonElement.DeepEquals(details, stored.Details));
+    }
+
+    // Staging bounds details by the UTF-8 bytes of their JSON text, 1 MiB unless the store is
+    // configured with another budget. One byte more is refused before anything is staged, so
+    // the same context then stages and saves details of exactly the budget.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(64)]
+    public async Task StagingRefusesDetailsOneByteBeyondTheStoreBudget(int? configured)
+    {
+        string connection = await SetupAsync();
+        int budget = configured ?? JsonAdmission.DefaultMaximumBytes;
+        await using (var database = AuditDatabase.Open(provider, connection))
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                new EfAudit<AuditDatabase>(database, 0)
+            );
+            var audit = configured is { } set
+                ? new EfAudit<AuditDatabase>(database, set)
+                : new EfAudit<AuditDatabase>(database);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var refused = Assert.Throws<JsonException>(() =>
+                audit.Stage(AuditConsumer.Entry(details: AuditConsumer.Sized(budget + 1)))
+            );
+            Assert.Equal(
+                $"The audit details value exceeds {budget} bytes of JSON text.",
+                refused.Message
+            );
+            Assert.Empty(database.ChangeTracker.Entries<AuditRecord>());
+
+            audit.Stage(AuditConsumer.Entry(details: AuditConsumer.Sized(budget)));
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        Assert.Equal((0, 1), await CountsAsync(connection));
     }
 
     // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, is

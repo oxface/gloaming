@@ -242,6 +242,40 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
     }
 
+    // Staging bounds the payload by the UTF-8 bytes of its JSON text, 1 MiB by default, before
+    // anything is tracked; a payload of exactly the budget is staged and saved.
+    [Fact]
+    public async Task StagingRefusesAPayloadBeyondTheBudgetBeforeTrackingIt()
+    {
+        string connection = await SetupAsync();
+        await using var database = Open(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        int budget = Gloaming.Json.JsonAdmission.DefaultMaximumBytes;
+
+        var refused = Assert.Throws<JsonException>(() =>
+            new PostgresDueIntents<ContractDatabase>(database, Outbox).Stage(
+                Key(),
+                Due,
+                Sized(budget + 1)
+            )
+        );
+        Assert.Equal("The message payload exceeds 1048576 bytes of JSON text.", refused.Message);
+        Assert.Empty(database.ChangeTracker.Entries<DueIntentRecord>());
+
+        await using var fresh = Open(connection);
+        await using var staged = await fresh.Database.BeginTransactionAsync(Token);
+        new PostgresDueIntents<ContractDatabase>(fresh, Outbox).Stage(Key(), Due, Sized(budget));
+        await fresh.SaveChangesAsync(Token);
+        await staged.CommitAsync(Token);
+        await ExpectedAsync(connection, 1, 0, 0);
+
+        static OutgoingMessage Sized(int bytes)
+        {
+            using var document = JsonDocument.Parse($"[\"{new string('x', bytes - 4)}\"]");
+            return new(Guid.NewGuid(), "global-route", "reminder.ready", 7, document.RootElement);
+        }
+    }
+
     [Fact]
     public async Task FailedOrReplacedOperationStateRequiresFreshRecovery()
     {

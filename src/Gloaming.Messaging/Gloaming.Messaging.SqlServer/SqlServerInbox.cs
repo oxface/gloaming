@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -18,16 +19,26 @@ namespace Gloaming.Messaging.SqlServer;
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>
 {
     private readonly InboxRows storage;
+    private readonly int maximumPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="SqlServerMessagingSchema.CreateInboxTableSql"/>.</param>
+    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// intake refuses a larger one.</param>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
-    public SqlServerInbox(StorageTable table)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// positive.</exception>
+    public SqlServerInbox(
+        StorageTable table,
+        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+    )
     {
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         storage = new(table);
+        this.maximumPayloadBytes = maximumPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -47,6 +58,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         SqlServerSql.RequireKey(subscriptionKey);
         ArgumentNullException.ThrowIfNull(message);
         SqlServerSql.RequireKey(message.ProducerKey, nameof(message));
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 

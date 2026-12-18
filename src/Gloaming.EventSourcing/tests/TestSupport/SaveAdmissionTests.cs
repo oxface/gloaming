@@ -47,7 +47,7 @@ public abstract class SaveAdmissionTests(TestDatabase provider)
                 // The feed's whole-row capture can unwrap 64 nested payload containers.
                 "deepest" => new string('[', 64) + "1" + new string(']', 64),
                 "deep" => new string('[', 65) + "1" + new string(']', 65),
-                // One canonical byte over the budget.
+                // One byte of JSON text over the budget.
                 "long" => $"[\"{new string('x', PayloadBudget - 3)}\"]",
                 // A name repeated after unescaping, of which JSONB would keep only the last.
                 "repeated" => """{"x":1,"\u0078":2}""",

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -14,16 +15,26 @@ namespace Gloaming.Messaging.Postgres;
 public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
 {
     private readonly string table;
+    private readonly int maximumPayloadBytes;
 
     /// <summary>Binds enqueue to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
     /// <see cref="PostgresMessagingSchema.CreateOutboxTableSql"/>.</param>
+    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// enqueue refuses a larger one.</param>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
-    public PostgresOutbox(StorageTable table)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// positive.</exception>
+    public PostgresOutbox(
+        StorageTable table,
+        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+    )
     {
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         this.table = PostgresSql.Quote(table);
+        this.maximumPayloadBytes = maximumPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -35,6 +46,7 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
 

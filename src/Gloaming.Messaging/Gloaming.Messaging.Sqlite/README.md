@@ -136,10 +136,10 @@ roll back a saved business change with its message and run an `EfInboxHandler<TC
 
 | Method | Binds | Lifetime |
 | --- | --- | --- |
-| `AddSqliteOutbox<TStore>(table)` | `IOutbox<TStore>` | Scoped |
+| `AddSqliteOutbox<TStore>(table, maximumPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddSqliteOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddSqliteOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
-| `AddSqliteInbox<TStore>(table)` | `IInbox<TStore>` | Scoped |
+| `AddSqliteInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqliteInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqliteInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 

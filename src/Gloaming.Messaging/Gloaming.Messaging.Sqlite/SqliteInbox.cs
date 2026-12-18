@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -16,15 +17,25 @@ namespace Gloaming.Messaging.Sqlite;
 public sealed class SqliteInbox<TStore> : IInbox<TStore>
 {
     private readonly SqliteInboxRows storage;
+    private readonly int maximumPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="SqliteMessagingSchema.CreateInboxTableSql"/>.</param>
-    public SqliteInbox(StorageTable table)
+    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// intake refuses a larger one.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// positive.</exception>
+    public SqliteInbox(
+        StorageTable table,
+        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+    )
     {
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         storage = new(table);
+        this.maximumPayloadBytes = maximumPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -43,6 +54,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         SqliteSql.RequireKey(subscriptionKey);
         ArgumentNullException.ThrowIfNull(message);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, "Inbox intake");
 

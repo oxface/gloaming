@@ -81,11 +81,16 @@ schemaVersion, payload), token)`, then saves/commits. The operation locks the ge
 commit, reads at most 101 retained contributions, and admits only an explicit expected identity.
 The contribution admits its non-null JSON with the
 [message payload rule](../Gloaming.Messaging/README.md#payload-admission): at most 64 nested
-containers, 1 MiB of canonical JSON, only values JSONB can store and no repeated property names.
-A violation fails with `JsonException` before staging. Each later addition, including an equal
-retry, reads up to 101 retained values under the generation lock and admits each again, so when
-every retained value was admitted, an addition renders at most 101 MiB of them. A value another
-writer stored beyond the budget is rendered in full before that readback admission rejects it,
+containers, only values JSONB can store and no repeated property names. A violation fails with
+`JsonException` before staging, and so does a value whose JSON text is longer than 1 MiB
+(1,048,576 bytes) of UTF-8, counted as given
+([size budget](../../Gloaming.Json/README.md#size-budget)); registration applies the same size
+check to the completion and timeout notices. Each later addition, including an equal
+retry, reads up to 101 retained values under the generation lock and admits each again, without
+the size check. The size check bounds the text written, not the text PostgreSQL renders when
+the values are read back, which separators and numbers in exponent notation can make larger. A
+value another writer stored outside the rule is rendered in full before that readback admission
+rejects it,
 and every later addition to the generation then fails with `InvalidDataException`, with the
 admission `JsonException` as its inner exception; an eligible timeout reads no values and still
 closes it. Retained terminal-envelope wrappers accommodate the same

@@ -49,7 +49,7 @@ load. Native deadlocks, serialization errors, cancellation and statement timeout
 failures requiring fresh consumer decisions. No sequence/timestamp completeness watermark is used.
 
 The feed stores the entire native source row as JSONB. Stream/event keys are copied as JSONB arrays;
-their persisted canonical JSON text uses `C` collation for ordering and uniqueness, independently
+their rendered JSON text uses `C` collation for ordering and uniqueness, independently
 of database locale. Within a position, order is source, complete stream-key text, numeric stream
 version, complete event-key text. This is a technical publication order; numeric key components
 are ordered as encoded text. Source UPDATE/DELETE/TRUNCATE are refused by installed triggers.
@@ -133,12 +133,19 @@ page byte budget is independent of this nesting bound.
 
 `EventStore.AppendAsync` and the required-inline-state save guard
 [admit](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission) only payloads
-of at most 64 containers and 1 MiB of canonical JSON, so the rows they write fit the nesting
-bound. An envelope adds the row's other columns to the payload, so choose a byte limit above
-1 MiB for those sources: 2 MiB suffices for the supplied `StoredEventRecord` envelope; add the
-size of any consumer envelope columns. Other writers, including EF saves that bypass the guard,
+of at most 64 containers, so the rows they write fit the nesting bound, and at most the events
+table's budget of JSON text, 1 MiB unless set. PostgreSQL renders a stored payload with a space
+after each separator and every number in full positional form, so the captured payload can be
+larger than the text the budget measured: `1e131071`, 8 bytes, renders as 131,072 digits. An
+envelope also adds the row's other columns to the payload. Choose a byte limit that covers the
+rendered payloads your producers write plus those columns; for the supplied `StoredEventRecord`
+envelope and payloads without exponent notation, one and a half times the budget plus 2 KiB
+suffices. The page limit is at most 16 MiB, so an events table budget above about 10 MiB can
+admit events no page holds.
+Other writers, including EF saves that bypass the guard,
 are not admitted; the producer must keep their payloads within the same bounds, which
-[`JsonAdmission.Admit`](../../Gloaming.Json/README.md) applies, and bound their other columns,
+[`JsonAdmission.Admit` and `JsonAdmission.AdmitSize`](../../Gloaming.Json/README.md) apply, and
+bound their other columns,
 or one row stops every projection at that entry. Consumer payload readers and projection
 serializers retain their own limits.
 A page can split one original source transaction; projection atomicity belongs to the selected page.

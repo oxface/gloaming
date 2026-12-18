@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -14,16 +15,26 @@ namespace Gloaming.Messaging.Postgres;
 public sealed class PostgresInbox<TStore> : IInbox<TStore>
 {
     private readonly InboxRows storage;
+    private readonly int maximumPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="PostgresMessagingSchema.CreateInboxTableSql"/>.</param>
+    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// intake refuses a larger one.</param>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
-    public PostgresInbox(StorageTable table)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// positive.</exception>
+    public PostgresInbox(
+        StorageTable table,
+        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+    )
     {
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         storage = new(table);
+        this.maximumPayloadBytes = maximumPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -40,6 +51,7 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
         ArgumentNullException.ThrowIfNull(message);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 

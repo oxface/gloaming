@@ -12,6 +12,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
     private readonly DbContext database;
     private readonly EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> mapping;
     private readonly TimeProvider clock;
+    private readonly int maximumPayloadBytes;
 
     internal EventBatchEncoder(
         DbContext database,
@@ -27,6 +28,9 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         this.database = database;
         this.mapping = mapping;
         this.clock = clock;
+        maximumPayloadBytes = EventSourcingStorageExtensions.PayloadBudget(
+            database.Model.FindEntityType(typeof(TStoredEventRecord))
+        );
     }
 
     internal EncodedBatch<TStoredEventRecord> Encode(
@@ -124,6 +128,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             // Own the JSON lifetime independently of the mapping's originating JsonDocument.
             // Admission keeps every appended payload readable by the committed feed and other
             // retained readers; a rejected fact fails the batch before anything is tracked.
+            JsonAdmission.AdmitSize(row.Payload, "event payload", maximumPayloadBytes);
             row.Payload = JsonAdmission.Admit(row.Payload, "event payload");
 
             if (

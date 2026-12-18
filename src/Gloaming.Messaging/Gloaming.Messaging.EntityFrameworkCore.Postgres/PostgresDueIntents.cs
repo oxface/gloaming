@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -32,13 +33,18 @@ public sealed partial class PostgresDueIntents<TContext>
     }
 
     /// <summary>Stages one immutable occurrence; performs no I/O, save or commit. A retained key or delivery ID cannot be reused.</summary>
-    /// <remarks>Envelope admission already rejects payload objects that repeat a property name, which JSONB would collapse to the last one.</remarks>
+    /// <remarks>Envelope admission already rejects payload objects that repeat a property name, which JSONB would collapse to the last one. Staging refuses a payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text with <see cref="System.Text.Json.JsonException"/>. Release enqueues the payload as PostgreSQL renders it, which the outbox measures against its own budget; a rendering beyond that budget fails every release of the occurrence.</remarks>
     public void Stage(DueIntentKey key, DateTimeOffset dueAt, OutgoingMessage message)
     {
         try
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(message);
+            JsonAdmission.AdmitSize(
+                message.Payload,
+                "message payload",
+                JsonAdmission.DefaultMaximumBytes
+            );
             DueIntentStorage.RequireInstant(dueAt);
             scope.RequireTransaction();
             RequireUntracked(key);

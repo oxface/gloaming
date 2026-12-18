@@ -26,6 +26,11 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
 
     public abstract IOutbox<TStore> Outbox { get; }
     public abstract IInbox<TStore> Inbox { get; }
+
+    // The same tables' stores configured with another payload budget.
+    public abstract IOutbox<TStore> BudgetedOutbox(int maximumPayloadBytes);
+    public abstract IInbox<TStore> BudgetedInbox(int maximumPayloadBytes);
+
     public abstract IOutboxDeadLetters<TStore> OutboxDeadLetters { get; }
     public abstract IInboxDeadLetters<TStore> InboxDeadLetters { get; }
 

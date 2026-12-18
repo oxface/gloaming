@@ -127,7 +127,9 @@ audit.Property(row => row.Details)
 ```
 
 Admission applies the same JSON rules on every database, including those that only JSONB
-needs, such as rejecting a repeated property name.
+needs, such as rejecting a repeated property name. The size budget counts the UTF-8 bytes of the
+JSON text as given, the same on every database, so a value one store accepts is accepted on every
+database with the same budget ([size budget](../src/Gloaming.Json/README.md#size-budget)).
 
 **SQL Server limits:**
 
@@ -435,10 +437,11 @@ updates, even when the Gloaming implementation is unchanged. Regenerate fixtures
 separately reviewed application contract, never to conceal an incompatible reader.
 
 Messages and contribution values are limited to 64 JSON containers; no data rewrite is supplied.
-Their payloads are also limited to 1 MiB of canonical JSON, counted as PostgreSQL renders the
-stored JSONB value. Event store appends apply the same depth and size limits to event payloads,
-and audit entries to their details. None of these values can repeat a property name within an
-object. `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
+Each store that writes them also limits their JSON text to its budget, 1 MiB of UTF-8 unless the
+store sets another, counted as given. Event store appends apply the same depth and size limits to
+event payloads; audit entries apply the depth limit to their details, and audit staging the size
+limit. None of these values can repeat a property name within an object. Readers of retained rows
+don't apply the size budget. `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
 `Gloaming.Auditing.EntityFrameworkCore` restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
 as a dependency; it implements these limits and does not rewrite stored JSON
 ([durable JSON admission](adr/0034-durable-json-admission.md)).

@@ -53,6 +53,31 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task RegistrationPassesItsPayloadBudgetToEnqueue()
+    {
+        var services = new ServiceCollection();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            services.AddPostgresOutbox<OutboxConsumer>(Table, 0)
+        );
+        services.AddPostgresOutbox<OutboxConsumer>(Table, 8);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        using var payload = System.Text.Json.JsonDocument.Parse("[\"12345\"]");
+
+        // The budget is checked before the transaction is used.
+        var refused = await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+            scope
+                .ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
+                .EnqueueAsync(
+                    new UnusedTransaction(),
+                    new(Guid.NewGuid(), "route", "name", 1, payload.RootElement),
+                    TestContext.Current.CancellationToken
+                )
+        );
+        Assert.Equal("The message payload exceeds 8 bytes of JSON text.", refused.Message);
+    }
+
+    [Fact]
     public void EnqueueStaysScopedWithoutResolvingAContext()
     {
         var services = new ServiceCollection();

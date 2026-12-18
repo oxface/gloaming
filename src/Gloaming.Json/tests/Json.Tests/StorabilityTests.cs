@@ -7,8 +7,6 @@ namespace Gloaming.Json.Tests;
 // suite checks these limits against an actual server; this suite checks each edge.
 public sealed class StorabilityTests
 {
-    private const int Budget = 1_048_576;
-
     [Theory]
     [InlineData("1e131071")]
     [InlineData("-1e131071")]
@@ -95,18 +93,6 @@ public sealed class StorabilityTests
         AssertRejected("1" + new string('0', 131_072));
         AssertAccepted("0." + new string('0', 16_383));
         AssertRejected("0." + new string('0', 16_384));
-    }
-
-    [Fact]
-    public void NumbersAtTheNumericLimitsCountTheirFullRenderingAtTheBudget()
-    {
-        // 1e131071 renders as 131,072 digits and -1e-16383 as "-0." plus 16,383 digits.
-        const string numbers = "1e131071, -1e-16383";
-        int rendered = 131_072 + 3 + 16_383 + ", ".Length;
-        int pad = Budget - rendered - "[, \"\"]".Length;
-
-        AssertAccepted($"[{numbers}, \"{new string('x', pad)}\"]");
-        AssertRejected($"[{numbers}, \"{new string('x', pad + 1)}\"]");
     }
 
     [Fact]

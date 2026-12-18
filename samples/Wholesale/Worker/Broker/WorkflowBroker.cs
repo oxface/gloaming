@@ -341,6 +341,11 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         {
             return "receipt-conflict";
         }
+        catch (JsonException)
+        {
+            // The inbox refuses a payload beyond its budget before any SQL.
+            return "invalid-envelope";
+        }
         catch (PostgresException failure)
             when (failure.SqlState
                     is PostgresErrorCodes.CharacterNotInRepertoire
