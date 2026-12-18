@@ -16,6 +16,12 @@ public sealed partial class PublicApiShapeTests
         | BindingFlags.Static
         | BindingFlags.DeclaredOnly;
 
+    // Kind (c) delegates: the next step an ASP.NET Core middleware constructor must take.
+    private static readonly HashSet<string?> FrameworkDelegates =
+    [
+        "Microsoft.AspNetCore.Http.RequestDelegate",
+    ];
+
     [Fact]
     public void PublicSignaturesFollowTheDelegateTupleAndAttributeRules()
     {
@@ -182,11 +188,9 @@ public sealed partial class PublicApiShapeTests
 
     private static bool AllowedDelegate(Type part, Type slotType, ParameterInfo? parameter)
     {
-        // (c) A delegate type the host framework declares, such as ASP.NET Core's RequestDelegate.
-        if (
-            !IsGloaming(part.Assembly)
-            && part.Namespace?.StartsWith("System", StringComparison.Ordinal) == false
-        )
+        // (c) A delegate the host framework mandates. Only the named ones count: other framework
+        // delegates, such as ObjectFactory, can take IServiceProvider or return a task.
+        if (part == slotType && FrameworkDelegates.Contains(part.FullName))
             return true;
 
         // (a) A configure callback: a parameter named configure* that takes one options or

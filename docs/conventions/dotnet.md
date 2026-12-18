@@ -75,7 +75,9 @@ protected member of a shipping package.
   ASP.NET Core endpoint metadata.
 
 The [architecture tests](../../tests/Architecture.Tests/PublicApiShapeTests.cs) check every
-shipping package by reflection and accept the first three kinds of delegate by signature. Kind 4,
+shipping package by reflection. They accept kind 1 by parameter name and type, kind 2 as
+`Expression<…>`, and kind 3 for members that override or implement a framework member and for the
+framework delegates the test names, today only `RequestDelegate`. Kind 4,
 and any other exception the maintainer accepts, needs an entry in the test's
 [allowed list](../../tests/Architecture.Tests/PublicApiShapeTests.Allowed.cs) with one reason.
 An entry for a member that is due to change names the work item that changes it, and that change
