@@ -183,11 +183,16 @@ reducers/readers own aliases, upcasting and admission.
 The turn trusts the context's save, as the event store does, and reads no output back. After
 the owned save it checks only the change tracker: a staged insert or update left pending, as when
 an interceptor suppresses the save, or detached, and a staged deletion left pending, fail the turn
-before the checkpoint advances. A save interceptor that accepts changes without writing them,
-detaches a deletion or rolls a savepoint back, and a trigger that rewrites an output row, are the
-consumer's own code and schema; the turn does not detect them, and it does not check output the
-callback writes with SQL. Any entity type EF can save can be an output; the turn adds no mapping
-rule of its own. It issues no output read and sets no rule for output grants or row-level
+before the checkpoint advances. The turn runs no change detection of its own and saves under the
+context's own setting: with automatic detection off, the callback calls
+`ChangeTracker.DetectChanges()` itself, as native EF requires. An edit it leaves undetected is
+not written, and the checkpoint still advances. A change first staged during the owned save, such
+as a row a `SavedChanges` handler adds, is not saved and does not fail the turn. A save
+interceptor that accepts changes without writing them, detaches a deletion or rolls a savepoint
+back, and a trigger that rewrites an output row, are the consumer's own code and schema; the turn
+does not detect them, and it does not check output the callback writes with SQL. Any entity type
+EF can save can be an output; the turn adds no mapping rule of its own. It issues no output read
+and sets no rule for output grants or row-level
 security, though EF's own statements still need column `SELECT` where PostgreSQL requires it:
 keys and concurrency tokens in an UPDATE or DELETE predicate, and store-generated values read
 back with `RETURNING`. A page can hold events of several owners, so the projection's credentials

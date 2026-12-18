@@ -87,6 +87,54 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
         Assert.Equal(1L, await count.ExecuteScalarAsync(Token));
     }
 
+    // The turn runs no change detection of its own, as native EF saving doesn't with automatic
+    // detection off: an edit the callback leaves undetected is not written, yet the checkpoint
+    // advances. A callback that turns detection off calls DetectChanges itself.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 10)]
+    public async Task TurnSavesOnlyDetectedEditsWhenAutomaticDetectionIsOff(bool detect, int stored)
+    {
+        string connection = await SetupAsync();
+        await SqlAsync(
+            connection,
+            "INSERT INTO app.amounts(generation, amount) VALUES ('v1', 1);",
+            Token
+        );
+        await LedgerAsync(connection, 1, 10, Token);
+        var generation = new ProjectionGeneration<Outputs>(
+            "outputs",
+            "v1",
+            "outputs-v1",
+            async (db, _, _, ct) =>
+            {
+                db.ChangeTracker.AutoDetectChangesEnabled = false;
+                var row = await db.Set<AmountRow>().SingleAsync(ct);
+                row.Amount = 10;
+                if (detect)
+                    db.ChangeTracker.DetectChanges();
+            }
+        );
+        await using var services = Services(connection);
+        var feed = new PostgresEventFeed<Outputs>(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            Location
+        );
+
+        Assert.Equal(
+            ProjectionStatus.Applied,
+            (await feed.ProjectNextAsync(generation, Limits, Token)).Status
+        );
+        Assert.Equal(
+            ProjectionStatus.NoWork,
+            (await feed.ProjectNextAsync(generation, Limits, Token)).Status
+        );
+        await using var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        await using var amount = new NpgsqlCommand("SELECT amount FROM app.amounts", session);
+        Assert.Equal(stored, await amount.ExecuteScalarAsync(Token));
+    }
+
     private static async Task<string[]> NpgsqlStatementsAsync(Func<Task> action)
     {
         var statements = new ConcurrentQueue<string>();

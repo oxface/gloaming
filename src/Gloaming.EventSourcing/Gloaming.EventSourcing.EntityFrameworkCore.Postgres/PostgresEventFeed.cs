@@ -55,7 +55,9 @@ public sealed class PostgresEventFeed<TContext>
     /// progress updates and commits nothing. The callback writes generation-qualified projection
     /// rows in the turn's transaction, through the context (staged or saved) or through SQL on its
     /// connection; it must not end that transaction, append source facts or perform external
-    /// effects. Failed scopes are discarded and no retry is automatic.
+    /// effects. The turn runs no change detection of its own: with automatic detection off, the
+    /// callback calls <c>DetectChanges</c> itself. Failed scopes are discarded and no retry is
+    /// automatic.
     /// </summary>
     public Task<ProjectionResult> ProjectNextAsync(
         ProjectionGeneration<TContext> generation,
