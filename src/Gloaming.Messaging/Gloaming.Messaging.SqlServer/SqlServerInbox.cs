@@ -73,7 +73,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         )
         {
             InboxRows.EnvelopeParameters(insert, subscriptionKey, message);
-            if (await insert.ExecuteNonQueryAsync(cancellationToken) == 1)
+            if (await SqlServerSql.ExecuteCountAsync(insert, cancellationToken) == 1)
                 return InboxReceiveResult.Queued;
         }
 

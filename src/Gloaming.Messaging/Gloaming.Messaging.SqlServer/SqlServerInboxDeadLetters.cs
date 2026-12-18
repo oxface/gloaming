@@ -132,7 +132,7 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         SqlServerSql.Parameter(command, "id", messageId);
         SqlServerSql.Parameter(command, "receipt", expectedReceiptId);
         SqlServerSql.Parameter(command, "revision", expectedRevision);
-        int changed = await command.ExecuteNonQueryAsync(cancellationToken);
+        int changed = await SqlServerSql.ExecuteCountAsync(command, cancellationToken);
         return changed == 1 ? InboxRetryResult.Retried : InboxRetryResult.NotApplied;
     }
 

@@ -93,6 +93,19 @@ internal static class SqlServerSql
             );
     }
 
+    // The rows the command's one statement changed. ExecuteNonQuery's count is -1 under SET
+    // NOCOUNT ON, which a pooled session or the server's user options can leave on, and includes
+    // the rows a trigger's statements change. @@ROWCOUNT, read in the same batch, counts the
+    // statement alone either way. A failing statement still throws.
+    internal static async Task<int> ExecuteCountAsync(
+        DbCommand command,
+        CancellationToken cancellationToken
+    )
+    {
+        command.CommandText += ";\nSELECT @@ROWCOUNT;";
+        return (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
     // Null binds SQL NULL typed as text; callers pass null only for optional text values.
     internal static void Parameter(DbCommand command, string name, object? value)
     {

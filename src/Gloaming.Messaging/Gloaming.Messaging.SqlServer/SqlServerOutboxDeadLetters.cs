@@ -123,7 +123,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
         SqlServerSql.Parameter(command, "route", routeKey);
         SqlServerSql.Parameter(command, "id", messageId);
         SqlServerSql.Parameter(command, "revision", expectedRevision);
-        int changed = await command.ExecuteNonQueryAsync(cancellationToken);
+        int changed = await SqlServerSql.ExecuteCountAsync(command, cancellationToken);
         return changed == 1 ? OutboxRetryResult.Retried : OutboxRetryResult.NotApplied;
     }
 

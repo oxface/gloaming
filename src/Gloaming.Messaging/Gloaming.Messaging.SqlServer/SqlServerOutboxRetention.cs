@@ -65,7 +65,7 @@ public static class SqlServerOutboxRetention
         SqlServerSql.Parameter(command, "route", routeKey);
         SqlServerSql.Parameter(command, "cutoff", completedBefore);
         SqlServerSql.Parameter(command, "batch", batchSize);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        return await SqlServerSql.ExecuteCountAsync(command, cancellationToken);
     }
 }
 
