@@ -7,10 +7,6 @@ public sealed partial class PublicApiShapeTests
     private const string Selector =
         "kept, class (d): a pure selector of at most one argument that Gloaming calls synchronously";
 
-    private const string WorkflowObserver =
-        "kept: observers run synchronously and their exceptions abort the turn; an "
-        + "IProgress<WorkflowEvent> would post events asynchronously";
-
     private const string WorkflowHandler =
         "kept by the maintainer (A1): builder handlers follow the minimal-API idiom, and "
         + "consumers pass method groups";
@@ -51,13 +47,13 @@ public sealed partial class PublicApiShapeTests
         ] = Selector,
         [
             "R1 Gloaming.Agents.Workflows.NativeWorkflowExecution.ResumeAsync<TRequest,TResponse>(graph, head, checkpoints, requestId, response, observe, cancellationToken) parameter observe: delegate"
-        ] = WorkflowObserver,
+        ] = WorkflowsCard,
         [
             "R1 Gloaming.Agents.Workflows.NativeWorkflowExecution.StartAsync<TInput>(graph, input, checkpoints, observe, cancellationToken) parameter observe: delegate"
-        ] = WorkflowObserver,
+        ] = WorkflowsCard,
         [
             "R1 Gloaming.Agents.Workflows.NativeWorkflowExecution.StartWithoutCheckpointsAsync<TInput>(graph, input, observe, cancellationToken) parameter observe: delegate"
-        ] = WorkflowObserver,
+        ] = WorkflowsCard,
         // Gloaming.EntityFrameworkCore
         [
             "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.Matches(actual, expected, comparison) parameter comparison: delegate"
