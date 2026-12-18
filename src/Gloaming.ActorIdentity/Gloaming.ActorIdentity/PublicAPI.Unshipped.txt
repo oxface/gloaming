@@ -1,0 +1,51 @@
+#nullable enable
+Gloaming.ActorIdentity.Actor
+Gloaming.ActorIdentity.Actor.<Clone>$() -> Gloaming.ActorIdentity.Actor!
+Gloaming.ActorIdentity.Actor.Equals(Gloaming.ActorIdentity.Actor? other) -> bool
+Gloaming.ActorIdentity.Actor.Id.get -> Gloaming.ActorIdentity.ActorId?
+Gloaming.ActorIdentity.Actor.Kind.get -> Gloaming.ActorIdentity.ActorKind
+Gloaming.ActorIdentity.ActorContext
+Gloaming.ActorIdentity.ActorContext.<Clone>$() -> Gloaming.ActorIdentity.ActorContext!
+Gloaming.ActorIdentity.ActorContext.Actor.get -> Gloaming.ActorIdentity.Actor!
+Gloaming.ActorIdentity.ActorContext.ActorContext(Gloaming.ActorIdentity.Actor! actor, Gloaming.ActorIdentity.Actor? initiator = null) -> void
+Gloaming.ActorIdentity.ActorContext.Equals(Gloaming.ActorIdentity.ActorContext? other) -> bool
+Gloaming.ActorIdentity.ActorContext.Initiator.get -> Gloaming.ActorIdentity.Actor?
+Gloaming.ActorIdentity.ActorContextAccessor
+Gloaming.ActorIdentity.ActorContextAccessor.ActorContextAccessor() -> void
+Gloaming.ActorIdentity.ActorContextAccessor.Current.get -> Gloaming.ActorIdentity.ActorContext!
+Gloaming.ActorIdentity.ActorContextAccessor.Dispose() -> void
+Gloaming.ActorIdentity.ActorContextAccessor.Initialize(Gloaming.ActorIdentity.ActorContext! context) -> void
+Gloaming.ActorIdentity.ActorContextRequirements
+Gloaming.ActorIdentity.ActorId
+Gloaming.ActorIdentity.ActorId.<Clone>$() -> Gloaming.ActorIdentity.ActorId!
+Gloaming.ActorIdentity.ActorId.ActorId(string! value) -> void
+Gloaming.ActorIdentity.ActorId.Equals(Gloaming.ActorIdentity.ActorId? other) -> bool
+Gloaming.ActorIdentity.ActorId.Value.get -> string!
+Gloaming.ActorIdentity.ActorKind
+Gloaming.ActorIdentity.ActorKind.Anonymous = 1 -> Gloaming.ActorIdentity.ActorKind
+Gloaming.ActorIdentity.ActorKind.Human = 2 -> Gloaming.ActorIdentity.ActorKind
+Gloaming.ActorIdentity.ActorKind.System = 3 -> Gloaming.ActorIdentity.ActorKind
+Gloaming.ActorIdentity.IActorContextAccessor
+Gloaming.ActorIdentity.IActorContextAccessor.Current.get -> Gloaming.ActorIdentity.ActorContext!
+Gloaming.ActorIdentity.IActorContextInitializer
+Gloaming.ActorIdentity.IActorContextInitializer.Initialize(Gloaming.ActorIdentity.ActorContext! context) -> void
+Gloaming.ActorIdentity.IdentifiedActorRequiredException
+override Gloaming.ActorIdentity.Actor.Equals(object? obj) -> bool
+override Gloaming.ActorIdentity.Actor.GetHashCode() -> int
+override Gloaming.ActorIdentity.Actor.ToString() -> string!
+override Gloaming.ActorIdentity.ActorContext.Equals(object? obj) -> bool
+override Gloaming.ActorIdentity.ActorContext.GetHashCode() -> int
+override Gloaming.ActorIdentity.ActorContext.ToString() -> string!
+override Gloaming.ActorIdentity.ActorId.Equals(object? obj) -> bool
+override Gloaming.ActorIdentity.ActorId.GetHashCode() -> int
+override Gloaming.ActorIdentity.ActorId.ToString() -> string!
+static Gloaming.ActorIdentity.Actor.Anonymous.get -> Gloaming.ActorIdentity.Actor!
+static Gloaming.ActorIdentity.Actor.Human(Gloaming.ActorIdentity.ActorId! id) -> Gloaming.ActorIdentity.Actor!
+static Gloaming.ActorIdentity.Actor.operator !=(Gloaming.ActorIdentity.Actor? left, Gloaming.ActorIdentity.Actor? right) -> bool
+static Gloaming.ActorIdentity.Actor.operator ==(Gloaming.ActorIdentity.Actor? left, Gloaming.ActorIdentity.Actor? right) -> bool
+static Gloaming.ActorIdentity.Actor.System(Gloaming.ActorIdentity.ActorId! id) -> Gloaming.ActorIdentity.Actor!
+static Gloaming.ActorIdentity.ActorContext.operator !=(Gloaming.ActorIdentity.ActorContext? left, Gloaming.ActorIdentity.ActorContext? right) -> bool
+static Gloaming.ActorIdentity.ActorContext.operator ==(Gloaming.ActorIdentity.ActorContext? left, Gloaming.ActorIdentity.ActorContext? right) -> bool
+static Gloaming.ActorIdentity.ActorContextRequirements.RequireIdentifiedActor(this Gloaming.ActorIdentity.ActorContext! context) -> Gloaming.ActorIdentity.Actor!
+static Gloaming.ActorIdentity.ActorId.operator !=(Gloaming.ActorIdentity.ActorId? left, Gloaming.ActorIdentity.ActorId? right) -> bool
+static Gloaming.ActorIdentity.ActorId.operator ==(Gloaming.ActorIdentity.ActorId? left, Gloaming.ActorIdentity.ActorId? right) -> bool

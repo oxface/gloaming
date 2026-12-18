@@ -29,4 +29,18 @@
     <PackageReadmeSource Condition="'$(PackageReadmeSource)' == ''"
       >$(MSBuildProjectDirectory)/../README.md</PackageReadmeSource>
   </PropertyGroup>
+  <!-- Each package lists its public API in PublicAPI.Unshipped.txt; an undeclared public member
+       (RS0016) or a listed member that no longer exists (RS0017) fails the build. Nothing ships
+       before 1.0, so every package shares the one empty PublicAPI.Shipped.txt beside this file,
+       which the analyzer requires (RS0048). -->
+  <PropertyGroup Condition="'$(IsGloamingPackage)' == 'true'">
+    <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017</WarningsAsErrors>
+    <!-- RS0026 and RS0027 keep a shipped API binary compatible when optional parameters are
+         added. Nothing is compatible before 1.0; turn them on with the first shipped file. -->
+    <NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsGloamingPackage)' == 'true'">
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)PublicAPI.Shipped.txt" />
+  </ItemGroup>
 </Project>

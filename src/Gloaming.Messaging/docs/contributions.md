@@ -26,9 +26,9 @@ The save coordinator comes from `Gloaming.EntityFrameworkCore`. The registration
 finite-intent guard, and the save coordinator runs them on both native save paths; the
 registered operations resolve `IOutbox<WorkDatabase>`. Completion and
 timeout notices are inserted through that outbox at once on the context's transaction, before the
-save; commit only after the save succeeds. The constructor inspects the native
-model without opening a connection. Missing/changed mappings fail before operation I/O; the
-outbox table's existence is not checked.
+save; commit only after the save succeeds. The constructor reads the table names and query
+filters from the native model without opening a connection; a missing mapping or a query filter
+fails before operation I/O. The outbox table's existence is not checked.
 
 Consumer migrations deploy `contribution_sets` and `contributions` before writers start. Schema
 and table names are configurable and follow the package's

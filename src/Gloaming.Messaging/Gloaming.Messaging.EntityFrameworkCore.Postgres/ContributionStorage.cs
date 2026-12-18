@@ -16,19 +16,6 @@ internal sealed class ContributionStorage
         var content = Mapped(database, typeof(ContributionRecord));
         string schema = set.GetSchema()!;
         string setsTable = set.GetTableName()!;
-        string contributionsTable = content.GetTableName()!;
-        void Configure(ModelBuilder model) =>
-            model.ConfigurePostgresContributions(schema, setsTable, contributionsTable);
-        ProvidedTable.RequireMapping<ContributionSetRecord>(
-            database,
-            nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
-            Configure
-        );
-        ProvidedTable.RequireMapping<ContributionRecord>(
-            database,
-            nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
-            Configure
-        );
 
         if (
             set.GetDeclaredQueryFilters().Count != 0

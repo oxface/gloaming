@@ -1,0 +1,33 @@
+#nullable enable
+Gloaming.Tenancy.AspNetCore.HttpTenantCandidates
+Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions
+Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions
+Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions.DefaultRequirement.get -> Gloaming.Tenancy.AspNetCore.TenantRequirement
+Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions.DefaultRequirement.set -> void
+Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions.HttpTenantContextOptions() -> void
+Gloaming.Tenancy.AspNetCore.HttpTenantHostFilteringExtensions
+Gloaming.Tenancy.AspNetCore.HttpTenantResolutionException
+Gloaming.Tenancy.AspNetCore.HttpTenantResolutionException.HttpTenantResolutionException(string! message) -> void
+Gloaming.Tenancy.AspNetCore.IHttpTenantCandidateResolver
+Gloaming.Tenancy.AspNetCore.IHttpTenantCandidateResolver.ResolveAsync(string? candidate, Microsoft.AspNetCore.Http.HttpContext! httpContext, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Gloaming.Tenancy.TenantContext?>
+Gloaming.Tenancy.AspNetCore.IHttpTenantContextResolver
+Gloaming.Tenancy.AspNetCore.IHttpTenantContextResolver.ResolveAsync(Microsoft.AspNetCore.Http.HttpContext! httpContext, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Gloaming.Tenancy.TenantContext?>
+Gloaming.Tenancy.AspNetCore.TenantContextMiddleware
+Gloaming.Tenancy.AspNetCore.TenantContextMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!
+Gloaming.Tenancy.AspNetCore.TenantContextMiddleware.TenantContextMiddleware(Microsoft.AspNetCore.Http.RequestDelegate! next, System.Collections.Generic.IEnumerable<Microsoft.AspNetCore.Routing.MatcherPolicy!>! matcherPolicies) -> void
+Gloaming.Tenancy.AspNetCore.TenantRequirement
+Gloaming.Tenancy.AspNetCore.TenantRequirement.Required = 1 -> Gloaming.Tenancy.AspNetCore.TenantRequirement
+Gloaming.Tenancy.AspNetCore.TenantRequirement.TenantlessAllowed = 2 -> Gloaming.Tenancy.AspNetCore.TenantRequirement
+Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute
+Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute.Requirement.get -> Gloaming.Tenancy.AspNetCore.TenantRequirement
+Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute.TenantRequirementAttribute(Gloaming.Tenancy.AspNetCore.TenantRequirement requirement) -> void
+static Gloaming.Tenancy.AspNetCore.HttpTenantCandidates.FromRoute(Microsoft.AspNetCore.Http.HttpContext! context, string! routeValueName) -> string?
+static Gloaming.Tenancy.AspNetCore.HttpTenantCandidates.FromSubdomain(Microsoft.AspNetCore.Http.HttpContext! context, string! baseDomain) -> string?
+static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.AddHttpTenantContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.AddHttpTenantContext<TResolver>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.AddRouteTenancy<TResolver>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! routeValueName, System.Action<Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.AddSubdomainTenancy<TResolver>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! baseDomain, System.Action<Gloaming.Tenancy.AspNetCore.HttpTenantContextOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.AllowTenantless<TBuilder>(this TBuilder builder) -> TBuilder
+static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.RequireTenant<TBuilder>(this TBuilder builder) -> TBuilder
+static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.UseHttpTenantContext(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
+static Gloaming.Tenancy.AspNetCore.HttpTenantHostFilteringExtensions.UseTenantSubdomainHosts(this Microsoft.AspNetCore.HostFiltering.HostFilteringOptions! options, string! baseDomain) -> void

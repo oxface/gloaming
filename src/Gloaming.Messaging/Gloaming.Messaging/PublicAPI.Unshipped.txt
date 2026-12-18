@@ -1,0 +1,522 @@
+#nullable enable
+abstract Gloaming.Messaging.InboxFailureDecision.<Clone>$() -> Gloaming.Messaging.InboxFailureDecision!
+abstract Gloaming.Messaging.OutboxFailureDecision.<Clone>$() -> Gloaming.Messaging.OutboxFailureDecision!
+const Gloaming.Messaging.DeadLetterPageRequest.MaximumPageSize = 100 -> int
+const Gloaming.Messaging.MessagingFailureCodes.MaterializationFailed = "materialization-failed" -> string!
+const Gloaming.Messaging.MessagingFailureCodes.ProcessingFailed = "processing-failed" -> string!
+const Gloaming.Messaging.MessagingFailureCodes.PublicationFailed = "publication-failed" -> string!
+const Gloaming.Messaging.MessagingFailureRules.MaximumCodeLength = 128 -> int
+const Gloaming.Messaging.MessagingInstrumentation.ActivitySourceName = "Gloaming.Messaging" -> string!
+const Gloaming.Messaging.MessagingInstrumentation.MeterName = "Gloaming.Messaging" -> string!
+const Gloaming.Messaging.MessagingStorageRules.MaximumRetentionBatchSize = 1000 -> int
+Gloaming.Messaging.AccountedFailure
+Gloaming.Messaging.AccountedFailure.AccountedFailure() -> void
+Gloaming.Messaging.AccountedFailure.AccountedFailure(string! Code, System.TimeSpan? RetryDelay) -> void
+Gloaming.Messaging.AccountedFailure.Code.get -> string!
+Gloaming.Messaging.AccountedFailure.Code.init -> void
+Gloaming.Messaging.AccountedFailure.Deconstruct(out string! Code, out System.TimeSpan? RetryDelay) -> void
+Gloaming.Messaging.AccountedFailure.Equals(Gloaming.Messaging.AccountedFailure other) -> bool
+Gloaming.Messaging.AccountedFailure.RetryDelay.get -> System.TimeSpan?
+Gloaming.Messaging.AccountedFailure.RetryDelay.init -> void
+Gloaming.Messaging.DeadLetterPageRequest
+Gloaming.Messaging.DeadLetterPageRequest.After.get -> (System.DateTimeOffset DeadLetteredAt, System.Guid MessageId)?
+Gloaming.Messaging.DeadLetterPageRequest.FailureCode.get -> string?
+Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(System.Collections.Generic.IReadOnlyList<TItem>! observed, System.Func<TItem, (System.DateTimeOffset DeadLetteredAt, System.Guid MessageId)>! position) -> (TItem[]! Items, string? Continuation)
+Gloaming.Messaging.DeadLetterPageRequest.PageSize.get -> int
+Gloaming.Messaging.DeadLetterPageRequest.ReadLimit.get -> int
+Gloaming.Messaging.IInbox<TStore>
+Gloaming.Messaging.IInbox<TStore>.ReceiveAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IncomingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxReceiveResult>!
+Gloaming.Messaging.IInboxDeadLetters<TStore>
+Gloaming.Messaging.IInboxDeadLetters<TStore>.GetAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxDeadLetter?>!
+Gloaming.Messaging.IInboxDeadLetters<TStore>.ListAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, Gloaming.Messaging.InboxDeadLetterQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxDeadLetterPage!>!
+Gloaming.Messaging.IInboxDeadLetters<TStore>.RetryAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Guid expectedReceiptId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxRetryResult>!
+Gloaming.Messaging.IInboxFailurePolicy<TStore>
+Gloaming.Messaging.IInboxFailurePolicy<TStore>.Decide(Gloaming.Messaging.InboxFailure! failure) -> Gloaming.Messaging.InboxFailureDecision!
+Gloaming.Messaging.IInboxHandler<TStore>
+Gloaming.Messaging.IInboxHandler<TStore>.HandleAsync(Gloaming.Messaging.InboxDelivery! delivery, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.IInboxProcessor<TStore>
+Gloaming.Messaging.IInboxProcessor<TStore>.ProcessNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
+Gloaming.Messaging.IMessagePublisher
+Gloaming.Messaging.IMessagePublisher.PublishAsync(Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.InboxDeadLetter
+Gloaming.Messaging.InboxDeadLetter.<Clone>$() -> Gloaming.Messaging.InboxDeadLetter!
+Gloaming.Messaging.InboxDeadLetter.DeadLetteredAt.get -> System.DateTimeOffset
+Gloaming.Messaging.InboxDeadLetter.DeadLetteredAt.init -> void
+Gloaming.Messaging.InboxDeadLetter.Deconstruct(out string! SubscriptionKey, out string! ProducerKey, out System.Guid MessageId, out System.Guid ReceiptId, out string! MessageName, out int SchemaVersion, out long Revision, out long FailureCount, out long FailuresSinceRedrive, out System.DateTimeOffset ReceivedAt, out System.DateTimeOffset DeadLetteredAt, out string! LastFailureCode, out System.DateTimeOffset LastFailedAt, out long RedriveCount, out System.DateTimeOffset? LastRedrivenAt) -> void
+Gloaming.Messaging.InboxDeadLetter.Equals(Gloaming.Messaging.InboxDeadLetter? other) -> bool
+Gloaming.Messaging.InboxDeadLetter.FailureCount.get -> long
+Gloaming.Messaging.InboxDeadLetter.FailureCount.init -> void
+Gloaming.Messaging.InboxDeadLetter.FailuresSinceRedrive.get -> long
+Gloaming.Messaging.InboxDeadLetter.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.InboxDeadLetter.InboxDeadLetter(string! SubscriptionKey, string! ProducerKey, System.Guid MessageId, System.Guid ReceiptId, string! MessageName, int SchemaVersion, long Revision, long FailureCount, long FailuresSinceRedrive, System.DateTimeOffset ReceivedAt, System.DateTimeOffset DeadLetteredAt, string! LastFailureCode, System.DateTimeOffset LastFailedAt, long RedriveCount, System.DateTimeOffset? LastRedrivenAt) -> void
+Gloaming.Messaging.InboxDeadLetter.LastFailedAt.get -> System.DateTimeOffset
+Gloaming.Messaging.InboxDeadLetter.LastFailedAt.init -> void
+Gloaming.Messaging.InboxDeadLetter.LastFailureCode.get -> string!
+Gloaming.Messaging.InboxDeadLetter.LastFailureCode.init -> void
+Gloaming.Messaging.InboxDeadLetter.LastRedrivenAt.get -> System.DateTimeOffset?
+Gloaming.Messaging.InboxDeadLetter.LastRedrivenAt.init -> void
+Gloaming.Messaging.InboxDeadLetter.MessageId.get -> System.Guid
+Gloaming.Messaging.InboxDeadLetter.MessageId.init -> void
+Gloaming.Messaging.InboxDeadLetter.MessageName.get -> string!
+Gloaming.Messaging.InboxDeadLetter.MessageName.init -> void
+Gloaming.Messaging.InboxDeadLetter.ProducerKey.get -> string!
+Gloaming.Messaging.InboxDeadLetter.ProducerKey.init -> void
+Gloaming.Messaging.InboxDeadLetter.ReceiptId.get -> System.Guid
+Gloaming.Messaging.InboxDeadLetter.ReceiptId.init -> void
+Gloaming.Messaging.InboxDeadLetter.ReceivedAt.get -> System.DateTimeOffset
+Gloaming.Messaging.InboxDeadLetter.ReceivedAt.init -> void
+Gloaming.Messaging.InboxDeadLetter.RedriveCount.get -> long
+Gloaming.Messaging.InboxDeadLetter.RedriveCount.init -> void
+Gloaming.Messaging.InboxDeadLetter.Revision.get -> long
+Gloaming.Messaging.InboxDeadLetter.Revision.init -> void
+Gloaming.Messaging.InboxDeadLetter.SchemaVersion.get -> int
+Gloaming.Messaging.InboxDeadLetter.SchemaVersion.init -> void
+Gloaming.Messaging.InboxDeadLetter.SubscriptionKey.get -> string!
+Gloaming.Messaging.InboxDeadLetter.SubscriptionKey.init -> void
+Gloaming.Messaging.InboxDeadLetterPage
+Gloaming.Messaging.InboxDeadLetterPage.<Clone>$() -> Gloaming.Messaging.InboxDeadLetterPage!
+Gloaming.Messaging.InboxDeadLetterPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.InboxDeadLetter!>! Items, out string? NextCursor) -> void
+Gloaming.Messaging.InboxDeadLetterPage.Equals(Gloaming.Messaging.InboxDeadLetterPage? other) -> bool
+Gloaming.Messaging.InboxDeadLetterPage.InboxDeadLetterPage(System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.InboxDeadLetter!>! Items, string? NextCursor) -> void
+Gloaming.Messaging.InboxDeadLetterPage.Items.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.InboxDeadLetter!>!
+Gloaming.Messaging.InboxDeadLetterPage.Items.init -> void
+Gloaming.Messaging.InboxDeadLetterPage.NextCursor.get -> string?
+Gloaming.Messaging.InboxDeadLetterPage.NextCursor.init -> void
+Gloaming.Messaging.InboxDeadLetterQuery
+Gloaming.Messaging.InboxDeadLetterQuery.<Clone>$() -> Gloaming.Messaging.InboxDeadLetterQuery!
+Gloaming.Messaging.InboxDeadLetterQuery.After.get -> string?
+Gloaming.Messaging.InboxDeadLetterQuery.After.init -> void
+Gloaming.Messaging.InboxDeadLetterQuery.Deconstruct(out int PageSize, out string? FailureCode, out string? After) -> void
+Gloaming.Messaging.InboxDeadLetterQuery.Equals(Gloaming.Messaging.InboxDeadLetterQuery? other) -> bool
+Gloaming.Messaging.InboxDeadLetterQuery.FailureCode.get -> string?
+Gloaming.Messaging.InboxDeadLetterQuery.FailureCode.init -> void
+Gloaming.Messaging.InboxDeadLetterQuery.InboxDeadLetterQuery(int PageSize = 50, string? FailureCode = null, string? After = null) -> void
+Gloaming.Messaging.InboxDeadLetterQuery.PageSize.get -> int
+Gloaming.Messaging.InboxDeadLetterQuery.PageSize.init -> void
+Gloaming.Messaging.InboxDelivery
+Gloaming.Messaging.InboxDelivery.<Clone>$() -> Gloaming.Messaging.InboxDelivery!
+Gloaming.Messaging.InboxDelivery.Deconstruct(out Gloaming.Messaging.IncomingMessage! Message, out System.Data.Common.DbTransaction! Transaction) -> void
+Gloaming.Messaging.InboxDelivery.Equals(Gloaming.Messaging.InboxDelivery? other) -> bool
+Gloaming.Messaging.InboxDelivery.InboxDelivery(Gloaming.Messaging.IncomingMessage! Message, System.Data.Common.DbTransaction! Transaction) -> void
+Gloaming.Messaging.InboxDelivery.Message.get -> Gloaming.Messaging.IncomingMessage!
+Gloaming.Messaging.InboxDelivery.Message.init -> void
+Gloaming.Messaging.InboxDelivery.Transaction.get -> System.Data.Common.DbTransaction!
+Gloaming.Messaging.InboxDelivery.Transaction.init -> void
+Gloaming.Messaging.InboxFailure
+Gloaming.Messaging.InboxFailure.<Clone>$() -> Gloaming.Messaging.InboxFailure!
+Gloaming.Messaging.InboxFailure.Deconstruct(out string! SubscriptionKey, out Gloaming.Messaging.IncomingMessage! Message, out System.Exception! Exception, out long FailureCount, out long FailuresSinceRedrive) -> void
+Gloaming.Messaging.InboxFailure.Equals(Gloaming.Messaging.InboxFailure? other) -> bool
+Gloaming.Messaging.InboxFailure.Exception.get -> System.Exception!
+Gloaming.Messaging.InboxFailure.Exception.init -> void
+Gloaming.Messaging.InboxFailure.FailureCount.get -> long
+Gloaming.Messaging.InboxFailure.FailureCount.init -> void
+Gloaming.Messaging.InboxFailure.FailuresSinceRedrive.get -> long
+Gloaming.Messaging.InboxFailure.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.InboxFailure.InboxFailure(string! SubscriptionKey, Gloaming.Messaging.IncomingMessage! Message, System.Exception! Exception, long FailureCount, long FailuresSinceRedrive) -> void
+Gloaming.Messaging.InboxFailure.Message.get -> Gloaming.Messaging.IncomingMessage!
+Gloaming.Messaging.InboxFailure.Message.init -> void
+Gloaming.Messaging.InboxFailure.SubscriptionKey.get -> string!
+Gloaming.Messaging.InboxFailure.SubscriptionKey.init -> void
+Gloaming.Messaging.InboxFailureAccountingException
+Gloaming.Messaging.InboxFailureAccountingException.AccountingFailure.get -> System.Exception!
+Gloaming.Messaging.InboxFailureAccountingException.InboxFailureAccountingException(string! subscriptionKey, string! producerKey, System.Guid messageId, System.Exception! processingFailure, System.Exception! accountingFailure) -> void
+Gloaming.Messaging.InboxFailureAccountingException.MessageId.get -> System.Guid
+Gloaming.Messaging.InboxFailureAccountingException.ProcessingFailure.get -> System.Exception!
+Gloaming.Messaging.InboxFailureAccountingException.ProducerKey.get -> string!
+Gloaming.Messaging.InboxFailureAccountingException.SubscriptionKey.get -> string!
+Gloaming.Messaging.InboxFailureDecision
+Gloaming.Messaging.InboxFailureDecision.DeadLetter
+Gloaming.Messaging.InboxFailureDecision.DeadLetter.Code.get -> string!
+Gloaming.Messaging.InboxFailureDecision.DeadLetter.Code.init -> void
+Gloaming.Messaging.InboxFailureDecision.DeadLetter.DeadLetter(string! Code) -> void
+Gloaming.Messaging.InboxFailureDecision.DeadLetter.Deconstruct(out string! Code) -> void
+Gloaming.Messaging.InboxFailureDecision.DeadLetter.Equals(Gloaming.Messaging.InboxFailureDecision.DeadLetter? other) -> bool
+Gloaming.Messaging.InboxFailureDecision.InboxFailureDecision(Gloaming.Messaging.InboxFailureDecision! original) -> void
+Gloaming.Messaging.InboxFailureDecision.RetryAfter
+Gloaming.Messaging.InboxFailureDecision.RetryAfter.Code.get -> string!
+Gloaming.Messaging.InboxFailureDecision.RetryAfter.Code.init -> void
+Gloaming.Messaging.InboxFailureDecision.RetryAfter.Deconstruct(out System.TimeSpan Delay, out string! Code) -> void
+Gloaming.Messaging.InboxFailureDecision.RetryAfter.Delay.get -> System.TimeSpan
+Gloaming.Messaging.InboxFailureDecision.RetryAfter.Delay.init -> void
+Gloaming.Messaging.InboxFailureDecision.RetryAfter.Equals(Gloaming.Messaging.InboxFailureDecision.RetryAfter? other) -> bool
+Gloaming.Messaging.InboxFailureDecision.RetryAfter.RetryAfter(System.TimeSpan Delay, string! Code) -> void
+Gloaming.Messaging.InboxMessageConflictException
+Gloaming.Messaging.InboxMessageConflictException.InboxMessageConflictException(string! subscriptionKey, string! producerKey, System.Guid messageId) -> void
+Gloaming.Messaging.InboxMessageConflictException.MessageId.get -> System.Guid
+Gloaming.Messaging.InboxMessageConflictException.ProducerKey.get -> string!
+Gloaming.Messaging.InboxMessageConflictException.SubscriptionKey.get -> string!
+Gloaming.Messaging.InboxProcessingOptions
+Gloaming.Messaging.InboxProcessingOptions.<Clone>$() -> Gloaming.Messaging.InboxProcessingOptions!
+Gloaming.Messaging.InboxProcessingOptions.Deconstruct(out System.TimeSpan RetryDelay) -> void
+Gloaming.Messaging.InboxProcessingOptions.Equals(Gloaming.Messaging.InboxProcessingOptions? other) -> bool
+Gloaming.Messaging.InboxProcessingOptions.InboxProcessingOptions(System.TimeSpan RetryDelay) -> void
+Gloaming.Messaging.InboxProcessingOptions.RetryDelay.get -> System.TimeSpan
+Gloaming.Messaging.InboxProcessingOptions.RetryDelay.init -> void
+Gloaming.Messaging.InboxProcessingResult
+Gloaming.Messaging.InboxProcessingResult.FailureRecorded = 3 -> Gloaming.Messaging.InboxProcessingResult
+Gloaming.Messaging.InboxProcessingResult.NoWork = 1 -> Gloaming.Messaging.InboxProcessingResult
+Gloaming.Messaging.InboxProcessingResult.Processed = 2 -> Gloaming.Messaging.InboxProcessingResult
+Gloaming.Messaging.InboxReceiveResult
+Gloaming.Messaging.InboxReceiveResult.AlreadyReceived = 2 -> Gloaming.Messaging.InboxReceiveResult
+Gloaming.Messaging.InboxReceiveResult.Queued = 1 -> Gloaming.Messaging.InboxReceiveResult
+Gloaming.Messaging.InboxRetryResult
+Gloaming.Messaging.InboxRetryResult.NotApplied = 2 -> Gloaming.Messaging.InboxRetryResult
+Gloaming.Messaging.InboxRetryResult.Retried = 1 -> Gloaming.Messaging.InboxRetryResult
+Gloaming.Messaging.IncomingMessage
+Gloaming.Messaging.IncomingMessage.CausationId.get -> string?
+Gloaming.Messaging.IncomingMessage.CorrelationId.get -> string?
+Gloaming.Messaging.IncomingMessage.IncomingMessage(System.Guid messageId, string! producerKey, string! messageName, int schemaVersion, System.Text.Json.JsonElement payload, string? tenantKey = null, string? correlationId = null, string? causationId = null, string? traceParent = null, string? traceState = null) -> void
+Gloaming.Messaging.IncomingMessage.MessageId.get -> System.Guid
+Gloaming.Messaging.IncomingMessage.MessageName.get -> string!
+Gloaming.Messaging.IncomingMessage.Payload.get -> System.Text.Json.JsonElement
+Gloaming.Messaging.IncomingMessage.ProducerKey.get -> string!
+Gloaming.Messaging.IncomingMessage.SchemaVersion.get -> int
+Gloaming.Messaging.IncomingMessage.TenantKey.get -> string?
+Gloaming.Messaging.IncomingMessage.TraceParent.get -> string?
+Gloaming.Messaging.IncomingMessage.TraceState.get -> string?
+Gloaming.Messaging.IOutbox<TStore>
+Gloaming.Messaging.IOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.IOutboxDeadLetters<TStore>
+Gloaming.Messaging.IOutboxDeadLetters<TStore>.GetAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Guid messageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDeadLetter?>!
+Gloaming.Messaging.IOutboxDeadLetters<TStore>.ListAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, Gloaming.Messaging.OutboxDeadLetterQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDeadLetterPage!>!
+Gloaming.Messaging.IOutboxDeadLetters<TStore>.RetryAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Guid messageId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxRetryResult>!
+Gloaming.Messaging.IOutboxDispatcher<TStore>
+Gloaming.Messaging.IOutboxDispatcher<TStore>.DispatchNextAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult>!
+Gloaming.Messaging.IOutboxFailurePolicy<TStore>
+Gloaming.Messaging.IOutboxFailurePolicy<TStore>.Decide(Gloaming.Messaging.OutboxFailure! failure) -> Gloaming.Messaging.OutboxFailureDecision!
+Gloaming.Messaging.MessagingAttempt
+Gloaming.Messaging.MessagingAttempt.Cancel() -> void
+Gloaming.Messaging.MessagingAttempt.Complete(Gloaming.Messaging.MessagingCompletion completion) -> void
+Gloaming.Messaging.MessagingAttempt.Dispose() -> void
+Gloaming.Messaging.MessagingAttempt.Fail(System.Exception! failure) -> void
+Gloaming.Messaging.MessagingCompletion
+Gloaming.Messaging.MessagingCompletion.ClaimLost = 2 -> Gloaming.Messaging.MessagingCompletion
+Gloaming.Messaging.MessagingCompletion.Processed = 3 -> Gloaming.Messaging.MessagingCompletion
+Gloaming.Messaging.MessagingCompletion.Published = 1 -> Gloaming.Messaging.MessagingCompletion
+Gloaming.Messaging.MessagingFailureCodes
+Gloaming.Messaging.MessagingFailureRules
+Gloaming.Messaging.MessagingInstrumentation
+Gloaming.Messaging.MessagingStorageRules
+Gloaming.Messaging.OutboxBacklogSnapshot
+Gloaming.Messaging.OutboxBacklogSnapshot.<Clone>$() -> Gloaming.Messaging.OutboxBacklogSnapshot!
+Gloaming.Messaging.OutboxBacklogSnapshot.DeadLetters.get -> long
+Gloaming.Messaging.OutboxBacklogSnapshot.DeadLetters.init -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.Deconstruct(out System.DateTimeOffset ObservedAt, out long Pending, out long Eligible, out long Delayed, out long Leased, out long DeadLetters, out System.TimeSpan? OldestEligibleAge) -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.Delayed.get -> long
+Gloaming.Messaging.OutboxBacklogSnapshot.Delayed.init -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.Eligible.get -> long
+Gloaming.Messaging.OutboxBacklogSnapshot.Eligible.init -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.Equals(Gloaming.Messaging.OutboxBacklogSnapshot? other) -> bool
+Gloaming.Messaging.OutboxBacklogSnapshot.Leased.get -> long
+Gloaming.Messaging.OutboxBacklogSnapshot.Leased.init -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.ObservedAt.get -> System.DateTimeOffset
+Gloaming.Messaging.OutboxBacklogSnapshot.ObservedAt.init -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.OldestEligibleAge.get -> System.TimeSpan?
+Gloaming.Messaging.OutboxBacklogSnapshot.OldestEligibleAge.init -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.OutboxBacklogSnapshot(System.DateTimeOffset ObservedAt, long Pending, long Eligible, long Delayed, long Leased, long DeadLetters, System.TimeSpan? OldestEligibleAge) -> void
+Gloaming.Messaging.OutboxBacklogSnapshot.Pending.get -> long
+Gloaming.Messaging.OutboxBacklogSnapshot.Pending.init -> void
+Gloaming.Messaging.OutboxCompletionException
+Gloaming.Messaging.OutboxCompletionException.MessageId.get -> System.Guid
+Gloaming.Messaging.OutboxCompletionException.OutboxCompletionException(System.Guid messageId, System.Exception! completionFailure) -> void
+Gloaming.Messaging.OutboxDeadLetter
+Gloaming.Messaging.OutboxDeadLetter.<Clone>$() -> Gloaming.Messaging.OutboxDeadLetter!
+Gloaming.Messaging.OutboxDeadLetter.Attempts.get -> long
+Gloaming.Messaging.OutboxDeadLetter.Attempts.init -> void
+Gloaming.Messaging.OutboxDeadLetter.DeadLetteredAt.get -> System.DateTimeOffset
+Gloaming.Messaging.OutboxDeadLetter.DeadLetteredAt.init -> void
+Gloaming.Messaging.OutboxDeadLetter.Deconstruct(out System.Guid MessageId, out string! RouteKey, out string! MessageName, out int SchemaVersion, out long Revision, out long Attempts, out long FailureCount, out long FailuresSinceRedrive, out System.DateTimeOffset QueuedAt, out System.DateTimeOffset DeadLetteredAt, out string! LastFailureCode, out System.DateTimeOffset LastFailedAt, out long RedriveCount, out System.DateTimeOffset? LastRedrivenAt) -> void
+Gloaming.Messaging.OutboxDeadLetter.Equals(Gloaming.Messaging.OutboxDeadLetter? other) -> bool
+Gloaming.Messaging.OutboxDeadLetter.FailureCount.get -> long
+Gloaming.Messaging.OutboxDeadLetter.FailureCount.init -> void
+Gloaming.Messaging.OutboxDeadLetter.FailuresSinceRedrive.get -> long
+Gloaming.Messaging.OutboxDeadLetter.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.OutboxDeadLetter.LastFailedAt.get -> System.DateTimeOffset
+Gloaming.Messaging.OutboxDeadLetter.LastFailedAt.init -> void
+Gloaming.Messaging.OutboxDeadLetter.LastFailureCode.get -> string!
+Gloaming.Messaging.OutboxDeadLetter.LastFailureCode.init -> void
+Gloaming.Messaging.OutboxDeadLetter.LastRedrivenAt.get -> System.DateTimeOffset?
+Gloaming.Messaging.OutboxDeadLetter.LastRedrivenAt.init -> void
+Gloaming.Messaging.OutboxDeadLetter.MessageId.get -> System.Guid
+Gloaming.Messaging.OutboxDeadLetter.MessageId.init -> void
+Gloaming.Messaging.OutboxDeadLetter.MessageName.get -> string!
+Gloaming.Messaging.OutboxDeadLetter.MessageName.init -> void
+Gloaming.Messaging.OutboxDeadLetter.OutboxDeadLetter(System.Guid MessageId, string! RouteKey, string! MessageName, int SchemaVersion, long Revision, long Attempts, long FailureCount, long FailuresSinceRedrive, System.DateTimeOffset QueuedAt, System.DateTimeOffset DeadLetteredAt, string! LastFailureCode, System.DateTimeOffset LastFailedAt, long RedriveCount, System.DateTimeOffset? LastRedrivenAt) -> void
+Gloaming.Messaging.OutboxDeadLetter.QueuedAt.get -> System.DateTimeOffset
+Gloaming.Messaging.OutboxDeadLetter.QueuedAt.init -> void
+Gloaming.Messaging.OutboxDeadLetter.RedriveCount.get -> long
+Gloaming.Messaging.OutboxDeadLetter.RedriveCount.init -> void
+Gloaming.Messaging.OutboxDeadLetter.Revision.get -> long
+Gloaming.Messaging.OutboxDeadLetter.Revision.init -> void
+Gloaming.Messaging.OutboxDeadLetter.RouteKey.get -> string!
+Gloaming.Messaging.OutboxDeadLetter.RouteKey.init -> void
+Gloaming.Messaging.OutboxDeadLetter.SchemaVersion.get -> int
+Gloaming.Messaging.OutboxDeadLetter.SchemaVersion.init -> void
+Gloaming.Messaging.OutboxDeadLetterPage
+Gloaming.Messaging.OutboxDeadLetterPage.<Clone>$() -> Gloaming.Messaging.OutboxDeadLetterPage!
+Gloaming.Messaging.OutboxDeadLetterPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.OutboxDeadLetter!>! Items, out string? NextCursor) -> void
+Gloaming.Messaging.OutboxDeadLetterPage.Equals(Gloaming.Messaging.OutboxDeadLetterPage? other) -> bool
+Gloaming.Messaging.OutboxDeadLetterPage.Items.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.OutboxDeadLetter!>!
+Gloaming.Messaging.OutboxDeadLetterPage.Items.init -> void
+Gloaming.Messaging.OutboxDeadLetterPage.NextCursor.get -> string?
+Gloaming.Messaging.OutboxDeadLetterPage.NextCursor.init -> void
+Gloaming.Messaging.OutboxDeadLetterPage.OutboxDeadLetterPage(System.Collections.Generic.IReadOnlyList<Gloaming.Messaging.OutboxDeadLetter!>! Items, string? NextCursor) -> void
+Gloaming.Messaging.OutboxDeadLetterQuery
+Gloaming.Messaging.OutboxDeadLetterQuery.<Clone>$() -> Gloaming.Messaging.OutboxDeadLetterQuery!
+Gloaming.Messaging.OutboxDeadLetterQuery.After.get -> string?
+Gloaming.Messaging.OutboxDeadLetterQuery.After.init -> void
+Gloaming.Messaging.OutboxDeadLetterQuery.Deconstruct(out int PageSize, out string? FailureCode, out string? After) -> void
+Gloaming.Messaging.OutboxDeadLetterQuery.Equals(Gloaming.Messaging.OutboxDeadLetterQuery? other) -> bool
+Gloaming.Messaging.OutboxDeadLetterQuery.FailureCode.get -> string?
+Gloaming.Messaging.OutboxDeadLetterQuery.FailureCode.init -> void
+Gloaming.Messaging.OutboxDeadLetterQuery.OutboxDeadLetterQuery(int PageSize = 50, string? FailureCode = null, string? After = null) -> void
+Gloaming.Messaging.OutboxDeadLetterQuery.PageSize.get -> int
+Gloaming.Messaging.OutboxDeadLetterQuery.PageSize.init -> void
+Gloaming.Messaging.OutboxDispatchOptions
+Gloaming.Messaging.OutboxDispatchOptions.<Clone>$() -> Gloaming.Messaging.OutboxDispatchOptions!
+Gloaming.Messaging.OutboxDispatchOptions.Deconstruct(out System.TimeSpan LeaseDuration, out System.TimeSpan RetryDelay) -> void
+Gloaming.Messaging.OutboxDispatchOptions.Equals(Gloaming.Messaging.OutboxDispatchOptions? other) -> bool
+Gloaming.Messaging.OutboxDispatchOptions.LeaseDuration.get -> System.TimeSpan
+Gloaming.Messaging.OutboxDispatchOptions.LeaseDuration.init -> void
+Gloaming.Messaging.OutboxDispatchOptions.OutboxDispatchOptions(System.TimeSpan LeaseDuration, System.TimeSpan RetryDelay) -> void
+Gloaming.Messaging.OutboxDispatchOptions.RetryDelay.get -> System.TimeSpan
+Gloaming.Messaging.OutboxDispatchOptions.RetryDelay.init -> void
+Gloaming.Messaging.OutboxDispatchOptions.RouteKeys.get -> System.Collections.Generic.IReadOnlyCollection<string!>?
+Gloaming.Messaging.OutboxDispatchOptions.RouteKeys.init -> void
+Gloaming.Messaging.OutboxDispatchResult
+Gloaming.Messaging.OutboxDispatchResult.ClaimLost = 3 -> Gloaming.Messaging.OutboxDispatchResult
+Gloaming.Messaging.OutboxDispatchResult.FailureRecorded = 4 -> Gloaming.Messaging.OutboxDispatchResult
+Gloaming.Messaging.OutboxDispatchResult.NoWork = 1 -> Gloaming.Messaging.OutboxDispatchResult
+Gloaming.Messaging.OutboxDispatchResult.Published = 2 -> Gloaming.Messaging.OutboxDispatchResult
+Gloaming.Messaging.OutboxFailure
+Gloaming.Messaging.OutboxFailure.<Clone>$() -> Gloaming.Messaging.OutboxFailure!
+Gloaming.Messaging.OutboxFailure.Deconstruct(out Gloaming.Messaging.OutgoingMessage! Message, out System.Exception! Exception, out long FailureCount, out long FailuresSinceRedrive) -> void
+Gloaming.Messaging.OutboxFailure.Equals(Gloaming.Messaging.OutboxFailure? other) -> bool
+Gloaming.Messaging.OutboxFailure.Exception.get -> System.Exception!
+Gloaming.Messaging.OutboxFailure.Exception.init -> void
+Gloaming.Messaging.OutboxFailure.FailureCount.get -> long
+Gloaming.Messaging.OutboxFailure.FailureCount.init -> void
+Gloaming.Messaging.OutboxFailure.FailuresSinceRedrive.get -> long
+Gloaming.Messaging.OutboxFailure.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.OutboxFailure.Message.get -> Gloaming.Messaging.OutgoingMessage!
+Gloaming.Messaging.OutboxFailure.Message.init -> void
+Gloaming.Messaging.OutboxFailure.OutboxFailure(Gloaming.Messaging.OutgoingMessage! Message, System.Exception! Exception, long FailureCount, long FailuresSinceRedrive) -> void
+Gloaming.Messaging.OutboxFailureAccountingException
+Gloaming.Messaging.OutboxFailureAccountingException.AccountingFailure.get -> System.Exception!
+Gloaming.Messaging.OutboxFailureAccountingException.MessageId.get -> System.Guid
+Gloaming.Messaging.OutboxFailureAccountingException.OutboxFailureAccountingException(System.Guid messageId, System.Exception! publicationFailure, System.Exception! accountingFailure) -> void
+Gloaming.Messaging.OutboxFailureAccountingException.PublicationFailure.get -> System.Exception!
+Gloaming.Messaging.OutboxFailureDecision
+Gloaming.Messaging.OutboxFailureDecision.DeadLetter
+Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Code.get -> string!
+Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Code.init -> void
+Gloaming.Messaging.OutboxFailureDecision.DeadLetter.DeadLetter(string! Code) -> void
+Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Deconstruct(out string! Code) -> void
+Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Equals(Gloaming.Messaging.OutboxFailureDecision.DeadLetter? other) -> bool
+Gloaming.Messaging.OutboxFailureDecision.OutboxFailureDecision(Gloaming.Messaging.OutboxFailureDecision! original) -> void
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Code.get -> string!
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Code.init -> void
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Deconstruct(out System.TimeSpan Delay, out string! Code) -> void
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Delay.get -> System.TimeSpan
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Delay.init -> void
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Equals(Gloaming.Messaging.OutboxFailureDecision.RetryAfter? other) -> bool
+Gloaming.Messaging.OutboxFailureDecision.RetryAfter.RetryAfter(System.TimeSpan Delay, string! Code) -> void
+Gloaming.Messaging.OutboxRetryResult
+Gloaming.Messaging.OutboxRetryResult.NotApplied = 2 -> Gloaming.Messaging.OutboxRetryResult
+Gloaming.Messaging.OutboxRetryResult.Retried = 1 -> Gloaming.Messaging.OutboxRetryResult
+Gloaming.Messaging.OutgoingMessage
+Gloaming.Messaging.OutgoingMessage.CausationId.get -> string?
+Gloaming.Messaging.OutgoingMessage.CorrelationId.get -> string?
+Gloaming.Messaging.OutgoingMessage.MessageId.get -> System.Guid
+Gloaming.Messaging.OutgoingMessage.MessageName.get -> string!
+Gloaming.Messaging.OutgoingMessage.OutgoingMessage(System.Guid messageId, string! routeKey, string! messageName, int schemaVersion, System.Text.Json.JsonElement payload, string? tenantKey = null, string? correlationId = null, string? causationId = null, string? traceParent = null, string? traceState = null) -> void
+Gloaming.Messaging.OutgoingMessage.Payload.get -> System.Text.Json.JsonElement
+Gloaming.Messaging.OutgoingMessage.RouteKey.get -> string!
+Gloaming.Messaging.OutgoingMessage.SchemaVersion.get -> int
+Gloaming.Messaging.OutgoingMessage.TenantKey.get -> string?
+Gloaming.Messaging.OutgoingMessage.TraceParent.get -> string?
+Gloaming.Messaging.OutgoingMessage.TraceState.get -> string?
+Gloaming.Messaging.RetainedEnvelope
+Gloaming.Messaging.StorageTable
+Gloaming.Messaging.StorageTable.<Clone>$() -> Gloaming.Messaging.StorageTable!
+Gloaming.Messaging.StorageTable.Equals(Gloaming.Messaging.StorageTable? other) -> bool
+Gloaming.Messaging.StorageTable.Name.get -> string!
+Gloaming.Messaging.StorageTable.Schema.get -> string!
+Gloaming.Messaging.StorageTable.StorageTable(string! schema, string! name) -> void
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.HandleReplyAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, Gloaming.Messaging.IncomingMessage! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.ReadAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>?>!
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.SignalAsync<TSignal>(Gloaming.Messaging.Workflows.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.StartAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.Workflows.WorkflowKey
+Gloaming.Messaging.Workflows.WorkflowKey.<Clone>$() -> Gloaming.Messaging.Workflows.WorkflowKey!
+Gloaming.Messaging.Workflows.WorkflowKey.Deconstruct(out System.Guid Id, out string? TenantKey) -> void
+Gloaming.Messaging.Workflows.WorkflowKey.Equals(Gloaming.Messaging.Workflows.WorkflowKey? other) -> bool
+Gloaming.Messaging.Workflows.WorkflowKey.Id.get -> System.Guid
+Gloaming.Messaging.Workflows.WorkflowKey.Id.init -> void
+Gloaming.Messaging.Workflows.WorkflowKey.TenantKey.get -> string?
+Gloaming.Messaging.Workflows.WorkflowKey.TenantKey.init -> void
+Gloaming.Messaging.Workflows.WorkflowKey.WorkflowKey(System.Guid Id, string? TenantKey = null) -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.ContinuationName.get -> string?
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.ContinuationName.init -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Deconstruct(out Gloaming.Messaging.Workflows.WorkflowKey! Key, out int DefinitionVersion, out long Version, out Gloaming.Messaging.Workflows.WorkflowStatus Status, out string? ContinuationName, out System.Guid? PendingCommandId, out TState! State) -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.DefinitionVersion.get -> int
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.DefinitionVersion.init -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Key.get -> Gloaming.Messaging.Workflows.WorkflowKey!
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Key.init -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.PendingCommandId.get -> System.Guid?
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.PendingCommandId.init -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.State.get -> TState!
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.State.init -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Status.get -> Gloaming.Messaging.Workflows.WorkflowStatus
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Status.init -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Version.get -> long
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Version.init -> void
+Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.WorkflowSnapshot(Gloaming.Messaging.Workflows.WorkflowKey! Key, int DefinitionVersion, long Version, Gloaming.Messaging.Workflows.WorkflowStatus Status, string? ContinuationName, System.Guid? PendingCommandId, TState! State) -> void
+Gloaming.Messaging.Workflows.WorkflowStatus
+Gloaming.Messaging.Workflows.WorkflowStatus.AwaitingInput = 3 -> Gloaming.Messaging.Workflows.WorkflowStatus
+Gloaming.Messaging.Workflows.WorkflowStatus.Completed = 2 -> Gloaming.Messaging.Workflows.WorkflowStatus
+Gloaming.Messaging.Workflows.WorkflowStatus.Waiting = 1 -> Gloaming.Messaging.Workflows.WorkflowStatus
+override Gloaming.Messaging.AccountedFailure.GetHashCode() -> int
+override Gloaming.Messaging.InboxDeadLetter.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxDeadLetter.GetHashCode() -> int
+override Gloaming.Messaging.InboxDeadLetter.ToString() -> string!
+override Gloaming.Messaging.InboxDeadLetterPage.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxDeadLetterPage.GetHashCode() -> int
+override Gloaming.Messaging.InboxDeadLetterPage.ToString() -> string!
+override Gloaming.Messaging.InboxDeadLetterQuery.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxDeadLetterQuery.GetHashCode() -> int
+override Gloaming.Messaging.InboxDeadLetterQuery.ToString() -> string!
+override Gloaming.Messaging.InboxDelivery.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxDelivery.GetHashCode() -> int
+override Gloaming.Messaging.InboxDelivery.ToString() -> string!
+override Gloaming.Messaging.InboxFailure.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxFailure.GetHashCode() -> int
+override Gloaming.Messaging.InboxFailure.ToString() -> string!
+override Gloaming.Messaging.InboxFailureDecision.DeadLetter.<Clone>$() -> Gloaming.Messaging.InboxFailureDecision.DeadLetter!
+override Gloaming.Messaging.InboxFailureDecision.DeadLetter.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxFailureDecision.DeadLetter.GetHashCode() -> int
+override Gloaming.Messaging.InboxFailureDecision.DeadLetter.ToString() -> string!
+override Gloaming.Messaging.InboxFailureDecision.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxFailureDecision.GetHashCode() -> int
+override Gloaming.Messaging.InboxFailureDecision.RetryAfter.<Clone>$() -> Gloaming.Messaging.InboxFailureDecision.RetryAfter!
+override Gloaming.Messaging.InboxFailureDecision.RetryAfter.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxFailureDecision.RetryAfter.GetHashCode() -> int
+override Gloaming.Messaging.InboxFailureDecision.RetryAfter.ToString() -> string!
+override Gloaming.Messaging.InboxFailureDecision.ToString() -> string!
+override Gloaming.Messaging.InboxProcessingOptions.Equals(object? obj) -> bool
+override Gloaming.Messaging.InboxProcessingOptions.GetHashCode() -> int
+override Gloaming.Messaging.InboxProcessingOptions.ToString() -> string!
+override Gloaming.Messaging.OutboxBacklogSnapshot.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxBacklogSnapshot.GetHashCode() -> int
+override Gloaming.Messaging.OutboxBacklogSnapshot.ToString() -> string!
+override Gloaming.Messaging.OutboxDeadLetter.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxDeadLetter.GetHashCode() -> int
+override Gloaming.Messaging.OutboxDeadLetter.ToString() -> string!
+override Gloaming.Messaging.OutboxDeadLetterPage.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxDeadLetterPage.GetHashCode() -> int
+override Gloaming.Messaging.OutboxDeadLetterPage.ToString() -> string!
+override Gloaming.Messaging.OutboxDeadLetterQuery.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxDeadLetterQuery.GetHashCode() -> int
+override Gloaming.Messaging.OutboxDeadLetterQuery.ToString() -> string!
+override Gloaming.Messaging.OutboxDispatchOptions.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxDispatchOptions.GetHashCode() -> int
+override Gloaming.Messaging.OutboxDispatchOptions.ToString() -> string!
+override Gloaming.Messaging.OutboxFailure.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxFailure.GetHashCode() -> int
+override Gloaming.Messaging.OutboxFailure.ToString() -> string!
+override Gloaming.Messaging.OutboxFailureDecision.DeadLetter.<Clone>$() -> Gloaming.Messaging.OutboxFailureDecision.DeadLetter!
+override Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxFailureDecision.DeadLetter.GetHashCode() -> int
+override Gloaming.Messaging.OutboxFailureDecision.DeadLetter.ToString() -> string!
+override Gloaming.Messaging.OutboxFailureDecision.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxFailureDecision.GetHashCode() -> int
+override Gloaming.Messaging.OutboxFailureDecision.RetryAfter.<Clone>$() -> Gloaming.Messaging.OutboxFailureDecision.RetryAfter!
+override Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Equals(object? obj) -> bool
+override Gloaming.Messaging.OutboxFailureDecision.RetryAfter.GetHashCode() -> int
+override Gloaming.Messaging.OutboxFailureDecision.RetryAfter.ToString() -> string!
+override Gloaming.Messaging.OutboxFailureDecision.ToString() -> string!
+override Gloaming.Messaging.StorageTable.Equals(object? obj) -> bool
+override Gloaming.Messaging.StorageTable.GetHashCode() -> int
+override Gloaming.Messaging.StorageTable.ToString() -> string!
+override Gloaming.Messaging.Workflows.WorkflowKey.Equals(object? obj) -> bool
+override Gloaming.Messaging.Workflows.WorkflowKey.GetHashCode() -> int
+override Gloaming.Messaging.Workflows.WorkflowKey.ToString() -> string!
+override Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Equals(object? obj) -> bool
+override Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.GetHashCode() -> int
+override Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.ToString() -> string!
+override sealed Gloaming.Messaging.InboxFailureDecision.DeadLetter.Equals(Gloaming.Messaging.InboxFailureDecision? other) -> bool
+override sealed Gloaming.Messaging.InboxFailureDecision.RetryAfter.Equals(Gloaming.Messaging.InboxFailureDecision? other) -> bool
+override sealed Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Equals(Gloaming.Messaging.OutboxFailureDecision? other) -> bool
+override sealed Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Equals(Gloaming.Messaging.OutboxFailureDecision? other) -> bool
+static Gloaming.Messaging.AccountedFailure.operator !=(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
+static Gloaming.Messaging.AccountedFailure.operator ==(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
+static Gloaming.Messaging.DeadLetterPageRequest.Admit(string! store, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IReadOnlyList<string!>! lane, int pageSize, string? failureCode, string? after) -> Gloaming.Messaging.DeadLetterPageRequest!
+static Gloaming.Messaging.InboxDeadLetter.operator !=(Gloaming.Messaging.InboxDeadLetter? left, Gloaming.Messaging.InboxDeadLetter? right) -> bool
+static Gloaming.Messaging.InboxDeadLetter.operator ==(Gloaming.Messaging.InboxDeadLetter? left, Gloaming.Messaging.InboxDeadLetter? right) -> bool
+static Gloaming.Messaging.InboxDeadLetterPage.operator !=(Gloaming.Messaging.InboxDeadLetterPage? left, Gloaming.Messaging.InboxDeadLetterPage? right) -> bool
+static Gloaming.Messaging.InboxDeadLetterPage.operator ==(Gloaming.Messaging.InboxDeadLetterPage? left, Gloaming.Messaging.InboxDeadLetterPage? right) -> bool
+static Gloaming.Messaging.InboxDeadLetterQuery.operator !=(Gloaming.Messaging.InboxDeadLetterQuery? left, Gloaming.Messaging.InboxDeadLetterQuery? right) -> bool
+static Gloaming.Messaging.InboxDeadLetterQuery.operator ==(Gloaming.Messaging.InboxDeadLetterQuery? left, Gloaming.Messaging.InboxDeadLetterQuery? right) -> bool
+static Gloaming.Messaging.InboxDelivery.operator !=(Gloaming.Messaging.InboxDelivery? left, Gloaming.Messaging.InboxDelivery? right) -> bool
+static Gloaming.Messaging.InboxDelivery.operator ==(Gloaming.Messaging.InboxDelivery? left, Gloaming.Messaging.InboxDelivery? right) -> bool
+static Gloaming.Messaging.InboxFailure.operator !=(Gloaming.Messaging.InboxFailure? left, Gloaming.Messaging.InboxFailure? right) -> bool
+static Gloaming.Messaging.InboxFailure.operator ==(Gloaming.Messaging.InboxFailure? left, Gloaming.Messaging.InboxFailure? right) -> bool
+static Gloaming.Messaging.InboxFailureDecision.DeadLetter.operator !=(Gloaming.Messaging.InboxFailureDecision.DeadLetter? left, Gloaming.Messaging.InboxFailureDecision.DeadLetter? right) -> bool
+static Gloaming.Messaging.InboxFailureDecision.DeadLetter.operator ==(Gloaming.Messaging.InboxFailureDecision.DeadLetter? left, Gloaming.Messaging.InboxFailureDecision.DeadLetter? right) -> bool
+static Gloaming.Messaging.InboxFailureDecision.operator !=(Gloaming.Messaging.InboxFailureDecision? left, Gloaming.Messaging.InboxFailureDecision? right) -> bool
+static Gloaming.Messaging.InboxFailureDecision.operator ==(Gloaming.Messaging.InboxFailureDecision? left, Gloaming.Messaging.InboxFailureDecision? right) -> bool
+static Gloaming.Messaging.InboxFailureDecision.RetryAfter.operator !=(Gloaming.Messaging.InboxFailureDecision.RetryAfter? left, Gloaming.Messaging.InboxFailureDecision.RetryAfter? right) -> bool
+static Gloaming.Messaging.InboxFailureDecision.RetryAfter.operator ==(Gloaming.Messaging.InboxFailureDecision.RetryAfter? left, Gloaming.Messaging.InboxFailureDecision.RetryAfter? right) -> bool
+static Gloaming.Messaging.InboxProcessingOptions.operator !=(Gloaming.Messaging.InboxProcessingOptions? left, Gloaming.Messaging.InboxProcessingOptions? right) -> bool
+static Gloaming.Messaging.InboxProcessingOptions.operator ==(Gloaming.Messaging.InboxProcessingOptions? left, Gloaming.Messaging.InboxProcessingOptions? right) -> bool
+static Gloaming.Messaging.MessagingFailureRules.AdmitsRetryDelay(System.TimeSpan delay) -> bool
+static Gloaming.Messaging.MessagingFailureRules.IsCode(string? code) -> bool
+static Gloaming.Messaging.MessagingFailureRules.Normalize(Gloaming.Messaging.InboxFailureDecision? decision) -> Gloaming.Messaging.AccountedFailure
+static Gloaming.Messaging.MessagingFailureRules.Normalize(Gloaming.Messaging.OutboxFailureDecision? decision) -> Gloaming.Messaging.AccountedFailure
+static Gloaming.Messaging.MessagingInstrumentation.StartDispatch(Gloaming.Messaging.OutgoingMessage! message) -> Gloaming.Messaging.MessagingAttempt!
+static Gloaming.Messaging.MessagingInstrumentation.StartDispatch(System.Guid messageId) -> Gloaming.Messaging.MessagingAttempt!
+static Gloaming.Messaging.MessagingInstrumentation.StartProcess(Gloaming.Messaging.IncomingMessage! message) -> Gloaming.Messaging.MessagingAttempt!
+static Gloaming.Messaging.MessagingInstrumentation.StartProcess(System.Guid messageId) -> Gloaming.Messaging.MessagingAttempt!
+static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> Gloaming.Messaging.OutboxDispatchOptions!
+static Gloaming.Messaging.MessagingStorageRules.AdmitProcessingOptions(Gloaming.Messaging.InboxProcessingOptions! options) -> void
+static Gloaming.Messaging.MessagingStorageRules.AdmitRetentionBatchSize(int batchSize) -> void
+static Gloaming.Messaging.OutboxBacklogSnapshot.operator !=(Gloaming.Messaging.OutboxBacklogSnapshot? left, Gloaming.Messaging.OutboxBacklogSnapshot? right) -> bool
+static Gloaming.Messaging.OutboxBacklogSnapshot.operator ==(Gloaming.Messaging.OutboxBacklogSnapshot? left, Gloaming.Messaging.OutboxBacklogSnapshot? right) -> bool
+static Gloaming.Messaging.OutboxDeadLetter.operator !=(Gloaming.Messaging.OutboxDeadLetter? left, Gloaming.Messaging.OutboxDeadLetter? right) -> bool
+static Gloaming.Messaging.OutboxDeadLetter.operator ==(Gloaming.Messaging.OutboxDeadLetter? left, Gloaming.Messaging.OutboxDeadLetter? right) -> bool
+static Gloaming.Messaging.OutboxDeadLetterPage.operator !=(Gloaming.Messaging.OutboxDeadLetterPage? left, Gloaming.Messaging.OutboxDeadLetterPage? right) -> bool
+static Gloaming.Messaging.OutboxDeadLetterPage.operator ==(Gloaming.Messaging.OutboxDeadLetterPage? left, Gloaming.Messaging.OutboxDeadLetterPage? right) -> bool
+static Gloaming.Messaging.OutboxDeadLetterQuery.operator !=(Gloaming.Messaging.OutboxDeadLetterQuery? left, Gloaming.Messaging.OutboxDeadLetterQuery? right) -> bool
+static Gloaming.Messaging.OutboxDeadLetterQuery.operator ==(Gloaming.Messaging.OutboxDeadLetterQuery? left, Gloaming.Messaging.OutboxDeadLetterQuery? right) -> bool
+static Gloaming.Messaging.OutboxDispatchOptions.operator !=(Gloaming.Messaging.OutboxDispatchOptions? left, Gloaming.Messaging.OutboxDispatchOptions? right) -> bool
+static Gloaming.Messaging.OutboxDispatchOptions.operator ==(Gloaming.Messaging.OutboxDispatchOptions? left, Gloaming.Messaging.OutboxDispatchOptions? right) -> bool
+static Gloaming.Messaging.OutboxFailure.operator !=(Gloaming.Messaging.OutboxFailure? left, Gloaming.Messaging.OutboxFailure? right) -> bool
+static Gloaming.Messaging.OutboxFailure.operator ==(Gloaming.Messaging.OutboxFailure? left, Gloaming.Messaging.OutboxFailure? right) -> bool
+static Gloaming.Messaging.OutboxFailureDecision.DeadLetter.operator !=(Gloaming.Messaging.OutboxFailureDecision.DeadLetter? left, Gloaming.Messaging.OutboxFailureDecision.DeadLetter? right) -> bool
+static Gloaming.Messaging.OutboxFailureDecision.DeadLetter.operator ==(Gloaming.Messaging.OutboxFailureDecision.DeadLetter? left, Gloaming.Messaging.OutboxFailureDecision.DeadLetter? right) -> bool
+static Gloaming.Messaging.OutboxFailureDecision.operator !=(Gloaming.Messaging.OutboxFailureDecision? left, Gloaming.Messaging.OutboxFailureDecision? right) -> bool
+static Gloaming.Messaging.OutboxFailureDecision.operator ==(Gloaming.Messaging.OutboxFailureDecision? left, Gloaming.Messaging.OutboxFailureDecision? right) -> bool
+static Gloaming.Messaging.OutboxFailureDecision.RetryAfter.operator !=(Gloaming.Messaging.OutboxFailureDecision.RetryAfter? left, Gloaming.Messaging.OutboxFailureDecision.RetryAfter? right) -> bool
+static Gloaming.Messaging.OutboxFailureDecision.RetryAfter.operator ==(Gloaming.Messaging.OutboxFailureDecision.RetryAfter? left, Gloaming.Messaging.OutboxFailureDecision.RetryAfter? right) -> bool
+static Gloaming.Messaging.OutgoingMessage.FromPayload<TPayload>(System.Guid messageId, string! routeKey, string! messageName, int schemaVersion, TPayload payload, System.Text.Json.JsonSerializerOptions! serializerOptions, string? tenantKey = null, string? correlationId = null, string? causationId = null, string? traceParent = null, string? traceState = null) -> Gloaming.Messaging.OutgoingMessage!
+static Gloaming.Messaging.RetainedEnvelope.Incoming(System.Guid messageId, string! producerKey, string! messageName, int schemaVersion, string! payload, string? tenantKey, string? correlationId, string? causationId, string? traceParent, string? traceState) -> Gloaming.Messaging.IncomingMessage!
+static Gloaming.Messaging.RetainedEnvelope.Outgoing(System.Guid messageId, string! routeKey, string! messageName, int schemaVersion, string! payload, string? tenantKey, string? correlationId, string? causationId, string? traceParent, string? traceState) -> Gloaming.Messaging.OutgoingMessage!
+static Gloaming.Messaging.StorageTable.operator !=(Gloaming.Messaging.StorageTable? left, Gloaming.Messaging.StorageTable? right) -> bool
+static Gloaming.Messaging.StorageTable.operator ==(Gloaming.Messaging.StorageTable? left, Gloaming.Messaging.StorageTable? right) -> bool
+static Gloaming.Messaging.Workflows.WorkflowKey.operator !=(Gloaming.Messaging.Workflows.WorkflowKey? left, Gloaming.Messaging.Workflows.WorkflowKey? right) -> bool
+static Gloaming.Messaging.Workflows.WorkflowKey.operator ==(Gloaming.Messaging.Workflows.WorkflowKey? left, Gloaming.Messaging.Workflows.WorkflowKey? right) -> bool
+virtual Gloaming.Messaging.InboxFailureDecision.EqualityContract.get -> System.Type!
+virtual Gloaming.Messaging.InboxFailureDecision.Equals(Gloaming.Messaging.InboxFailureDecision? other) -> bool
+virtual Gloaming.Messaging.InboxFailureDecision.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Gloaming.Messaging.OutboxFailureDecision.EqualityContract.get -> System.Type!
+virtual Gloaming.Messaging.OutboxFailureDecision.Equals(Gloaming.Messaging.OutboxFailureDecision? other) -> bool
+virtual Gloaming.Messaging.OutboxFailureDecision.PrintMembers(System.Text.StringBuilder! builder) -> bool
+~Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.<Clone>$() -> Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>!
+~Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Equals(Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? other) -> bool
+~override Gloaming.Messaging.AccountedFailure.Equals(object obj) -> bool
+~override Gloaming.Messaging.AccountedFailure.ToString() -> string
+~static Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.operator !=(Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? left, Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? right) -> bool
+~static Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.operator ==(Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? left, Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? right) -> bool

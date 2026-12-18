@@ -1,0 +1,6 @@
+#nullable enable
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.AcquireAsync(System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, string! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.CommandReceipts.CommandReceiptContent?>!
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.CreateTableSql() -> string!
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.RetainAsync(System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, string! input, Gloaming.CommandReceipts.CommandReceiptContent! result, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.SqliteCommandReceipts(string! schema, string! table = "command_receipts") -> void

@@ -1,0 +1,25 @@
+#nullable enable
+Gloaming.Events.History.EventHistory
+Gloaming.Events.History.EventHistoryException
+Gloaming.Events.History.EventHistoryException.ExpectedVersion.get -> long?
+Gloaming.Events.History.EventHistoryException.Failure.get -> Gloaming.Events.History.EventHistoryFailure
+Gloaming.Events.History.EventHistoryException.ObservedVersion.get -> long?
+Gloaming.Events.History.EventHistoryFailure
+Gloaming.Events.History.EventHistoryFailure.RangeMismatch = 2 -> Gloaming.Events.History.EventHistoryFailure
+Gloaming.Events.History.EventHistoryFailure.RecordedTimeRegression = 3 -> Gloaming.Events.History.EventHistoryFailure
+Gloaming.Events.History.EventHistoryFailure.UnexpectedVersion = 1 -> Gloaming.Events.History.EventHistoryFailure
+Gloaming.Events.History.HistoryPosition
+Gloaming.Events.History.HistoryPosition.Deconstruct(out long StreamVersion, out System.DateTimeOffset RecordedAt) -> void
+Gloaming.Events.History.HistoryPosition.Equals(Gloaming.Events.History.HistoryPosition other) -> bool
+Gloaming.Events.History.HistoryPosition.HistoryPosition() -> void
+Gloaming.Events.History.HistoryPosition.HistoryPosition(long StreamVersion, System.DateTimeOffset RecordedAt) -> void
+Gloaming.Events.History.HistoryPosition.RecordedAt.get -> System.DateTimeOffset
+Gloaming.Events.History.HistoryPosition.RecordedAt.init -> void
+Gloaming.Events.History.HistoryPosition.StreamVersion.get -> long
+Gloaming.Events.History.HistoryPosition.StreamVersion.init -> void
+override Gloaming.Events.History.HistoryPosition.GetHashCode() -> int
+static Gloaming.Events.History.EventHistory.ValidateRange(System.Collections.Generic.IEnumerable<Gloaming.Events.History.HistoryPosition>! positions, long afterVersion, long throughVersion) -> void
+static Gloaming.Events.History.HistoryPosition.operator !=(Gloaming.Events.History.HistoryPosition left, Gloaming.Events.History.HistoryPosition right) -> bool
+static Gloaming.Events.History.HistoryPosition.operator ==(Gloaming.Events.History.HistoryPosition left, Gloaming.Events.History.HistoryPosition right) -> bool
+~override Gloaming.Events.History.HistoryPosition.Equals(object obj) -> bool
+~override Gloaming.Events.History.HistoryPosition.ToString() -> string
