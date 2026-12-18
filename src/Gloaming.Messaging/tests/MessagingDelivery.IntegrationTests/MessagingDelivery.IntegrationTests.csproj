@@ -12,9 +12,6 @@
       Include="../../samples/Delivery/Worker/Messaging.Worker.csproj"
       ChildHost="true"
     />
-    <ProjectReference Include="../Fixtures/OutboxHost/Messaging.OutboxHost.csproj" />
-    <ProjectReference Include="../Fixtures/InboxHost/Messaging.InboxHost.csproj" />
-    <ProjectReference Include="../Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
@@ -29,9 +26,6 @@
     <Using Include="Gloaming.Samples.Messaging.Exports" />
     <Using Include="Gloaming.Samples.Messaging.Rendering" />
     <Using Include="Gloaming.Samples.Messaging.Worker" />
-    <Using Include="Gloaming.Samples.Messaging.Tests.Fixtures.Outbox" />
-    <Using Include="Gloaming.Samples.Messaging.Tests.Fixtures.Inbox" />
-    <Using Include="Gloaming.Samples.Messaging.Tests.Fixtures.Broker" />
     <Using Include="Gloaming.Tests.Infrastructure" />
   </ItemGroup>
   <Import Project="../../../../tests/Support/Processes/ChildHost.targets" />

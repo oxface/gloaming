@@ -51,7 +51,6 @@ public sealed class ChildHost : IAsyncDisposable
                     key.StartsWith("ConnectionStrings__", StringComparison.OrdinalIgnoreCase)
                     || key.StartsWith("RabbitMQ__", StringComparison.OrdinalIgnoreCase)
                     || key.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)
-                    || key.StartsWith("OUTBOX_DEMO_", StringComparison.OrdinalIgnoreCase)
                 )
                 .ToArray()
         )

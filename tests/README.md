@@ -3,8 +3,8 @@
 Library tests live beside their owning family in `src/Gloaming.*/tests`. Root `tests/` covers
 cross-family composition and repository architecture and owns the shared test support
 projects in [`tests/Support`](Support/). Wholesale owns its application and runtime suites.
-The solution includes every native test project. Fixture hosts are executable consumers for
-process tests. Proofs follow the
+The solution includes every native test project. Fixtures are test-owned consumer code; only
+the workflow deployment fixture runs as a process. Proofs follow the
 [pre-1.0 stored-data rule](../docs/conventions/repository.md#validation-and-compatibility).
 
 Suites share code through `ProjectReference` rather than by compiling another project's
