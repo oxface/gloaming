@@ -2,11 +2,11 @@ using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Persistence.Postgres.Tests;
 
-// Exempt-role declarations and lane installation, checked without a database (ADR 0041).
+// Exempt-role declarations and the lane verifier's role-name rule, checked without a database
+// (ADR 0041).
 public sealed class LaneDeclarationTests
 {
     public static TheoryData<string> UnsupportedRoles =>
@@ -33,11 +33,6 @@ public sealed class LaneDeclarationTests
         Assert.Throws<ArgumentException>(() =>
             entity.WithRlsPolicy(nameof(Account.TenantId), [role])
         );
-        var services = new ServiceCollection();
-        Assert.Throws<ArgumentException>(() =>
-            services.AddPostgresRowSecurityLane<AccountsLane>(role)
-        );
-        Assert.Empty(services);
         // The lane verifier refuses it before connecting.
         await Assert.ThrowsAsync<ArgumentException>(() =>
             TenantRowSecurityInventory.VerifyLaneAsync(
@@ -77,32 +72,6 @@ public sealed class LaneDeclarationTests
         var entity = Account.Map(model);
         entity.WithRlsPolicy(nameof(Account.TenantId), exemptRoles: []);
         Assert.Null(entity.Metadata.FindAnnotation("Gloaming:PostgresTenantRlsExemptRoles"));
-    }
-
-    [Fact]
-    public void UseRlsLaneRefusesOptionsThatAlreadyInstallUseRls()
-    {
-        var services = new ServiceCollection();
-        services.AddPostgresRowSecurityLane<AccountsLane>("accounts_lane");
-        services.AddPostgresTenantRowSecurity<AccountsLane>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var options = new DbContextOptionsBuilder<AccountsLane>()
-            .UseNpgsql("Host=127.0.0.1;Port=1;Database=unused")
-            .UseRls<AccountsLane>(scope.ServiceProvider);
-        var failure = Assert.Throws<InvalidOperationException>(() =>
-            options.UseRlsLane<AccountsLane>(scope.ServiceProvider)
-        );
-        Assert.Contains("either UseRls or UseRlsLane", failure.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void UseRlsLaneNeedsItsRegistration()
-    {
-        using var provider = new ServiceCollection().BuildServiceProvider();
-        Assert.Throws<InvalidOperationException>(() =>
-            new DbContextOptionsBuilder<AccountsLane>().UseRlsLane<AccountsLane>(provider)
-        );
     }
 
     // Ownership keys must read a member of a DbContext.
