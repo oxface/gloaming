@@ -12,12 +12,12 @@ and public contract. Keep application project references inside the application;
 technical libraries as packages.
 
 For changes to Gloaming itself, use native SDK candidate packing and the
-[package smoke consumer](https://github.com/oxface/gloaming/blob/main/tests/PackageSmoke/README.md).
+[package smoke consumer](../tests/PackageSmoke/README.md).
 Use an actually published version in an application.
 
 ### Distribution boundary
 
-[Release operations](https://github.com/oxface/gloaming/blob/main/docs/releases.md) describes
+[Release operations](../docs/releases.md) describes
 hosted NuGet delivery. Applications own their package pins, locks, migrations and upgrade
 acceptance. A temporary candidate folder is useful for testing unpublished changes; it is not
 required application infrastructure. Rebuilding source need not reproduce an existing archive's
@@ -26,30 +26,28 @@ bytes. Never replace an already published version with changed source.
 ### Read contracts for the adopted version
 
 Start with the README included in the chosen package. Its nuspec repository commit identifies
-the corresponding source revision. The source links in these patterns point to main for
-navigation, also in a copy taken from a release tag; inspect the selected revision when applying
-an older package's contract. Later changes on main do not change the package or the consuming
-application's selected version.
+the corresponding source revision. A copy of these patterns links to the source at the release
+tag it was copied from.
 
 For one protected EF/PostgreSQL operation, the [first-module walkthrough](first-module.md)
 identifies the selected packages and executable examples.
 
 | Requirement | Contract and selection |
 | --- | --- |
-| Actor/initiator attribution | [ActorIdentity](https://github.com/oxface/gloaming/blob/main/src/Gloaming.ActorIdentity/README.md), with optional native HTTP establishment |
-| Selected tenant/tenantless context | [Tenancy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/README.md), independent of actor identity |
-| Ownership/protected saves and optional RLS | [Persistence](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/README.md) |
-| Save coordinator: ordered native save preparation/validation | [EntityFrameworkCore](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EntityFrameworkCore/README.md) |
-| Event-sourced aggregate writes/replay | [EventSourcing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/README.md) |
-| Stable JSON event names/upcasting/history | [Events](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Events/README.md) |
-| Bounded JSON for JSONB storage | [Json](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Json/README.md), which Messaging, event storage and auditing apply to their payloads; applications can apply it to their own writers |
-| Local fact capture/reactions | [EventReactions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventReactions/README.md) |
-| Explicit accepted-change audit | [Auditing](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/README.md) |
-| Logical action/result retention | [CommandReceipts](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/README.md) |
-| Durable inbox/outbox and selected continuations | [Messaging](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/README.md) |
-| Typed evaluation of code, agents and workflows | [Evaluations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Evaluations/README.md), without MAF or EF |
-| Native MAF chat history and workflow checkpoints | [Agents](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Agents/README.md), persisted in the module's own EF context |
-| Ordered visible conversation entries | [Conversations](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Conversations/README.md), independent of Agents and MAF |
+| Actor/initiator attribution | [ActorIdentity](../src/Gloaming.ActorIdentity/README.md), with optional native HTTP establishment |
+| Selected tenant/tenantless context | [Tenancy](../src/Gloaming.Tenancy/README.md), independent of actor identity |
+| Ownership/protected saves and optional RLS | [Persistence](../src/Gloaming.Persistence/README.md) |
+| Save coordinator: ordered native save preparation/validation | [EntityFrameworkCore](../src/Gloaming.EntityFrameworkCore/README.md) |
+| Event-sourced aggregate writes/replay | [EventSourcing](../src/Gloaming.EventSourcing/README.md) |
+| Stable JSON event names/upcasting/history | [Events](../src/Gloaming.Events/README.md) |
+| Bounded JSON for JSONB storage | [Json](../src/Gloaming.Json/README.md), which Messaging, event storage and auditing apply to their payloads; applications can apply it to their own writers |
+| Local fact capture/reactions | [EventReactions](../src/Gloaming.EventReactions/README.md) |
+| Explicit accepted-change audit | [Auditing](../src/Gloaming.Auditing/README.md) |
+| Logical action/result retention | [CommandReceipts](../src/Gloaming.CommandReceipts/README.md) |
+| Durable inbox/outbox and selected continuations | [Messaging](../src/Gloaming.Messaging/README.md) |
+| Typed evaluation of code, agents and workflows | [Evaluations](../src/Gloaming.Evaluations/README.md), without MAF or EF |
+| Native MAF chat history and workflow checkpoints | [Agents](../src/Gloaming.Agents/README.md), persisted in the module's own EF context |
+| Ordered visible conversation entries | [Conversations](../src/Gloaming.Conversations/README.md), independent of Agents and MAF |
 
 These three AI families change no module structure, and the other families gain no AI
 dependency.
@@ -74,6 +72,6 @@ packages only for the routes that need them.
 
 ## Reference application
 
-[Wholesale](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/README.md) shows native
+[Wholesale](../samples/Wholesale/README.md) shows native
 composition across Access, Sales and Inventory. Use its wiring and proof boundaries as examples;
 application users, grants, stock rules, SQL roles and exact module graph are its own policy.

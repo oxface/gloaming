@@ -26,15 +26,15 @@ behavior requires their separate guarantees.
 
 Use these executable examples at the adopted source revision:
 
-- [Wholesale API](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/README.md): native authentication, actor and tenant establishment, tenant-owned module rows and guarded writes.
-- [Ownership example](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/samples/PersistenceDemo/README.md): separate contexts, schemas and migration histories.
+- [Wholesale API](../samples/Wholesale/Api/README.md): native authentication, actor and tenant establishment, tenant-owned module rows and guarded writes.
+- [Ownership example](../src/Gloaming.Persistence/samples/PersistenceDemo/README.md): separate contexts, schemas and migration histories.
 
 ## 2. Establish a request before resolving protected persistence
 
 Register native authentication/authorization and implement the application's actor resolver
 and tenant admission resolver. Follow the exact
-[actor](https://github.com/oxface/gloaming/blob/main/src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md) and
-[tenant](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md)
+[actor](../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md) and
+[tenant](../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md)
 registration contracts. Their HTTP pipeline is:
 
 ```csharp
@@ -78,9 +78,9 @@ For the first path, register the save guards for the owning context:
   guards on every save and rejects a save whose model declares a capability left unregistered.
 - Register `IAudit<ModuleDbContext>` with `EfAudit<ModuleDbContext>` in native scoped DI,
   substituting the owning context type. Ownership mapping and its guard are described in the
-  [ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md);
+  [ownership contract](../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md);
   audit setup is in the
-  [audit contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
+  [audit contract](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
 
 The save coordinator leaves save and commit with the native operation owner.
 
@@ -97,7 +97,7 @@ version, then apply the module's accepted change. Stage its explicitly selected 
 through `IAudit<ModuleDbContext>` in that same transaction. The module chooses the action,
 subject, actor/tenant attribution, clock, ID and versioned safe details. Keep each details type
 and its schema version together in the module (see the audit contract's
-[payload schema versions](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#payload-schema-versions)).
+[payload schema versions](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#payload-schema-versions)).
 Use the generic audit envelope with these typed, versioned details rather than growing a shared
 history DTO with nullable fields. The module owns its supported action and schema-version
 combinations and the readable history contract built from them; no audit-library change is
@@ -132,5 +132,5 @@ cannot alter the schema or update/delete accepted-change audit, while permitted 
 
 The [full verification guide](verification.md) adds host startup, migration failure and actual
 OIDC checks when those are selected. Gloaming's own
-[package smoke consumer](https://github.com/oxface/gloaming/blob/main/tests/PackageSmoke/README.md)
+[package smoke consumer](../tests/PackageSmoke/README.md)
 runs from the Gloaming checkout; run the new module's acceptance tests in its application.
