@@ -13,6 +13,7 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class SaveAdmissionTests(TestDatabase provider)
 {
     private const int PayloadBudget = 1_048_576;
+    private const int ConfiguredBudget = 64;
 
     private static readonly DateTimeOffset Later = new(2026, 1, 2, 0, 0, 0, TimeSpan.Zero);
 
@@ -107,6 +108,49 @@ public abstract class SaveAdmissionTests(TestDatabase provider)
         await AssertCommittedAsync(provider, connection, id);
     }
 
+    // An events table configured with its own budget passes it to the save guard: a staged
+    // payload of exactly the budget commits, and one byte more is refused before anything
+    // reaches the transaction.
+    [Theory]
+    [InlineData(ConfiguredBudget, true)]
+    [InlineData(ConfiguredBudget + 1, false)]
+    public async Task TheSaveGuardAppliesTheEventsTablesConfiguredBudget(int bytes, bool admitted)
+    {
+        var (connection, id) = await SeedAsync(provider);
+        using var document = JsonDocument.Parse($"[\"{new string('x', bytes - 4)}\"]");
+        var services = new ServiceCollection();
+        services.AddEventStreamValidation<BudgetedLedgerDatabase>();
+        services.AddDbContext<BudgetedLedgerDatabase>(
+            (dependencies, options) =>
+                options
+                    .UseLedger(provider, connection)
+                    .ConfigureGloamingCapabilities<BudgetedLedgerDatabase>(dependencies)
+        );
+        await using var built = services.BuildServiceProvider();
+        await using var scope = built.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<BudgetedLedgerDatabase>();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await StageAsync(database, id, document.RootElement);
+
+        if (admitted)
+        {
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+            await AssertCommittedAsync(provider, connection, id, 20, 3);
+            return;
+        }
+
+        var failure = await Assert.ThrowsAsync<JsonException>(() =>
+            database.SaveChangesAsync(Token)
+        );
+        Assert.Equal(
+            $"The event payload exceeds {ConfiguredBudget} bytes of JSON text.",
+            failure.Message
+        );
+        await transaction.CommitAsync(Token);
+        await AssertCommittedAsync(provider, connection, id);
+    }
+
     // Advances the stream exactly as an append would, without AppendAsync.
     private static async Task StageAsync(LedgerDatabase database, Guid id, JsonElement payload)
     {
@@ -143,5 +187,12 @@ public abstract class SaveAdmissionTests(TestDatabase provider)
                     .ConfigureGloamingCapabilities<LedgerDatabase>(dependencies)
         );
         return services.BuildServiceProvider();
+    }
+
+    // The ledger tables with a small events-table budget.
+    private sealed class BudgetedLedgerDatabase(DbContextOptions<BudgetedLedgerDatabase> options)
+        : LedgerDatabase(options)
+    {
+        protected override int MaximumPayloadBytes => ConfiguredBudget;
     }
 }

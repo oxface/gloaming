@@ -11,6 +11,9 @@ public static class EventSourcingStorageExtensions
     private const string PayloadBudgetAnnotation = "Gloaming:EventPayloadBudget";
 
     /// <summary>Registers storage using Id/EventId keys and StreamId references, without tenancy.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
+    /// </exception>
     public static ModelBuilder ConfigureEventSourcingStorage<TStream, TEvent>(
         this ModelBuilder model,
         EventSourcingStorageOptions? options = null
@@ -28,6 +31,9 @@ public static class EventSourcingStorageExtensions
     /// Registers two consumer row types using native key expressions. Payload/provider mapping,
     /// ownership filters, migrations, value population and saving remain consumer responsibilities.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
+    /// </exception>
     public static ModelBuilder ConfigureEventSourcingStorage<TStream, TEvent>(
         this ModelBuilder model,
         Expression<Func<TStream, object?>> streamKey,

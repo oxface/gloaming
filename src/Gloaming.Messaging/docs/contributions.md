@@ -81,7 +81,8 @@ schemaVersion, payload), token)`, then saves/commits. The operation locks the ge
 commit, reads at most 101 retained contributions, and admits only an explicit expected identity.
 The contribution admits its non-null JSON with the
 [message payload rule](../Gloaming.Messaging/README.md#payload-admission): at most 64 nested
-containers, only values JSONB can store and no repeated property names. A violation fails with
+containers, only values JSONB can store, no repeated property names and no number whose
+positional form is more than 32 characters longer than written. A violation fails with
 `JsonException` before staging, and so does a value whose JSON text is longer than 1 MiB
 (1,048,576 bytes) of UTF-8, counted as given
 ([size budget](../../Gloaming.Json/README.md#size-budget)); registration applies the same size
