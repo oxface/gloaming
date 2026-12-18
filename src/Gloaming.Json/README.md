@@ -8,7 +8,8 @@ only the .NET runtime libraries. [Message envelopes](../Gloaming.Messaging/Gloam
 and [event store appends](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission)
 apply the JSON rule to every payload, and [audit entries](../Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#details-admission)
 to their details; consumers can apply the same rule to their own writers. The store that writes
-a value bounds its size ([size budget](#size-budget)).
+a value bounds its size ([size budget](#size-budget)), and a store that hands a JSONB value on
+removes the whitespace PostgreSQL renders ([JSONB rendering](#jsonb-rendering)).
 
 ```csharp
 using System.Text.Json;
@@ -103,11 +104,27 @@ characters longer than written ([admission rule](#admission-rule)), so a value w
 budget renders at most about 7.6 times as long, as a large array of `1e35` does. A store budget
 above about 134 MiB can
 therefore admit a value whose rendering passes PostgreSQL's 1 GB text limit, which fails every
-read of the row. Due-intent release and contribution completion read a retained value back and
-enqueue it into the outbox without the whitespace the rendering adds; the outbox measures that
-text against its own budget. A release whose payload the outbox refuses leaves that occurrence
-Pending and releases the rest of its scope; a completing addition or timeout whose notice it
-refuses fails ([due intents](../Gloaming.Messaging/docs/due-intents.md)).
+read of the row. The Gloaming PostgreSQL stores that hand a retained value on (outbox dispatch,
+inbox processing, due-intent release and contribution completion) remove the whitespace the
+rendering adds first ([JSONB rendering](#jsonb-rendering)), so the next store measures about what
+was admitted. Due-intent release and contribution completion enqueue into the outbox, which
+measures that text against its own budget. A release whose payload the outbox refuses leaves that
+occurrence Pending and releases the rest of its scope; a completing addition or timeout whose
+notice it refuses fails ([due intents](../Gloaming.Messaging/docs/due-intents.md)).
+
+## JSONB rendering
+
+`JsonbRendering.Compact(rendered)` returns JSON text without the whitespace outside its strings,
+such as the spaces PostgreSQL renders after every `,` and `:` of a JSONB value. Strings, escapes
+included, and numbers are copied unchanged, and the text is not validated; the caller parses the
+result. JSONB renders a string no longer than it was written, so a compacted value is no longer
+than its admitted text except for numbers written with an exponent, each at most 32 characters
+longer. A consumer that reads a JSONB column as text and passes the value
+to another store or transport can apply it the same way:
+
+```csharp
+JsonElement payload = JsonElement.Parse(JsonbRendering.Compact(reader.GetString(0)));
+```
 
 ## Text admission
 
@@ -163,8 +180,9 @@ var options = new JsonSerializerOptions { MaxDepth = JsonAdmission.MaximumDepth 
 
 The [admission suite](tests/Json.Tests/Json.Tests.csproj) checks depth, ownership, argument
 errors, repeated property names, the size budget at its boundary, each numeric and string limit
-edge, the number expansion bound, including doubles as `System.Text.Json` writes them, and each
-text admission edge. It needs no infrastructure:
+edge, the number expansion bound, including doubles as `System.Text.Json` writes them, JSONB
+rendering compaction, including whitespace between escaped quotes, and each text admission
+edge. It needs no infrastructure:
 
 ```sh
 dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj
@@ -178,9 +196,13 @@ proves on PostgreSQL, SQL Server and SQLite that the outbox and inbox write a pa
 their budget, default or configured, and refuse one byte more before writing; the audit suites
 prove the same for audit details. The same storage behaviour shows that envelope construction
 refuses a number beyond the expansion bound and that the outbox and inbox keep a number at the
-bound through dispatch and processing on all three databases. The EventSourcing suites prove a
-configured events
-table budget on all three databases and refuse one byte over the default; the PostgreSQL suite
+bound through dispatch and processing on all three databases. It also shows on all three that a
+separator-heavy payload of exactly the default budget is published at that length, received by an
+inbox with the same budget and handed to its handler as text an outbox with the same budget
+accepts again, and that each store's registration passes a configured budget and refuses one
+that is not positive. The EventSourcing suites prove a configured events table budget on all
+three databases, through appends and through the save guard, and refuse one byte over the
+default; the PostgreSQL suite
 also appends one of exactly the default. The PostgreSQL due-intent and contribution suites stage
 a payload of exactly the default and refuse one byte more, release and complete a payload one
 byte under the default through an outbox with the default budget, and leave an occurrence whose

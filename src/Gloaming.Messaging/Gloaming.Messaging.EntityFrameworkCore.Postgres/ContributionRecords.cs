@@ -208,7 +208,7 @@ internal sealed record ContributionEnvelope(
     internal static OutgoingMessage Read(string text)
     {
         var envelope = JsonSerializer.Deserialize<ContributionEnvelope>(
-            RenderedJson.Compact(text),
+            JsonbRendering.Compact(text),
             Json
         );
         if (envelope?.Protocol != 1 || envelope.Message is not { } message)
