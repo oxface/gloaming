@@ -97,6 +97,11 @@ conventional header of a standard type (`feat`, `fix`, `docs`, `refactor`, `perf
 `build`, `ci`, `chore`, `style` or `revert`); only the first header may carry `!`, so mark a
 later breaking entry with its own footer.
 
+Before 1.0, `!` is enough to mark a breaking commit; its footer need not list every public
+change. Each package's [public API file](conventions/dotnet.md#public-api-files) records them, so
+`git diff <previous release tag> -- '*PublicAPI.Unshipped.txt'` lists every public symbol added,
+changed or removed since that release.
+
 To correct the notes of a merged PR, add a commit override to the PR body: a line
 `BEGIN_COMMIT_OVERRIDE`, the replacement conventional message, and a line `END_COMMIT_OVERRIDE`.
 The next Release Please run uses that text instead of the message of every commit the PR
