@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -33,7 +34,7 @@ public sealed partial class PostgresDueIntents<TContext>
     }
 
     /// <summary>Stages one immutable occurrence; performs no I/O, save or commit. A retained key or delivery ID cannot be reused.</summary>
-    /// <remarks>Envelope admission already rejects payload objects that repeat a property name, which JSONB would collapse to the last one. Staging refuses a payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text with <see cref="System.Text.Json.JsonException"/>. Release enqueues the payload as PostgreSQL renders it, which the outbox measures against its own budget; a rendering beyond that budget fails every release of the occurrence.</remarks>
+    /// <remarks>Envelope admission already rejects payload objects that repeat a property name, which JSONB would collapse to the last one. Staging refuses a payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text with <see cref="System.Text.Json.JsonException"/>. Release enqueues the payload as PostgreSQL renders it without the whitespace that rendering adds; numbers written with an exponent render in positional form, at most 32 characters longer each. The outbox measures that text against its own budget, and an occurrence whose payload it refuses stays Pending, like one that cannot be rebuilt.</remarks>
     public void Stage(DueIntentKey key, DateTimeOffset dueAt, OutgoingMessage message)
     {
         try
@@ -120,7 +121,7 @@ public sealed partial class PostgresDueIntents<TContext>
     /// <remarks>
     /// Cutoff is explicit UTC at microsecond precision. SKIP LOCKED gives no FIFO, fairness or empty-backlog guarantee. No publisher executes here.
     /// The envelopes are inserted at once, before the save: commit only after the save succeeds, or the messages commit while their occurrences stay pending.
-    /// An occurrence whose retained key, time or envelope cannot be rebuilt stays Pending and does not count toward the maximum.
+    /// An occurrence whose retained key, time or envelope cannot be rebuilt, or whose payload the outbox refuses as longer than its budget, stays Pending, is logged and does not count toward the maximum.
     /// Inspect at most 100 locked candidates per call. When none of those candidates can be released, InvalidDataException identifies the first.
     /// </remarks>
     public async Task<IReadOnlyList<Guid>> ReleaseAsync(
@@ -172,14 +173,27 @@ public sealed partial class PostgresDueIntents<TContext>
                     if (Rebuild(row) is not { } envelope)
                     {
                         invalid ??= row;
-                        logger ??= database
-                            .GetService<ILoggerFactory>()
-                            .CreateLogger<PostgresDueIntents<TContext>>();
+                        logger ??= Logger();
                         InvalidOccurrence(logger, row.ScheduleId, row.OccurrenceId);
                         continue;
                     }
 
-                    await outbox.EnqueueAsync(transaction, envelope, cancellationToken);
+                    try
+                    {
+                        await outbox.EnqueueAsync(transaction, envelope, cancellationToken);
+                    }
+                    catch (JsonException)
+                    {
+                        // The outbox refused the payload's size before writing anything. Like an
+                        // envelope that cannot be rebuilt, the occurrence stays Pending and the
+                        // rest of its scope is released.
+                        database.Entry(row).State = EntityState.Detached;
+                        invalid ??= row;
+                        logger ??= Logger();
+                        OversizedOccurrence(logger, row.ScheduleId, row.OccurrenceId);
+                        continue;
+                    }
+
                     row.Transition(DueIntentState.Released);
                     scope.Record(database, row, inserted: false);
                     released.Add(row.MessageId);
@@ -195,7 +209,7 @@ public sealed partial class PostgresDueIntents<TContext>
 
             if (released.Count == 0 && invalid is not null)
                 throw new InvalidDataException(
-                    $"Occurrence {invalid.ScheduleId}/{invalid.OccurrenceId} in the selected scope cannot be released: its retained key, time or envelope is invalid. Suppress it by key or repair it."
+                    $"Occurrence {invalid.ScheduleId}/{invalid.OccurrenceId} in the selected scope cannot be released: its retained key, time or envelope is invalid, or the outbox refuses its payload's size. Suppress it by key or repair it."
                 );
 
             return released;
@@ -207,11 +221,24 @@ public sealed partial class PostgresDueIntents<TContext>
         }
     }
 
+    private ILogger Logger() =>
+        database.GetService<ILoggerFactory>().CreateLogger<PostgresDueIntents<TContext>>();
+
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "Due occurrence {ScheduleId}/{OccurrenceId} could not be released; it remains pending."
     )]
     private static partial void InvalidOccurrence(
+        ILogger logger,
+        Guid scheduleId,
+        Guid occurrenceId
+    );
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Due occurrence {ScheduleId}/{OccurrenceId} has a payload longer than the outbox's budget; it remains pending."
+    )]
+    private static partial void OversizedOccurrence(
         ILogger logger,
         Guid scheduleId,
         Guid occurrenceId

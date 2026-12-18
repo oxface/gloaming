@@ -782,6 +782,72 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     // A JSON array holding one string, exactly the given number of UTF-8 bytes long.
     private static string Text(int bytes) => $"[\"{new string('x', bytes - 4)}\"]";
 
+    // PostgreSQL renders a retained notice with a space after every ',' and ':'. The completing
+    // addition and the timeout enqueue it without that whitespace, so a notice registered just
+    // within the budget reaches an outbox with the same budget, its strings intact.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANoticeJustWithinTheBudgetIsEnqueuedWithoutTheRenderedWhitespace(bool timeout)
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using (var database = Open(connection))
+        {
+            await database.Database.EnsureCreatedAsync(Token);
+            await database.CreateOutboxAsync(OutboxTable, Token);
+        }
+
+        const string prefix = """{"note":"a, b: \"c d\" \\ e","items":[""";
+        int remaining = JsonAdmission.DefaultMaximumBytes - 1 - prefix.Length - "]}".Length;
+        string first = remaining % 2 == 0 ? "10" : "0";
+        using var payload = JsonDocument.Parse(
+            prefix
+                + first
+                + string.Concat(Enumerable.Repeat(",0", (remaining - first.Length) / 2))
+                + "]}"
+        );
+        Assert.Equal(
+            JsonAdmission.DefaultMaximumBytes - 1,
+            payload.RootElement.GetRawText().Length
+        );
+        var notice = new OutgoingMessage(
+            timeout ? TimeoutId : CompleteId,
+            "selected-route",
+            "consumer.notice",
+            1,
+            payload.RootElement
+        );
+        var definition = new ContributionSetDefinition(
+            ["a"],
+            1,
+            timeout ? Message(CompleteId, "consumer.completed") : notice,
+            new(
+                Due,
+                Message(SignalId, "consumer.timeout-signal"),
+                timeout ? notice : Message(TimeoutId, "consumer.timed-out")
+            )
+        );
+        await WriteAsync(connection, database =>
+        {
+            new PostgresContributionSets<ContributionDatabase>(database, Outbox).Register(
+                Key,
+                definition
+            );
+            return Task.FromResult(true);
+        });
+
+        if (timeout)
+            Assert.Equal(ContributionTimeoutResult.TimedOut, await TimeoutAsync(connection, Due));
+        else
+            Assert.Equal(ContributionResult.Completed, await AddAsync(connection, "a", Value(1)));
+
+        await using var read = Open(connection);
+        var outgoing = await read.Set<OutboxRow>().SingleAsync(Token);
+        Assert.Equal(notice.MessageId, outgoing.MessageId);
+        Assert.True(JsonElement.DeepEquals(payload.RootElement, outgoing.Payload));
+        Assert.Equal("a, b: \"c d\" \\ e", outgoing.Payload.GetProperty("note").GetString());
+    }
+
     // Both are valid JSON within the budget that PostgreSQL JSONB refuses to store: 16,384
     // fraction digits exceed numeric's 16,383, and jsonb text cannot hold NUL.
     [Theory]

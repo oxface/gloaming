@@ -207,7 +207,10 @@ internal sealed record ContributionEnvelope(
 
     internal static OutgoingMessage Read(string text)
     {
-        var envelope = JsonSerializer.Deserialize<ContributionEnvelope>(text, Json);
+        var envelope = JsonSerializer.Deserialize<ContributionEnvelope>(
+            RenderedJson.Compact(text),
+            Json
+        );
         if (envelope?.Protocol != 1 || envelope.Message is not { } message)
             throw new InvalidDataException("Unsupported retained contribution outcome envelope.");
 

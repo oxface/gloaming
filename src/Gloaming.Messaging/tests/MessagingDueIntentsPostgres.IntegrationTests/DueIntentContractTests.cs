@@ -276,6 +276,71 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         }
     }
 
+    // PostgreSQL renders the stored payload with a space after every ',' and ':', which here
+    // makes it about half as long again. Release enqueues it without that whitespace, so an
+    // occurrence staged within the budget releases through an outbox with the same budget,
+    // strings intact.
+    [Fact]
+    public async Task AnOccurrenceStagedJustWithinTheBudgetReleasesWithoutTheRenderedWhitespace()
+    {
+        string connection = await SetupAsync();
+        int budget = Gloaming.Json.JsonAdmission.DefaultMaximumBytes;
+        const string prefix = """{"note":"a, b: \"c d\" \\ e","items":[""";
+        int remaining = budget - 1 - prefix.Length - "]}".Length;
+        string first = remaining % 2 == 0 ? "10" : "0";
+        string text =
+            prefix
+            + first
+            + string.Concat(Enumerable.Repeat(",0", (remaining - first.Length) / 2))
+            + "]}";
+        Assert.Equal(1_048_575, System.Text.Encoding.UTF8.GetByteCount(text));
+        using var staged = JsonDocument.Parse(text);
+        Guid delivery = Guid.NewGuid();
+        await using (var database = Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            new PostgresDueIntents<ContractDatabase>(database, Outbox).Stage(
+                Key(),
+                Due,
+                new(delivery, "global-route", "reminder.ready", 7, staged.RootElement)
+            );
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using (var owner = new NpgsqlConnection(connection))
+        {
+            await owner.OpenAsync(Token);
+            await using var rendered = new NpgsqlCommand(
+                "SELECT octet_length(payload::text) FROM timers.due_intents",
+                owner
+            );
+            Assert.True((int)(await rendered.ExecuteScalarAsync(Token))! > budget);
+        }
+
+        await using (var database = Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            Assert.Equal(
+                [delivery],
+                await new PostgresDueIntents<ContractDatabase>(database, Outbox).ReleaseAsync(
+                    "global",
+                    Due,
+                    1,
+                    Token
+                )
+            );
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await ExpectedAsync(connection, 1, 1, 0, DueIntentState.Released);
+        await using var read = Open(connection);
+        var outgoing = await read.Set<OutboxRow>().SingleAsync(Token);
+        Assert.True(JsonElement.DeepEquals(staged.RootElement, outgoing.Payload));
+        Assert.Equal("a, b: \"c d\" \\ e", outgoing.Payload.GetProperty("note").GetString());
+    }
+
     [Fact]
     public async Task FailedOrReplacedOperationStateRequiresFreshRecovery()
     {

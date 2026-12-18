@@ -23,7 +23,10 @@ Privileged SQL can retain an envelope that current [admission](0034-durable-json
 rejects. Such a row must not block healthy work behind it or prevent its own cancellation, and a
 failed release never cancels an occurrence automatically. A bounded scan of at most 100 candidates
 skips an occurrence it cannot release, logs a warning with its schedule and occurrence IDs and
-leaves it Pending. When none of the selected candidates can be released, the operation fails with
+leaves it Pending. Release enqueues the payload without the whitespace PostgreSQL adds when it
+renders the stored value, and skips an occurrence whose payload the outbox refuses as longer than
+its budget the same way. When none of the selected candidates can be released, the operation
+fails with
 `InvalidDataException` identifying the first invalid occurrence; the consumer suppresses it by
 complete key or repairs it. Suppression checks identity and lifecycle, not envelope admission. The
 record maps the payload as jsonb text, which the provider never parses, so it reads every retained

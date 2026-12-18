@@ -180,11 +180,15 @@ constructed, and so admitted, before any SQL runs, and contribution values are a
 they are constructed, so the storage packages write only admitted payloads. Each also checks the
 payload's size before any SQL: the outbox and inbox stores against their budget, due-intent
 staging and contribution additions and registration against the default 1 MiB. Due-intent
-release and contribution completion enqueue the payload as PostgreSQL renders it, with a space
-after each separator and numbers in positional form, and the outbox measures that rendering
-against its budget; a rendering beyond it fails that release on every attempt. Inbox
+release and contribution completion enqueue the payload as PostgreSQL renders it, without the
+whitespace that rendering adds, and the outbox measures that text against its budget. Numbers
+written with an exponent render in positional form, at most 32 characters longer each
+([number expansion](../../Gloaming.Json/README.md#admission-rule)). Release leaves an occurrence
+whose payload the outbox refuses Pending and releases the rest of its scope; a completing
+addition or timeout whose notice it refuses fails. Inbox
 processing, outbox dispatch, due-intent release and contribution additions and timeouts admit
-an envelope again when they rebuild it from a stored row, without the size check. That check
+an envelope again when they rebuild it from a stored row, without the size check; only the
+outbox measures what the relays enqueue. That readback admission
 rejects a row another writer stored outside the rule, but only after the row has been rendered
 and read in full, so it does not bound the read. [Inbox recovery](../docs/inbox-recovery.md) and
 [outbox recovery](../docs/outbox-recovery.md) stop an unreadable retained row without processing

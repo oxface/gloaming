@@ -118,6 +118,9 @@ Native locks last through caller commit/rollback. There is no expiring lease or 
 
 An unreadable envelope stays Pending; the releaser skips it and emits a warning with its
 schedule/occurrence IDs through the context's logger factory, without logging envelope values.
+Release enqueues the payload without the whitespace PostgreSQL adds when it renders the stored
+value, and an occurrence whose payload the outbox refuses as longer than its budget is skipped
+and logged the same way ([size budget](../../Gloaming.Json/README.md#size-budget)).
 If none of the selected candidates can be released, `InvalidDataException` identifies the first
 invalid occurrence. Roll back and dispose the failed context, then suppress the occurrence by
 complete key or repair it. If the scan limit is reached with no valid work, suppression is

@@ -34,7 +34,7 @@ public sealed class PostgresContributionSets<TContext>
     }
 
     /// <summary>Stages one immutable expected generation and optional finite timeout. Performs no I/O, save or commit.</summary>
-    /// <remarks>Registering another generation does not change the consumer's current business relevance or deactivate another set. A completion, timeout signal or outcome payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text throws <see cref="JsonException"/>.</remarks>
+    /// <remarks>Registering another generation does not change the consumer's current business relevance or deactivate another set. A completion, timeout signal or outcome payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text throws <see cref="JsonException"/>. The completing addition and the timeout enqueue their notice as PostgreSQL renders it without the whitespace that rendering adds; numbers written with an exponent render in positional form, at most 32 characters longer each. An outbox that refuses that text as longer than its budget fails the call with <see cref="JsonException"/>.</remarks>
     public void Register(ContributionSetKey key, ContributionSetDefinition definition)
     {
         try
@@ -81,7 +81,7 @@ public sealed class PostgresContributionSets<TContext>
     }
 
     /// <summary>Locks a generation and compares/stages one named contribution; the selected required count stages one original completion notice.</summary>
-    /// <remarks>Each generation is used once per fresh operation context. Content equality uses its complete name/version/JSON values. No ambient deadline/admission/approval policy is evaluated. A value payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text throws <see cref="JsonException"/> before any I/O.</remarks>
+    /// <remarks>Each generation is used once per fresh operation context. Content equality uses its complete name/version/JSON values. No ambient deadline/admission/approval policy is evaluated. A value payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text throws <see cref="JsonException"/> before any I/O. When this addition completes the set, an outbox that refuses the completion notice as longer than its budget fails the call with <see cref="JsonException"/>.</remarks>
     public async Task<ContributionResult> AddAsync(
         ContributionSetKey key,
         string contributorId,
@@ -188,7 +188,7 @@ public sealed class PostgresContributionSets<TContext>
     }
 
     /// <summary>Locks a generation and stages timeout/outcome only when the explicit UTC observation is eligible and completion has not won.</summary>
-    /// <remarks>A due finite signal does not itself close the set. Arrival/timeout order is the generation-lock winner, not a FIFO or strict business-deadline promise.</remarks>
+    /// <remarks>A due finite signal does not itself close the set. Arrival/timeout order is the generation-lock winner, not a FIFO or strict business-deadline promise. An outbox that refuses the timeout outcome as longer than its budget fails the call with <see cref="JsonException"/>.</remarks>
     public async Task<ContributionTimeoutResult> TimeoutAsync(
         ContributionSetKey key,
         DateTimeOffset observedAt,

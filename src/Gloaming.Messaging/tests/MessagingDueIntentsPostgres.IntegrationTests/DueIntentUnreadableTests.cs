@@ -29,7 +29,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
     public static TheoryData<string, QueryTrackingBehavior> Defects()
     {
         var rows = new TheoryData<string, QueryTrackingBehavior>();
-        foreach (string defect in new[] { "depth", "name" })
+        foreach (string defect in new[] { "depth", "name", "oversize" })
         foreach (var tracking in TrackingDefaults)
             rows.Add(defect, tracking);
 
@@ -52,7 +52,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         await CorruptAsync(connection, second.Key, defect);
         var retained = await RetainedAsync(connection, first.Key);
 
-        await using (var releaser = Open(connection, tracking))
+        await using (var releaser = Open(connection, tracking, Logs))
         {
             await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
             // Unreleasable rows neither fail the call nor count toward the maximum.
@@ -90,6 +90,17 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         Assert.Equal(DueIntentState.Released, await StateAsync(connection, released.Key));
         Assert.Equal(DueIntentState.Released, await StateAsync(connection, later.Key));
         Assert.Equal(retained, await RetainedAsync(connection, first.Key));
+        // Each skipped row is logged with its identity, never its payload.
+        string reason =
+            defect == "oversize"
+                ? "has a payload longer than the outbox's budget; it remains pending."
+                : "could not be released; it remains pending.";
+        foreach (var skipped in new[] { first.Key, second.Key })
+            Assert.Contains(Logs.Alerts(), entry =>
+                Equals(entry.Values["OccurrenceId"], skipped.OccurrenceId)
+                && entry.Message
+                    == $"Due occurrence {skipped.ScheduleId}/{skipped.OccurrenceId} {reason}"
+            );
         await using (var read = Open(connection))
             Assert.Equal(
                 new[] { released.MessageId, later.MessageId }.Order(),
@@ -325,11 +336,13 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         return (key, message.MessageId);
     }
 
+    // "oversize" is admissible but longer than the outbox's budget, so only the outbox refuses it.
     private static Task CorruptAsync(string connection, DueIntentKey key, string defect)
     {
         string change = defect switch
         {
             "depth" => $"payload = '{new string('[', 70) + new string(']', 70)}'::jsonb",
+            "oversize" => "payload = to_jsonb(repeat('x', 1048576))",
             _ => "message_name = ''",
         };
         return SqlAsync(
@@ -401,18 +414,25 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
     private static readonly StorageTable OutboxTable = new("timers", "outbox");
     private static readonly PostgresOutbox<TimerDatabase> Outbox = new(OutboxTable);
 
+    // Shared by every context that records, so EF builds one more internal service provider.
+    private static readonly RecordingLogs Logs = new();
+
     // Each context gets its own options, and so its own save coordinator.
     private static TimerDatabase Open(
         string connection,
-        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
-    ) =>
-        new(
-            new DbContextOptionsBuilder<TimerDatabase>()
-                .UseNpgsql(connection)
-                .UseQueryTrackingBehavior(tracking)
-                .ConfigureGloamingCapabilities<TimerDatabase>(Capabilities)
-                .Options
-        );
+        QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll,
+        RecordingLogs? logs = null
+    )
+    {
+        var options = new DbContextOptionsBuilder<TimerDatabase>()
+            .UseNpgsql(connection)
+            .UseQueryTrackingBehavior(tracking)
+            .ConfigureGloamingCapabilities<TimerDatabase>(Capabilities);
+        if (logs is not null)
+            options.UseLoggerFactory(logs);
+
+        return new(options.Options);
+    }
 
     private sealed class TimerDatabase(DbContextOptions<TimerDatabase> options) : DbContext(options)
     {
