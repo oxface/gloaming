@@ -39,12 +39,9 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
         string connection = await SeedAsync();
         await InstallJournalFeedAsync(connection);
         string deepest = new string('[', 64) + "1" + new string(']', 64);
-        // Eight expanded numbers plus a string pad render to exactly the budget.
-        int pad = PayloadBudget - 2 - (8 * 131_001) - (8 * 2) - 2;
-        string largest =
-            "["
-            + string.Join(",", Enumerable.Repeat(ExpandedNumber, 8))
-            + $",\"{new string('x', pad)}\"]";
+        // A string pad brings the payload to exactly the budget.
+        int pad = PayloadBudget - 4;
+        string largest = $"[\"{new string('x', pad)}\"]";
         using var deep = JsonDocument.Parse(deepest);
         using var large = JsonDocument.Parse(largest);
         await using (var write = Database(connection))
@@ -76,7 +73,7 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
                 session
             );
             size.Parameters.AddWithValue("id", DemoData.CounterId);
-            // The admission count matches PostgreSQL's own rendering at the boundary.
+            // A compact string array renders as its own text.
             Assert.Equal(PayloadBudget, await size.ExecuteScalarAsync(Token));
         }
 
@@ -119,8 +116,7 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
 
         Assert.Equal(1, retained.GetInt32());
         var largePayload = counter[3].Envelope.GetProperty("payload");
-        Assert.Equal(9, largePayload.GetArrayLength());
-        Assert.Equal(pad, largePayload[8].GetString()!.Length);
+        Assert.Equal(pad, Assert.Single(largePayload.EnumerateArray()).GetString()!.Length);
     }
 
     private static async Task InstallJournalFeedAsync(string connection)

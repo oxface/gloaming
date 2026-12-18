@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -7,6 +8,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Registers explicit native stream/event mappings without choosing consumer ownership, decoding or transactions.</summary>
 public static class EventSourcingStorageExtensions
 {
+    private const string PayloadBudgetAnnotation = "Gloaming:EventPayloadBudget";
+
     /// <summary>Registers storage using Id/EventId keys and StreamId references, without tenancy.</summary>
     public static ModelBuilder ConfigureEventSourcingStorage<TStream, TEvent>(
         this ModelBuilder model,
@@ -44,6 +47,7 @@ public static class EventSourcingStorageExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(options.EventsTable);
         if (options.Schema is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(options.Schema);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaximumPayloadBytes);
         if (options.StreamsTable == options.EventsTable || typeof(TStream) == typeof(TEvent))
             throw new ArgumentException(
                 "Use distinct stream/event row types and tables.",
@@ -84,6 +88,10 @@ public static class EventSourcingStorageExtensions
         stored.Property(row => row.SchemaVersion).HasColumnName("schema_version");
         stored.Property(row => row.RecordedAt).HasColumnName("recorded_at");
         stored.Property(row => row.Payload).HasColumnName("payload");
+        // Only a budget other than the default is recorded, so a model that keeps the default,
+        // and its migration snapshot, don't change.
+        if (options.MaximumPayloadBytes != JsonAdmission.DefaultMaximumBytes)
+            stored.HasAnnotation(PayloadBudgetAnnotation, options.MaximumPayloadBytes);
 
         var headerKey = stream.HasKey(streamKey).Metadata;
         var envelopeKey = stored.HasKey(eventKey).Metadata;
@@ -114,6 +122,11 @@ public static class EventSourcingStorageExtensions
             .IsUnique();
         return model;
     }
+
+    // The events table's payload budget, recorded by ConfigureEventSourcingStorage.
+    internal static int PayloadBudget(IReadOnlyEntityType? events) =>
+        events?.FindAnnotation(PayloadBudgetAnnotation)?.Value as int?
+        ?? JsonAdmission.DefaultMaximumBytes;
 
     private static void RequireIdentity(IReadOnlyList<IMutableProperty> properties, string last)
     {

@@ -55,20 +55,6 @@ public sealed class AdmissionTests
     }
 
     [Fact]
-    public void OversizedValueIsRejectedWithoutACopy()
-    {
-        byte[] json = Encoding.UTF8.GetBytes("\"" + new string('x', 2 * 1024 * 1024) + "\"");
-        using var document = JsonDocument.Parse(json);
-        Assert.Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        Assert.InRange(allocated, 0, json.Length / 16);
-    }
-
-    [Fact]
     public void ValueOfADisposedDocumentIsRejectedAsDisposed()
     {
         var document = JsonDocument.Parse("""{"a":1}""");

@@ -207,10 +207,10 @@ runs the shared behaviour suite through a SQL Server context, and the
 
 | Method | Binds | Lifetime |
 | --- | --- | --- |
-| `AddSqlServerOutbox<TStore>(table)` | `IOutbox<TStore>` | Scoped |
+| `AddSqlServerOutbox<TStore>(table, maximumPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddSqlServerOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
-| `AddSqlServerInbox<TStore>(table)` | `IInbox<TStore>` | Scoped |
+| `AddSqlServerInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 

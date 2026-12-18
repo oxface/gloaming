@@ -117,8 +117,21 @@ The constructor admits `details` with the
 envelopes and event store appends also apply. A rejected value throws `JsonException` before the
 entry exists, so nothing is staged and the owning transaction is unaffected. Unlike that rule,
 audit also rejects JSON `null`. The entry keeps its own copy of the original JSON text, so the
-caller's `JsonDocument` can be disposed. Admission bounds what every later read materializes; it
-doesn't decide which fields are safe to keep, so classify and minimize details.
+caller's `JsonDocument` can be disposed.
+
+`EfAudit` checks the details' size when it stages the entry: JSON text longer than its budget in
+UTF-8 bytes, counted as given ([size budget](../../Gloaming.Json/README.md#size-budget)), throws
+`JsonException` before anything is tracked. The budget is the `maximumDetailsBytes` constructor
+argument, 1 MiB (1,048,576 bytes) unless set; register a factory to set it:
+
+```csharp
+services.AddScoped<IAudit<SalesDbContext>>(provider =>
+    new EfAudit<SalesDbContext>(provider.GetRequiredService<SalesDbContext>(), 64 * 1024));
+```
+
+The budget bounds the text written, not what a later read materializes: on PostgreSQL, JSONB
+renders numbers in exponent notation in full. Admission doesn't decide which fields are safe to
+keep, so classify and minimize details.
 
 ## Subject timeline index
 

@@ -174,7 +174,6 @@ public sealed class EnvelopeTests
 
     [Theory]
     [InlineData("depth")]
-    [InlineData("size")]
     [InlineData("repeated")]
     public void DetailsBeyondTheAdmissionLimitsFailBeforeStaging(string limit)
     {
@@ -182,18 +181,12 @@ public sealed class EnvelopeTests
         var details = limit switch
         {
             "depth" => AuditConsumer.NestedArrays(65),
-            "size" => AuditConsumer.CanonicalBytes(1024 * 1024 + 1),
             // A name repeated after unescaping, of which JSONB would keep only the last value.
             _ => repeated.RootElement,
         };
 
         var failure = Assert.ThrowsAny<JsonException>(() => AuditConsumer.Entry(details: details));
 
-        if (limit == "size")
-            Assert.Equal(
-                "The audit details value exceeds 1048576 bytes of canonical JSON.",
-                failure.Message
-            );
         if (limit == "repeated")
             Assert.Equal(
                 "The audit details value repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",

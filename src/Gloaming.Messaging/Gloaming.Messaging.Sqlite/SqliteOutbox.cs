@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -14,15 +15,25 @@ namespace Gloaming.Messaging.Sqlite;
 public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
 {
     private readonly string table;
+    private readonly int maximumPayloadBytes;
 
     /// <summary>Binds enqueue to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
     /// <see cref="SqliteMessagingSchema.CreateOutboxTableSql"/>.</param>
-    public SqliteOutbox(StorageTable table)
+    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// enqueue refuses a larger one.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// positive.</exception>
+    public SqliteOutbox(
+        StorageTable table,
+        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+    )
     {
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         this.table = SqliteSql.Quote(table);
+        this.maximumPayloadBytes = maximumPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -34,6 +45,7 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, "Enqueue");
 

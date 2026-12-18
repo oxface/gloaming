@@ -236,10 +236,10 @@ runs the same behaviour suite through a context.
 
 | Method | Binds | Lifetime |
 | --- | --- | --- |
-| `AddPostgresOutbox<TStore>(table)` | `IOutbox<TStore>` | Scoped |
+| `AddPostgresOutbox<TStore>(table, maximumPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddPostgresOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
-| `AddPostgresInbox<TStore>(table)` | `IInbox<TStore>` | Scoped |
+| `AddPostgresInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 

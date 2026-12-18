@@ -697,7 +697,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("depth")]
-    [InlineData("budget")]
     [InlineData("envelope")]
     public async Task UnreadableRetainedDeliveryIsDeadLetteredWithoutBlockingLaterWork(
         string defect
@@ -723,11 +722,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await ReceiveAsync(provider, later);
         // Only direct SQL can retain values that current admission rejects.
         string deep = new string('[', 70) + new string(']', 70);
-        string expanded = "[" + string.Join(",", Enumerable.Repeat("1e131000", 9)) + "]";
         string change = defect switch
         {
             "depth" => $"payload = '{deep}'::jsonb",
-            "budget" => $"payload = '{expanded}'::jsonb",
             _ => "correlation_id = ''",
         };
         await SqlAsync(

@@ -172,27 +172,39 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 
 ## Payload admission
 
-Each event payload supports at most 64 nested JSON containers and at most 1 MiB (1,048,576
-bytes) of canonical JSON, only numbers and strings PostgreSQL JSONB can store, and no object
-that repeats a property name, which JSONB would collapse to its last value: the same rule as
+Each event payload supports at most 64 nested JSON containers, only numbers and strings
+PostgreSQL JSONB can store, and no object that repeats a property name, which JSONB would
+collapse to its last value: the same rule as
 [message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
-applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule).
-Canonical size is the UTF-8 length of the text PostgreSQL renders from the stored JSONB value,
-so numbers count in full positional notation and input whitespace does not count.
+applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule). Its JSON text can
+also be at most the events table's budget in UTF-8 bytes, counted as given, whitespace and
+escapes included ([size budget](../../Gloaming.Json/README.md#size-budget)). The budget is
+`EventSourcingStorageOptions.MaximumPayloadBytes`, 1 MiB (1,048,576 bytes) unless set; it is
+recorded on the events entity type only when set to another value, so a model that keeps the
+default doesn't change:
+
+```csharp
+model.ConfigureEventSourcingStorage<StreamRow, EventRow>(
+    new EventSourcingStorageOptions { MaximumPayloadBytes = 4 * 1024 * 1024 }
+);
+```
+
 `AppendAsync` rejects a violation with `JsonException` while it encodes the batch, before
-anything is tracked, even when the mapping's serializer or parser allowed more. The limits are
-fixed constants, not options.
+anything is tracked, even when the mapping's serializer or parser allowed more. The rule's
+limits are fixed constants, not options.
 
 The [save guard](#model-and-save-boundary), registered as the `event-streams` capability,
 admits again every inserted row of an envelope type that
-ConfigureRequiredInlineState registers. That covers a row staged directly through EF and a
+ConfigureRequiredInlineState registers, and checks its size against the events table's budget.
+That covers a row staged directly through EF and a
 payload replaced on the tracked row after `AppendAsync`. A violation throws `JsonException`,
 and a JSON `null` or undefined payload throws InvalidOperationException, before EF sends any
 write command. Each payload `AppendAsync` encoded is therefore admitted twice. A change to an
 already saved event row fails the guard's append-only check.
 
-The bound keeps every admitted payload readable by the
-[committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns).
+The depth bound keeps every admitted payload readable by the
+[committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns),
+whose page byte limit must still cover the payload as PostgreSQL renders it.
 It covers the payload only. Other envelope columns, stored rows read by history, rebuild or
 regeneration, and rows that bypass both `AppendAsync` and the guard are not checked: an EF save
 in a context without the guard, an envelope type that no required inline state registers (which

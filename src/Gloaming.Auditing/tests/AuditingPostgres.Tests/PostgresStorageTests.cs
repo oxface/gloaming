@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Auditing.Postgres.Tests;
 
 // What the shared behaviour can't state for every database: PostgreSQL's index definition, its
-// canonical JSONB rendering and its B-tree entry limit.
+// JSONB storage and its B-tree entry limit.
 public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
 {
     private readonly PostgreSqlDatabase _provider = new(postgres);
@@ -32,16 +32,11 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
         Assert.Contains("(tenant_key, subject_type, subject_key, occurred_at, audit_id)", index);
     }
 
-    [Theory]
-    [InlineData("depth")]
-    [InlineData("size")]
-    public async Task DetailsAtTheAdmissionLimitsRenderAsJsonbOfTheAdmittedSize(string limit)
+    [Fact]
+    public async Task DetailsAtTheDepthLimitAreStoredAsJsonb()
     {
         string connection = await SetupAsync();
-        var details =
-            limit == "depth"
-                ? AuditConsumer.NestedArrays(64)
-                : AuditConsumer.CanonicalBytes(1024 * 1024);
+        var details = AuditConsumer.NestedArrays(64);
         await using (var database = AuditDatabase.Open(_provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -56,7 +51,7 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
                 "SELECT octet_length(details::text) AS \"Value\" FROM operations.accepted_log"
             )
             .SingleAsync(Token);
-        Assert.Equal(limit == "depth" ? 128 : 1024 * 1024, rendered);
+        Assert.Equal(128, rendered);
     }
 
     // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, fits

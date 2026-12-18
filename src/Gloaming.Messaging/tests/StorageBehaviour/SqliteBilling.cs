@@ -65,6 +65,12 @@ public static class SqliteBilling
         public override IInbox<TStore> Inbox { get; } =
             new SqliteInbox<TStore>(SqliteBilling.Inbox);
 
+        public override IOutbox<TStore> BudgetedOutbox(int maximumPayloadBytes) =>
+            new SqliteOutbox<TStore>(SqliteBilling.Outbox, maximumPayloadBytes);
+
+        public override IInbox<TStore> BudgetedInbox(int maximumPayloadBytes) =>
+            new SqliteInbox<TStore>(SqliteBilling.Inbox, maximumPayloadBytes);
+
         public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
             new SqliteOutboxDeadLetters<TStore>(SqliteBilling.Outbox);
 

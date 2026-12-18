@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -56,29 +57,19 @@ public sealed class MessageTests
         Assert.Equal(json, outgoing.Payload.GetRawText());
     }
 
-    // The canonical size arithmetic is owned by the Gloaming.Json suite; this checks that every
-    // envelope construction path applies the 1 MiB budget: brackets and quotes plus padding.
-    [Theory]
-    [InlineData(1_048_572, true)]
-    [InlineData(1_048_573, false)]
-    public void PayloadBudgetAppliesToEveryEnvelopeConstruction(int padding, bool admitted)
+    // The store that writes an envelope applies its size budget; construction applies none, so a
+    // store configured above the default can accept the envelope.
+    [Fact]
+    public void EveryEnvelopeConstructionLeavesTheSizeToTheStore()
     {
-        using var document = JsonDocument.Parse($"[\"{new string('x', padding)}\"]");
+        using var document = JsonDocument.Parse(
+            $"[\"{new string('x', JsonAdmission.DefaultMaximumBytes)}\"]"
+        );
         var element = document.RootElement;
-        Action[] constructions =
-        [
-            () => _ = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, element),
-            () => _ = new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, element),
-            () => _ = OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, element, new()),
-        ];
 
-        foreach (var construct in constructions)
-        {
-            if (admitted)
-                construct();
-            else
-                Assert.ThrowsAny<JsonException>(construct);
-        }
+        _ = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, element);
+        _ = new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, element);
+        _ = OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, element, new());
     }
 
     // JSONB keeps only the last of repeated object keys, so an envelope that stores or publishes

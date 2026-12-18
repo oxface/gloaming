@@ -29,7 +29,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
     public static TheoryData<string, QueryTrackingBehavior> Defects()
     {
         var rows = new TheoryData<string, QueryTrackingBehavior>();
-        foreach (string defect in new[] { "depth", "budget", "name" })
+        foreach (string defect in new[] { "depth", "name" })
         foreach (var tracking in TrackingDefaults)
             rows.Add(defect, tracking);
 
@@ -330,8 +330,6 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         string change = defect switch
         {
             "depth" => $"payload = '{new string('[', 70) + new string(']', 70)}'::jsonb",
-            "budget" =>
-                $"payload = '[{string.Join(",", Enumerable.Repeat("1e131000", 9))}]'::jsonb",
             _ => "message_name = ''",
         };
         return SqlAsync(

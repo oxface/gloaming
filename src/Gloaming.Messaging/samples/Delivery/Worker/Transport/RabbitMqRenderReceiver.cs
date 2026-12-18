@@ -86,14 +86,30 @@ public sealed class RabbitMqRenderReceiver(IChannel channel, IServiceScopeFactor
         await using var transaction = await database.Database.BeginTransactionAsync(
             cancellationToken
         );
-        var result = await scope
-            .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
-            .ReceiveAsync(
-                transaction.GetDbTransaction(),
-                RenderExportHandler.Subscription,
-                message,
-                cancellationToken
+        InboxReceiveResult result;
+        try
+        {
+            result = await scope
+                .ServiceProvider.GetRequiredService<IInbox<RenderDbContext>>()
+                .ReceiveAsync(
+                    transaction.GetDbTransaction(),
+                    RenderExportHandler.Subscription,
+                    message,
+                    cancellationToken
+                );
+        }
+        catch (JsonException)
+        {
+            // The inbox refuses a payload beyond its budget before any SQL; redelivery cannot
+            // make it admissible either.
+            await channel.BasicRejectAsync(
+                delivery.DeliveryTag,
+                requeue: false,
+                cancellationToken: cancellationToken
             );
+            return null;
+        }
+
         await transaction.CommitAsync(cancellationToken);
         await channel.BasicAckAsync(
             delivery.DeliveryTag,

@@ -1,3 +1,4 @@
+using Gloaming.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -14,16 +15,24 @@ public static class SqliteInboxServiceCollectionExtensions
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
+    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// positive.</exception>
     public static IServiceCollection AddSqliteInbox<TStore>(
         this IServiceCollection services,
-        StorageTable table
+        StorageTable table,
+        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
     )
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
-        services.TryAddScoped<IInbox<TStore>>(_ => new SqliteInbox<TStore>(table));
+        services.TryAddScoped<IInbox<TStore>>(_ => new SqliteInbox<TStore>(
+            table,
+            maximumPayloadBytes
+        ));
         return services;
     }
 

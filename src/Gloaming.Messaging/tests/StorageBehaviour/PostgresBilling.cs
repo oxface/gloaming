@@ -36,6 +36,12 @@ public static class PostgresBilling
         public override IInbox<TStore> Inbox { get; } =
             new PostgresInbox<TStore>(PostgresBilling.Inbox);
 
+        public override IOutbox<TStore> BudgetedOutbox(int maximumPayloadBytes) =>
+            new PostgresOutbox<TStore>(PostgresBilling.Outbox, maximumPayloadBytes);
+
+        public override IInbox<TStore> BudgetedInbox(int maximumPayloadBytes) =>
+            new PostgresInbox<TStore>(PostgresBilling.Inbox, maximumPayloadBytes);
+
         public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
             new PostgresOutboxDeadLetters<TStore>(PostgresBilling.Outbox);
 

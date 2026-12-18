@@ -44,9 +44,7 @@ public sealed class PropertyNameTests
     {
         string deep = new string('[', 65) + """{"a":1,"a":2}""" + new string(']', 65);
         using var tooDeep = JsonDocument.Parse(deep, new JsonDocumentOptions { MaxDepth = 128 });
-        using var tooLarge = JsonDocument.Parse(
-            """{"a":1,"a":2,"b":[""" + string.Join(',', Enumerable.Repeat("1e131000", 9)) + "]}"
-        );
+        using var unstorable = JsonDocument.Parse("""{"a":1,"a":2,"b":1e131072}""");
         using var unpaired = JsonDocument.Parse("""{"\ud800":1,"\ud800":2}""");
 
         Assert.DoesNotContain(
@@ -56,11 +54,12 @@ public sealed class PropertyNameTests
                 .Message,
             StringComparison.Ordinal
         );
-        Assert.Equal(
-            "The value exceeds 1048576 bytes of canonical JSON.",
+        Assert.StartsWith(
+            "The value contains a number outside PostgreSQL's numeric range",
             Assert
-                .Throws<JsonException>(() => JsonAdmission.Admit(tooLarge.RootElement, "value"))
-                .Message
+                .Throws<JsonException>(() => JsonAdmission.Admit(unstorable.RootElement, "value"))
+                .Message,
+            StringComparison.Ordinal
         );
         // An unpaired surrogate is unstorable before names are decoded and compared.
         Assert.Equal(

@@ -14,6 +14,7 @@ after the producer was acknowledged, often on every later attempt:
 - **Compact numbers that render huge.** JSONB stores a JSON number as `numeric` and renders it
   in full positional form, so `[1e131000, ...]` is small at intake, yet every read renders about
   131,000 digits per number and can exhaust worker memory or PostgreSQL's 1 GB text limit.
+  Admission bounds each number's digits; the [consequences](#consequences) say what remains.
 - **Unstorable values.** A number outside the `numeric` range, a `\u0000` or unpaired surrogate
   escape, or invalid UTF-8 failed at the insert as a storage error, which a receiver cannot tell
   from an outage: the Delivery sample stopped intake and the redelivered message stopped it again.
@@ -27,14 +28,17 @@ after the producer was acknowledged, often on every later attempt:
   parents cannot reject business work.
 - **Events and audit details without bounds.** An event deeper than the feed's parser, or larger
   than a projection's byte limit, failed `ProjectNextAsync` at the same append-only entry on every
-  turn and generation; an audit row could retain a rendering of any size for every later query.
+  turn and generation; an audit row could retain a value of any size.
+- **A size measure that differs by database.** PostgreSQL stores JSONB and renders it on read,
+  while the SQL Server and SQLite mappings store the JSON text. A budget measured on PostgreSQL's
+  rendering bounded neither what those databases stored nor the input a store received.
 
 ## Decision
 
 ### One rule in one package
 
 The rule is public API in [`Gloaming.Json`](../../src/Gloaming.Json/README.md), a package that
-references only the .NET runtime libraries. Every caller applies the same rule; the limits are
+references only the .NET runtime libraries. Every caller applies the same rule; its limits are
 fixed constants, not options, and admission never rewrites, trims or canonicalizes a value.
 
 `JsonAdmission.Admit(JsonElement value, string subject)` returns an independently owned copy with
@@ -42,10 +46,6 @@ the original JSON text and rejects with `JsonException`, even when the producer'
 serializer allowed more ([admission rule](../../src/Gloaming.Json/README.md#admission-rule)):
 
 - more than 64 nested containers (`JsonAdmission.MaximumDepth`);
-- more than 1 MiB (1,048,576 bytes) of canonical JSON: the UTF-8 length of the text PostgreSQL
-  renders from the stored JSONB value, computed from the parsed tokens without expanding numbers.
-  Numbers count in positional form with their input scale (`1e131000` counts as 131,001 bytes),
-  strings count as JSONB output re-escapes them, and input whitespace does not count;
 - a number with more than 131,072 integer or 16,383 fraction digits in positional form, the
   limits of `numeric`, or with an exponent beyond ±1,073,741,822, which `numeric` input refuses
   whatever the digits (PostgreSQL 16 and later beyond ±1,073,741,823, earlier versions from that
@@ -75,6 +75,41 @@ Packages share it as public API, never through linked `Compile` items or copies
 ([0049](0049-package-boundaries-without-friend-access.md)); `Gloaming.Json` is the lowest package
 that Messaging, event storage and audit all reference.
 
+### Size belongs to the store
+
+Admission does not bound size. `JsonAdmission.AdmitSize(JsonElement value, string subject, int
+maximumBytes)` refuses, with `JsonException`, a value whose JSON text is longer than
+`maximumBytes` bytes of UTF-8, counted as given: whitespace, escapes and exponents count as
+written ([size budget](../../src/Gloaming.Json/README.md#size-budget)). Each store that writes
+admitted JSON calls it before any SQL with its own budget, `JsonAdmission.DefaultMaximumBytes`
+(1 MiB, 1,048,576 bytes) unless the consumer configures another.
+
+The measure must be the same on every database. A count of the text PostgreSQL renders from
+JSONB does not bound what SQL Server and SQLite store, the JSON text, which can be far longer in
+whitespace or escapes. The UTF-8 length of the given text is what those mappings store, what
+PostgreSQL parses and what a transport delivered, and costs a length read. The budget is a
+setting of the store, not of the
+rule, because what a deployment can store and transport is a property of the store; the rule's
+other limits stay fixed because they are what JSONB and the retained readers accept. Each setting
+is the smallest shape its store already has: an `int` argument of the store's constructor and
+registration, an `init` member of the options that configure the events table.
+
+| Store | Budget |
+| --- | --- |
+| Outbox and inbox stores on PostgreSQL, SQL Server and SQLite | `maximumPayloadBytes`, on the constructor and registration |
+| `EventStore.AppendAsync` and the required-inline-state save guard | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
+| `EfAudit` staging | `maximumDetailsBytes`, on the constructor |
+| PostgreSQL due-intent staging, contribution additions and registration | the default |
+
+Envelope and value construction don't bound size. The outbox, inbox, event store and `EfAudit`
+refuse before they touch the transaction or track anything, so the caller's transaction stays
+usable; due-intent and contribution refusals fail that operation context, as their other
+refusals do. Readers of retained rows don't measure size, so a lower budget never makes stored
+rows unreadable. Due-intent release and contribution completion enqueue the payload as
+PostgreSQL renders it, which the outbox measures again, so a payload staged within the default
+budget can fail its release when its rendering exceeds the outbox's budget (see the
+[consequences](#consequences)).
+
 ### Where it applies
 
 | Caller | JSON rule | Text rule |
@@ -87,7 +122,7 @@ that Messaging, event storage and audit all reference.
 
 Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
 constructed, and so admitted, before any SQL runs; due intents and contribution terminal templates
-keep no check of their own. Transport adapters that classify `JsonException` and
+add only the size check. Transport adapters that classify `JsonException` and
 `ArgumentException` from envelope construction as an invalid envelope reject the delivery without
 retrying it; that classification is the adapter's.
 On PostgreSQL in a UTF-8 database, an admitted envelope's inbox insert therefore fails only for
@@ -125,34 +160,48 @@ the row was rendered and read in full, so it does not bound that read. What each
 with a row that fails it belongs to its record: [outbox](0009-transactional-outbox.md),
 [inbox](0010-durable-inbox.md), [due intents](0024-finite-due-intent-handoff.md),
 [contributions](0027-technical-contribution-completion.md) and
-[recurrence](0025-bounded-recurring-intents.md). When every retained contribution was admitted,
-an addition renders at most 101 MiB of them.
+[recurrence](0025-bounded-recurring-intents.md).
 
 ## Consequences
 
-- Admission is breaking: values beyond these limits fail at construction, append or save rather
-  than at the insert, at a later read or not at all. Before 1.0 no retained-data compatibility
-  or migration is supplied ([pre-1.0 distribution](0037-pre-1.0-distribution.md)). JSONB cannot
-  retain repeated names or unstorable values, so PostgreSQL rows hold none.
+- Admission is breaking: values beyond these limits fail at construction, staging, enqueue,
+  intake, append or save rather than at the insert, at a later read or not at all. Before 1.0 no
+  retained-data compatibility or migration is supplied
+  ([pre-1.0 distribution](0037-pre-1.0-distribution.md)). JSONB cannot retain repeated names or
+  unstorable values, so PostgreSQL rows hold none.
 - Selecting Messaging, event storage or audit also restores `Gloaming.Json`. Architecture tests
   enforce that `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
   `Gloaming.Auditing.EntityFrameworkCore` reference it and that it references only the runtime.
-- Writers outside these operations are not admitted unless they call `JsonAdmission.Admit`
-  themselves: native SQL and other sessions, EF saves that bypass the event guard (the context
-  omits it, or no required inline state registers the envelope type, which raw streams can use),
-  and columns admission does not check. History reads, rebuilds, regeneration and audit queries
-  do not re-admit stored values.
+- Writers outside these operations are not admitted unless they call `JsonAdmission.Admit` and
+  `JsonAdmission.AdmitSize` themselves: native SQL and other sessions, EF saves that bypass the
+  event guard (the context omits it, or no required inline state registers the envelope type,
+  which raw streams can use), and columns admission does not check. History reads, rebuilds,
+  regeneration and audit queries do not re-admit stored values.
 - The committed feed keeps its own read-time limits, because it also captures rows that native
   sessions write: a 65-container parser (a 64-level payload plus the whole-row wrapper), a constant
   of its own since its package does not reference `Gloaming.Json`, and a page byte limit of at
-  most 16 MiB. An admitted event's envelope adds the row's other columns, so a projection over an
-  `EventStore` journal needs a page byte limit above 1 MiB; 2 MiB suffices for the supplied
-  `StoredEventRecord`, plus any consumer columns
+  most 16 MiB. The feed captures the payload as PostgreSQL renders it, with a space after each
+  separator, and an admitted event's envelope adds the row's other columns, so a projection over
+  an `EventStore` journal needs a page byte limit above the events table's budget. For payloads
+  without exponent notation, one and a half times the budget plus 2 KiB covers the supplied
+  `StoredEventRecord`, plus any consumer columns; a budget above about 10 MiB can admit events
+  that no page holds
   ([feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns)).
+- On PostgreSQL the budget bounds the text written, not the rendering every read returns. JSONB
+  renders each number in full positional form, so a value within the budget whose numbers use
+  large exponents renders many times larger (`1e131071`, 8 bytes, renders as 131,072 digits), and
+  a row whose rendering passes PostgreSQL's 1 GB text limit fails every read. The `numeric`
+  limits bound each number, not their count. Consumers that accept exponent notation from
+  untrusted producers bound it before admission.
+- A due intent or contribution notice is staged within the default budget but released as
+  PostgreSQL renders it, and the outbox measures that rendering against its own budget. A payload
+  of more than about two thirds of the budget, or one whose numbers use exponent notation, can
+  render beyond it; the release, or the addition that completes the set, then fails on every
+  attempt.
 - Consumers still bound raw transport bodies, request sizes, collection counts and their own
-  decoder limits, since raw input whitespace is not counted. Workflow input, state and ledgers
-  have no size budget. Admission does not classify sensitive audit fields. The subscription key
-  is consumer configuration and is not admitted.
+  decoder limits before parsing; the store's budget applies only to the parsed value it writes.
+  Workflow input, state and ledgers have no size budget. Admission does not classify sensitive
+  audit fields. The subscription key is consumer configuration and is not admitted.
 - On SQL Server, route, subscription and producer keys hold at most 200 UTF-16 code units, below
   the text rule's 256. The SQL Server stores refuse a longer key with `ArgumentException` before
   any SQL, as admission refuses an envelope, instead of failing the insert as a storage error

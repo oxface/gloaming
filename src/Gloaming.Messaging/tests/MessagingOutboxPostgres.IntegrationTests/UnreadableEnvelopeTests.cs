@@ -23,7 +23,6 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("depth")]
-    [InlineData("budget")]
     [InlineData("name")]
     public async Task UnreadableRowIsDeadLetteredWithoutStallingTheQueue(string defect)
     {
@@ -277,8 +276,6 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         string change = defect switch
         {
             "depth" => $"payload = '{new string('[', 70) + new string(']', 70)}'::jsonb",
-            "budget" =>
-                $"payload = '[{string.Join(",", Enumerable.Repeat("1e131000", 9))}]'::jsonb",
             _ => "message_name = ''",
         };
         // Keep the corrupted row first in dispatch order.

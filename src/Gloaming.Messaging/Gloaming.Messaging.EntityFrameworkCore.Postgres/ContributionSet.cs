@@ -43,7 +43,7 @@ public sealed class ContributionValue
     /// <summary>Admits and clones a complete non-null contribution independently of the source document lifetime.</summary>
     /// <param name="name">Stable consumer-selected content contract name.</param>
     /// <param name="schemaVersion">Positive content schema version.</param>
-    /// <param name="payload">Non-null JSON admitted by <see cref="JsonAdmission"/> as message payloads are: at most 64 nested containers, 1 MiB of canonical PostgreSQL jsonb text, only values jsonb can store and no property name repeated within an object. A violation throws <see cref="JsonException"/>.</param>
+    /// <param name="payload">Non-null JSON admitted by <see cref="JsonAdmission"/> as message payloads are: at most 64 nested containers, only values jsonb can store and no property name repeated within an object. A violation throws <see cref="JsonException"/>. Its size is checked when it is added.</param>
     public ContributionValue(string name, int schemaVersion, JsonElement payload)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

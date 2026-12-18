@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -103,6 +104,81 @@ public abstract partial class StorageBehaviour<TStore>
             await transaction.CommitAsync();
             return result;
         }
+    }
+
+    // Each store bounds a payload by the UTF-8 bytes of its JSON text as given, so the measure is
+    // the same on every database: whitespace and escapes count as written. A payload of exactly
+    // the budget is written; one more byte is refused before any SQL, so the caller's
+    // transaction stays usable and commits only the admitted rows.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(64)]
+    public async Task EachStoreWritesAPayloadAtItsBudgetAndRefusesOneMoreByte(int? configured)
+    {
+        await using var harness = await HarnessAsync();
+        int budget = configured ?? JsonAdmission.DefaultMaximumBytes;
+        var outbox = configured is { } outboxBudget
+            ? harness.BudgetedOutbox(outboxBudget)
+            : harness.Outbox;
+        var inbox = configured is { } inboxBudget
+            ? harness.BudgetedInbox(inboxBudget)
+            : harness.Inbox;
+
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await outbox.EnqueueAsync(transaction.Transaction, Outgoing(budget), Token);
+            Assert.Equal(
+                $"The message payload exceeds {budget} bytes of JSON text.",
+                (
+                    await Assert.ThrowsAsync<JsonException>(() =>
+                        outbox.EnqueueAsync(transaction.Transaction, Outgoing(budget + 1), Token)
+                    )
+                ).Message
+            );
+            Assert.Equal(
+                InboxReceiveResult.Queued,
+                await inbox.ReceiveAsync(transaction.Transaction, Subscription, In(budget), Token)
+            );
+            await Assert.ThrowsAsync<JsonException>(() =>
+                inbox.ReceiveAsync(transaction.Transaction, Subscription, In(budget + 1), Token)
+            );
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(1, await CountAsync(harness, harness.OutboxTable));
+        Assert.Equal(1, await CountAsync(harness, harness.InboxTable));
+        var publisher = new RecordingPublisher();
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await harness
+                .Dispatcher(publisher)
+                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+        );
+        Assert.True(
+            JsonElement.DeepEquals(Sized(budget), Assert.Single(publisher.Messages).Payload)
+        );
+
+        static OutgoingMessage Outgoing(int bytes) =>
+            new(Guid.NewGuid(), Route, Route, 1, Sized(bytes));
+
+        static IncomingMessage In(int bytes) =>
+            new(Guid.NewGuid(), Producer, "orders.placed", 1, Sized(bytes));
+    }
+
+    [Fact]
+    public async Task AStoreBudgetMustBePositive()
+    {
+        await using var harness = await HarnessAsync();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => harness.BudgetedOutbox(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => harness.BudgetedInbox(0));
+    }
+
+    // A JSON value of exactly the given UTF-8 length, with whitespace and an escape.
+    private static JsonElement Sized(int bytes)
+    {
+        const string Prefix = "[ \"\\u00e9\", \"";
+        return Json(Prefix + new string('x', bytes - Prefix.Length - 2) + "\"]");
     }
 
     private static JsonElement Json(string json)

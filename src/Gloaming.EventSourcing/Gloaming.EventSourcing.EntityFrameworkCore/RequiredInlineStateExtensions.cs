@@ -239,6 +239,11 @@ public static class RequiredInlineStateExtensions
             if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 Fail("An inserted event requires a nonnull JSON payload.");
 
+            JsonAdmission.AdmitSize(
+                payload,
+                "event payload",
+                EventSourcingStorageExtensions.PayloadBudget(fact.Metadata)
+            );
             _ = JsonAdmission.Admit(payload, "event payload");
         }
     }

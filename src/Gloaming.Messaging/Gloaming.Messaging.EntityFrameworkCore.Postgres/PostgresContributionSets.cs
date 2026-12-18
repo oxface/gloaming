@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -33,13 +34,35 @@ public sealed class PostgresContributionSets<TContext>
     }
 
     /// <summary>Stages one immutable expected generation and optional finite timeout. Performs no I/O, save or commit.</summary>
-    /// <remarks>Registering another generation does not change the consumer's current business relevance or deactivate another set.</remarks>
+    /// <remarks>Registering another generation does not change the consumer's current business relevance or deactivate another set. A completion, timeout signal or outcome payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text throws <see cref="JsonException"/>.</remarks>
     public void Register(ContributionSetKey key, ContributionSetDefinition definition)
     {
         try
         {
             ArgumentNullException.ThrowIfNull(key);
             ArgumentNullException.ThrowIfNull(definition);
+            // The completion notice and timeout outcome are retained here and enqueued later, and
+            // the timeout signal is staged as a due intent; all are checked before anything is
+            // tracked.
+            JsonAdmission.AdmitSize(
+                definition.Completion.Payload,
+                "message payload",
+                JsonAdmission.DefaultMaximumBytes
+            );
+            if (definition.Timeout is { } expiry)
+            {
+                JsonAdmission.AdmitSize(
+                    expiry.Signal.Payload,
+                    "message payload",
+                    JsonAdmission.DefaultMaximumBytes
+                );
+                JsonAdmission.AdmitSize(
+                    expiry.Outcome.Payload,
+                    "message payload",
+                    JsonAdmission.DefaultMaximumBytes
+                );
+            }
+
             scope.RequireTransaction();
             Untracked(key);
 
@@ -58,7 +81,7 @@ public sealed class PostgresContributionSets<TContext>
     }
 
     /// <summary>Locks a generation and compares/stages one named contribution; the selected required count stages one original completion notice.</summary>
-    /// <remarks>Each generation is used once per fresh operation context. Content equality uses its complete name/version/JSON values. No ambient deadline/admission/approval policy is evaluated.</remarks>
+    /// <remarks>Each generation is used once per fresh operation context. Content equality uses its complete name/version/JSON values. No ambient deadline/admission/approval policy is evaluated. A value payload longer than <see cref="JsonAdmission.DefaultMaximumBytes"/> bytes of JSON text throws <see cref="JsonException"/> before any I/O.</remarks>
     public async Task<ContributionResult> AddAsync(
         ContributionSetKey key,
         string contributorId,
@@ -70,6 +93,11 @@ public sealed class PostgresContributionSets<TContext>
         {
             ContributionSetDefinition.Contributor(contributorId);
             ArgumentNullException.ThrowIfNull(value);
+            JsonAdmission.AdmitSize(
+                value.Payload,
+                "contribution payload",
+                JsonAdmission.DefaultMaximumBytes
+            );
 
             var row = await LockAsync(key, cancellationToken);
             var definition = row.Definition();

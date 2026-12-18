@@ -146,16 +146,26 @@ never exception text, payload or credentials.
 ## Payload admission
 
 Both constructors and `FromPayload` admit the payload through the
-[Gloaming.Json admission rule](../../Gloaming.Json/README.md#admission-rule), which bounds depth,
-canonical size and JSONB storability ([ADR 0034](../../../docs/adr/0034-durable-json-admission.md)),
+[Gloaming.Json admission rule](../../Gloaming.Json/README.md#admission-rule), which bounds depth
+and JSONB storability ([ADR 0034](../../../docs/adr/0034-durable-json-admission.md)),
 and reject any violation with `JsonException`, before inbox intake or outbox enqueue, even when
-producer serializer/parser options allow more. The limits are fixed constants, not options.
+producer serializer/parser options allow more. These limits are fixed constants, not options.
 
-Typed and pre-serialized payloads follow the same rule. Raw input whitespace is not counted,
-so consumers still bound raw transport bodies and collection sizes.
-Transport adapters that parse a body into `IncomingMessage` see the same `JsonException` as
-for excess depth, and `ArgumentException` for invalid metadata; classify both as an invalid
-envelope before acknowledging. Producer keys, route keys, message names, tenant keys and
+Construction doesn't bound the payload's size; the store that writes it does. Every outbox and
+inbox store refuses, with `JsonException` and before any SQL, a payload whose JSON text is
+longer than its budget in UTF-8 bytes, counted as given, whitespace and escapes included
+([size budget](../../Gloaming.Json/README.md#size-budget)). The budget is the
+`maximumPayloadBytes` argument of the store's constructor and registration, 1 MiB unless set:
+
+```csharp
+services.AddPostgresInbox<OrdersDbContext>(inboxTable, maximumPayloadBytes: 256 * 1024);
+```
+
+Typed and pre-serialized payloads follow the same rules. Transport adapters that parse a body
+into `IncomingMessage` see the same `JsonException` as for excess depth, and `ArgumentException`
+for invalid metadata; classify both as an invalid envelope before acknowledging. Inbox intake
+throws that `JsonException` for a payload beyond the store's budget before it touches the
+transaction; classify it the same way. Producer keys, route keys, message names, tenant keys and
 correlation and causation IDs are admitted by
 [`TextAdmission`](../../Gloaming.Json/README.md#text-admission): each is at most 256 UTF-16
 code units with no NUL character or unpaired surrogate, so a peer-supplied header cannot make a
@@ -167,11 +177,16 @@ The subscription key is the consumer's configuration and is not admitted.
 
 Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
 constructed, and so admitted, before any SQL runs, and contribution values are admitted when
-they are constructed, so the storage packages write only admitted payloads. Inbox
+they are constructed, so the storage packages write only admitted payloads. Each also checks the
+payload's size before any SQL: the outbox and inbox stores against their budget, due-intent
+staging and contribution additions and registration against the default 1 MiB. Due-intent
+release and contribution completion enqueue the payload as PostgreSQL renders it, with a space
+after each separator and numbers in positional form, and the outbox measures that rendering
+against its budget; a rendering beyond it fails that release on every attempt. Inbox
 processing, outbox dispatch, due-intent release and contribution additions and timeouts admit
-an envelope again when they rebuild it from a stored row. That check rejects a row another
-writer stored outside the rule, but only after the row has been rendered and read in full, so
-it does not bound the read. [Inbox recovery](../docs/inbox-recovery.md) and
+an envelope again when they rebuild it from a stored row, without the size check. That check
+rejects a row another writer stored outside the rule, but only after the row has been rendered
+and read in full, so it does not bound the read. [Inbox recovery](../docs/inbox-recovery.md) and
 [outbox recovery](../docs/outbox-recovery.md) stop an unreadable retained row without processing
 or publishing it.
 [Due-intent suppression](../docs/due-intents.md#eligibility-suppression-and-handoff) does not

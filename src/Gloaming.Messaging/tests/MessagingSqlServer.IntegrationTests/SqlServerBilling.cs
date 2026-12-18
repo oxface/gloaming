@@ -61,6 +61,12 @@ public static class SqlServerBilling
         public override IInbox<TStore> Inbox { get; } =
             new SqlServerInbox<TStore>(SqlServerBilling.Inbox);
 
+        public override IOutbox<TStore> BudgetedOutbox(int maximumPayloadBytes) =>
+            new SqlServerOutbox<TStore>(SqlServerBilling.Outbox, maximumPayloadBytes);
+
+        public override IInbox<TStore> BudgetedInbox(int maximumPayloadBytes) =>
+            new SqlServerInbox<TStore>(SqlServerBilling.Inbox, maximumPayloadBytes);
+
         public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
             new SqlServerOutboxDeadLetters<TStore>(SqlServerBilling.Outbox);
 

@@ -9,16 +9,11 @@ public abstract partial class AppendTests
 {
     protected const int PayloadBudget = 1_048_576;
 
-    // Each 1e131000 renders as 131,001 jsonb digits, within PostgreSQL's numeric range.
-    protected const string ExpandedNumber = "1e131000";
-
     [Theory]
     // One container deeper than the feed can unwrap from its whole-row capture.
     [InlineData("deep")]
-    // One canonical byte over the budget.
+    // One byte of JSON text over the budget.
     [InlineData("long")]
-    // Compact input whose jsonb rendering exceeds the budget.
-    [InlineData("expanded")]
     // A name repeated after unescaping, of which JSONB would keep only the last value.
     [InlineData("repeated")]
     public async Task AppendRejectsPayloadsTheFeedCannotReadBackBeforeTrackingTheBatch(string shape)
@@ -27,8 +22,7 @@ public abstract partial class AppendTests
         {
             "deep" => new string('[', 65) + "1" + new string(']', 65),
             "long" => $"[\"{new string('x', PayloadBudget - 3)}\"]",
-            "repeated" => """{"x":1,"\u0078":2}""",
-            _ => "[" + string.Join(",", Enumerable.Repeat(ExpandedNumber, 9)) + "]",
+            _ => """{"x":1,"\u0078":2}""",
         };
         string connection = await SeedAsync();
         await using var database = Database(connection);

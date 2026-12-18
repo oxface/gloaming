@@ -3,133 +3,148 @@ using System.Text.Json;
 
 namespace Gloaming.Json.Tests;
 
+// The size budget counts the UTF-8 bytes of the JSON text as given: whitespace, escapes and
+// exponents count as written, which is the text SQL Server and SQLite store and the text every
+// database parses.
 public sealed class BudgetTests
 {
     private const int Budget = 1_048_576;
 
-    // Raw JSON and the PostgreSQL jsonb text it renders. The Messaging inbox provider suite
-    // checks these renderings against an actual server; this suite checks admission arithmetic.
-    public static TheoryData<string, string> Renderings =>
-        new()
-        {
-            { "1.50", "1.50" },
-            { "1.5e-3", "0.0015" },
-            { "100e-2", "1.00" },
-            { "-0.0", "0.0" },
-            { "-12.5E+2", "-1250" },
-            { "0e5", "0" },
-            { "0e-5", "0.00000" },
-            { "-0", "0" },
-            { "12345678901234567890", "12345678901234567890" },
-            { "1E2", "100" },
-            { "0.001", "0.001" },
-            { "123.4e-1", "12.34" },
-            { "\"\\u00e9\\n\\/\\u0001\\\"\\\\\"", "\"é\\n/\\u0001\\\"\\\\\"" },
-            { "\"\\ud83d\\ude00\"", "\"😀\"" },
-            { "\"é\"", "\"é\"" },
-            {
-                "{\"b\" : 1,\"a\":[ true , false,null ] }",
-                "{\"a\": [true, false, null], \"b\": 1}"
-            },
-            { "{ }", "{}" },
-            { "[ ]", "[]" },
-        };
-
-    [Theory]
-    [MemberData(nameof(Renderings))]
-    public void CanonicalRenderingAtTheBudgetIsAcceptedAndOneMoreByteIsRejected(
-        string raw,
-        string rendered
-    )
-    {
-        int pad = Budget - Encoding.UTF8.GetByteCount(rendered) - "[, \"\"]".Length;
-
-        AssertAccepted(Padded(raw, pad));
-        AssertRejected(Padded(raw, pad + 1));
-    }
-
     [Fact]
-    public void RawStringValueAtTheBudgetIsAcceptedAndOneMoreByteIsRejected()
+    public void TheDefaultBudgetIsOneMebibyte()
     {
-        int pad = Budget - "[\"\"]".Length;
-
-        AssertAccepted($"[\"{new string('x', pad)}\"]");
-        AssertRejected($"[\"{new string('x', pad + 1)}\"]");
+        Assert.Equal(Budget, JsonAdmission.DefaultMaximumBytes);
     }
 
-    [Fact]
-    public void ExponentExpansionCountsTowardTheBudgetWithoutChangingTheRetainedText()
-    {
-        // Eight 131,001-digit renderings plus separators fit; a ninth does not.
-        string eight = Repeated("1e131000", 8);
-        AssertAccepted(eight);
-        AssertRejected(Repeated("1e131000", 9));
-
-        using var document = JsonDocument.Parse(eight);
-        Assert.Equal(eight, JsonAdmission.Admit(document.RootElement, "value").GetRawText());
-    }
-
-    // These renderings exceed the budget, and the numeric range rejects each number first.
+    // Each sample is padded to exactly the budget; one more byte is refused.
     [Theory]
-    [InlineData("1e1048576")]
-    [InlineData("-1e1048575")]
-    [InlineData("1e-1048575")]
-    [InlineData("0e-1048575")]
-    [InlineData("1e99999999999999999999999999999999")]
-    [InlineData("1e-99999999999999999999999999999999")]
-    [InlineData("[0.5e-524287, 0.5e-524287]")]
-    public void SingleCompactNumbersWhoseRenderingExceedsTheBudgetAreRejected(string json)
-    {
-        AssertRejected(json);
-    }
-
-    // A single number within the numeric range renders below the budget; zero renders as "0"
-    // for every positive exponent that numeric input accepts.
-    [Theory]
+    [InlineData("1")]
     [InlineData("1e131071")]
-    [InlineData("-1e-16383")]
-    [InlineData("0e1073741822")]
-    public void CompactNumbersRenderingWithinTheBudgetAreAccepted(string json)
+    [InlineData("\"\\u00e9\\n\\/\\u0001\"")]
+    [InlineData("\"é\"")]
+    [InlineData("{ \"b\" : 1,\"a\":[ true , false,null ] }")]
+    public void TextAtTheBudgetIsAdmittedAndOneMoreByteIsRefused(string raw)
     {
-        AssertAccepted(json);
+        int pad = Budget - Encoding.UTF8.GetByteCount(raw) - "[,\"\"]".Length;
+
+        AssertWithin(Padded(raw, pad), Budget);
+        AssertRefused(Padded(raw, pad + 1), Budget);
     }
 
     [Fact]
-    public void RawFormattingThatJsonbDiscardsDoesNotCountTowardTheBudget()
+    public void WhitespaceCountsTowardTheBudget()
     {
         string spaced = "[1," + new string(' ', Budget) + "2]";
 
-        AssertAccepted(spaced);
+        AssertRefused(spaced, Budget);
+    }
+
+    // The default encoder writes '<' as \u003C: six bytes of text for one character.
+    [Fact]
+    public void EscapesCountAsWritten()
+    {
+        string escaped = JsonSerializer.Serialize(new string('<', 300_000));
+
+        Assert.Equal(1_800_002, Encoding.UTF8.GetByteCount(escaped));
+        AssertRefused(escaped, Budget);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(64)]
+    [InlineData(4 * Budget)]
+    public void AStoreBudgetAdmitsItsLimitAndRefusesOneMoreByte(int budget)
+    {
+        AssertWithin(Text(budget), budget);
+        AssertRefused(Text(budget + 1), budget);
+
+        static string Text(int length) => $"\"{new string('x', length - 2)}\"";
     }
 
     [Fact]
-    public void RejectionNamesTheCallersSubjectAndTheBudget()
+    public void AdmissionDoesNotBoundTheSize()
     {
-        using var document = JsonDocument.Parse($"[\"{new string('x', Budget)}\"]");
+        using var document = JsonDocument.Parse($"\"{new string('x', 2 * Budget)}\"");
 
-        var rejection = Assert.ThrowsAny<JsonException>(() =>
-            JsonAdmission.Admit(document.RootElement, "audit detail")
+        Assert.Equal(
+            2 * Budget + 2,
+            JsonAdmission.Admit(document.RootElement, "value").GetRawText().Length
+        );
+    }
+
+    [Fact]
+    public void RefusalNamesTheCallersSubjectAndTheBudget()
+    {
+        using var document = JsonDocument.Parse("[\"secret\"]");
+
+        var rejection = Assert.Throws<JsonException>(() =>
+            JsonAdmission.AdmitSize(document.RootElement, "audit detail", 9)
+        );
+        Assert.Equal("The audit detail exceeds 9 bytes of JSON text.", rejection.Message);
+    }
+
+    [Fact]
+    public void SizeIsReadWithoutACopy()
+    {
+        byte[] json = Encoding.UTF8.GetBytes("\"" + new string('x', 2 * Budget) + "\"");
+        using var document = JsonDocument.Parse(json);
+        Assert.Throws<JsonException>(() =>
+            JsonAdmission.AdmitSize(document.RootElement, "value", Budget)
+        );
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<JsonException>(() =>
+            JsonAdmission.AdmitSize(document.RootElement, "value", Budget)
+        );
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(allocated, 0, json.Length / 16);
+    }
+
+    [Fact]
+    public void InvalidArgumentsAreRejected()
+    {
+        using var document = JsonDocument.Parse("{}");
+
+        Assert.Equal(
+            "value",
+            Assert
+                .Throws<ArgumentException>(() => JsonAdmission.AdmitSize(default, "value", 1))
+                .ParamName
+        );
+        Assert.Throws<ArgumentNullException>(() =>
+            JsonAdmission.AdmitSize(document.RootElement, null!, 1)
+        );
+        Assert.Throws<ArgumentException>(() =>
+            JsonAdmission.AdmitSize(document.RootElement, " ", 1)
         );
         Assert.Equal(
-            "The audit detail exceeds 1048576 bytes of canonical JSON.",
-            rejection.Message
+            "maximumBytes",
+            Assert
+                .Throws<ArgumentOutOfRangeException>(() =>
+                    JsonAdmission.AdmitSize(document.RootElement, "value", 0)
+                )
+                .ParamName
+        );
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            JsonAdmission.AdmitSize(document.RootElement, "value", -1)
         );
     }
 
-    private static string Padded(string raw, int pad) => $"[{raw}, \"{new string('x', pad)}\"]";
+    private static string Padded(string raw, int pad) => $"[{raw},\"{new string('x', pad)}\"]";
 
-    private static string Repeated(string value, int count) =>
-        "[" + string.Join(",", Enumerable.Repeat(value, count)) + "]";
-
-    private static void AssertAccepted(string json)
+    private static void AssertWithin(string json, int budget)
     {
         using var document = JsonDocument.Parse(json);
-        _ = JsonAdmission.Admit(document.RootElement, "value");
+        JsonAdmission.AdmitSize(document.RootElement, "value", budget);
+        Assert.Equal(json, JsonAdmission.Admit(document.RootElement, "value").GetRawText());
     }
 
-    private static void AssertRejected(string json)
+    private static void AssertRefused(string json, int budget)
     {
         using var document = JsonDocument.Parse(json);
-        Assert.ThrowsAny<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
+        Assert.Throws<JsonException>(() =>
+            JsonAdmission.AdmitSize(document.RootElement, "value", budget)
+        );
     }
 }

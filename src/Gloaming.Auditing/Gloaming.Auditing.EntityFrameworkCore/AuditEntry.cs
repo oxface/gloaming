@@ -15,8 +15,8 @@ public sealed class AuditEntry
     /// </exception>
     /// <exception cref="JsonException">
     /// <paramref name="details"/> fails <c>Gloaming.Json.JsonAdmission</c>: it nests more than 64
-    /// JSON containers, exceeds 1 MiB (1,048,576 bytes) of canonical JSON, contains a number or
-    /// string PostgreSQL JSONB cannot store, or repeats a property name within one object.
+    /// JSON containers, contains a number or string PostgreSQL JSONB cannot store, or repeats a
+    /// property name within one object. Staging checks their size.
     /// </exception>
     public AuditEntry(
         Guid id,
@@ -64,7 +64,7 @@ public sealed class AuditEntry
         TextAdmission.Admit(tenantKey, nameof(tenantKey));
 
         // Apply the message and event payload rule. The native provider's default JSON codec
-        // handles at most 64 containers, and the canonical size budget bounds each retained row.
+        // handles at most 64 containers; the staging store bounds the size.
         var admitted = JsonAdmission.Admit(details, "audit details value");
 
         Id = id;

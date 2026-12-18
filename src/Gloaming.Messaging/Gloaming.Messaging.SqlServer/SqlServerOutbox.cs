@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -14,16 +15,26 @@ namespace Gloaming.Messaging.SqlServer;
 public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
 {
     private readonly string table;
+    private readonly int maximumPayloadBytes;
 
     /// <summary>Binds enqueue to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
     /// <see cref="SqlServerMessagingSchema.CreateOutboxTableSql"/>.</param>
+    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// enqueue refuses a larger one.</param>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
-    public SqlServerOutbox(StorageTable table)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// positive.</exception>
+    public SqlServerOutbox(
+        StorageTable table,
+        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+    )
     {
         ArgumentNullException.ThrowIfNull(table);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         this.table = SqlServerSql.Quote(table);
+        this.maximumPayloadBytes = maximumPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -38,6 +49,7 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
         SqlServerSql.RequireKey(message.RouteKey, nameof(message));
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
 
