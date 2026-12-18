@@ -281,7 +281,7 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ClockRegressionRefusesBeforeAnyProgressOrOccurrenceChanges()
+    public async Task AnEarlierObservationPlansAtTheRetainedOneWithoutMovingItBack()
     {
         var definition = RecurrenceDefinition.Cron(
             "v1",
@@ -296,11 +296,31 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
         await PlanAsync(connection, definition, Anchor);
         string progress = await ProgressAsync(connection);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            PlanAsync(connection, definition, Anchor.AddTicks(-10))
+        Assert.Equal(
+            new(0, 0, false),
+            await PlanAsync(connection, definition, Anchor.AddTicks(-10))
         );
         Assert.Equal(progress, await ProgressAsync(connection));
         await ExpectedAsync(connection, Anchor.AddHours(1));
+    }
+
+    [Fact]
+    public async Task AnEarlierObservationContinuesAnUnfinishedCatchUpThroughTheRetainedOne()
+    {
+        var definition = Interval(MissedOccurrences.CatchUp(2));
+        string connection = await SetupAsync(definition);
+        Assert.Equal(
+            new(2, 2, true),
+            await PlanAsync(connection, definition, Anchor.AddMinutes(25))
+        );
+        Assert.Equal(
+            new(2, 2, true),
+            await PlanAsync(connection, definition, Anchor.AddMinutes(1))
+        );
+        await ExpectedAsync(
+            connection,
+            Enumerable.Range(1, 4).Select(index => Anchor.AddMinutes(index * 5)).ToArray()
+        );
     }
 
     // Each refusing row changes one input of the zone fingerprint; the names row changes only the

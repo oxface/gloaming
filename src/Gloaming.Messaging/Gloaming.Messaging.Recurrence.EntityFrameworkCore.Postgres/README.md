@@ -107,11 +107,12 @@ future occurrence; they do not walk indefinitely into the future. MoreWork reque
 decision; it makes no fairness or delay promise. Exact skipped counts are not supplied. When no
 future occurrence exists the generation can remain Active with no additional work.
 
-The highest observed instant is retained. A later observation below it fails closed; wait for time
-to catch up or deliberately stop/select a new generation. Already staged nominal UTC instants and
-their delivery/occurrence identities never change. Identities use a versioned SHA-256 derivation
-of the complete scope/schedule/generation/purpose/nominal instant; unique native keys retain duplicate
-evidence. Do not reinterpret them as sortable IDs or regenerate them after evidence removal.
+The highest observed instant is retained. An earlier observation plans at the retained instant and
+leaves it in place, so planners whose clocks trail one another still progress. Already staged
+nominal UTC instants and their delivery/occurrence identities never change. Identities use a
+versioned SHA-256 derivation of the complete scope/schedule/generation/purpose/nominal instant;
+unique native keys retain duplicate evidence. Do not reinterpret them as sortable IDs or regenerate
+them after evidence removal.
 
 ## Calendar compatibility, cancellation and deployment
 

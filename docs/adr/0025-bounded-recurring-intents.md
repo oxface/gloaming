@@ -24,8 +24,9 @@ participants, including unchanged rows, through
 Use forward-only bounded calendar evaluation. Coalesce freezes a window and retains scan and
 candidate progress until the latest eligible occurrence is established; it emits no partial
 candidate. Skip and bounded earliest CatchUp are explicit alternatives. One future occurrence is
-armed. Clock regression refuses planning. The complete generation and nominal UTC instant derive
-stable versioned identities; native retained keys enforce uniqueness.
+armed. An observation earlier than the retained one plans at the retained one, so planners with
+skewed clocks never move it back. The complete generation and nominal UTC instant derive stable
+versioned identities; native retained keys enforce uniqueness.
 
 Retain the definition, the caller-attested rule-data identity, a hash of the zone's rules (ID, base
 offset and adjustment rules, without the localized display names) and, for cron definitions, the
