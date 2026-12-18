@@ -1,16 +1,14 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Gloaming.Samples.Wholesale.AppHost</RootNamespace>
-    <AspireUseCliBundle>true</AspireUseCliBundle>
     <UserSecretsId>gloaming-wholesale-runtime-1e2cd4af</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="Aspire.Hosting.Keycloak" />
-    <!-- Security floor for Aspire/StreamJsonRpc's transitive MessagePack dependency. -->
-    <PackageReference Include="MessagePack" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
   </ItemGroup>
