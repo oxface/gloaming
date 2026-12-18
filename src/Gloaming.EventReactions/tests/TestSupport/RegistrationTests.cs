@@ -46,9 +46,7 @@ public abstract class RegistrationTests(TestDatabase database)
         AddContext<FirstContext>(services);
         services.AddScoped<List<string>>();
         services.AddEventReactions<FirstContext, FirstModule>(events =>
-            events.AddReaction<RaisedFact, Recorder>(provider =>
-                new("first", provider.GetRequiredService<List<string>>())
-            )
+            events.AddReaction<RaisedFact, FirstRecorder>()
         );
         var snapshot = services.ToArray();
         bool configured = false;
@@ -126,17 +124,17 @@ public abstract class RegistrationTests(TestDatabase database)
         AddContext<SecondContext>(services);
         services.AddScoped<List<string>>();
         int resolutions = 0;
+        // Native DI constructs the reaction; AddReaction keeps an existing registration.
+        services.AddScoped(provider =>
+        {
+            resolutions++;
+            return new FirstRecorder(provider.GetRequiredService<List<string>>());
+        });
         services.AddEventReactions<FirstContext, FirstModule>(events =>
-            events.AddReaction<RaisedFact, Recorder>(provider =>
-            {
-                resolutions++;
-                return new("first", provider.GetRequiredService<List<string>>());
-            })
+            events.AddReaction<RaisedFact, FirstRecorder>()
         );
         services.AddEventReactions<SecondContext, SecondModule>(events =>
-            events.AddReaction<RaisedFact, Recorder>(provider =>
-                new("second", provider.GetRequiredService<List<string>>())
-            )
+            events.AddReaction<RaisedFact, SecondRecorder>()
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -184,9 +182,7 @@ public abstract class RegistrationTests(TestDatabase database)
         AddContext<UnconfiguredContext>(services);
         services.AddScoped<List<string>>();
         services.AddEventReactions<UnconfiguredContext, FirstModule>(events =>
-            events.AddReaction<RaisedFact, Recorder>(provider =>
-                new("first", provider.GetRequiredService<List<string>>())
-            )
+            events.AddReaction<RaisedFact, FirstRecorder>()
         );
         using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -206,10 +202,8 @@ public abstract class RegistrationTests(TestDatabase database)
         );
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ARepeatedReactionIsRejectedAtRegistration(bool factory)
+    [Fact]
+    public void ARepeatedReactionIsRejectedAtRegistration()
     {
         var services = new ServiceCollection();
         services.AddScoped<List<string>>();
@@ -217,22 +211,18 @@ public abstract class RegistrationTests(TestDatabase database)
         var error = Assert.Throws<InvalidOperationException>(() =>
             services.AddEventReactions<FirstContext, FirstModule>(events =>
             {
-                events.AddReaction<RaisedFact, Recorder>(provider =>
-                    new("first", provider.GetRequiredService<List<string>>())
-                );
-                if (factory)
-                    events.AddReaction<RaisedFact, Recorder>(provider =>
-                        new("again", provider.GetRequiredService<List<string>>())
-                    );
-                else
-                    events.AddReaction<RaisedFact, Recorder>();
+                events.AddReaction<RaisedFact, FirstRecorder>();
+                events.AddReaction<RaisedFact, FirstRecorder>();
             })
         );
 
-        Assert.Equal("Recorder already reacts to RaisedFact in this registration.", error.Message);
+        Assert.Equal(
+            "FirstRecorder already reacts to RaisedFact in this registration.",
+            error.Message
+        );
     }
 
-    private sealed class Recorder(string name, List<string> trace)
+    private abstract class Recorder(string name, List<string> trace)
         : IEventReaction<RaisedFact>,
             ISynchronousEventReaction<RaisedFact>
     {
@@ -244,4 +234,8 @@ public abstract class RegistrationTests(TestDatabase database)
             return Task.CompletedTask;
         }
     }
+
+    private sealed class FirstRecorder(List<string> trace) : Recorder("first", trace);
+
+    private sealed class SecondRecorder(List<string> trace) : Recorder("second", trace);
 }

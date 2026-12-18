@@ -25,19 +25,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
     {
         Claim<TEvent, THandler>();
         _services.TryAddScoped<THandler>();
-        return Bind<TEvent, THandler>(provider => provider.GetRequiredService<THandler>());
-    }
-
-    /// <summary>Adds one exact-type reaction to this context/module before bindings are frozen; consumer registration order is retained, and a repeated event/handler pair is rejected.</summary>
-    public EventReactionRegistration<TContext, TModule> AddReaction<TEvent, THandler>(
-        Func<IServiceProvider, THandler> factory
-    )
-        where TEvent : notnull
-        where THandler : class, IEventReaction<TEvent>
-    {
-        ArgumentNullException.ThrowIfNull(factory);
-        Claim<TEvent, THandler>();
-        return Bind<TEvent, THandler>(factory);
+        return Bind<TEvent, THandler>();
     }
 
     // A repeated pair would wrap the handler in a second deferred binding and run it twice.
@@ -49,16 +37,14 @@ public sealed class EventReactionRegistration<TContext, TModule>
             );
     }
 
-    private EventReactionRegistration<TContext, TModule> Bind<TEvent, THandler>(
-        Func<IServiceProvider, THandler> factory
-    )
+    private EventReactionRegistration<TContext, TModule> Bind<TEvent, THandler>()
         where TEvent : notnull
         where THandler : class, IEventReaction<TEvent>
     {
         _bindings.Add(
             (registry, provider) =>
             {
-                var handler = new Lazy<THandler>(() => factory(provider));
+                var handler = new Lazy<THandler>(provider.GetRequiredService<THandler>);
                 if (typeof(ISynchronousEventReaction<TEvent>).IsAssignableFrom(typeof(THandler)))
                     registry.Add<TEvent>(new DeferredSyncHandler<TEvent, THandler>(handler));
                 else
