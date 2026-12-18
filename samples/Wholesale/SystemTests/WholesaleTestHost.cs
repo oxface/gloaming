@@ -18,7 +18,7 @@ internal static class WholesaleTestHost
         try
         {
             builder.Configuration["DcpPublisher:RandomizePorts"] = "true";
-            WholesaleContainerCleanup.Configure(builder);
+            builder.Configuration["DcpPublisher:WaitForResourceCleanup"] = "true";
             return builder;
         }
         catch
