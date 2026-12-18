@@ -3,7 +3,8 @@ using System.Data.Common;
 namespace Gloaming.CommandReceipts.TestSupport;
 
 /// <summary>What a database suite supplies to the shared receipt behaviour: a fresh database with
-/// the receipt table and an <c>effects (id)</c> table, caller transactions and the store.</summary>
+/// the receipt table and an <c>effects (id)</c> table, caller transactions and the store, which
+/// the behaviour drives through the <see cref="CommandReceiptStore"/> base.</summary>
 public abstract class ReceiptHarness
 {
     /// <summary>The quoted receipt table.</summary>
@@ -22,22 +23,8 @@ public abstract class ReceiptHarness
         CancellationToken cancellationToken
     );
 
-    /// <summary>Calls the store's acquire.</summary>
-    public abstract Task<CommandReceiptContent?> AcquireAsync(
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CancellationToken cancellationToken
-    );
-
-    /// <summary>Calls the store's retain.</summary>
-    public abstract Task RetainAsync(
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CommandReceiptContent result,
-        CancellationToken cancellationToken
-    );
+    /// <summary>The database's store, bound to <see cref="ReceiptTable"/>.</summary>
+    public abstract CommandReceiptStore Receipts { get; }
 
     /// <summary>Completes once another connection waits for a receipt lock. SQLite exposes no
     /// lock waits, so its harness waits a fixed time instead, and the SQLite suite adds a

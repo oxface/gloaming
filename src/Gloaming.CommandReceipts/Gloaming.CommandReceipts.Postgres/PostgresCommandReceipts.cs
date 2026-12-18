@@ -8,8 +8,9 @@ using Npgsql;
 namespace Gloaming.CommandReceipts.Postgres;
 
 /// <summary>Logical-command receipts in one PostgreSQL table, on the caller's transaction. A
-/// transaction advisory lock on the table and full key serializes attempts on one key.</summary>
-public sealed class PostgresCommandReceipts
+/// transaction advisory lock on the table and full key serializes attempts on one key. Acquire
+/// requires an active ReadCommitted transaction.</summary>
+public sealed class PostgresCommandReceipts : CommandReceiptStore
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string schema;
@@ -32,7 +33,7 @@ public sealed class PostgresCommandReceipts
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The schema
     /// must already exist.</summary>
-    public string CreateTableSql() => $"""
+    public override string CreateTableSql() => $"""
         CREATE TABLE {quoted} (
             scope_key character varying(256) COLLATE "C" NOT NULL,
             operation character varying(128) COLLATE "C" NOT NULL,
@@ -44,21 +45,14 @@ public sealed class PostgresCommandReceipts
         );
         """;
 
-    /// <summary>Waits for a same-key attempt, compares retained input ordinally, and returns the
-    /// original result, or null when the caller may decide and retain. The transaction must be
-    /// active and ReadCommitted; the caller owns authorization and commit.</summary>
-    public async Task<CommandReceiptContent?> AcquireAsync(
+    /// <inheritdoc />
+    protected override async Task LockAsync(
+        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
-        string input,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken
     )
     {
-        ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(key);
-        CommandReceiptRules.ValidateInput(input);
-
-        var connection = Connection(transaction);
         // Each ReadCommitted statement reads a new snapshot, so the read after the lock sees the
         // previous holder's commit. A transaction snapshot could predate it.
         if (transaction.IsolationLevel != IsolationLevel.ReadCommitted)
@@ -66,50 +60,42 @@ public sealed class PostgresCommandReceipts
                 "Acquire a command receipt in a ReadCommitted transaction."
             );
 
-        await using (
-            var command = Command(connection, transaction, "SELECT pg_advisory_xact_lock(@key)")
-        )
-        {
-            Add(command, "key", LockKey(key));
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await using var command = Command(
+            connection,
+            transaction,
+            "SELECT pg_advisory_xact_lock(@key)"
+        );
+        Add(command, "key", LockKey(key));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 
-        await using var read = Command(
+    /// <inheritdoc />
+    protected override DbCommand ReadCommand(
+        DbConnection connection,
+        DbTransaction transaction,
+        CommandReceiptKey key
+    )
+    {
+        var read = Command(
             connection,
             transaction,
             $"SELECT format_version, input, result FROM {quoted} WHERE scope_key = @scope AND operation = @operation AND operation_id = @id"
         );
         AddKey(read, key);
-        await using var reader = await read.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return CommandReceiptRules.Replay(
-            input,
-            reader.GetString(1),
-            reader.GetInt32(0),
-            reader.GetString(2)
-        );
+        return read;
     }
 
-    /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
-    /// commits with the caller's business writes; commit only when every write in the
-    /// transaction succeeded.</summary>
-    public async Task RetainAsync(
+    /// <inheritdoc />
+    protected override DbCommand InsertCommand(
+        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         string input,
-        CommandReceiptContent result,
-        CancellationToken cancellationToken = default
+        CommandReceiptContent result
     )
     {
-        ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(result);
-        CommandReceiptRules.ValidateInput(input);
-
-        await using var insert = Command(
-            Connection(transaction),
+        var insert = Command(
+            connection,
             transaction,
             $"INSERT INTO {quoted} (scope_key, operation, operation_id, format_version, input, result) VALUES (@scope, @operation, @id, @version, @input, @result)"
         );
@@ -117,7 +103,7 @@ public sealed class PostgresCommandReceipts
         Add(insert, "version", result.FormatVersion);
         Add(insert, "input", input);
         Add(insert, "result", result.Payload);
-        await insert.ExecuteNonQueryAsync(cancellationToken);
+        return insert;
     }
 
     // Protocol v1: fixed prefix, then five UTF-8 strings with signed 32-bit BE byte lengths.
@@ -146,11 +132,6 @@ public sealed class PostgresCommandReceipts
 
         return BinaryPrimitives.ReadInt64BigEndian(hash.GetHashAndReset());
     }
-
-    // Npgsql keeps the connection of a completed transaction and refuses its commands itself.
-    private static DbConnection Connection(DbTransaction transaction) =>
-        transaction.Connection
-        ?? throw new InvalidOperationException("The command receipt transaction has ended.");
 
     private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
     {
